@@ -24,3 +24,6 @@ tools.json
 
 # Update key for the private releases repo (owner creates it; never committed)
 tools/update-key.txt
+
+# OpenCascade download area (packages are copied into ui vendor folders)
+tools/occ-fetch/node_modules/
