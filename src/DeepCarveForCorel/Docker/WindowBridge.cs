@@ -205,6 +205,27 @@ namespace DeepCarve.Corel
                         try { return panel.Handle("spread", args); }
                         finally { w.ClickBusy(null); }
                     }
+                case "panels.rebuild":
+                    {
+                        // Rebuild panel (round 6, 2026-12-09; emblem plan 11.7): the Panel tab's values on the SELECTED panel,
+                        // one undo step; the shop's saved options are left alone. The page sends it as the field panel.rebuild
+                        // (the same work); this action is kept for the Panels list of the window's allowed actions
+                        var note = PanelsRebuild.Rebuild(args["options"] as JObject, WindowQuiet.Undo("panel.rebuild"), out bool cancelled);
+                        if (cancelled) return new { cancelled = true, note = "Nothing was changed." };
+                        return new { changed = WindowAllow.Label("panel.rebuild"), note };
+                    }
+                case "panels.save":
+                    {
+                        // Save as shop standard (round 6, 2026-12-09): the Rebuild block's line values become the shop's saved
+                        // panel options (what Build panel on the toolbar uses); the text and spacing settings are kept
+                        var o = PanelsOptions.Saved();
+                        var draft = PanelsRebuild.Apply(o, args["options"] as JObject, "rect");
+                        o.Type = draft.Type; o.Hard = draft.Hard; o.Frost = draft.Frost; o.Bar = draft.Bar;
+                        o.Scallop = draft.Scallop; o.Radius = draft.Radius; o.Filled = draft.Filled;
+                        o.Check();
+                        o.Save();
+                        return new { changed = "Saved as shop standard", note = "Build panel on the toolbar now uses these panel lines." };
+                    }
                 case "panels.build":
                     {
                         // Edit Panel (the toolbar's Build panel): the Panels tab's saved options (the window edits them

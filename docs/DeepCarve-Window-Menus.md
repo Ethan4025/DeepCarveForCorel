@@ -169,7 +169,15 @@ Select a panel, alone or with lettering (a panel and any text or outlined letter
 |---|---|---|
 | Kind: Family / Names / Epitaph | What the panel is for | |
 | Proportions: Check word + ? | How full the panel is (the ? says the fill) | Checked by itself each time you click the panel |
-| **Fit panel to names** (navy) | Runs Fit panel to names | |
+| **Fit panel to names** | Runs Fit panel to names | |
+| **Rebuild** block (round 6, 2026-12-09) | Shows the **selected panel's own** lines (how it was built; an older panel is read from its pieces). Changes stay on the page until Rebuild panel. | A panel in a compounded piece says "Uncompound first". A panel in a group says to ungroup it first. |
+| Lines: Steeled panel only, Single line, Single line and steeled band, Double line, **Sunk panel** | Double outline to single = pick Single line. Sunk panel: no lines, and a very light shadow inside (owner Q10-2). | |
+| Line width; Steeled band or Bar | The line, the band or the bar | Only for the styles that have them |
+| Corners: **Square** / **Scalloped** (+ Scallop size) | Square takes off the rounds (owner Q10-3): a rounded or scalloped rectangle is rebuilt with square corners. A rounded rectangle also offers **Rounded** (keep them). | A drawn curve offers **As drawn** / Scalloped instead |
+| **Make rectangle** | "The arched or rounded top becomes square." The panel is rebuilt on its box. | Only on a drawn curve |
+| Cut as: **Filled (steeled and lines)** / **Cutting outline only** | | |
+| **Rebuild panel** (navy) | Builds the selected panel again with these values. One Ctrl+Z ("DeepCarve: Rebuild panel"). Its paint, its granite inside, its kind and its id stay. The lettering is not moved. | |
+| *Save as shop standard* (small link) | Makes these lines the shop's saved panel options (what Build panel on the toolbar uses) | The only window button that changes them |
 
 **Size tab**
 
@@ -177,9 +185,6 @@ Select a panel, alone or with lettering (a panel and any text or outlined letter
 |---|---|---|
 | Margin: Ends, Top and bottom + ? | Same numbers as Settings, for every panel of that kind, whole shop | Family name margins are in letter heights (*× letter*). Still change on a locked layer. |
 | Size and position block (from the middle) + ? | No From grid on a panel | |
-| Panel lines: Style (Steeled panel only, Single line, Single line and steeled band, Double line), Line Width, Corners: Square / Scalloped | | |
-| Scallop | Scallop size | Only when Corners is **Scalloped** |
-| **Edit Panel** (navy) | Builds the panel again with these lines | |
 
 **Finish tab**
 
@@ -261,7 +266,7 @@ inside (round 5) show for up to 12 selected objects; each change is one Ctrl+Z (
 |---|---|
 | Order tab button *Open in DeepCarve docker* | **Open in DeepCarve Orders docker** (the docker was renamed) |
 | Piece Size tab button *Open in Shape Builder* | **Edit Shape** (owner's name, 2026-12-07) |
-| Panel Size tab button *Rebuild panel* | **Edit Panel** (owner's name, 2026-12-07) |
+| Panel Size tab button *Rebuild panel* | **Edit Panel** (owner's name, 2026-12-07). Round 6 (2026-12-09, emblem plan 9.5): the Panel lines fields and this button moved to the Panel tab's Rebuild block as **Rebuild panel**; they no longer change the shop's saved options. |
 | Align: 4 words (Left, Center, Right, Full) | 5 picture buttons: Left, Center, Right, Full justify, **Force justify** |
 | Kerning with 2 letters picked with the Shape tool | 2 letters picked with the **Text tool** |
 | Baseline shift in inches | Baseline shift in **%** |

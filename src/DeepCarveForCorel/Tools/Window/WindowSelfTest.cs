@@ -317,7 +317,7 @@ namespace DeepCarve.Corel.Tools
             check(WindowAllow.RememberOnly.All(WindowAllow.IsSetField), "every remember-only field is a set field");
             check(WindowAllow.AnyTime.All(f => WindowAllow.RememberOnly.Contains(f)), "every any-time field is remember-only (never changes the drawing)");
             check(WindowAllow.IsAnyTime(WindowContract.Field("contour.holes", null)) && WindowAllow.IsAnyTime(WindowContract.Field("gaps.across", null))
-                && WindowAllow.IsAnyTime(WindowContract.Field("panel.margin.ends", null)) && !WindowAllow.IsAnyTime(WindowContract.Field("panel.lines.hard", null))
+                && WindowAllow.IsAnyTime(WindowContract.Field("panel.margin.ends", null)) && !WindowAllow.IsAnyTime(WindowContract.Field("panel.rebuild", null))
                 && !WindowAllow.IsAnyTime("text.font"), "any-time fields by their page names");
             check(WindowAllow.ThisPcOnly.All(WindowAllow.IsAnyTime), "every this-PC-only field is an any-time field");
             check(!WindowAllow.IsThisPcOnly("panel.marginEnds") && !WindowAllow.IsThisPcOnly("panel.marginTopBottom") && !WindowAllow.IsThisPcOnly("piece.snap")

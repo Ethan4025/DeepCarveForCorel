@@ -275,7 +275,8 @@ namespace DeepCarve.Corel.Tools
         public static WindowDone SetPanelKind(ShapeRange sel, string kind)
         {
             if (kind != null && !PanelUnit.IsKind(kind)) throw new ToolStop("Pick Family, Names or Epitaph.");
-            var shapes = Top(sel).Where(s => !PanelsText.IsText(s) && PanelsModel.PieceOf(s) != "ring").ToList();
+            // a sunk panel's shadow stands for its panel (review, round 6, 2026-12-09)
+            var shapes = PanelsModel.WithoutShadows(Top(sel)).Where(s => !PanelsText.IsText(s) && PanelsModel.PieceOf(s) != "ring").ToList();
             if (shapes.Count == 0) throw new ToolStop("Select the panel shape, not its lettering or its lines.");
             if (shapes.Any(s => { try { return s.Type == cdrShapeType.cdrGroupShape; } catch { return true; } }))
                 throw new ToolStop("Select the panel shape itself, not a group. Ungroup it first (Ctrl+U).");
@@ -307,12 +308,17 @@ namespace DeepCarve.Corel.Tools
             var sel = ToolKit.Selection(1, "Select the panel first.");
             var before = ToolKit.App.CreateShapeRange();
             foreach (Shape s in sel) { try { before.Add(s); } catch { } }
+            // a sunk panel's shadow never takes a finish: it stands for its panel (review, round 6, 2026-12-09)
+            bool shadows = false;
+            foreach (Shape s in sel) { try { if (PanelsBuilder.IsShadow(s)) shadows = true; } catch { } }
+            var picked = shadows ? PanelsModel.WithoutShadows(sel.Cast<Shape>()) : null;
+            if (picked != null && picked.Count == 0) throw new ToolStop("Select the panel, not its shadow.");
             if (wholePanel)
             {
                 var all = ToolKit.App.CreateShapeRange();
                 var seen = new HashSet<int>();
                 void Add(Shape s) { try { if (seen.Add(s.StaticID)) all.Add(s); } catch { } }
-                foreach (Shape s in sel)
+                foreach (Shape s in picked ?? sel.Cast<Shape>().ToList())
                 {
                     Add(s);
                     try
@@ -327,8 +333,14 @@ namespace DeepCarve.Corel.Tools
                 }
                 all.CreateSelection();
             }
+            else if (picked != null)
+            {
+                var only = ToolKit.App.CreateShapeRange();
+                foreach (var s in picked) { try { only.Add(s); } catch { } }
+                only.CreateSelection();
+            }
             try { return FillsActions.SetFinish(f, out _); }
-            finally { try { if (wholePanel) before?.CreateSelection(); } catch { } }
+            finally { try { if (wholePanel || picked != null) before?.CreateSelection(); } catch { } }
         }
 
         // ------------------------------------------------------------------ Contour (no dialog, Keep the original)

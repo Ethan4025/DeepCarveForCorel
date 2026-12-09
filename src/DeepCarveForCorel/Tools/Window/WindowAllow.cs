@@ -25,7 +25,9 @@ namespace DeepCarve.Corel.Tools
         public static readonly Dictionary<string, string[]> PanelActions = new Dictionary<string, string[]>
         {
             ["fills"] = new[] { "apply", "finish", "paint", "unpaint", "grey", "restore" },
-            ["panels"] = new[] { "build", "space", "spread" },
+            // round 6 (2026-12-09, emblem plan 11.7): "rebuild" = Rebuild panel with the Panel tab's values on the selected
+            // panel (never the saved options); "save" = Save as shop standard (the only window path that changes them)
+            ["panels"] = new[] { "build", "space", "spread", "rebuild", "save" },
         };
 
         /// <summary>The fields the window's "set" may change. Each is one undo step named "DeepCarve: &lt;label&gt;".</summary>
@@ -47,8 +49,11 @@ namespace DeepCarve.Corel.Tools
             ["text.gapAcross"] = "Horizontal gap", ["text.gapDown"] = "Vertical gap",
             // panel
             ["panel.kind"] = "Panel kind", ["panel.marginEnds"] = "Margin: ends", ["panel.marginTopBottom"] = "Margin: top and bottom",
-            ["panel.lineStyle"] = "Panel lines", ["panel.lineWidth"] = "Line Width", ["panel.corners"] = "Scallop size",
-            ["panel.scallop"] = "Corners", ["panel.sectionFinish"] = "Finish",
+            ["panel.sectionFinish"] = "Finish",
+            // round 6 (2026-12-09; emblem plan 9.5 / 11.7): the Rebuild block sends all its values at once (value: an object).
+            // The old Panel lines fields (panel.lineStyle, lineWidth, corners, scallop) changed the shop's saved options
+            // instead of the selected panel (plan 9.5); they are gone
+            ["panel.rebuild"] = "Rebuild panel",
             // lines and shapes
             ["lines.strokeWidth"] = "Stroke width", ["lines.strokeColor"] = "Stroke color", ["lines.nodeType"] = "Node type",
             ["lines.segment"] = "Segment", ["lines.join"] = "Join", ["lines.break"] = "Break",
@@ -64,8 +69,7 @@ namespace DeepCarve.Corel.Tools
         /// <summary>Fields that only change a remembered value (no undo step, no drawing change).</summary>
         public static readonly string[] RememberOnly =
         {
-            "text.gapAcross", "text.gapDown", "panel.marginEnds", "panel.marginTopBottom", "panel.lineStyle", "panel.lineWidth",
-            "panel.corners", "panel.scallop", "piece.snap", "lines.tolerance", "contour.size", "contour.holes", "contour.corner", "contour.keep",
+            "text.gapAcross", "text.gapDown", "panel.marginEnds", "panel.marginTopBottom", "piece.snap", "lines.tolerance", "contour.size", "contour.holes", "contour.corner", "contour.keep",
         };
 
         /// <summary>

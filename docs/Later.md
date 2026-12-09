@@ -1189,3 +1189,23 @@ Built: one stone with several pieces (dies on a base, a base on a sub-base), one
   and the 3D Proof's automatic reload while editing (watch for slow pauses on face pages with traced art).
 - **Pieces on the ground** stand side by side 6 in apart (round 14 review). Ask the owner whether a die and a separate
   base on the ground should be offered at all, or whether "+ Add piece" should only offer a die once a base exists.
+
+## Panel rebuild in the DeepCarve window (emblem plan 11.7, round 6, 2026-12-09; code only, not yet tried in CorelDRAW)
+Built: the Panel tab's Rebuild block (Lines with Sunk panel, Line width, Steeled band / Bar, Corners, Make rectangle,
+Cut as, Rebuild panel, Save as shop standard), the `DeepCarvePanelBuild` tag, the sunk panel's light shadow (owner Q10-2)
+and square corners (owner Q10-3). The window no longer changes the shop's saved panel options except by Save as shop
+standard. Left for later or to check live:
+- **A panel inside a group** (grouped with its lettering) is refused with "Ungroup it first". Rebuilding inside the group
+  (as Fit panel to names does with `PanelsModel.Place`) could come later.
+- **An outline-only panel's "Emblem granite" shape** keeps its link (the panel keeps its id) but is not refitted by the
+  rebuild; the Emblem tab then offers Refit. A leaf paint on a cutting outline gets its leaf overlay again, loose in
+  front of the outline and tagged with its panel id (`EmblemColours.KeepOverlays`), so the panel is never grouped and
+  can be rebuilt again.
+- **The Panels tab of the DeepCarve Tools docker** has its own style list; it now offers Sunk panel too (Build panel on the toolbar can make one).
+- **A sunk panel's shadow** stands for its panel when it is clicked (Panel tab, Panel kind, Finish), and is cut again
+  when the panel is stretched or moved by hand (`DeepCarveShadowFor` keeps the box it was cut for; review, 2026-12-09).
+- **To try live:** stretching a sunk panel by its handle (the shadow follows), the shadow cut (`Shape.Trim`) on scalloped and arched panels, Make rectangle on an arched panel,
+  Ctrl+Z after Rebuild panel (one step), and that the shadow stays just in front of the steeled piece after Fit panel to
+  names.
+- **Owner's earlier name:** the button was "Edit Panel" on the Size tab (owner, 2026-12-07). Plan 9.5 / 11.7 call it
+  **Rebuild panel** on the Panel tab, so it is "Rebuild panel" now; ask the owner if he wants "Edit Panel" back.

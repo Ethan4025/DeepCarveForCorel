@@ -5,6 +5,7 @@
  *   kind=none|piece|text|panel|lines|nodes|mixed|many|emblem|set|nodoc   the sample selection (emblem: two emblems,
  *     set: a compounded piece; both the Emblem part, emblem plan round 4)      tab=<tab id>   the tab to open
  *   n=2 two pieces   limits=1 shop letter limits set (Epitaph over)   double=1 a double outline panel   grouped=1
+ *   shape=rounded|curve|scallop   the panel's outline for the Rebuild block (round 6)   inset=1 a panel in a compounded piece
  *   sub=0 subscription closed   layer=1 locked layer   busy=1 busy line   bar=0 hide the sample bar
  *   help=N open the Nth ? of the tab   fly=1 open the contour corner choices   cut=Round%20raised   font=Optima
  *   align=left|center|right|full|force|mixed   the text alignment (mixed: the selected texts differ, none shown as current)
@@ -71,7 +72,7 @@
     emblemPaints: ['Black', 'White', 'Gold', 'Silver', 'Bronze', 'Gold leaf'],
     fontSets: ['Classic Roman', 'Modern Sans', 'Script and Roman', 'Shop default'],
     presets: [{ name: 'Shop proof 11 x 8.5 in', w: 11, h: 8.5 }, { name: 'Letter 8.5 x 11 in', w: 8.5, h: 11 }, { name: 'Tabloid 11 x 17 in', w: 11, h: 17 }, { name: 'Fit page to artwork', fit: true }],
-    panelStyles: ['Steeled panel only', 'Single line', 'Single line and steeled band', 'Double line'],
+    panelStyles: ['Steeled panel only', 'Single line', 'Single line and steeled band', 'Double line', 'Sunk panel'],
     panelKinds: [{ key: 'family', name: 'Family' }, { key: 'names', name: 'Names' }, { key: 'epitaph', name: 'Epitaph' }],
     roles: [{ key: 'family', name: 'Family name' }, { key: 'names', name: 'Names and dates' }, { key: 'epitaph', name: 'Epitaph' }],
     // WindowStatus.Words
@@ -105,7 +106,11 @@
         fontSet: 'Classic Roman', cut: 'V sunk', raisedGranite: true, stoneGranite: 'Jet Black', paint: '', charSpacing: 0, kerning: null,
         lineSpacing: 110, baseline: 0, align: 'center', gaps: { across: 0.25, down: 0.5 }, role: 'family' } },
     panel: { foot: '1 panel · lettering inside: 2 lines', size: { w: 22, h: 6.5, x: 7, y: 9.25, rot: 0, fromMiddle: true },
-      data: { panelKind: 'names', margin: { ends: 1, topBottom: 0.75, unit: 'in' }, lines: { type: 'Single line', hard: 0.09, scallop: false, radius: 0.75 },
+      data: { panelKind: 'names', margin: { ends: 1, topBottom: 0.75, unit: 'in' }, // round 6 (2026-12-09): the selected panel's own line values; ?shape=rounded|curve|scallop, ?inset=1 (in a compounded piece)
+        lines: P.get('inset') === '1' ? { blocked: 'Uncompound first: this panel is part of a compounded piece.' }
+          : { type: P.get('double') === '1' ? 'Double line' : 'Single line', hard: 0.09, frost: 0.125, bar: 0.25, scallop: P.get('shape') === 'scallop',
+            radius: 0.75, filled: true, shape: P.get('shape') || 'rect',
+            corners: P.get('shape') === 'scallop' ? 'scallop' : P.get('shape') === 'rounded' || P.get('shape') === 'curve' ? 'drawn' : 'square' },
         finish: 'Frost', doubleOutline: P.get('double') === '1' } },
     lines: { foot: '3 curves · 148 nodes', size: { w: 8.25, h: 4.1, x: 3.5, y: 6, rot: 0 },
       data: { curves: 3, nodes: 148, stroke: { width: 0.01, color: '#000000' }, contour: { size: 0.015, holes: true, corner: 'square', keep: false },
@@ -173,7 +178,7 @@
   function setField(f, v, args) {
     const d = M[cur].data, size = M[cur].size;
     const n = num(v);
-    const needNum = /^(size\.|page\.[wh]$|piece\.(thickness|width|height)|text\.(letterSize|widthPct|slant|charSpacing|kerning|lineSpacing|baseline)|gaps\.|panel\.margin|panel\.lines\.(hard|radius)|stroke\.width|contour\.size|reduce\.)/.test(f) && f !== 'size.flip';
+    const needNum = /^(size\.|page\.[wh]$|piece\.(thickness|width|height)|text\.(letterSize|widthPct|slant|charSpacing|kerning|lineSpacing|baseline)|gaps\.|panel\.margin|stroke\.width|contour\.size|reduce\.)/.test(f) && f !== 'size.flip';
     if (needNum && !isFinite(n)) return { error: DCLength.MESSAGE };
     if (/^size\.[wh]$/.test(f) && n <= 0) return { error: 'Type a size between 0.01 and 500 in.' };
     if (f.startsWith('size.') && f !== 'size.flip') {
@@ -193,7 +198,16 @@
     else if (f.startsWith('gaps.')) d.gaps[f.slice(5)] = n;
     else if (f.startsWith('panel.margin.')) d.margin[f.slice(13)] = n;
     else if (f === 'panel.kind') { d.panelKind = v; d.margin.unit = v === 'family' ? 'xLetter' : 'in'; if (v === 'family') { d.margin.ends = 1.5; d.margin.topBottom = 0.5; } }
-    else if (f.startsWith('panel.lines.')) d.lines[f.slice(12)] = needNum ? n : v;
+    else if (f === 'panel.rebuild') {
+      // round 6 (2026-12-09): the Rebuild block sends all its values; the preview shows them as the panel's own
+      const o = v || {};
+      Object.assign(d.lines, { type: o.type, hard: o.hard, frost: o.frost, bar: o.bar, radius: o.radius, filled: o.filled !== false,
+        scallop: o.corners === 'scallop', corners: o.corners });
+      if (o.rectangle || (d.lines.shape === 'rounded' && o.corners !== 'drawn')) d.lines.shape = 'rect';
+      if (d.lines.shape === 'rect' && o.corners === 'drawn') d.lines.corners = 'square';
+      selNo++;   // a rebuilt panel is a new selection (its pieces are new), so the block reads its values again
+      return { changed: 'Rebuild panel' };
+    }
     else if (f === 'panel.sectionFinish') { /* one section only: the panel's own finish word stays */ }
     else if (f === 'stroke.width') d.stroke.width = n;
     else if (f === 'stroke.color') d.stroke.color = String(v).toLowerCase();
@@ -259,6 +273,8 @@
         setTimeout(() => { toPage({ type: 'busy', on: false }); reply(m.id, true, {}); }, 1800);
         return;
       case 'panels.space': case 'panels.build': reply(m.id, true, {}); return;
+      case 'panels.save': reply(m.id, true, { changed: 'Saved as shop standard', note: 'Build panel on the toolbar now uses these panel lines.' }); return;
+      case 'panels.rebuild': reply(m.id, true, { changed: 'Rebuild panel' }); sendView(); return;
       default: reply(m.id, false, null, 'The preview does not know ' + m.panel + '.' + m.action + '.');
     }
   }

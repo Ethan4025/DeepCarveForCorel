@@ -43,7 +43,8 @@ namespace DeepCarve.Corel
                 }
             }
             var key = panel + "." + action;
-            return key != "fills.grey" && key != "fills.restore";
+            // Save as shop standard (round 6, 2026-12-09) changes a saved setting only, never the selection
+            return key != "fills.grey" && key != "fills.restore" && key != "panels.save";
         }
 
         /// <summary>Actions that change nothing in the drawing (allowed while the subscription is closed; no refresh after).</summary>
@@ -280,6 +281,15 @@ namespace DeepCarve.Corel
                         return new { changed = FillsFinish.Label(f.Value) + " on the picked section", note = WindowQuiet.PanelFinish(f.Value, false) };
                     }
                 case "panel.kind": return Done(label, WindowQuiet.SetPanelKind(sel, string.IsNullOrEmpty((string)value) ? null : (string)value));
+                case "panel.rebuild":
+                    {
+                        // round 6, 2026-12-09 (emblem plan 9.5 / 11.7): the Rebuild block's values rebuild the SELECTED panel, one
+                        // undo step "DeepCarve: Rebuild panel"; the shop's saved panel options are not touched (the old Panel
+                        // lines fields changed them instead of the panel: the bug noted in plan 9.5)
+                        var note = PanelsRebuild.Rebuild(value as JObject, undo, out bool cancelled);
+                        if (cancelled) return new { cancelled = true };
+                        return new { changed = label, note };
+                    }
                 case "text.letterSize":
                     {
                         var size = Length(value, "Letter Size", 0.01, 120);
@@ -434,20 +444,6 @@ namespace DeepCarve.Corel
                         var key = field == "panel.marginEnds" ? keys.Ends : keys.Top;
                         var def = ToolCatalog.Setting(key);
                         ToolSettings.SetNumber(key, Number(value, "margin", def?.Min ?? 0, def?.Max ?? 24, keys.Unit == "xLetter" ? WindowUnits.Plain : WindowUnits.Inch));
-                        break;
-                    }
-                case "panel.lineStyle":
-                case "panel.lineWidth":
-                case "panel.corners":
-                case "panel.scallop":
-                    {
-                        var o = PanelsOptions.Saved();
-                        if (field == "panel.lineStyle") o.Type = WindowContract.PanelStyleType((string)value) ?? throw new ToolStop("Pick a panel line style from the list.");
-                        else if (field == "panel.lineWidth") o.Hard = Length(value, "line width", 0.001, 2);
-                        else if (field == "panel.corners") o.Radius = Length(value, "scallop size", 0, 24);
-                        else o.Scallop = Flag(value);
-                        o.Check();
-                        o.Save();
                         break;
                     }
                 case "piece.snap": if (Flag(value) != Pieces.On(Pieces.SnapKey)) Pieces.ToggleSnap(); break;

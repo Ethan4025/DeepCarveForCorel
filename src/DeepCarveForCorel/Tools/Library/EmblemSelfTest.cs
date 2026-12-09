@@ -34,6 +34,8 @@ namespace DeepCarve.Corel.Tools
             // round 5 (2026-12-09): paint, which stone, the plot key and the paint packet (build spec 11.6)
             try { Paint(Check); } catch (Exception ex) { bad.Add("round 5 paint: " + ex.Message); }
             try { StoneAndPacket(Check); } catch (Exception ex) { bad.Add("round 5 stone and packet: " + ex.Message); }
+            // round 6 (2026-12-09): panel rebuild values, older panels, the sunk panel shadow (build spec 11.7)
+            try { PanelRebuild(Check); } catch (Exception ex) { bad.Add("round 6 panel rebuild: " + ex.Message); }
             return bad;
         }
 
@@ -442,6 +444,84 @@ namespace DeepCarve.Corel.Tools
                   PaintPacket.PieceKeyOf(J("{\"part\":\"Die\"}")) == null && PaintPacket.PieceKeyOf(null) == null, "no key for end views, previews, no stone");
             check(PaintPacket.Matches("s1|main", "s1|p1", true) && !PaintPacket.Matches("s1|main", "s1|p1", false) && PaintPacket.Matches("s1|p2-wingL", "s1|p2", false) &&
                   !PaintPacket.Matches("s2|p2", "s1|p2", false) && PaintPacket.Matches(ShapeBuilder.PaintCount.Key("s1", "p2"), "s1|p2", false), "quote keys match pieces");
+        }
+
+        // round 6, 2026-12-09 (emblem plan 9.5 / 11.7; owner Q10-2 sunk panel, Q10-3 square corners)
+        private static void PanelRebuild(Action<bool, string> check)
+        {
+            // the build tag round trip
+            var o = new PanelsOptions { Type = "double", Hard = 0.07, Frost = 0.2, Bar = 0.3, Scallop = true, Radius = 1.25, Inside = true, Filled = false, Recreate = false, Offset = -0.5 };
+            var back = PanelsOptions.FromJson(o.ToJson(), new PanelsOptions());
+            check(back != null && back.Type == "double" && back.Hard == 0.07 && back.Frost == 0.2 && back.Bar == 0.3 && back.Scallop && back.Radius == 1.25
+                  && back.Inside && !back.Filled && !back.Recreate && back.Offset == -0.5, "build tag round trip: " + o.ToJson());
+            var sunk = PanelsOptions.FromJson(new PanelsOptions { Type = "sunk" }.ToJson(), new PanelsOptions());
+            check(sunk != null && sunk.Type == "sunk", "sunk survives the build tag");
+            var dflt = new PanelsOptions { Type = "single", Hard = 0.11 };
+            var damaged = PanelsOptions.FromJson("{\"Type\":\"fancy\",\"Hard\":-1,\"Bar\":\"wide\",\"Scallop\":\"yes\"}", dflt);
+            check(damaged != null && damaged.Type == "single" && damaged.Hard == 0.11 && damaged.Bar == dflt.Bar && !damaged.Scallop, "a damaged build tag keeps the defaults");
+            check(PanelsOptions.FromJson("not json", dflt) == null && PanelsOptions.FromJson(null, dflt) == null && PanelsOptions.FromJson("[1]", dflt) == null, "no build tag");
+
+            // sunk is a known style, with words for the window
+            check(PanelsOptions.IsType("sunk") && !PanelsOptions.IsType("fancy") && !PanelsOptions.IsType(null), "sunk is a known type");
+            check(WindowContract.PanelStyleType("Sunk panel") == "sunk" && WindowContract.PanelStyleLabel("sunk") == "Sunk panel", "sunk panel words");
+            var chk = new PanelsOptions { Type = "sunk" };
+            chk.Check();
+            check(chk.Type == "sunk" && chk.Rings().Count == 0 && chk.Thickness() == 0, "a sunk panel has no lines");
+
+            // older panels read from their pieces (no build tag)
+            PanelRingSpec R(double f, double t, int k) => new PanelRingSpec { From = f, To = t, K = k };
+            var d = new PanelsOptions { Type = "single", Hard = 0.09, Frost = 0.125, Bar = 0.25, Radius = 0.75 };
+            var none = PanelsOptions.ReadOld(new List<PanelRingSpec>(), null, null, d);
+            check(none.Type == "frost", "no ring -> steeled panel only");
+            check(PanelsOptions.ReadOld(new List<PanelRingSpec>(), null, null, d, EngravingTypes.SunkPanel).Type == "sunk", "no ring, Sunk panel -> sunk");
+            var single = PanelsOptions.ReadOld(new[] { R(0, 0.06, 100) }, null, null, d);
+            check(single.Type == "single" && Math.Abs(single.Hard - 0.06) < 1e-9, "single");
+            var sf = PanelsOptions.ReadOld(new[] { R(0.06, 0.26, 10), R(0, 0.06, 100) }, null, null, d);
+            check(sf.Type == "single-frost" && Math.Abs(sf.Hard - 0.06) < 1e-9 && Math.Abs(sf.Frost - 0.2) < 1e-9, "single-frost (rings in any order)");
+            var dbl = PanelsOptions.ReadOld(new[] { R(0, 0.08, 100), R(0.08, 0.38, 10), R(0.38, 0.46, 100) }, null, null, d);
+            check(dbl.Type == "double" && Math.Abs(dbl.Hard - 0.08) < 1e-9 && Math.Abs(dbl.Bar - 0.3) < 1e-9, "double");
+            var sc = PanelsOptions.ReadOld(new[] { R(0, 0.09, 100) }, "scallop;1.5;0.09", null, d);
+            check(sc.Scallop && sc.Radius == 1.5 && sc.Inside, "scallop with an inset");
+            var ol = PanelsOptions.ReadOld(null, null, "0.07;0.37;0.44", d);
+            check(!ol.Filled && ol.Type == "double" && Math.Abs(ol.Hard - 0.07) < 1e-9 && Math.Abs(ol.Bar - 0.3) < 1e-9, "cutting outline, double");
+            check(PanelsOptions.ReadOld(null, null, "", d).Type == "frost" && !PanelsOptions.ReadOld(null, null, "", d).Filled, "cutting outline, no lines");
+            var odd = PanelsOptions.ReadOld(new[] { R(0, 0.1, 10), R(0.1, 0.2, 10) }, "scallop;wide", "x;y", d);
+            check(odd.Type == "single" && odd.Hard == 0.09 && !odd.Scallop && odd.Filled, "unreadable pieces keep the defaults");
+            check(PanelsOptions.ReadOld(null, null, null, null).Type == new PanelsOptions().Type, "no defaults: the shop standard");
+
+            // the sunk panel shadow offset: 3% of the smaller side, 0.05 to 0.15 in
+            check(PanelsOptions.ShadowOffset(1, 1) == 0.05, "small panel shadow");
+            check(Math.Abs(PanelsOptions.ShadowOffset(30, 4) - 0.12) < 1e-9, "shadow 3% of the smaller side");
+            check(PanelsOptions.ShadowOffset(100, 100) == 0.15 && PanelsOptions.ShadowOffset(-20, 40) == 0.15, "large panel shadow");
+            check(PanelsOptions.ShadowOffset(double.NaN, 1) == 0.05, "shadow limits");
+
+            // the box a shadow was cut for (review, 2026-12-09): a stretched or moved panel gets its shadow made again
+            var sb = new PanelBox(1, 10, 21, 2);
+            var st = PanelsBuilder.BoxText(sb);
+            check(st == "1.0000 10.0000 21.0000 2.0000", "shadow box text");
+            check(PanelsBuilder.BoxMatches(st, sb), "shadow box round trip");
+            check(PanelsBuilder.BoxMatches(st, new PanelBox(1.001, 10, 21, 2)), "shadow box within 0.002 in");
+            check(!PanelsBuilder.BoxMatches(st, new PanelBox(1, 10, 22, 2)), "stretched panel: shadow made again");
+            check(!PanelsBuilder.BoxMatches(st, new PanelBox(2, 11, 22, 3)), "moved panel: shadow made again");
+            check(!PanelsBuilder.BoxMatches(null, sb) && !PanelsBuilder.BoxMatches("", sb) && !PanelsBuilder.BoxMatches("1 2 3", sb)
+                && !PanelsBuilder.BoxMatches("1 x 21 2", sb) && !PanelsBuilder.BoxMatches("NaN 10 21 2", sb), "damaged shadow box");
+
+            // the Rebuild block's values (owner Q10-3: take off rounds = square corners)
+            var own = new PanelsOptions { Type = "double", Hard = 0.09, Scallop = true, Radius = 0.75, Recreate = false, Offset = 0.5 };
+            var sq = PanelsRebuild.Apply(own, Newtonsoft.Json.Linq.JObject.Parse("{\"type\":\"Single line\",\"corners\":\"square\",\"hard\":\"0.1\"}"), "scallop");
+            check(sq.Type == "single" && !sq.Scallop && sq.Recreate && sq.Offset == 0 && sq.Hard == 0.1, "double to single, scallop off, square on its box");
+            var rounded = PanelsRebuild.Apply(own, Newtonsoft.Json.Linq.JObject.Parse("{\"corners\":\"square\"}"), "rounded");
+            check(rounded.Recreate && !rounded.Scallop, "rounded rectangle squared");
+            var kept = PanelsRebuild.Apply(own, Newtonsoft.Json.Linq.JObject.Parse("{\"corners\":\"drawn\"}"), "rounded");
+            check(!kept.Recreate && !kept.Scallop, "rounded rectangle kept as drawn");
+            var curve = PanelsRebuild.Apply(own, Newtonsoft.Json.Linq.JObject.Parse("{\"corners\":\"drawn\",\"type\":\"sunk\"}"), "curve");
+            check(!curve.Recreate && curve.Type == "sunk", "a drawn curve stays as drawn");
+            var rect = PanelsRebuild.Apply(own, Newtonsoft.Json.Linq.JObject.Parse("{\"corners\":\"drawn\",\"rectangle\":true,\"filled\":false}"), "curve");
+            check(rect.Recreate && !rect.Filled, "Make rectangle");
+            var same = PanelsRebuild.Apply(own, null, "scallop");
+            check(same.Type == "double" && same.Scallop && same.Radius == 0.75, "no changes keep the panel's own values");
+            bool Refused(string json) { try { PanelsRebuild.Apply(own, Newtonsoft.Json.Linq.JObject.Parse(json), "rect"); return false; } catch (ToolStop) { return true; } }
+            check(Refused("{\"type\":\"Fancy\"}") && Refused("{\"hard\":0}") && Refused("{\"hard\":\"wide\"}") && Refused("{\"corners\":\"round\"}") && Refused("{\"radius\":30}"), "bad values are refused");
         }
     }
 }

@@ -250,6 +250,14 @@ namespace DeepCarve.Corel.Tools
         //   "DeepCarveEmblemFor" on an "Emblem granite" shape or leaf overlay kept loose by an outline-only built panel:
         //                       that panel's DeepCarvePanelId (so they stay one emblem; the panel's own tags are untouched).
         //   "DeepCarvePlotKey"  on a plot page copy only, while the plot page is made: its weld key (removed again).
+        // Added 2026-12-09 (emblems round 6, Tools\Panels\PanelsRebuild.cs; owner Q10-2 / Q10-3):
+        //   "DeepCarvePanelBuild" on a built panel's frost piece or cutting outline: JSON of its PanelsOptions (Type, Hard,
+        //                       Frost, Bar, Scallop, Radius, Inside, Filled, Recreate, Offset), so Rebuild panel in the
+        //                       DeepCarve window starts on the panel's own values. Copied when the panel is resized.
+        //   "DeepCarvePanel"    new value "shadow": the very light shadow inside a sunk panel (CMYK K 12, plot-omit, not a
+        //                       piece, the panel's DeepCarvePanelId). Never a panel, a ring or an outline to the Panels tools.
+        //   "DeepCarveShadowFor" on a sunk panel's shadow only: the panel's box ("left top right bottom", inches) it was cut
+        //                       for, so a panel stretched by hand gets its shadow made again (review, round 6, 2026-12-09).
         // The "PlotPage" property that older drawings may carry (made before DeepCarve) is read by Plot, never written.
 
         // ------------------------------------------------------------------ shape kinds (one copy for every tool)

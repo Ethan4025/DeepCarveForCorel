@@ -11,6 +11,8 @@
     ['single', 'Single line'],
     ['single-frost', 'Single line and steeled band'],
     ['double', 'Double line'],
+    // round 6, 2026-12-09 (owner Q10-2): no lines, and a very light shadow inside the panel
+    ['sunk', 'Sunk panel'],
   ];
   const ACROSS = [['objects', 'Objects'], ['left', 'Left edges'], ['centers', 'Centers'], ['right', 'Right edges']];
   const DOWN = [['objects', 'Objects'], ['top', 'Top edges'], ['centers', 'Centers'], ['bottom', 'Bottom edges'],
@@ -102,7 +104,7 @@
 
     function showRows() {
       const t = type.value;
-      hard.row.classList.toggle('trow-hidden', t === 'frost');
+      hard.row.classList.toggle('trow-hidden', t === 'frost' || t === 'sunk');
       frost.row.classList.toggle('trow-hidden', t !== 'single-frost');
       bar.row.classList.toggle('trow-hidden', t !== 'double');
       radius.row.classList.toggle('trow-hidden', !scallop.input.checked);

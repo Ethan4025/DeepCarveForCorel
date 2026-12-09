@@ -7,7 +7,7 @@ namespace DeepCarve.Corel.Tools
 {
     /// <summary>
     /// The names the DeepCarve window's page uses (ui\window\views\*.js) matched to the host's own (WindowAllow). The page
-    /// was built from the round-5 mockup and names its boxes after what they show ("stroke.width", "panel.lines.hard",
+    /// was built from the round-5 mockup and names its boxes after what they show ("stroke.width", "panel.margin.ends",
     /// "nodes.type"); the host keeps one name per change. Pure: the self-test checks every page name has a host field.
     /// </summary>
     internal static class WindowContract
@@ -26,10 +26,6 @@ namespace DeepCarve.Corel.Tools
             ["gaps.down"] = "text.gapDown",
             ["panel.margin.ends"] = "panel.marginEnds",
             ["panel.margin.topBottom"] = "panel.marginTopBottom",
-            ["panel.lines.type"] = "panel.lineStyle",
-            ["panel.lines.hard"] = "panel.lineWidth",
-            ["panel.lines.scallop"] = "panel.scallop",
-            ["panel.lines.radius"] = "panel.corners",
         };
 
         /// <summary>Every field name the page sends today: the self-test checks each has a host field, and tools\check-build.ps1 (page step) checks ui\window\views\*.js sends exactly these.</summary>
@@ -41,8 +37,7 @@ namespace DeepCarve.Corel.Tools
             "text.font", "text.style", "text.letterSize", "text.widthPct", "text.slant", "text.fontSet", "text.cut",
             "text.raisedGranite", "text.charSpacing", "text.kerning", "text.lineSpacing", "text.baseline",
             "text.align", "text.role", "gaps.across", "gaps.down",
-            "panel.kind", "panel.margin.ends", "panel.margin.topBottom", "panel.lines.type", "panel.lines.hard",
-            "panel.lines.scallop", "panel.lines.radius", "panel.sectionFinish",
+            "panel.kind", "panel.margin.ends", "panel.margin.topBottom", "panel.sectionFinish", "panel.rebuild",
             "stroke.width", "stroke.color", "contour.size", "contour.holes", "contour.keep", "contour.corner",
             "nodes.type", "nodes.edit", "reduce.tolerance",
             "emblem.uncompound", "emblem.paint", "emblem.finish", "emblem.refit", "emblem.match",
@@ -80,6 +75,8 @@ namespace DeepCarve.Corel.Tools
         public static readonly (string Type, string Label)[] PanelStyles =
         {
             ("frost", "Steeled panel only"), ("single", "Single line"), ("single-frost", "Single line and steeled band"), ("double", "Double line"),
+            // round 6, 2026-12-09 (owner Q10-2: no lines, and a very light shadow inside)
+            ("sunk", "Sunk panel"),
         };
 
         public static string PanelStyleLabel(string type) =>

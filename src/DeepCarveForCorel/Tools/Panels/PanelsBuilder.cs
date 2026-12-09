@@ -12,9 +12,16 @@ namespace DeepCarve.Corel.Tools
     /// </summary>
     internal static class PanelsBuilder
     {
-        /// <summary>Kept on every piece this builds: "panel" (the frost panel), "ring" (a line or band) or
-        /// "outline" (the one combined cutting outline), so a rebuild knows its own pieces.</summary>
+        /// <summary>Kept on every piece this builds: "panel" (the frost panel), "ring" (a line or band),
+        /// "outline" (the one combined cutting outline) or "shadow" (the light shadow inside a sunk panel; owner Q10-2,
+        /// 2026-12-08: never a panel, a ring or an outline to any Panels tool), so a rebuild knows its own pieces.</summary>
         public const string Tag = "DeepCarvePanel";
+
+        /// <summary>The <see cref="Tag"/> value of a sunk panel's shadow (emblem plan 11.7, round 6, 2026-12-09).</summary>
+        public const string Shadow = "shadow";
+
+        /// <summary>True for a sunk panel's shadow shape.</summary>
+        public static bool IsShadow(Shape s) => ToolKit.GetTag(s, Tag) == Shadow;
 
         private const double CutLine = 0.003;
 
@@ -44,14 +51,24 @@ namespace DeepCarve.Corel.Tools
         {
             public readonly List<Shape> Texts = new List<Shape>();
             public readonly List<Cluster> Clusters = new List<Cluster>();
+            /// <summary>The panel ids of the old pieces a rebuild removes: their sunk-panel shadows go too (round 6).</summary>
+            public readonly HashSet<string> OldIds = new HashSet<string>();
         }
 
         /// <summary>Builds with <paramref name="o"/> around the selection. Returns a note for the user, null when
         /// it was built with nothing to add, or "" when the user cancelled (nothing changed).</summary>
-        public static string Build(PanelsOptions o, string undoName = "Build panel")
+        public static string Build(PanelsOptions o, string undoName = "Build panel") => Build(o, undoName, null, null);
+
+        /// <summary>
+        /// As <see cref="Build(PanelsOptions, string)"/>, on <paramref name="only"/> instead of the selection when given (the
+        /// DeepCarve window's Rebuild panel passes the selected panel's own pieces), and with <paramref name="after"/> run on
+        /// the new pieces inside the same undo step (Rebuild panel puts the old paint and granite back on them; emblem plan
+        /// 9.5 step 5, round 6, 2026-12-09).
+        /// </summary>
+        public static string Build(PanelsOptions o, string undoName, ShapeRange only, Action<List<Shape>> after)
         {
             o.Check();
-            var sel = ToolKit.Selection(1, "Select the lettering, or a panel shape, first.");
+            var sel = only ?? ToolKit.Selection(1, "Select the lettering, or a panel shape, first.");
             var plan = ToolKit.Look(doc => MakePlan(sel, o));
             // shapes we did not build are only removed after the user says so (an old panel from elsewhere,
             // or a stone outline that happens to be centred on the panel)
@@ -61,7 +78,16 @@ namespace DeepCarve.Corel.Tools
                     + "They will be replaced by the new panel (Ctrl+Z undoes it).\n\nGo on?", "Replace them", "Cancel"))
                 return "";
             List<string> notes;
-            try { notes = ToolKit.Run(undoName, doc => Execute(doc, plan, o)); }
+            try
+            {
+                notes = ToolKit.Run(undoName, doc =>
+                {
+                    var made = new List<Shape>();
+                    var n = Execute(doc, plan, o, made);
+                    after?.Invoke(made);
+                    return n;
+                });
+            }
             catch (InvalidOperationException ex)
             {
                 // a contour CorelDRAW would not make, part way through: the half-built panel is one undo step
@@ -82,6 +108,8 @@ namespace DeepCarve.Corel.Tools
             foreach (Shape s in sel)
             {
                 if (PanelsText.IsText(s)) { plan.Texts.Add(s); continue; }
+                // a sunk panel's shadow is never built on (round 6, 2026-12-09): it goes with its panel's old pieces below
+                if (IsShadow(s)) continue;
                 if (HasPowerClip(s)) throw new ToolStop("A selected shape has artwork placed inside it (PowerClip). Select the panel shape and the lettering only.");
                 switch (s.Type)
                 {
@@ -129,6 +157,11 @@ namespace DeepCarve.Corel.Tools
                 {
                     bool isOwner = s.StaticID == owner.StaticID;
                     if (isOwner ? !c.KeepOwner : PanelPiece(s)) c.Remove.Add(s);
+                }
+                foreach (var s in c.Remove)
+                {
+                    var id = ToolKit.GetTag(s, PanelUnit.IdTag);
+                    if (!string.IsNullOrEmpty(id)) plan.OldIds.Add(id);
                 }
             }
             if (plan.Texts.Count == 0 && plan.Clusters.Count == 0) throw new ToolStop("Select the lettering, or a panel shape, first.");
@@ -183,10 +216,21 @@ namespace DeepCarve.Corel.Tools
 
         // ------------------------------------------------------------------ building (inside ToolKit.Run)
 
-        private static List<string> Execute(Document doc, Plan plan, PanelsOptions o)
+        private static List<string> Execute(Document doc, Plan plan, PanelsOptions o, List<Shape> made)
         {
             var notes = new List<string>();
-            var made = new List<Shape>();
+
+            // the old sunk-panel shadows of the panels being rebuilt (selected or not) go first, while their page is known
+            // (round 6, 2026-12-09: a rebuild deletes and remakes the shadow; a lined style has none)
+            if (plan.OldIds.Count > 0)
+            {
+                Page page = null;
+                try { page = plan.Clusters.Select(c => c.Base.Owner.Page).FirstOrDefault(); } catch { }
+                foreach (var s in ShadowsOf(page, plan.OldIds))
+                {
+                    try { s.Delete(); } catch (Exception ex) { Log.Write("tools: panels: old shadow not removed: " + ex.Message); }
+                }
+            }
 
             var lines = new List<Shape>();
             foreach (var t in plan.Texts) lines.AddRange(PanelsText.SplitLines(t));
@@ -230,6 +274,7 @@ namespace DeepCarve.Corel.Tools
 
             var pieces = Pieces(w, o, o.Inside, notes);
             foreach (var p in pieces) p.OrderFrontOf(b.Owner);
+            ShadowsToFront(pieces);
             foreach (var s in c.Remove) s.Delete();
             return pieces;
         }
@@ -260,6 +305,7 @@ namespace DeepCarve.Corel.Tools
             // so they never cut into the margins
             var pieces = Pieces(rect, o, false, notes);
             foreach (var p in pieces) p.OrderBackOf(back);
+            ShadowsToFront(pieces);
             return pieces;
         }
 
@@ -285,11 +331,20 @@ namespace DeepCarve.Corel.Tools
             if (inside && thick > 0) { panel = Offset(w, -thick); w.Delete(); }
 
             var pieces = new List<Shape>();
+            bool sunk = o.Type == "sunk";
+            // a sunk panel (owner Q10-2, 2026-12-08): no lines, and a very light shadow inside, made before the panel piece
+            // may become the cutting outline (it is cut from the panel area)
+            Shape shadow = sunk ? MakeShadow(panel, id) : null;
+            // the frost piece (or the cutting outline) keeps how it was built, so the window can rebuild it (round 6)
+            var build = o.Clone();
+            build.Inside = inside;
             if (o.Filled)
             {
                 Paint(panel, FillsFinish.K(GraniteFinish.Frost), "panel");
                 ToolKit.SetTag(panel, PanelUnit.IdTag, id);
                 if (shapeSpec != null) ToolKit.SetTag(panel, PanelUnit.ShapeTag, shapeSpec);
+                ToolKit.SetTag(panel, PanelsOptions.BuildTag, build.ToJson());
+                SunkTag(panel, sunk);
                 pieces.Add(panel);
                 foreach (var (from, to, k) in rings)
                 {
@@ -313,10 +368,158 @@ namespace DeepCarve.Corel.Tools
                 ToolKit.SetTag(outline, Tag, "outline");
                 ToolKit.SetTag(outline, PanelUnit.IdTag, id);
                 ToolKit.SetTag(outline, PanelUnit.EdgesTag, PanelsModel.WriteEdges(offsets));
+                ToolKit.SetTag(outline, PanelsOptions.BuildTag, build.ToJson());
+                SunkTag(outline, sunk);
                 PanelsModel.KeepWidth(outline, CutLine);
                 pieces.Add(outline);
             }
+            if (shadow != null) pieces.Add(shadow);
             return pieces;
+        }
+
+        // "Sunk panel" on a sunk panel's frost piece or outline, so the proof's info bar names it (EngravingTypes.SunkPanel);
+        // a lined style takes it off again (emblem plan 9.5 step 4, round 6, 2026-12-09). Another type set by hand stays.
+        private static void SunkTag(Shape s, bool sunk)
+        {
+            if (sunk) EngravingTypes.Set(s, EngravingTypes.SunkPanel);
+            else if (ToolKit.GetTag(s, EngravingTypes.Tag) == EngravingTypes.SunkPanel) EngravingTypes.Set(s, null);
+        }
+
+        /// <summary>
+        /// The very light shadow inside a sunk panel (owner Q10-2, 2026-12-08; emblem plan 11.7, round 6, 2026-12-09): the
+        /// panel area minus the same area moved right and down by <see cref="PanelsOptions.ShadowOffset"/>, which leaves a
+        /// thin band along the top and left inside edges. One fill-only shape, CMYK K 12, no outline, tagged "shadow" with the
+        /// panel's id, left off the plot page, not a granite piece. Null (and logged) when CorelDRAW can't cut it: the panel
+        /// is still built. <paramref name="panel"/> is not changed.
+        /// </summary>
+        internal static Shape MakeShadow(Shape panel, string id)
+        {
+            // band is declared out here so a half-made shadow never stays on the page (review, round 6, 2026-12-09)
+            Shape area = null, moved = null, band = null;
+            try
+            {
+                double d = PanelsOptions.ShadowOffset(panel.SizeWidth, panel.SizeHeight);
+                area = Copy(panel);
+                moved = Copy(panel);
+                ToolKit.SetTag(area, EngravingTypes.Tag, null);
+                moved.Move(d, -d);
+                band = moved.Trim(area, false, false);
+                area = null; moved = null;   // used up by the trim
+                if (band == null) return null;
+                var k12 = new Color();
+                k12.CMYKAssign(0, 0, 0, 12);
+                band.Fill.ApplyUniformFill(k12);
+                band.Outline.SetNoOutline();
+                // only the shadow's own marks: never an emblem mark, a paint or a cut type copied from the panel shape
+                foreach (var t in new[] { EngravingTypes.Tag, EngravingTypes.PaintTag, Emblems.Tag, EmblemColours.LinePaintTag })
+                    ToolKit.SetTag(band, t, null);
+                ToolKit.SetTag(band, Tag, Shadow);
+                ToolKit.SetTag(band, PanelUnit.IdTag, id);
+                ToolKit.SetTag(band, PlotDraw.Tag, "omit");
+                ToolKit.SetTag(band, global::DeepCarve.Corel.Tools.Pieces.PieceTag, "0");
+                ToolKit.SetTag(band, ShadowForTag, BoxText(PanelBox.Of(panel)));
+                try { band.Name = "Sunk panel shadow"; } catch { }
+                return band;
+            }
+            catch (Exception ex)
+            {
+                Log.Write("tools: panels: sunk panel shadow not made: " + ex.Message);
+                try { area?.Delete(); } catch { }
+                try { moved?.Delete(); } catch { }
+                try { band?.Delete(); } catch { }
+                return null;
+            }
+        }
+
+        /// <summary>On a sunk panel's shadow only: the panel box (inches) it was cut for (review, round 6, 2026-12-09).</summary>
+        public const string ShadowForTag = "DeepCarveShadowFor";
+
+        /// <summary>A panel box as the <see cref="ShadowForTag"/> text: "left top right bottom", 4 places, invariant.</summary>
+        internal static string BoxText(PanelBox b)
+        {
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            return b.L.ToString("0.0000", c) + " " + b.T.ToString("0.0000", c) + " " + b.R.ToString("0.0000", c) + " " + b.B.ToString("0.0000", c);
+        }
+
+        /// <summary>True when a <see cref="ShadowForTag"/> text matches the box within 0.002 in. A missing or damaged
+        /// text never matches (the shadow is made again). Pure; self-tested (EmblemSelfTest).</summary>
+        internal static bool BoxMatches(string text, PanelBox b)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            var parts = text.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 4) return false;
+            var want = new[] { b.L, b.T, b.R, b.B };
+            for (int i = 0; i < 4; i++)
+            {
+                if (!double.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) return false;
+                if (double.IsNaN(v) || double.IsInfinity(v) || Math.Abs(v - want[i]) > 0.002) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// True when a sunk panel needs its shadow made again: it has none, more than one, or the one it has was cut for
+        /// another panel size or place (the panel was stretched or moved by hand). False for a panel that is not sunk.
+        /// Reads only; inches (review, round 6, 2026-12-09).
+        /// </summary>
+        internal static bool ShadowStale(Shape panel)
+        {
+            try
+            {
+                if (ToolKit.GetTag(panel, EngravingTypes.Tag) != EngravingTypes.SunkPanel) return false;
+                var id = ToolKit.GetTag(panel, PanelUnit.IdTag);
+                if (string.IsNullOrEmpty(id)) return false;
+                var old = ShadowsOf(panel.Page, new[] { id });
+                if (old.Count != 1) return true;
+                return !BoxMatches(ToolKit.GetTag(old[0], ShadowForTag), PanelBox.Of(panel));
+            }
+            catch { return false; }
+        }
+
+        // a sunk panel's shadow just in front of its panel piece (the rings, when any, never overlap it)
+        private static void ShadowsToFront(List<Shape> pieces)
+        {
+            var panel = pieces.FirstOrDefault(p => { var t = ToolKit.GetTag(p, Tag); return t == "panel" || t == "outline"; });
+            if (panel == null) return;
+            foreach (var s in pieces.Where(IsShadow))
+            {
+                try { s.OrderFrontOf(panel); } catch (Exception ex) { Log.Write("tools: panels: shadow not ordered: " + ex.Message); }
+            }
+        }
+
+        /// <summary>The sunk-panel shadows on <paramref name="page"/> (inside groups too) whose panel id is in
+        /// <paramref name="ids"/>. Reads only.</summary>
+        internal static List<Shape> ShadowsOf(Page page, ICollection<string> ids)
+        {
+            var list = new List<Shape>();
+            if (page == null || ids == null || ids.Count == 0) return list;
+            foreach (var s in PanelsModel.PageShapes(page))
+            {
+                try { if (IsShadow(s) && ids.Contains(ToolKit.GetTag(s, PanelUnit.IdTag) ?? "")) list.Add(s); } catch { }
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// Makes the shadow of a resized sunk panel again (Fit panel to names, a stretched panel keeping its line width):
+        /// the old shadows with the panel's id go and a new one is cut from the panel's new area. Nothing happens for other
+        /// panels. Call inside ToolKit.Run (round 6, 2026-12-09).
+        /// </summary>
+        internal static void RemakeShadow(Shape panel)
+        {
+            try
+            {
+                var id = ToolKit.GetTag(panel, PanelUnit.IdTag);
+                if (string.IsNullOrEmpty(id)) return;
+                var old = ShadowsOf(panel.Page, new[] { id });
+                if (old.Count == 0 && ToolKit.GetTag(panel, EngravingTypes.Tag) != EngravingTypes.SunkPanel) return;
+                foreach (var s in old) s.Delete();
+                if (ToolKit.GetTag(panel, EngravingTypes.Tag) != EngravingTypes.SunkPanel) return;
+                // a sunk panel's cutting outline is its panel edge alone (no lines), so the shadow is cut from it the same way
+                var shadow = MakeShadow(panel, id);
+                if (shadow != null) shadow.OrderFrontOf(panel);
+            }
+            catch (Exception ex) { Log.Write("tools: panels: shadow not remade: " + ex.Message); }
         }
 
         private static void Paint(Shape s, int k, string tag)
@@ -332,7 +535,8 @@ namespace DeepCarve.Corel.Tools
             var c = s.Duplicate();
             ToolKit.SetTag(c, Tag, null);
             ToolKit.SetTag(c, "DeepCarveGranite", null);
-            foreach (var t in new[] { PanelUnit.IdTag, PanelUnit.RingTag, PanelUnit.EdgesTag, PanelUnit.LineTag, PanelUnit.ShapeTag, PanelUnit.KindTag })
+            // the build tag too (round 6, 2026-12-09): a new piece gets its own
+            foreach (var t in new[] { PanelUnit.IdTag, PanelUnit.RingTag, PanelUnit.EdgesTag, PanelUnit.LineTag, PanelUnit.ShapeTag, PanelUnit.KindTag, PanelsOptions.BuildTag })
                 ToolKit.SetTag(c, t, null);
             return c;
         }

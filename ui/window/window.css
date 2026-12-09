@@ -82,6 +82,9 @@ input.num.bad { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
 .btn.pressed { background: var(--navy-soft); border-color: var(--navy); color: var(--navy); font-weight: 600; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn.wide { width: 104px; flex: none; }
+/* a small link-style button (Save as shop standard on the Panel tab: round 6, 2026-12-09) */
+.btn.link { border-color: transparent; background: none; color: var(--navy); text-decoration: underline; padding: 0 4px; font-size: 11.5px; }
+.btn.link:hover { border-color: transparent; }
 .btns { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
 .chk { display: flex; align-items: center; gap: 6px; margin: 4px 0; cursor: pointer; }
 .chk input { margin: 0; accent-color: var(--navy); }
