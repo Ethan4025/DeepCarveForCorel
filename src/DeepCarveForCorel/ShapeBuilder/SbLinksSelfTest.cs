@@ -48,6 +48,83 @@ namespace DeepCarve.Corel.Tools
                       "other steps are kept");
             });
 
+            // owner, 2026-12-09: "it is only linking one at a time" (engraving on several faces)
+            Try("several faces", () =>
+            {
+                // the stone's page: the tablet's front (0..34 x 8..31), its right end view beside it (40..48 x 8..26), the base
+                // under the tablet (-7..41 x 0..8): each face's partner box and frame
+                SbLinks.Link F(string key, double l, double b, double r, double t)
+                    => new SbLinks.Link { Stone = "s1", Key = key, PL = l, PB = b, PR = r, PT = t, MX = l, MY = b, W = r - l, H = t - b };
+                var front = F("main.front", 0, 8, 34, 31);
+                var right = F("main.right", 40, 8, 48, 26);
+                var bas = F("p2.e_front~top", -7, 0, 41, 8);
+                var here = new List<SbLinks.Link> { front, right, bas };
+                var other = new SbLinks.Link { Stone = "s1", Key = "main.back" };   // linked on another page
+                var all = new List<SbLinks.Link>(here) { other };
+
+                // a copy of the Front's lettering
+                Check(SbLinks.OwnerOf(5, 15, 25, 20, "s1", "main.front", true, here, all, out _) == front, "a Front copy on the Front: the Front's");
+                Check(SbLinks.OwnerOf(33, 15, 36, 20, "s1", "main.front", true, here, all, out _) == front, "a Front copy still touching the Front: the Front's");
+                Check(SbLinks.OwnerOf(41, 12, 47, 20, "s1", "main.front", true, here, all, out _) == right, "a Front copy pasted inside the Right End view: the Right End's (was linked to none)");
+                Check(SbLinks.OwnerOf(5, 2, 30, 6, "s1", "main.front", true, here, all, out _) == bas, "a Front copy moved onto the Base: the Base's");
+                Check(SbLinks.OwnerOf(60, 40, 70, 45, "s1", "main.front", true, here, all, out _) == null, "a Front copy outside every face: unlinked, as before");
+                Check(SbLinks.OwnerOf(41, 12, 47, 20, "s1", "main.back", true, here, all, out _) == null, "a copy of a face linked on another page: not this page's");
+                Check(SbLinks.OwnerOf(41, 12, 47, 20, "s1", "main.gone", true, here, all, out _) == null, "a copy of a deleted face page of this stone: unlinked");
+                Check(SbLinks.OwnerOf(41, 12, 47, 20, null, null, false, here, all, out var acr0) == right && acr0 == null, "a new shape inside the Right End: the Right End's, not across");
+
+                // a shape across two faces
+                var g = SbLinks.PickFace(5, 4, 30, 14, here, out var across);
+                Check(g == front && across != null && across.Contains(front) && across.Contains(bas) && across.Count == 2,
+                      "a panel over the tablet's Front and the Base: the Front (holds its middle), both faces named");
+                var g2 = SbLinks.PickFace(5, 1, 30, 10, here, out var across2);
+                Check(g2 == bas && across2 != null && across2.Count == 2, "a group mostly on the Base, a little on the Front: the Base");
+                Check(SbLinks.PickFace(5, 4, 30, 14, here, out _) != null, "a group spanning faces is never linked to none");
+                Check(SbLinks.PickFace(-10, -3, 50, 34, here, out _) == null, "a frame round the stone (covers whole faces): no face");
+                Check(SbLinks.PickFace(30, 20, 90, 25, here, out _) == null, "a note mostly beside the stone: no face");
+                Check(SbLinks.PickFace(-3, 4, 20, 4, here, out var acr3) == bas && acr3 == null, "a line on the Base: the Base");
+                // review, 2026-12-09: only lettering, panels and linked copies are linked across faces
+                Check(SbLinks.PickFace(5, 4, 30, 14, here, out var acr4, false) == null && acr4 == null, "a picture across the Front and the Base: no face, as before");
+                Check(SbLinks.PickFace(5, 15, 25, 20, here, out _, false) == front, "a picture inside the Front: still the Front's");
+                Check(SbLinks.OwnerOf(5, 4, 30, 14, "s1", "main.right", true, here, all, out _, true) == front, "a Right End copy moved across the Front and the Base: the Front's");
+
+                // review, 2026-12-09: a Front copy S (id 7) moved onto the Base on the stone, faces 0 Front, 1 Right, 2 Base
+                var moved = new List<(int Id, int Own, int Now)> { (7, 0, 2) };
+                // the Base's direction: its stone side changed only because S came onto it
+                SbLinks.Dir BaseDir(ISet<int> p) => p.Contains(7) ? SbLinks.Dir.None : SbLinks.Dir.MainToFace;
+                // the Front rebuilt (forced, a stone update): S goes back to the Front, the Base no longer copies it
+                var back = SbLinks.Settle(3, moved, (i, p) => i == 0 ? SbLinks.Dir.FaceToMain : i == 2 ? BaseDir(p) : SbLinks.Dir.None, out var d1);
+                Check(back.Contains(7) && d1[0] == SbLinks.Dir.FaceToMain && d1[2] == SbLinks.Dir.None,
+                      "a forced Front and a Front copy on the Base: the copy is the Front's again, no Base step holds it (was deleted, or copied twice)");
+                // the Front page edited and preferred: the move is undone, not turned into a copy
+                var back2 = SbLinks.Settle(3, moved, (i, p) => i == 0 ? SbLinks.Dir.FaceToMain : i == 2 ? BaseDir(p) : SbLinks.Dir.None, out var d2);
+                Check(back2.Count == 1 && d2[2] == SbLinks.Dir.None, "Front page wins: the lettering is not on both faces");
+                // the stone preferred (the Front goes stone to face): the move stands, the Base takes S
+                var back3 = SbLinks.Settle(3, moved, (i, p) => i == 0 ? SbLinks.Dir.MainToFace : i == 2 ? BaseDir(p) : SbLinks.Dir.None, out var d3);
+                Check(back3.Count == 0 && d3[0] == SbLinks.Dir.MainToFace && d3[2] == SbLinks.Dir.MainToFace, "the stone wins: the copy moves to the Base, the Front page loses it");
+                // the Base's face page changed too (face to stone): it keeps its direction, S still goes back to the Front
+                var back4 = SbLinks.Settle(3, moved, (i, p) => i == 1 ? SbLinks.Dir.None : SbLinks.Dir.FaceToMain, out var d4);
+                Check(back4.Contains(7) && d4[0] == SbLinks.Dir.FaceToMain && d4[2] == SbLinks.Dir.FaceToMain, "both faces go to the stone: S back with the Front");
+                // a chain: the Base turns face to stone only once S has left it, then its own copy on the Right goes back
+                var chain = new List<(int Id, int Own, int Now)> { (7, 0, 2), (8, 2, 1) };
+                var back5 = SbLinks.Settle(3, chain, (i, p) => i == 0 ? SbLinks.Dir.FaceToMain : i == 2 ? (p.Contains(7) ? SbLinks.Dir.FaceToMain : SbLinks.Dir.MainToFace) : (p.Contains(8) ? SbLinks.Dir.None : SbLinks.Dir.MainToFace), out var d5);
+                Check(back5.SetEquals(new[] { 7, 8 }) && d5[1] == SbLinks.Dir.None, "pulled back in turn: settled in one pass");
+                Check(SbLinks.Settle(2, null, (i, p) => SbLinks.Dir.None, out var d6).Count == 0 && d6.Length == 2, "nothing moved: nothing pulled");
+
+                // three faces changed in one pass, each on its own side: every face is copied, and the log names them all
+                const string a0 = "a0", a1 = "a1";
+                var steps = new List<(string Key, SbLinks.Dir D)>
+                {
+                    ("main.front", SbLinks.Decide(a1, a0, a0, a0, false, false)),
+                    ("main.right", SbLinks.Decide(a0, a1, a0, a0, false, false)),
+                    ("p2.e_front~top", SbLinks.Decide(a1, a1, a0, a0, true, false)),
+                    ("main.back", SbLinks.Decide(a0, a0, a0, a0, false, false)),
+                };
+                Check(steps.Count(x => x.D != SbLinks.Dir.None) == 3, "three faces changed: three faces copied in one pass");
+                var line = SbLinks.FacesLine(steps);
+                Check(line == "main.front to stone, main.right from stone, p2.e_front~top from stone", "the log line lists every face synced, with its direction: " + line);
+                Check(SbLinks.FacesLine(null) == "", "no faces: empty");
+            });
+
             Try("assemblies in SbDraw (round 14, owner 2026-12-08)", () =>
             {
                 // roles: a sub-base is its own piece type; a base on it stays the first base

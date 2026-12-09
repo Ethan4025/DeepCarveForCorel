@@ -334,6 +334,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             return false;
         }
 
+        // shapes said in the log as lying across faces (once per CorelDRAW session, by StaticID and face)
+        private static readonly HashSet<string> _acrossSaid = new HashSet<string>();
+
         /// <summary>The design of each linked face on its main page (only links with a partner), by link.</summary>
         internal static Dictionary<Link, List<Shape>> MainDesigns(List<Link> links)
         {
@@ -349,34 +352,112 @@ namespace DeepCarve.Corel.ShapeBuilder
                     if (NotDesign(s, twin != null)) continue;
                     double l0, b0, r0, t0;
                     try { Box(s, out l0, out b0, out r0, out t0); } catch { continue; }
-                    if (twin != null)
+                    var best = OwnerOf(l0, b0, r0, t0, twin == null ? null : (string)twin["stone"], twin == null ? null : (string)twin["key"],
+                        twin != null, here, links, out var across, twin != null || Lettering(s, 0));
+                    if (best == null) continue;
+                    result[best].Add(s);
+                    if (across != null && across.Count > 1)
                     {
-                        // a linked copy of one face: counts while it still touches that face's partner (a copy pasted far
-                        // away is no longer linked)
-                        var owner = here.FirstOrDefault(l => l.Stone == (string)twin["stone"] && l.Key == (string)twin["key"]);
-                        if (owner != null && l0 <= owner.PR + Tol && r0 >= owner.PL - Tol && b0 <= owner.PT + Tol && t0 >= owner.PB - Tol) { result[owner].Add(s); continue; }
-                        if (owner != null) continue;
-                        if (links.Any(l => l.Stone == (string)twin["stone"] && l.Key == (string)twin["key"])) continue;
-                        // a copy of a face of this stone whose face page is gone (deleted): it stays on the stone, unlinked
-                        // (never handed to another face of the stone)
-                        if (here.Any(l => l.Stone == (string)twin["stone"])) continue;
+                        string id = "?";
+                        try { id = s.StaticID.ToString(CultureInfo.InvariantCulture); } catch { }
+                        if (_acrossSaid.Add(id + "|" + KeyOf(best)))
+                            Log.Write("shape builder: a shape lying across faces " + string.Join(", ", across.Select(x => x.Key)) + " on the stone is linked to " + best.Key + " (the face holding its middle)");
                     }
-                    // a new shape: the partner that holds it; when several do (a part's front, wing faces: one partner),
-                    // the face whose own frame holds its middle, then the smallest partner, then the smallest face, then
-                    // the front face
-                    double cx = (l0 + r0) / 2, cy = (b0 + t0) / 2;
-                    var best = here
-                        .Where(l => !(l0 < l.PL - Tol || r0 > l.PR + Tol || b0 < l.PB - Tol || t0 > l.PT + Tol))
-                        .OrderBy(l => cx >= l.MX - Tol && cx <= l.MX + l.W + Tol && cy >= l.MY - Tol && cy <= l.MY + l.H + Tol ? 0 : 1)
-                        .ThenBy(l => Math.Round((l.PR - l.PL) * (l.PT - l.PB), 4))
-                        .ThenBy(l => Math.Round(l.W * l.H, 4))
-                        .ThenBy(l => l.Key.EndsWith(".front", StringComparison.Ordinal) ? 0 : 1)
-                        .FirstOrDefault();
-                    if (best != null) result[best].Add(s);
                 }
             }
             return result;
         }
+
+        // lettering or a panel (a text, a panel, or a group holding one): with linked copies, the only shapes that may lie
+        // across faces and still be linked (review, 2026-12-09: a picture or a note already lying across the tablet and the
+        // base, never linked before, is not suddenly copied to a face page after the update)
+        private static bool Lettering(Shape s, int depth)
+        {
+            try
+            {
+                if (s.Type == cdrShapeType.cdrTextShape) return true;
+                if (ToolKit.GetTag(s, PanelsBuilder.Tag) != null || ToolKit.GetTag(s, PanelUnit.IdTag) != null) return true;
+                if (s.Type != cdrShapeType.cdrGroupShape || depth >= 3) return false;
+                foreach (Shape c in s.Shapes) if (Lettering(c, depth + 1)) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool Touches(Link l, double l0, double b0, double r0, double t0)
+            => l0 <= l.PR + Tol && r0 >= l.PL - Tol && b0 <= l.PT + Tol && t0 >= l.PB - Tol;
+
+        private static bool Holds(Link l, double l0, double b0, double r0, double t0)
+            => !(l0 < l.PL - Tol || r0 > l.PR + Tol || b0 < l.PB - Tol || t0 > l.PT + Tol);
+
+        /// <summary>
+        /// Which face a shape on the stone's page belongs to, or null: not linked (pure; FaceLinksSelfTest). l0..t0: its box;
+        /// twinStone / twinKey: its linked-copy tag (isTwin false: none); here: the links whose partner is on this page; all:
+        /// every link of the drawing. A linked copy counts for its own face while it still touches that face's partner.
+        /// Owner, 2026-12-09 ("it is only linking one at a time"): a linked copy pasted or moved onto another face's partner
+        /// (lettering copied from the Front onto the Right End or the Base on the stone) now belongs to that face, as a new
+        /// shape there (before, it was never linked to any face, and only the Front stayed linked). A copy that lies on no
+        /// face stays unlinked, as before. across, span: see <see cref="PickFace"/>. When the copy's own face also goes face
+        /// page to stone in the same pass (it changed there, or was rebuilt), the move is undone in the plan: see
+        /// <see cref="Settle"/>.
+        /// </summary>
+        internal static Link OwnerOf(double l0, double b0, double r0, double t0, string twinStone, string twinKey, bool isTwin, List<Link> here, List<Link> all, out List<Link> across, bool span = true)
+        {
+            across = null;
+            if (isTwin)
+            {
+                var owner = here.FirstOrDefault(l => l.Stone == twinStone && l.Key == twinKey);
+                if (owner != null && Touches(owner, l0, b0, r0, t0)) return owner;
+                if (owner == null)
+                {
+                    // its face is linked on another page: not this page's
+                    if (all.Any(l => l.Stone == twinStone && l.Key == twinKey)) return null;
+                    // a copy of a face of this stone whose face page is gone (deleted): it stays on the stone, unlinked
+                    // (never handed to another face of the stone)
+                    if (here.Any(l => l.Stone == twinStone)) return null;
+                }
+                // its own face's partner no longer holds it (copied or moved onto another face): taken as a new shape
+            }
+            return PickFace(l0, b0, r0, t0, here, out across, span);
+        }
+
+        /// <summary>
+        /// The face a new shape on the stone's page goes to, or null (pure; FaceLinksSelfTest). The partner that holds it;
+        /// when several do (a part's front, wing faces: one partner), the face whose own frame holds its middle, then the
+        /// smallest partner, then the smallest face, then the front face. Owner, 2026-12-09: a shape lying across two faces
+        /// (a panel or a lettering group over the tablet's front and the base) went to no face; now it goes to the face whose
+        /// partner holds its middle, else the one it overlaps most, and across lists every face it touches. Not when it is
+        /// mostly off the stone's faces (a note beside the stone) or covers a whole face (a frame round the stone), and only
+        /// when span: lettering, a panel or a linked copy (any other shape across faces, a picture, stays unlinked as before).
+        /// </summary>
+        internal static Link PickFace(double l0, double b0, double r0, double t0, List<Link> here, out List<Link> across, bool span = true)
+        {
+            across = null;
+            double cx = (l0 + r0) / 2, cy = (b0 + t0) / 2;
+            var best = Rank(here.Where(l => Holds(l, l0, b0, r0, t0)), cx, cy).FirstOrDefault();
+            if (best != null || !span) return best;
+            // a line has no area: measured as a thin strip
+            const double thin = 1e-3;
+            double sl = l0, sr = r0, sb = b0, st = t0;
+            if (sr - sl < thin) { sl = cx - thin / 2; sr = cx + thin / 2; }
+            if (st - sb < thin) { sb = cy - thin / 2; st = cy + thin / 2; }
+            double Over(Link l) => Math.Max(0, Math.Min(sr, l.PR) - Math.Max(sl, l.PL)) * Math.Max(0, Math.Min(st, l.PT) - Math.Max(sb, l.PB));
+            var touched = here.Where(l => Over(l) > 0).ToList();
+            if (touched.Count == 0) return null;
+            if (here.Any(l => l.PL >= l0 - Tol && l.PR <= r0 + Tol && l.PB >= b0 - Tol && l.PT <= t0 + Tol)) return null;
+            double area = (sr - sl) * (st - sb);
+            if (touched.Sum(Over) / area < 0.5) return null;
+            across = touched;
+            return Rank(touched.Where(l => cx >= l.PL - Tol && cx <= l.PR + Tol && cy >= l.PB - Tol && cy <= l.PT + Tol), cx, cy).FirstOrDefault()
+                ?? touched.OrderByDescending(Over).First();
+        }
+
+        private static IEnumerable<Link> Rank(IEnumerable<Link> faces, double cx, double cy)
+            => faces
+                .OrderBy(l => cx >= l.MX - Tol && cx <= l.MX + l.W + Tol && cy >= l.MY - Tol && cy <= l.MY + l.H + Tol ? 0 : 1)
+                .ThenBy(l => Math.Round((l.PR - l.PL) * (l.PT - l.PB), 4))
+                .ThenBy(l => Math.Round(l.W * l.H, 4))
+                .ThenBy(l => l.Key.EndsWith(".front", StringComparison.Ordinal) ? 0 : 1);
 
         // ------------------------------------------------------------------ fingerprints
 

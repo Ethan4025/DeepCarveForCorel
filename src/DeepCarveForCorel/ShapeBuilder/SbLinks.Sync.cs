@@ -54,12 +54,11 @@ namespace DeepCarve.Corel.ShapeBuilder
         // faces whose empty stone side was not copied over the face page (said once per CorelDRAW session in the log)
         private static readonly HashSet<string> _guardSaid = new HashSet<string>();
 
-        // the stone page's linked copies of this face that are not part of its design on the stone (outside the partner)
-        private static int StrayTwins(Link l, List<Shape> main)
+        // the stone page's linked copies of this face that are no face's design on the stone (outside the partner, and not
+        // copied or moved onto another face: such a copy is that face's now, OwnerOf, and the move empties this face)
+        private static int StrayTwins(Link l, ISet<int> inside)
         {
             if (l.MainPage == null) return 0;
-            var inside = new HashSet<int>();
-            foreach (var s in main ?? new List<Shape>()) { try { inside.Add(s.StaticID); } catch { } }
             int n = 0;
             foreach (var s in TopShapes(l.MainPage))
             {
@@ -68,30 +67,98 @@ namespace DeepCarve.Corel.ShapeBuilder
             return n;
         }
 
-        // which side of each link is copied over the other
-        private static List<Step> Plan(List<Link> links, Page prefer, ISet<string> forceFace)
+        /// <summary>
+        /// The direction of every face of one pass, once linked copies moved onto another face are settled (pure;
+        /// FaceLinksSelfTest). count: the faces (0..count-1); moved: linked copies on the stone that sit on another face now
+        /// (Id: the shape, Own: the face it is a copy of, Now: the face it sits on, OwnerOf); dirOf(i, pulled): face i's
+        /// direction when the copies in pulled are its own face's again (not Now's). Review, 2026-12-09: when a copy's own face
+        /// goes face page to stone in the same pass (its face page changed and wins, or it was rebuilt: forced), that face
+        /// page's version wins and the move is undone: the copy is its own face's again (replaced with the rest of its
+        /// design), and the face it sat on is decided again without it. Else a moved copy was either deleted before the other
+        /// face copied it (a face page lost part of its design) or copied while its face page put it back (the lettering twice).
+        /// A face that pulled its copies back keeps its direction. Returns the pulled copies; dirs: each face's direction.
+        /// </summary>
+        internal static HashSet<int> Settle(int count, IList<(int Id, int Own, int Now)> moved, Func<int, ISet<int>, Dir> dirOf, out Dir[] dirs)
         {
-            var steps = new List<Step>();
+            var pulled = new HashSet<int>();
+            var locked = new HashSet<int>();
+            dirs = new Dir[count];
+            for (int i = 0; i < count; i++) dirs[i] = dirOf(i, pulled);
+            moved = moved ?? new List<(int Id, int Own, int Now)>();
+            // each round pulls copies back (never puts one away again), so it ends
+            for (int round = 0; round <= moved.Count; round++)
+            {
+                var again = new HashSet<int>();
+                foreach (var m in moved)
+                {
+                    if (pulled.Contains(m.Id) || m.Own < 0 || m.Own >= count || dirs[m.Own] != Dir.FaceToMain) continue;
+                    pulled.Add(m.Id);
+                    locked.Add(m.Own);
+                    again.Add(m.Now);
+                }
+                if (again.Count == 0) break;
+                foreach (var i in again) if (i >= 0 && i < count && !locked.Contains(i)) dirs[i] = dirOf(i, pulled);
+            }
+            return pulled;
+        }
+
+        private static int IdOf(Shape s) { try { return s.StaticID; } catch { return int.MinValue; } }
+
+        // which side of each link is copied over the other
+        private static List<Step> Plan(List<Link> links, Page prefer, ISet<string> forceFace, out int pulledBack)
+        {
             var mains = MainDesigns(links);
+            var list = new List<Link>();
             foreach (var l in links)
             {
-                if (l.Partner == null)
+                if (l.Partner != null) { list.Add(l); continue; }
+                if (_noPartnerSaid.Add(KeyOf(l)))
+                    Log.Write("shape builder: face \"" + l.Key + "\" is not linked: " + (l.MainPage == null
+                        ? "its stone is not on any page of the drawing (redrawn as a new stone, or deleted)"
+                        : "its part has no view on the stone's page and the face has no face view (Import Engravable Faces again)"));
+            }
+            // linked copies that sit on another face of the stone now (OwnerOf)
+            var moved = new List<(int Id, int Own, int Now)>();
+            var byId = new Dictionary<int, Shape>();
+            for (int i = 0; i < list.Count; i++)
+                foreach (var s in mains[list[i]])
                 {
-                    if (_noPartnerSaid.Add(KeyOf(l)))
-                        Log.Write("shape builder: face \"" + l.Key + "\" is not linked: " + (l.MainPage == null
-                            ? "its stone is not on any page of the drawing (redrawn as a new stone, or deleted)"
-                            : "its part has no view on the stone's page and the face has no face view (Import Engravable Faces again)"));
-                    continue;
+                    var t = Json(s, TwinTag);
+                    if (t == null) continue;
+                    int own = list.FindIndex(x => x.Stone == (string)t["stone"] && x.Key == (string)t["key"]);
+                    int id = IdOf(s);
+                    if (own < 0 || own == i || id == int.MinValue) continue;
+                    moved.Add((id, own, i));
+                    byId[id] = s;
                 }
-                var face = FaceDesign(l);
-                var main = mains[l];
-                bool force = forceFace != null && forceFace.Contains(l.Stone + "|" + l.Key);
+            var faces = list.Select(FaceDesign).ToList();
+            var force = list.Select(l => forceFace != null && forceFace.Contains(l.Stone + "|" + l.Key)).ToList();
+            // face i's design on the stone, with the pulled copies back on their own face
+            List<Shape> MainOf(int i, ISet<int> pulled)
+                => mains[list[i]].Where(s => !pulled.Contains(IdOf(s)))
+                    .Concat(moved.Where(m => m.Own == i && pulled.Contains(m.Id)).Select(m => byId[m.Id])).ToList();
+            Dir DirOf(int i, ISet<int> pulled)
+            {
+                if (force[i]) return Dir.FaceToMain;
+                var l = list[i];
                 var sync = l.Mark["sync"] as JObject;
-                var dir = force ? Dir.FaceToMain : Decide(Hash(face, l.FX, l.FY), Hash(main, l.MOX, l.MOY), (string)sync?["f"], (string)sync?["m"],
+                return Decide(Hash(faces[i], l.FX, l.FY), Hash(MainOf(i, pulled), l.MOX, l.MOY), (string)sync?["f"], (string)sync?["m"],
                     prefer != null && l.MainPage != null && SamePage(prefer, l.MainPage), false);
-                if (dir == Dir.MainToFace && main.Count == 0)
+            }
+            var back = Settle(list.Count, moved, DirOf, out var dirs);
+            pulledBack = back.Count;
+            var main = Enumerable.Range(0, list.Count).Select(i => MainOf(i, back)).ToList();
+            // every shape some face takes for its design on the stone
+            var taken = new HashSet<int>();
+            foreach (var m in main) foreach (var s in m) { var id = IdOf(s); if (id != int.MinValue) taken.Add(id); }
+            var steps = new List<Step>();
+            for (int i = 0; i < list.Count; i++)
+            {
+                var l = list[i];
+                var dir = dirs[i];
+                if (dir == Dir.MainToFace && main[i].Count == 0)
                 {
-                    var kept = GuardEmpty(dir, true, StrayTwins(l, main));
+                    var kept = GuardEmpty(dir, true, StrayTwins(l, taken));
                     if (kept == Dir.None)
                     {
                         if (_guardSaid.Add(KeyOf(l)))
@@ -99,10 +166,20 @@ namespace DeepCarve.Corel.ShapeBuilder
                         dir = kept;
                     }
                 }
-                if (dir != Dir.None) steps.Add(new Step { L = l, D = dir, Force = force, Face = face, Main = main });
+                if (dir != Dir.None) steps.Add(new Step { L = l, D = dir, Force = force[i], Face = faces[i], Main = main[i] });
             }
             return steps;
         }
+
+        /// <summary>
+        /// The faces one link copied, for the log (pure; FaceLinksSelfTest): "main.front to stone, main.right from stone"
+        /// (to stone: the face page was copied onto the stone; from stone: the stone onto the face page). Every face of the
+        /// pass is listed, in the order copied (owner, 2026-12-09: the log said only how many).
+        /// </summary>
+        internal static string FacesLine(IEnumerable<(string Key, Dir D)> steps)
+            => string.Join(", ", (steps ?? Enumerable.Empty<(string Key, Dir D)>())
+                .Where(x => x.D != Dir.None)
+                .Select(x => x.Key + (x.D == Dir.FaceToMain ? " to stone" : " from stone")));
 
         private static bool SamePage(Page a, Page b)
         {
@@ -129,9 +206,17 @@ namespace DeepCarve.Corel.ShapeBuilder
             var links = Links(d, stone);
             if (links.Count == 0) return 0;
             int n = 0, shapes = 0;
-            foreach (var st in Plan(links, prefer, forceFace))
+            var done = new List<(string Key, Dir D)>();
+            // several stones in the drawing: the log names each face with its stone (the same face key on two stones)
+            bool stones = links.Select(l => l.Stone).Distinct().Count() > 1;
+            // the shapes deleted so far in this pass: never copied after (review, 2026-12-09)
+            var deleted = new HashSet<string>();
+            var plan = Plan(links, prefer, forceFace, out int back);
+            if (back > 0)
+                Log.Write("shape builder: " + back + " linked copies moved onto another face on the stone went back to their own face (their face page changed too, or was rebuilt, and wins)");
+            foreach (var st in plan)
             {
-                try { shapes += Copy(st); n++; }
+                try { shapes += Copy(st, deleted); n++; done.Add(((stones ? st.L.Stone + "/" : "") + st.L.Key, st.D)); }
                 catch (Exception ex)
                 {
                     Log.Write("shape builder: face \"" + st.L.Key + "\" was not linked: " + ex.Message);
@@ -151,7 +236,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 l.Mark["sync"] = sync;
                 WriteMark(l.FacePage, l.Mark);
             }
-            if (n > 0) Log.Write("shape builder: " + n + " face designs copied between the face pages and the stone (" + shapes + " shapes copied)");
+            if (n > 0) Log.Write("shape builder: " + n + " face designs copied between the face pages and the stone (" + shapes + " shapes copied): " + FacesLine(done));
             return n;
         }
 
@@ -165,7 +250,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             // the links FollowUndo has just read in this same look are used again (2026-12-07: one scan of the drawing
             // fewer); it changed no page mark and no stone part then, only linked-copy tags, which Links does not read
             var links = seen == null ? Links(d, stone) : stone == null ? seen : seen.Where(l => l.Stone == stone).ToList();
-            return links.Count > 0 && (Plan(links, prefer, null).Count > 0 || Redress(links, false) > 0);
+            return links.Count > 0 && (Plan(links, prefer, null, out _).Count > 0 || Redress(links, false) > 0);
         }
 
         // ------------------------------------------------------------------ the granite of the face views
@@ -241,13 +326,24 @@ namespace DeepCarve.Corel.ShapeBuilder
             return t != null && (string)t["stone"] == l.Stone && (string)t["key"] == l.Key;
         }
 
-        // returns how many shapes were copied (to either side)
-        private static int Copy(Step st)
+        // a shape's key for the pass's deleted list (its page and id)
+        private static string DelKey(Shape s)
+        {
+            try { return s.Page.Index.ToString(CultureInfo.InvariantCulture) + "|" + s.StaticID.ToString(CultureInfo.InvariantCulture); }
+            catch { return null; }
+        }
+
+        // returns how many shapes were copied (to either side). deleted: the shapes deleted so far in this pass (page|id):
+        // one is never deleted twice nor copied after (review, 2026-12-09: one face's step deleted a shape another face's
+        // step was to copy)
+        private static int Copy(Step st, ISet<string> deleted)
         {
             var l = st.L;
             bool toMain = st.D == Dir.FaceToMain;
-            var from = toMain ? st.Face : st.Main;
-            var other = toMain ? st.Main : st.Face;
+            // a shape already deleted in this pass (or one that can no longer be read: deleted) is left out
+            bool Live(Shape s) { var k = DelKey(s); return k != null && !deleted.Contains(k); }
+            var from = (toMain ? st.Face : st.Main).Where(Live).ToList();
+            var other = (toMain ? st.Main : st.Face).Where(Live).ToList();
             // on the side that is written over only the linked copies go; a shape there that was never linked (drawn since
             // the last link while the other side changed too) is kept and copied over to the other side as well, so
             // nothing drawn is ever lost
@@ -256,10 +352,16 @@ namespace DeepCarve.Corel.ShapeBuilder
             // the face page was rebuilt (stone updated): every linked copy of it on the main page goes, also one the new
             // stone no longer reaches (else it would stay behind as a second copy)
             if (toMain && st.Force)
-                foreach (var s in TopShapes(l.MainPage)) if (IsTwinOf(s, l) && !gone.Contains(s)) gone.Add(s);
+            {
+                var have = new HashSet<string>(gone.Select(DelKey));
+                foreach (var s in TopShapes(l.MainPage))
+                    if (IsTwinOf(s, l) && Live(s) && have.Add(DelKey(s))) gone.Add(s);
+            }
 
             foreach (var s in gone)
             {
+                var k = DelKey(s);
+                if (k == null || !deleted.Add(k)) continue;
                 Gone(l, s);
                 try { s.Delete(); } catch (Exception ex) { Log.Write("shape builder: an old linked copy was not deleted: " + ex.Message); }
             }
