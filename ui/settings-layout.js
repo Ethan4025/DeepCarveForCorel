@@ -213,6 +213,13 @@
                { sub: "Customer approval" }, { key: "proofs.approval-heading", label: "Heading" }, { key: "proofs.approval-sentence", label: "Sentence" },
                "proofs.approval-lines", { key: "proofs.approval-footer", label: "Footer" }, { key: "proofs.approval-place", label: "Where it sits" },
                { sub: "" }, { prefix: "proofs." }] },
+      // owner, 2026-12-09: lettering and panels carved into the stone in the 3D views and the AR files (Proof3D\Proof3DCarve.cs)
+      { id: "carve3d", title: "3D carving", strip: /^3D depth:\s*/i,
+        help: "How deep each engraving type looks in the 3D Proof, the Shape Builder's 3D view and Export 3D. The depths are starting guesses: change them to your shop's, Reset puts the default back.",
+        rows: [{ key: "proof3d.carve-on", label: "Show the engraving carved", find: "3d carving carved sunk lettering depth engraving 3d proof ar export" },
+               { sub: "Depths" }, "proof3d.carve-vcut", "proof3d.carve-ucut", "proof3d.carve-skin", "proof3d.carve-line", "proof3d.carve-sunkpanel",
+               "proof3d.carve-double", { sub: "Raised and carved" }, "proof3d.carve-raisedR", "proof3d.carve-raisedS", "proof3d.carve-shape",
+               "proof3d.carve-relief", "proof3d.carve-highrelief", { prefix: "proof3d." }] },
       { id: "time", title: "Design time", help: "Counts the time spent on each order's drawing, first design and revisions apart.",
         rows: ["time.on", { key: "time.idle", label: "Pause when idle for", when: ["time.on", true] }, { key: "time.many-revisions", label: "Flag after this many revisions" }, { prefix: "time." }] },
       { id: "orders", title: "Order drawings and plot files", scope: "pc", help: "Kept on the DeepCarve Orders docker's own Settings page.",
@@ -250,7 +257,8 @@
                 limits: "lettering/limits", "letter-limits": "lettering/limits", dates: "lettering/roles", "date-format": "lettering/roles",
                 quote: "stones/quote", "request-quote": "stones/quote", sandblast: "stones/quote",
                 // owner, 2026-12-09
-                updates: "proofs/updates", update: "proofs/updates", about: "proofs/updates", version: "proofs/updates" };
+                updates: "proofs/updates", update: "proofs/updates", about: "proofs/updates", version: "proofs/updates",
+                carving: "proofs/carve3d", carve: "proofs/carve3d", "3d-carving": "proofs/carve3d" };
 
   NS.LAYOUT = LAYOUT; NS.HIDDEN = HIDDEN; NS.SECTION_TAB = SECTION_TAB; NS.ALIAS = ALIAS;
 })();

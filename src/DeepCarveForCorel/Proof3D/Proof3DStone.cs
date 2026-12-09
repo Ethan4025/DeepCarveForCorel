@@ -251,7 +251,11 @@ namespace DeepCarve.Corel.Proof3D
             List<(string Stone, string Key, string Mark)> faces;
             try { faces = (marks ?? FaceMarks(d, list.Select(s => s.Stone).ToList())).Select(x => (x.Face.Stone, x.Face.Key, x.Mark)).ToList(); }
             catch (Exception ex) { faces = null; Log.Write("3d proof: face pages not read for the drawing mark: " + ex.Message); }
-            return DrawingMarkOf(file + "|" + title + "|" + pages, list.Select(s => (s.Stone, s.TagText)).ToList(), faces);
+            // review 2026-12-09: the carving settings too (Settings > Proofs > 3D carving), so a depth changed or the carving
+            // turned off shows at the next automatic look, not only after Load Again
+            string carve = "";
+            try { carve = Proof3DCarve.SettingsMark(); } catch { }
+            return DrawingMarkOf(file + "|" + title + "|" + pages + "|" + carve, list.Select(s => (s.Stone, s.TagText)).ToList(), faces);
         }
 
         /// <summary>
@@ -328,9 +332,31 @@ namespace DeepCarve.Corel.Proof3D
                 }
                 catch { }
                 try { text.Append(" tr").Append(((int)s.Transparency.Type).ToString(CultureInfo.InvariantCulture)).Append(':').Append(s.Transparency.Uniform.ToString(CultureInfo.InvariantCulture)); } catch { }
+                // owner, 2026-12-09 (the engraving carved in 3D): a changed engraving type, look, paint or panel style makes the
+                // face's picture and carving mask again, even when its colours stay the same
+                foreach (var tag in Proof3DCarve.MarkTags)
+                {
+                    var v = ToolKit.GetTag(s, tag);
+                    if (!string.IsNullOrEmpty(v)) text.Append(" #").Append(v.Length > 80 ? Fnv(v) : v);
+                }
+                // review 2026-12-09: the box above is 0 x 0 for a page not in front (Proof3DArt.Capture), so a design moved or
+                // scaled there must still change the mark: the shape's own placing (its matrix) and, for a curve, the box of its
+                // nodes, which are kept with the shape and read the same on any page
+                try
+                {
+                    s.GetMatrix(out double d11, out double d12, out double d21, out double d22, out double tx, out double ty);
+                    text.Append(" m").Append(string.Join(",", new[] { d11, d12, d21, d22, tx, ty }.Select(v => Math.Round(v, 4).ToString(CultureInfo.InvariantCulture))));
+                }
+                catch { }
                 if (s.Type == cdrShapeType.cdrCurveShape)
                 {
                     try { text.Append(" n").Append(s.Curve.Nodes.Count.ToString(CultureInfo.InvariantCulture)).Append('/').Append(Math.Round(s.Curve.Length, 3).ToString(CultureInfo.InvariantCulture)); } catch { }
+                    try
+                    {
+                        var cb = s.Curve.BoundingBox;
+                        text.Append(" cb").Append(string.Join(",", new[] { cb.Left, cb.Bottom, cb.Width, cb.Height }.Select(v => Math.Round(v, 3).ToString(CultureInfo.InvariantCulture))));
+                    }
+                    catch { }
                 }
                 try
                 {

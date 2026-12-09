@@ -100,7 +100,7 @@
       const glb = await send(f.glb), usdz = await send(f.usdz);
       const r = await window.P3Host.call('saveAr', { glb, usdz, drawing: last.drawing, stones: shown.length });
       status('Saved', 'good');
-      said((r && r.message) || 'AR files saved.', 'good');
+      said(((r && r.message) || 'AR files saved.') + (f.note ? ' ' + f.note : ''), 'good');
     } catch (err) {
       console.error(err);
       status('Not saved', 'bad');

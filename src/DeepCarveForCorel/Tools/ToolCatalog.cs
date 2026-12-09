@@ -194,6 +194,7 @@ namespace DeepCarve.Corel.Tools
             Add("quote-art", ShapeBuilder.SbArt.Tools, ShapeBuilder.SbArt.Settings);   // Mark for the quote (round 11, 2026-12-08)
             Add("lettering-styles", LetteringStyleTools.Tools, LetteringStyleTools.Settings);   // Lettering styles (round 11, 2026-12-08)
             Add("emblems", EmblemTools.Tools, EmblemTools.Settings);   // Mark as emblem / Not an emblem (owner Q1, emblems round 1, 2026-12-09)
+            Add("proof3d-carve", () => Enumerable.Empty<ToolDef>(), DeepCarve.Corel.Proof3D.Proof3DCarve.Settings);   // the engraving carved in 3D: depths (owner, 2026-12-09)
             _settings = settings;
             // A tool added by a later catalog (e.g. Extras) joins the section it names where that section first
             // appears in its group, instead of starting a second copy of the section at the end. Stable: the group

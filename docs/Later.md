@@ -1231,3 +1231,14 @@ standard. Left for later or to check live:
 - **Owner's earlier name:** the button was "Edit Panel" on the Size tab (owner, 2026-12-07). Plan 9.5 / 11.7 call it
   **Rebuild panel** on the Panel tab, so it is "Rebuild panel" now; ~~ask the owner if he wants "Edit Panel" back~~
   **answered 2026-12-09: keep "Rebuild panel"** (the paint area estimate is OK too).
+  **Rebuild panel** on the Panel tab, so it is "Rebuild panel" now; ask the owner if he wants "Edit Panel" back.
+
+## The engraving carved in 3D: real cut geometry (owner, 2026-12-09)
+- Today (approach b) the lettering and panels are carved by maps on the design's overlay (normal, occlusion, leaf),
+  docs\Proof3D.md "The engraving carved in 3D". The stone's mesh is not cut, so a deep sunk panel or a high relief has no
+  real wall against the light at a grazing angle, and its outline against the sky stays flat.
+- Later (approach a): cut the height field into the face's mesh (a displaced grid on the face, welded to the stone's
+  edges), or for AR only with a parallax/height map where the viewers read one. Keep the export's 0 inward faces.
+- The depths in Settings > Proofs > 3D carving are guesses for the owner to confirm (the table in docs\Proof3D.md).
+- Not tried in CorelDRAW yet: the mask's recolour on real designs (PowerClips, text with several colours, bitmaps,
+  symbols) and the 0 x 0 fix (temporary copy, page put in front for a moment, DisplayCurve).

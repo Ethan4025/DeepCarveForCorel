@@ -18,7 +18,8 @@
   const clamp01 = v => Math.min(1, Math.max(0, v));
 
   /* ---------------------------------------------------------------- pure: parts (inches) -> scene (meters) */
-  // parts: [{ pos, nrm, uv, idx, mat: { color: [r,g,b] (0..1), alpha, emissive, rough, tex, wrap, blend, double },
+  // parts: [{ pos, nrm, uv, idx, mat: { color: [r,g,b] (0..1), alpha, emissive, rough, tex, wrap, blend, double,
+  //                                     ntex, aotex, mrtex (a carved face design's normal, occlusion and leaf maps) },
   //           kind, piece, pieceName, rock, smooth }];
   //          tex is an index into images ([{ mime, bytes }] or null when that picture could not be made).
   //          kind (collect, owner 2026-12-09): 'stone' parts of one piece (the same piece value) become ONE mesh (P3Mesh.clean:
@@ -59,6 +60,14 @@
         tex: im == null ? null : { image: im, wrap: m.wrap === 'clamp' ? 'clamp' : 'repeat' },
         blend: !!m.blend, double: p.kind ? false : !!m.double
       };
+      // carving (owner, 2026-12-09): a face design's normal, occlusion and leaf (metal, roughness) maps, kept only with its picture
+      if (im != null) {
+        const role = t => { const i = imageIndex(t); return i == null ? null : { image: i, wrap: 'clamp' }; };
+        const n = role(m.ntex), o = role(m.aotex), r = role(m.mrtex);
+        if (n) mat.ntex = n;
+        if (o) mat.aotex = o;
+        if (r) { mat.mrtex = r; mat.metal = 1; mat.rough = 1; }
+      }
       const key = JSON.stringify(mat);
       if (matOf[key] === undefined) { materials.push(mat); matOf[key] = materials.length - 1; }
       return matOf[key];
@@ -66,7 +75,9 @@
     // the same material with no picture: for a mesh that has no uv (a picture with no uv is refused by glTF validators)
     const plain = mi => {
       const m = materials[mi]; if (!m.tex) return mi;
-      const q = Object.assign({}, m, { tex: null }), key = JSON.stringify(q);
+      const q = Object.assign({}, m, { tex: null }); delete q.ntex; delete q.aotex; delete q.mrtex; delete q.metal;
+      if (m.mrtex) q.rough = 1;
+      const key = JSON.stringify(q);
       if (matOf[key] === undefined) { materials.push(q); matOf[key] = materials.length - 1; }
       return matOf[key];
     };
@@ -250,6 +261,15 @@
           tex = texOf.get(map);
         }
       }
+      // carving (owner, 2026-12-09): a face design's normal, occlusion and leaf maps (P3Map.dress), each its own lossless picture
+      const role = (t, r) => {
+        if (tex == null || !t || !t.image) return null;
+        const img = t.image, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        if (!texOf.has(t)) { textures.push({ image: img, design: true, role: r, lost: !(w > 0 && h > 0) || img.complete === false }); texOf.set(t, textures.length - 1); }
+        return texOf.get(t);
+      };
+      const ntex = ud.p3art ? role(mat.normalMap, 'normal') : null, aotex = ud.p3art ? role(mat.aoMap, 'ao') : null;
+      const mrtex = ud.p3art && mat.metalnessMap ? role(mat.metalnessMap, 'mr') : null;
       // the chips' own shading of the builder's rock look: their average color
       let tint = [1, 1, 1];
       const C = g.attributes.color;
@@ -268,7 +288,7 @@
           color: col, alpha: mat.transparent ? (mat.opacity == null ? 1 : mat.opacity) : 1,
           emissive: mat.emissive ? [mat.emissive.r * ei, mat.emissive.g * ei, mat.emissive.b * ei] : [0, 0, 0],
           rough: typeof mat.roughness === 'number' ? mat.roughness : 1,
-          tex, wrap: map && map.wrapS === T.ClampToEdgeWrapping ? 'clamp' : 'repeat',
+          tex, wrap: map && map.wrapS === T.ClampToEdgeWrapping ? 'clamp' : 'repeat', ntex, aotex, mrtex,
           blend: !!mat.transparent, double: mat.side === T.DoubleSide
         }
       });
@@ -320,11 +340,22 @@
     try { c = collect(rootObj, T); } finally { if (onRead) { try { onRead(); } catch (e) { console.warn('3D export: the scene was not given back', e); } } }
     if (!c.parts.length) throw stop('There is no stone to make an AR file of. Click Load Again first.');
     const cache = {};      // the stones are made once, whatever the pictures' size (review 2026-12-09)
-    for (const [ds, gs] of [[2048, 1024], [1024, 512]]) {
-      const scene = finish(c.parts, await encode(c.textures, ds, gs), cache);
+    // review 2026-12-09: the carving maps (three more design-sized pictures a face) are the first thing given up when the
+    // file would be too big: a last try shows the designs flat (their colours keep the cuts' shading) and says so
+    const carvedParts = c.parts.some(p => p.mat && (p.mat.ntex != null || p.mat.aotex != null || p.mat.mrtex != null));
+    const flatParts = () => c.parts.map(p => {
+      if (!p.mat || (p.mat.ntex == null && p.mat.aotex == null && p.mat.mrtex == null)) return p;
+      const mat = Object.assign({}, p.mat, { ntex: null, aotex: null, mrtex: null });
+      return Object.assign({}, p, { mat });
+    });
+    const flatTextures = () => c.textures.map(t => t && t.role ? Object.assign({}, t, { lost: true }) : t);
+    const tries = [[2048, 1024, false], [1024, 512, false]].concat(carvedParts ? [[1024, 512, true]] : []);
+    for (const [ds, gs, flat] of tries) {
+      const scene = finish(flat ? flatParts() : c.parts, await encode(flat ? flatTextures() : c.textures, ds, gs), cache);
       const glb = window.P3Glb.write(scene), usdz = window.P3Usdz.write(scene);
       const big = Math.max(glb.length, usdz.length);
       if (big > AIM && ds === 2048) continue;
+      if (big > MAX && !flat && carvedParts) { console.warn('3D Proof: AR file over 15 MB with the carving maps; trying the designs flat'); continue; }
       if (big > MAX) throw stop('The AR file would be too big to send (over 15 MB).');
       // owner, 2026-12-09: the stones are checked as Quick Look will draw them (one side of each face only)
       const wrong = problems(scene.report, w => console.warn('3D Proof: AR file stones: ' + w));
@@ -332,7 +363,9 @@
       console.info('3D Proof: AR file stones: ' + JSON.stringify(scene.report));
       const bad = window.P3Glb.check(glb) || window.P3Usdz.check(usdz);
       if (bad) { console.error('3D Proof: AR file check: ' + bad); throw stop('The AR file did not pass its check and was not saved.'); }
-      return { glb, usdz, size: scene.size };
+      if (flat) console.info('3D Proof: AR file made with the face designs flat (the carving maps made it too big)');
+      return { glb, usdz, size: scene.size, flat: !!flat,
+        note: flat ? 'The face designs are flat in the AR file (with their carving it would be over 15 MB).' : '' };
     }
     throw stop('The AR file would be too big to send (over 15 MB).');
   }

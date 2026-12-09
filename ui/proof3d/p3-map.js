@@ -18,6 +18,10 @@
  *   P3Map.alignedIn(boxA, boxB, out, tol)    // the same for a face made of several pieces under one key (winged back)
  *   P3Map.wingCap(fd, faces, wingBox)        // a wing face made able to carry a design (the front's cap, set in)
  * The three.js part (in the docker): P3Map.dress(T, built, arts, opts) -> notes.
+ * Carving (owner, 2026-12-09: "sink the text ... into the model to make the text look more real"): a design that comes with a
+ * mask (art.carve, Proof3DCarve.cs) gets a normal map, an occlusion map and, for leaf, a metal map made by p3-carve.js, so
+ * its letters and panels are lit as cut into the face (or raised); the stone's own mesh is not changed. A mask that cannot
+ * be read leaves the design flat, with a note.
  */
 (function (root) {
   'use strict';
@@ -235,7 +239,79 @@
   const isHoleKey = k => /~hole$/.test(String(k || ''));
   const sameSize = (fd, w, h) => !(typeof w === 'number' && Math.abs(fd.w - w) > SIZE_TOL) && !(typeof h === 'number' && Math.abs(fd.h - h) > SIZE_TOL);
 
+  /* ------------------------------------------------------------ carving (p3-carve.js) */
+  function carveLib() { return root.P3Carve || (typeof require === 'function' ? require('./p3-carve.js') : null); }
+
+  /* review 2026-12-09: the maps of a face depend only on its mask, its classes (depths), its place on the face's canvas and
+     its roughness, never on the stone, so the Shape Builder's redraw after each edit (sb-corel.js artSoon) does not make
+     them again (about 0.4 s a big face): the last CARVE_KEEP made are kept (pixels only; the textures are made each time,
+     as the old ones are freed with their meshes) */
+  const CARVE_KEEP = 6, carveKept = new Map();
+  function carveKeyOf(carve, r, rough, w, h, mask) {
+    const mw = mask && (mask.naturalWidth || mask.width), mh = mask && (mask.naturalHeight || mask.height);
+    return JSON.stringify([carve && carve.mask, mw, mh, carve && carve.classes, r.cw, r.ch, r.dx, r.dy, r.dw, r.dh, r.ppi, rough, w, h]);
+  }
+
+  /* the textures of a carved design (three.js), each freed once: the design's own picture and its carving maps */
+  function freeArt(mat) {
+    if (!mat) return;
+    const seen = new Set();
+    ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap'].forEach(k => {
+      const t = mat[k];
+      if (t && !seen.has(t) && typeof t.dispose === 'function') { seen.add(t); t.dispose(); }
+    });
+  }
+
+  /* the carving maps of one face design, made on canvases the size of the face's canvas r (or smaller, P3Carve.scaleFor).
+     mask: the loaded mask picture; carve: { classes }; cv: the face's colour canvas (darkened a little in the cuts here, so
+     the look holds where a viewer ignores occlusion). -> { normal, ao, mr, stats, w, h } (three.js CanvasTextures), or throws */
+  function carveMaps(T, opts, r, mask, carve, cv, rough) {
+    const K = carveLib();
+    if (!K) throw new Error('p3-carve.js is not loaded');
+    const s = K.scaleFor(r.cw, r.ch), w = Math.max(1, Math.round(r.cw * s)), h = Math.max(1, Math.round(r.ch * s));
+    const key = carveKeyOf(carve, r, rough, w, h, mask);
+    let m = carveKept.get(key);
+    if (m) { carveKept.delete(key); carveKept.set(key, m); }
+    else {
+      const mc = opts.canvas(); mc.width = w; mc.height = h;
+      const mx = mc.getContext('2d');
+      if (!mx || typeof mx.getImageData !== 'function' || typeof mx.putImageData !== 'function') throw new Error('no canvas pixels');
+      mx.clearRect(0, 0, w, h);
+      mx.imageSmoothingEnabled = false;                      // class ids are never blended
+      mx.drawImage(mask, r.dx * s, r.dy * s, r.dw * s, r.dh * s);
+      const px = mx.getImageData(0, 0, w, h).data, gray = new Uint8Array(w * h), alpha = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) { gray[i] = px[i * 4]; alpha[i] = px[i * 4 + 3]; }
+      const b = K.build(gray, alpha, w, h, carve.classes, 1 / (r.ppi * s), { rough });
+      m = { normal: b.normal, ao: b.ao, aoVals: b.aoVals, mr: b.mr, stats: b.stats };
+      carveKept.set(key, m);
+      while (carveKept.size > CARVE_KEEP) carveKept.delete(carveKept.keys().next().value);
+    }
+    const aoShare = 1 - (K.AO_MAP == null ? 0.5 : K.AO_MAP);
+    const tex = rgba => {
+      const c = opts.canvas(); c.width = w; c.height = h;
+      const x = c.getContext('2d'), im = x.createImageData(w, h); im.data.set(rgba); x.putImageData(im, 0, 0);
+      const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.ClampToEdgeWrapping; t.anisotropy = 4;
+      return t;
+    };
+    // the cuts' floors a little darker in the design's own colours: the share of the occlusion the ao map does not carry
+    // (P3Carve.AO_MAP), so a viewer that reads the map darkens the cuts once, not twice
+    try {
+      const cx = cv.getContext('2d'), cd = cx.getImageData(0, 0, r.cw, r.ch), d = cd.data;
+      for (let y = 0; y < r.ch; y++) {
+        const my = Math.min(h - 1, Math.floor(y * s)) * w;
+        for (let x = 0; x < r.cw; x++) {
+          const o = (y * r.cw + x) * 4; if (!d[o + 3]) continue;
+          const k = 1 - aoShare * (1 - m.aoVals[my + Math.min(w - 1, Math.floor(x * s))]);
+          if (k < 1) { d[o] *= k; d[o + 1] *= k; d[o + 2] *= k; }
+        }
+      }
+      cx.putImageData(cd, 0, 0);
+    } catch (e) { /* the colours stay as they are */ }
+    return { normal: tex(m.normal), ao: tex(m.ao), mr: m.mr ? tex(m.mr) : null, stats: m.stats, w, h };
+  }
+
   /* ------------------------------------------------------------ in the docker (three.js) */
+  const APP_METAL = 0.5;          // leaf's metalness in the app's own views (no environment map there)
 
   // the host of a picture address, for a note (never the whole address)
   function hostOf(url) { try { return new URL(url, (typeof location !== 'undefined' && location.href) || 'https://deepcarve.local/').host || '?'; } catch (e) { return '?'; } }
@@ -259,12 +335,13 @@
               load: url -> Promise<image> (optional: the Shape Builder keeps the pictures it read; else read each time),
               into: the group the designs go in (optional, default built.group) }
      -> { notes: [...], placed: ['Front', ...] (labels, as the 3D Proof shows them), placedKeys: [key ...],
-          dropped: [{ key, label, reason, detail }] }
+          dropped: [{ key, label, reason, detail }], carved: [key ...] (the designs shown carved) }
+     arts may carry carve: { mask, classes } (Proof3DCarve.cs); opts.carve false shows every design flat.
      owner, 2026-12-08: every design left off says why (reason: 'gone' not a face of this stone, 'size' the page and the face
      differ (detail { page: [w, h], face: [w, h] }), 'rock', 'edge' a rounded edge, 'surface', 'align', 'picture'), so the
      Shape Builder can say it under its 3D view instead of only in the console */
   async function dress(built, arts, opts) {
-    const T = opts.T, notes = [], placed = [], placedKeys = [], dropped = [];
+    const T = opts.T, notes = [], placed = [], placedKeys = [], dropped = [], carved = [];
     let cur = null;
     const say = (t, reason, detail) => {
       notes.push(opts.name ? '"' + opts.name + '": ' + t : t);
@@ -316,6 +393,20 @@
       cx.clearRect(0, 0, r.cw, r.ch);
       cx.imageSmoothingQuality = 'high';
       cx.drawImage(img, r.dx, r.dy, r.dw, r.dh);
+      const rough = built.rough && typeof built.rough[a.key] === 'number' ? built.rough[a.key] : 0.6;
+      // carving (owner, 2026-12-09): the mask made into normal, occlusion and leaf maps. Never a silent drop: a mask that
+      // cannot be read leaves the design flat, with a note (the design itself is still placed)
+      let carve = null;
+      if (a.carve && a.carve.mask && opts.carve !== false) {
+        try {
+          const mimg = await (opts.load || loadImage)(a.carve.mask);
+          carve = carveMaps(T, opts, r, mimg, a.carve, cv, rough);
+        } catch (e) {
+          carve = null;
+          console.warn('3D Proof: the ' + label + ' carving was not read', e && e.message);
+          notes.push((opts.name ? '"' + opts.name + '": ' : '') + 'The ' + label + ' design is shown flat (its carving could not be read).');
+        }
+      }
       const tex = new T.CanvasTexture(cv);
       tex.encoding = T.sRGBEncoding;
       tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
@@ -324,20 +415,29 @@
       geo.setAttribute('position', new T.Float32BufferAttribute(g.pos, 3));
       geo.setAttribute('normal', new T.Float32BufferAttribute(g.nrm, 3));
       geo.setAttribute('uv', new T.Float32BufferAttribute(g.uv, 2));
-      const rough = built.rough && typeof built.rough[a.key] === 'number' ? built.rough[a.key] : 0.6;
       const mat = new T.MeshStandardMaterial({
         map: tex, transparent: true, depthWrite: false, metalness: 0, roughness: rough,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: T.FrontSide
       });
+      if (carve) {
+        mat.normalMap = carve.normal; mat.normalScale = new T.Vector2(1, 1);
+        // three.js r128 reads the occlusion through the second uv set: the same uv
+        mat.aoMap = carve.ao; mat.aoMapIntensity = 1;
+        geo.setAttribute('uv2', new T.Float32BufferAttribute(g.uv, 2));
+        // leaf: metal in the map; here at half (the 3D Proof and the Shape Builder have no reflections to show, so a whole
+        // metal goes nearly black), whole in the AR files (P3Export.collect: Quick Look and model-viewer light it)
+        if (carve.mr) { mat.roughnessMap = carve.mr; mat.metalnessMap = carve.mr; mat.roughness = 1; mat.metalness = APP_METAL; }
+      }
       const mesh = new T.Mesh(geo, mat);
       mesh.renderOrder = 2;
       mesh.userData = { key: a.key, p3art: true };
+      if (carve) { mesh.userData.p3carve = { normal: true, ao: true, metal: !!carve.mr, size: [carve.w, carve.h], stats: carve.stats }; carved.push(a.key); }
       (opts.into || built.group).add(mesh);
       placed.push(label); placedKeys.push(a.key);
     }
-    return { notes, placed, placedKeys, dropped };
+    return { notes, placed, placedKeys, dropped, carved };
   }
 
-  root.P3Map = { facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
+  root.P3Map = { carveMaps, freeArt, APP_METAL, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Map;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1003,7 +1003,8 @@
     while (g.children.length) {
       const m = g.children.pop();
       if (m.geometry) m.geometry.dispose();
-      if (m.material) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
+      // review 2026-12-09: the carving maps too (normal, occlusion, leaf), not only the picture: every redraw made new ones
+      if (m.material) { if (window.P3Map && window.P3Map.freeArt) window.P3Map.freeArt(m.material); else if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
     }
   }
 
@@ -1132,7 +1133,9 @@
     // owner, 2026-12-08: why a design is left off, shown under the 3D view and logged once
     // (2026-12-09: the reasons of the last draw stay until a draw places a design or has reasons of its own)
     const dropped = (r && Array.isArray(r.dropped)) ? r.dropped : [], placedKeys = (r && r.placedKeys) || [];
-    if (placedKeys.length || dropped.length) ART.drawNotes = dropped.map(dropText);
+    // owner, 2026-12-09: a design whose carving could not be read is shown flat, and said so under the 3D view
+    const flat = ((r && r.notes) || []).filter(n => /shown flat/.test(n));
+    if (placedKeys.length || dropped.length) ART.drawNotes = dropped.map(dropText).concat(flat);
     artNote(); artLog(placedKeys, dropped);
     C.render3D();
   }
@@ -1185,7 +1188,7 @@
       const glb = await sendBytes(files.glb), usdz = await sendBytes(files.usdz);
       const all = (C.LAST.all && C.LAST.all.length) || 1;
       const r = await window.SBHost.call('export3d', { glb, usdz, name: C.projectName ? C.projectName() : 'Stone', pieces: all });
-      window.SBHost.note(((r && r.message) || '3D files saved.') + (missing ? ' ' + missing : ''), missing ? 'error' : '');
+      window.SBHost.note(((r && r.message) || '3D files saved.') + (missing ? ' ' + missing : '') + (files.note ? ' ' + files.note : ''), missing ? 'error' : '');
     } catch (err) {
       console.error('Shape Builder: Export 3D', err);
       window.SBHost.note(err && err.stop ? err.message : 'The 3D file could not be made: ' + ((err && err.message) || 'unknown error') + '.', err && err.stop ? '' : 'error');

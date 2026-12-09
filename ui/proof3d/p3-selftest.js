@@ -525,9 +525,213 @@ const M = require(path.join(here, 'p3-map.js'));
   }
 }
 
+// owner, 2026-12-09 ("sink the text into or the panels (based on the type) into the model"): the carving maps (p3-carve.js)
+{
+  const K = require(path.join(here, 'p3-carve.js'));
+  const near2 = (a, b, t) => Math.abs(a - b) <= t;
+  // the distance transform against brute force on a random 32 x 32 mask (and the nearest pixel it names)
+  {
+    const w = 32, h = 32, f = new Uint8Array(w * h);
+    let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    for (let i = 0; i < w * h; i++) f[i] = rnd() < 0.05 ? 1 : 0;
+    f[100] = 1;
+    const r = K.edt(f, w, h, true); let bad = 0;
+    for (let i = 0; i < w * h; i++) {
+      let b = Infinity;
+      for (let j = 0; j < w * h; j++) if (f[j]) { const dx = i % w - j % w, dy = ((i / w) | 0) - ((j / w) | 0); b = Math.min(b, dx * dx + dy * dy); }
+      const a = r.at[i], ax = i % w - a % w, ay = ((i / w) | 0) - ((a / w) | 0);
+      if (Math.abs(r.d2[i] - b) > 1e-6 || ax * ax + ay * ay !== b || !f[a]) bad++;
+    }
+    check(bad === 0, 'carve: the distance transform matches brute force (' + bad + ' wrong)');
+  }
+  const PX = 0.01;                                   // 100 pixels to the inch
+  const grid = (w, h, paint) => { const g = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = (paint(x, y) || 0) * K.STEP; return g; };
+  const classes = [{ id: 1, cls: 'vcut', profile: 'v', depth: 0.125 }, { id: 2, cls: 'sunkpanel', profile: 'floor', depth: 0.25 },
+    { id: 3, cls: 'polish', profile: 'keep', depth: 0 }, { id: 4, cls: 'raisedR', profile: 'roundRaised', depth: 0.125 }, { id: 5, cls: 'vcut', profile: 'v', depth: 0.02 }];
+  // a V-cut bar 40 x 10 px (0.4 x 0.1 in): the centre at its half width (0.05 in, under the 1/8 in depth), 0 at its edge, symmetric
+  {
+    const w = 60, h = 30, g = grid(w, h, (x, y) => x >= 10 && x < 50 && y >= 10 && y < 20 ? 1 : 0);
+    const H = K.heights(K.decode(g, null, w, h), w, h, classes, PX), col = y => H[y * w + 30];
+    check(near2(col(14), -0.05, PX) && near2(col(15), -0.05, PX), 'carve: a V-cut bar is cut to its half width at its centre: ' + col(14).toFixed(4));
+    check(col(10) > -PX - 1e-9 && col(9) === 0 && col(20) === 0, 'carve: a V-cut bar is 0 outside and about 0 at its edge');
+    check([0, 1, 2, 3, 4].every(k => near2(col(10 + k), col(19 - k), 1e-9)), 'carve: a V-cut bar is symmetric across its width');
+    const g2 = grid(w, h, (x, y) => x >= 10 && x < 50 && y >= 10 && y < 20 ? 5 : 0), H2 = K.heights(K.decode(g2, null, w, h), w, h, classes, PX);
+    check(near2(H2[15 * w + 30], -0.02, 1e-9), 'carve: a wide stroke is cut no deeper than its depth');
+    // the occlusion: 0..1, lower in the cut, 1 off the design
+    const O = K.occlusion(H, null, w, h, PX);
+    check(O.vals.every(v => v >= 0 && v <= 1) && O.vals[15 * w + 30] < 0.9 && O.vals[2 * w + 2] === 1, 'carve: the occlusion is within 0..1, darker in a cut, 1 off the design');
+    // review 2026-12-09: the ao map carries only its share (AO_MAP), the colours the rest: never darkened twice
+    const Oh = K.occlusion(H, null, w, h, PX, K.AO_MAP), cIn = 15 * w + 30;
+    check(K.AO_MAP === 0.5 && Math.abs(Oh.rgba[cIn * 4] / 255 - (1 - 0.5 * (1 - O.vals[cIn]))) < 0.01 && Oh.rgba[(2 * w + 2) * 4] === 255 && Oh.vals[cIn] === O.vals[cIn],
+      'carve: the ao map is at half strength (' + Oh.rgba[cIn * 4] + '), its values whole');
+    // the normals: unit length, flat off the design, the walls leaning out of the cut
+    const N = K.normals(H, w, h, PX); let unit = true;
+    for (let i = 0; i < w * h; i++) { const v = [0, 1, 2].map(k => N[i * 4 + k] / 127.5 - 1); if (Math.abs(Math.hypot(v[0], v[1], v[2]) - 1) > 0.02) unit = false; }
+    const o = (x, y) => (y * w + x) * 4;
+    check(unit, 'carve: every normal is of unit length');
+    check(N[o(2, 2)] === 128 && N[o(2, 2) + 1] === 128 && N[o(2, 2) + 2] === 255, 'carve: off the design the normal is flat (128, 128, 255)');
+    check(N[o(30, 11) + 1] < 120 && N[o(30, 18) + 1] > 136, 'carve: the upper wall of a cut leans down, the lower wall leans up (+y up the picture)');
+  }
+  // a sunk panel: a flat floor at 1/4 in, its wall within 0.04 in of its edge
+  {
+    const w = 80, h = 80, g = grid(w, h, (x, y) => x >= 10 && x < 70 && y >= 10 && y < 70 ? 2 : 0);
+    const H = K.heights(K.decode(g, null, w, h), w, h, classes, PX);
+    let floor = true, wall = true;
+    for (let y = 10; y < 70; y++) for (let x = 10; x < 70; x++) {
+      const d = Math.min(x - 10, 69 - x, y - 10, 69 - y) * PX;
+      if (d >= 0.04 && Math.abs(H[y * w + x] + 0.25) > 1e-6) floor = false;
+      if (d < 0.04 - PX && !(H[y * w + x] > -0.25)) wall = false;
+    }
+    check(floor, 'carve: a sunk panel has a flat floor at 1/4 in');
+    check(wall, 'carve: a sunk panel\'s wall is within 0.04 in of its edge');
+    // review 2026-12-09: at a coarse scale (0.05 in a pixel) the wall is still 2 pixels wide, never a 1-pixel step
+    const PXC = 0.05, Hc = K.heights(K.decode(g, null, w, h), w, h, classes, PXC);
+    check(Hc[40 * w + 10] > -0.25 + 1e-6 && Hc[40 * w + 10] < 0 && near2(Hc[40 * w + 12], -0.25, 1e-6), 'carve: a coarse sunk panel\'s wall is at least 2 pixels wide: ' + Hc[40 * w + 10].toFixed(4));
+    // a polish letter left in a sunk panel stays at the face (0); a V-cut letter in it is cut into the panel's floor
+    const g2 = grid(w, h, (x, y) => x >= 30 && x < 50 && y >= 30 && y < 50 ? 3 : x >= 10 && x < 70 && y >= 10 && y < 70 ? 2 : 0);
+    const H2 = K.heights(K.decode(g2, null, w, h), w, h, classes, PX);
+    check(H2[40 * w + 40] === 0 && H2[35 * w + 31] === 0 && near2(H2[20 * w + 40], -0.25, 1e-6), 'carve: a polish letter in a sunk panel stays at the face, the floor round it at 1/4 in');
+    const g3 = grid(w, h, (x, y) => x >= 30 && x < 50 && y >= 36 && y < 44 ? 1 : x >= 10 && x < 70 && y >= 10 && y < 70 ? 2 : 0);
+    const H3 = K.heights(K.decode(g3, null, w, h), w, h, classes, PX);
+    check(H3[40 * w + 40] < -0.25 - 0.02 && near2(H3[34 * w + 40], -0.25, 1e-6), 'carve: a V-cut letter in a sunk panel is cut into its floor, the floor next to it stays flat: ' + H3[40 * w + 40].toFixed(4));
+  }
+  // a round raised disc stands out of the face
+  {
+    const w = 60, h = 60, g = grid(w, h, (x, y) => (x - 30) * (x - 30) + (y - 30) * (y - 30) < 400 ? 4 : 0);
+    const H = K.heights(K.decode(g, null, w, h), w, h, classes, PX);
+    check(H[30 * w + 30] > 0.1 && Math.min.apply(null, Array.from(H)) >= 0, 'carve: a round raised disc stands out (' + H[30 * w + 30].toFixed(3) + ' in)');
+  }
+  // the mask: gray id * 17 (no blending), a clear pixel is no design, an unknown id is no class
+  {
+    const ids = K.decode(new Uint8Array([0, 17, 34, 255, 34]), new Uint8Array([255, 255, 255, 255, 0]), 5, 1);
+    check(ids[0] === 0 && ids[1] === 1 && ids[2] === 2 && ids[3] === 15 && ids[4] === 0, 'carve: the mask grays decode to class ids');
+    check(K.table([{ id: 1, profile: 'nope', depth: 1 }, { id: 2, profile: 'v', depth: 5 }])[2].depth === 1 && K.table([{ id: 1, profile: 'nope' }])[1] === null, 'carve: depths are kept within 1 in, an unknown profile is no class');
+    check(K.scaleFor(1000, 1000) === 1 && K.scaleFor(2048, 2048) < 1 && Math.round(2048 * K.scaleFor(2048, 2048)) ** 2 <= K.BUDGET + 4096, 'carve: a big face\'s maps are made smaller');
+  }
+  // a slope rising to the picture's top: its normal leans down the picture (green under 128) and the .glb puts the picture's
+  // top row (glTF v = 0) at the face's top, so the same picture is right in three.js, the .glb and the .usdz
+  {
+    const w = 8, h = 8, H = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) H[y * w + x] = (h - y) * 0.001;
+    const N = K.normals(H, w, h, PX);
+    check(N[(4 * w + 4) * 4 + 1] < 128 && N[(4 * w + 4) * 4] === 128, 'carve: a slope rising up the picture leans its normal down (green ' + N[(4 * w + 4) * 4 + 1] + ')');
+  }
+  // the PNG writer and reader (node only: the sample export)
+  {
+    const zlib = require('zlib'), px = new Uint8ClampedArray(3 * 2 * 4).map((_, i) => (i * 37) & 255);
+    const back = K.png.decode(zlib, K.png.encode(zlib, 3, 2, px));
+    check(back.w === 3 && back.h === 2 && back.rgba.every((v, i) => v === px[i]), 'carve: a PNG written is read back the same');
+  }
+  // the AR files: a carved design's maps as glTF normalTexture, occlusionTexture and metallicRoughnessTexture (each picture
+  // once, on the design's uv) and as USD inputs:normal (raw, scale 2 bias -1), inputs:occlusion and metallic
+  {
+    const X = require(path.join(here, 'p3-export.js')), G = require(path.join(here, 'p3-glb.js')), U = require(path.join(here, 'p3-usdz.js'));
+    const png = n => ({ mime: 'image/png', bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, n, n, n]) });
+    const art = { kind: 'art', pos: [0, 10, 0.02, 36, 10, 0.02, 0, 46, 0.02], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1], uv: [0, 0, 1, 0, 0, 1], idx: [0, 1, 2],
+      mat: { color: [1, 1, 1], rough: 0.4, tex: 0, wrap: 'clamp', blend: true, ntex: 1, aotex: 2, mrtex: 3 } };
+    const flat = Object.assign({}, art, { uv: null, pos: art.pos.map((v, i) => i % 3 === 0 ? v + 40 : v) });
+    const sc = X.finish([art, flat], [png(1), png(2), png(3), png(4)]);
+    const carvedMat = sc.materials[sc.meshes[0].mat], flatMat = sc.materials[sc.meshes[1].mat];
+    check(carvedMat.ntex && carvedMat.aotex && carvedMat.mrtex && carvedMat.metal === 1 && !flatMat.ntex && !flatMat.aotex && !flatMat.tex,
+      'carve: the design keeps its maps; a mesh with no uv keeps none');
+    const glb = G.write(sc), g = G.read(glb), j = g.json, m0 = j.materials[j.meshes[0].primitives[0].material];
+    check(G.check(glb) === null, 'carve: the .glb passes its check: ' + G.check(glb));
+    check(m0.normalTexture && j.textures[m0.normalTexture.index] && m0.occlusionTexture && j.textures[m0.occlusionTexture.index]
+      && m0.pbrMetallicRoughness.metallicRoughnessTexture && m0.pbrMetallicRoughness.metallicFactor === 1, 'carve: the .glb material names its normal, occlusion and metal textures');
+    check(j.images.length === 4 && new Set(j.textures.map(t => t.source)).size === 4, 'carve: each picture is in the .glb once');
+    check(j.bufferViews.every(v => (v.byteOffset || 0) % 4 === 0), 'carve: every buffer view is 4-byte aligned');
+    check(j.meshes[1].primitives.every(p => p.attributes.TEXCOORD_0 != null || !(j.materials[p.material] || {}).normalTexture), 'carve: no texture without a uv');
+    const topV = G.values(g, j.meshes[0].primitives[0].attributes.TEXCOORD_0)[5];
+    check(Math.abs(topV) < 1e-6, 'carve: the face\'s top (v = 1) is the picture\'s top row in the .glb (v = 0)');
+    const bad = JSON.parse(JSON.stringify(j)); bad.materials[0].normalTexture = { index: 99 };
+    const enc = new TextEncoder().encode(JSON.stringify(bad)), pad = (4 - enc.length % 4) % 4, jb = new Uint8Array(enc.length + pad).fill(0x20); jb.set(enc);
+    const bb = new Uint8Array(20 + jb.length + 8 + g.binLength), dv = new DataView(bb.buffer);
+    dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, bb.length, true); dv.setUint32(12, jb.length, true); dv.setUint32(16, 0x4E4F534A, true);
+    bb.set(jb, 20); dv.setUint32(20 + jb.length, g.binLength, true); dv.setUint32(24 + jb.length, 0x004E4942, true); bb.set(g.bin, 28 + jb.length);
+    check(/texture that is not there/.test(G.check(bb) || ''), 'carve: a .glb naming a missing texture fails its check');
+    const usdz = U.write(sc), text = U.usda(sc);
+    check(U.check(usdz) === null, 'carve: the .usdz passes its check: ' + U.check(usdz));
+    check(/normal3f inputs:normal\.connect = </.test(text) && /float inputs:occlusion\.connect = <[^>]*Occlusion\.outputs:r>/.test(text) && /float inputs:metallic\.connect = /.test(text)
+      && /sourceColorSpace = "raw"/.test(text) && /float4 inputs:scale = \(2, 2, 2, 1\)/.test(text) && /float4 inputs:bias = \(-1, -1, -1, 0\)/.test(text),
+      'carve: the .usda connects the normal (raw, scale 2, bias -1), the occlusion and the metal');
+    check(U.read(usdz).every(e => e.at % 64 === 0) && [...text.matchAll(/@([^@]+)@/g)].every(a => U.read(usdz).some(e => e.name === a[1])), 'carve: the .usdz entries are 64-byte aligned and every picture named is in it');
+    const short = U.zip([{ name: 'proof.usda', data: new TextEncoder().encode(text) }]);
+    check(/not in the file/.test(U.check(short) || ''), 'carve: a .usdz missing a picture it names fails its check');
+  }
+  // dress: a design with a mask is shown carved (normal, occlusion and leaf maps on the second uv); a mask that cannot be read
+  // leaves it flat with a note, never left off
+  {
+    const T = require(path.join(ui, 'shapebuilder', 'vendor', 'three.min.js'));
+    const V = (x, y) => ({ x, y }), rect = [V(0, 0), V(10, 0), V(10, 10), V(0, 10)];
+    const fd = M.facetData({ key: 'c.front', name: 'Front', look: 'polished', w: 10, h: 10, pos: [0, 0, 0],
+      items: [{ x: 0, w: 10, h: 10, x0: 0, y0: 0, src: { poly: rect, holes: [], cap: q => [q.x - 5, q.y, 2], n: [0, 0, 1] } }] });
+    const G = new T.Group(), box = new T.Mesh(new T.BoxGeometry(10, 10, 0.0001), new T.MeshStandardMaterial()); box.position.set(0, 5, 2); box.userData = { key: 'c.front' }; G.add(box);
+    const built = Object.assign({ group: G, faces: [fd] }, M.keyInfo(T, G));
+    // a canvas with pixels (nearest drawing), enough for dress
+    const pixCanvas = () => {
+      const c = { width: 0, height: 0, data: null };
+      const buf = () => { if (!c.data || c.data.length !== c.width * c.height * 4) c.data = new Uint8ClampedArray(c.width * c.height * 4); return c.data; };
+      c.getContext = () => ({
+        clearRect() { buf().fill(0); },
+        drawImage(img, dx, dy, dw, dh) {
+          const d = buf();
+          for (let y = Math.max(0, Math.floor(dy)); y < Math.min(c.height, Math.ceil(dy + dh)); y++) for (let x = Math.max(0, Math.floor(dx)); x < Math.min(c.width, Math.ceil(dx + dw)); x++) {
+            const sx = Math.min(img.width - 1, Math.floor((x + 0.5 - dx) / dw * img.width)), sy = Math.min(img.height - 1, Math.floor((y + 0.5 - dy) / dh * img.height));
+            for (let k = 0; k < 4; k++) d[(y * c.width + x) * 4 + k] = img.rgba[(sy * img.width + sx) * 4 + k];
+          }
+        },
+        getImageData(x, y, w, h) { return { data: buf().slice(0, w * h * 4), width: w, height: h }; },
+        putImageData(im) { buf().set(im.data); },
+        createImageData(w, h) { return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h }; }
+      });
+      return c;
+    };
+    const iw = 100, ih = 50, col = { width: iw, height: ih, rgba: new Uint8ClampedArray(iw * ih * 4).fill(200) };
+    const mk = new Uint8ClampedArray(iw * ih * 4);
+    for (let y = 0; y < ih; y++) for (let x = 0; x < iw; x++) { const v = x > 20 && x < 80 && y > 15 && y < 35 ? 17 : 0; mk.set([v, v, v, 255], (y * iw + x) * 4); }
+    const mask = { width: iw, height: ih, rgba: mk };
+    const art = { key: 'c.front', label: 'Front', url: 'c', rect: [2, 4, 6, 3], face: [10, 10], carve: { mask: 'm', classes: [{ id: 1, cls: 'vcut', profile: 'v', depth: 0.125, metal: true }] } };
+    const into = new T.Group();
+    M.dress(built, [art], { T, canvas: pixCanvas, load: u => Promise.resolve(u === 'm' ? mask : col), into }).then(r => {
+      const m = into.children[0], mat = m && m.material;
+      check(r.placed.length === 1 && r.carved.length === 1 && mat && mat.normalMap && mat.aoMap && mat.metalnessMap && m.geometry.attributes.uv2 && m.userData.p3carve,
+        'dress: a design with a mask is shown carved: ' + JSON.stringify(r.notes));
+      const st = m && m.userData.p3carve && m.userData.p3carve.stats;
+      check(st && st.min < -0.05 && st.ids.length === 1 && st.ids[0] === 1, 'dress: the carving cuts the letters in: ' + JSON.stringify(st));
+      // review 2026-12-09: leaf at half metal in the app (no reflections there); whole in the AR files (P3Export.collect)
+      check(mat && mat.metalness === M.APP_METAL && M.APP_METAL < 1, 'dress: leaf is half metal in the app views, not nearly black');
+      // review 2026-12-09: every texture of a carved design is freed, each once
+      const freed = new Map();
+      ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap'].forEach(k => { const t = mat[k]; if (t && !t.p3wrapped) { t.p3wrapped = true; const d = t.dispose.bind(t); t.dispose = () => { freed.set(t, (freed.get(t) || 0) + 1); d(); }; } });
+      M.freeArt(mat);
+      check(freed.size === 4 && [...freed.values()].every(n => n === 1) && freed.has(mat.map) && freed.has(mat.normalMap) && freed.has(mat.aoMap) && freed.has(mat.metalnessMap),
+        'freeArt: the picture, normal, occlusion and leaf maps are each freed once (' + freed.size + ')');
+      // review 2026-12-09: a redraw of the same design does not make its maps again (the Shape Builder redraws after each edit)
+      const K2 = global.P3Carve || require('./p3-carve.js'), build = K2.build; let builds = 0;
+      K2.build = function () { builds++; return build.apply(this, arguments); };
+      const load = u => Promise.resolve(u === 'm' ? mask : col);
+      return M.dress(built, [art], { T, canvas: pixCanvas, load, into: new T.Group() }).then(r3 => {
+        const art2 = Object.assign({}, art, { carve: { mask: 'm', classes: [{ id: 1, cls: 'vcut', profile: 'v', depth: 0.0625, metal: true }] } });
+        return M.dress(built, [art2], { T, canvas: pixCanvas, load, into: new T.Group() }).then(r4 => {
+          K2.build = build;
+          check(r3.carved.length === 1 && builds === 1 && r4.carved.length === 1, 'dress: the same design drawn again reuses its maps; a new depth makes them again (' + builds + ' built)');
+        });
+      }).catch(e => { K2.build = build; throw e; });
+    }).catch(e => check(false, 'dress (carve) threw: ' + e.message));
+    const into2 = new T.Group(), warn = console.warn;
+    console.warn = () => {};          // the warning the page writes for a mask not read
+    M.dress(built, [art], { T, canvas: pixCanvas, load: u => u === 'm' ? Promise.reject(new Error('no mask')) : Promise.resolve(col), into: into2 }).then(r => {
+      console.warn = warn;
+      check(r.placed.length === 1 && !r.carved.length && !r.dropped.length && into2.children.length === 1 && !into2.children[0].material.normalMap
+        && r.notes.some(n => /shown flat \(its carving could not be read\)/.test(n)), 'dress: a mask that is not read leaves the design flat, with a note');
+    }).catch(e => { console.warn = warn; check(false, 'dress (carve flat) threw: ' + e.message); });
+  }
+}
+
 const html = fs.readFileSync(path.join(ui, 'proof3d.html'), 'utf8');
 for (const m of html.matchAll(/<script src="([^"]+)"/g)) check(fs.existsSync(path.join(ui, m[1])), 'proof3d.html names a missing script: ' + m[1]);
 { const at = n => html.indexOf('<script src="proof3d/' + n + '"'); check(at('p3-mesh.js') > 0 && at('p3-mesh.js') < at('p3-export.js'), 'proof3d.html loads p3-mesh.js before p3-export.js'); }
+{ const at = n => html.indexOf('<script src="proof3d/' + n + '"'); check(at('p3-carve.js') > 0 && at('p3-carve.js') < at('p3-map.js'), 'proof3d.html loads p3-carve.js before p3-map.js (the carving)'); }
 check(/data-view="reset"/.test(html) && (html.match(/class="primary"/g) || []).length === 1, 'one navy button and a Reset View');
 
 // the dress checks above finish a moment later (promises): said once they are done

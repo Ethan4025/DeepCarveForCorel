@@ -79,7 +79,10 @@
         c.traverse(o => {
           if (o.geometry) o.geometry.dispose();
           // the face design pictures are the 3D Proof's own (p3-map.js); the granite pictures stay: the builder owns them
-          if (o.userData && o.userData.p3art && o.material && o.material.map) o.material.map.dispose();
+          // (review 2026-12-09: with their carving maps: normal, occlusion and leaf)
+          if (o.userData && o.userData.p3art && o.material) {
+            if (window.P3Map && window.P3Map.freeArt) window.P3Map.freeArt(o.material); else if (o.material.map) o.material.map.dispose();
+          }
           if (o.material) o.material.dispose();
         });
       }
