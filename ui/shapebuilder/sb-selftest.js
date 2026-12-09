@@ -137,22 +137,9 @@ const same = (o, want, what) => check(['x', 'y', 'z'].every(k => near(o[k], want
 
 // ---- round 17 (owner, 2026-12-08): the builder itself, loaded in node with the page, three.js and the add-on stubbed out ----
 // (sb-data, sb-place, sb-flatten and sb-3d are the real files; anything a browser or the add-on would give is a do-nothing stand-in)
-function loadBuilder() {
-  const fs = require('fs'), vm = require('vm');
-  const stub = () => new Proxy(function () {}, {
-    get: (t, k) => k === Symbol.toPrimitive ? (() => '') : k === 'then' ? undefined : k === Symbol.iterator ? function* () {} : stub(),
-    apply: () => stub(), construct: () => stub() });
-  const win = { console: { log() {}, info() {}, warn() {}, error() {} }, MutationObserver: function () { return stub(); }, ResizeObserver: function () { return stub(); },
-    addEventListener() {}, matchMedia: () => stub(), getComputedStyle: () => stub(), setTimeout: () => 0, clearTimeout() {},
-    requestAnimationFrame: f => { try { f(); } catch (e) { /* the page's own parts are stand-ins */ } },
-    SBRules: { create: () => stub() }, SBHost: stub(), SBX: stub(), document: stub(), THREE: stub(), localStorage: stub(), navigator: stub() };
-  win.window = win; win.globalThis = win;
-  const ctx = vm.createContext(win);
-  for (const f of ['sb-data.js', 'sb-place.js', 'sb-flatten.js', 'sb-3d.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f });
-  const real = win.SB; win.SB = new Proxy(real, { get: (t, k) => (k in t ? t[k] : stub()) });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8'), ctx, { filename: 'sb-app.js' });
-  return win.SBCore;
-}
+// (owner, 2026-12-09: the harness is sb-nodekit.js, shared with toolsexport3d-sample.js)
+const kit = require('./sb-nodekit.js');
+function loadBuilder() { return kit.loadBuilder().C; }
 let B = null;
 try { B = loadBuilder(); } catch (e) { check(false, 'the builder did not load in node: ' + e.message); }
 if (B && B.LAST) {
@@ -214,6 +201,9 @@ if (B && B.LAST) {
   check(['proof3d/p3-export.js', 'proof3d/p3-glb.js', 'proof3d/p3-usdz.js'].every(n => at(n) > at('proof3d/p3-map.js') && at(n) < at('shapebuilder/sb-app.js')),
     'shapebuilder.html loads p3-export.js, p3-glb.js and p3-usdz.js after p3-map.js and before sb-app.js');
   check(/id="exp3d"/.test(html) && /id="art3dNote"/.test(html), 'shapebuilder.html has the Export 3D button and the 3D note line');
+  // owner, 2026-12-09: p3-mesh.js (P3Mesh) before sb-3d.js (orientPiece) and p3-export.js (the AR files cleaned)
+  check(at('proof3d/p3-mesh.js') > 0 && at('proof3d/p3-mesh.js') < at('proof3d/p3-export.js') && at('proof3d/p3-mesh.js') < at('shapebuilder/sb-3d.js'),
+    'shapebuilder.html loads p3-mesh.js before p3-export.js and sb-3d.js');
   const corel = fs.readFileSync(path.join(__dirname, 'sb-corel.js'), 'utf8');
   check(/'export3d'/.test(corel) && /'chunk'/.test(corel) && /call\('log'/.test(corel) && /engrave: !f\.engraveOff/.test(corel),
     "sb-corel.js sends chunk, export3d and log, and each face's engrave flag");
@@ -410,6 +400,47 @@ if (B && B.LAST) {
   // the granite pictures are answered on the UI thread (owner's log 2026-12-09 09:27:19): no await left in the docker's ServeFill
   const sf = dock.slice(dock.indexOf('void ServeFill('), dock.indexOf('MaxFillBytes ='));
   check(sf.length > 0 && !/await|async/.test(sf) && /WebServe\.Deferred\(/.test(sf), 'ShapeBuilderDocker.cs ServeFill still awaits off the UI thread');
+// ---- owner, 2026-12-09 ("the 3D export did not render right on iPhone Quick Look"): the builder's own 3D view, real three.js.
+// Every face the builder draws points out of its stone (no Quick Look see-through), and Export 3D makes one clean mesh
+// of each stone: a French-top tablet on a base
+{
+  let K = null;
+  try { K = kit.loadBuilder({ real: true, pictures: true }); } catch (e) { check(false, 'the builder did not load in node with three.js: ' + e.message); }
+  if (K && K.C && K.C.T3 && K.C.T3.ok) {
+    const { C, win, THREE: T } = K, M = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-mesh.js')), X = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-export.js'));
+    check(typeof win.P3Mesh === 'object' && typeof C.T3 === 'object', 'the builder in node has P3Mesh and its 3D view');
+    const P = C.newPiece('tablet'); P.top = 'top:french'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; C.P = P; C.refresh(true);
+    const b = C.newPiece('base'); b.dims.length = 48; b.dims.width = 14; b.dims.height = 8; win.SBPlace.addPiece(C.ROOT, 'base', b); C.refresh(true);
+    const G = C.T3.group.children;
+    check(G.length === 2 && G.every(g => g.userData && g.userData.piece !== undefined) && G.map(g => g.userData.name).join() === 'Tablet,Base',
+      'rebuild3D: one group for each piece, with its piece and name: ' + JSON.stringify(G.map(g => g.userData)));
+    const root = new T.Group(); root.add(C.T3.group);
+    const c = X.collect(root, T), stones = c.parts.filter(p => p.kind === 'stone');
+    check(stones.length >= 10 && new Set(stones.map(p => p.piece)).size === 2 && stones.some(p => p.rock), 'collect: the stone parts of two pieces, rock pitch marked');
+    for (const k of [0, 1]) {
+      const st = M.statsOfParts(stones.filter(p => p.piece === k));
+      check(st.inward === 0 && st.zero === 0 && st.volume > 0, 'sb-3d.js: piece ' + k + ' as drawn has faces pointing in or with no size: ' + JSON.stringify(st));
+    }
+    const sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) })));
+    const ss = sc.report.stones;
+    check(sc.meshes.length === 2 && sc.meshes.map(m => m.name).join() === 'Tablet,Base', 'finish: one mesh for each stone, named: ' + sc.meshes.map(m => m.name).join());
+    check(X.problems(sc.report) === null, 'finish: problems: ' + X.problems(sc.report));
+    ss.forEach(s => check(s.inward === 0 && s.zero === 0 && s.slivers === 0 && s.tJunctions === 0 && s.volume > 0 && s.disagree === 0,
+      'finish: ' + s.name + ' is not clean: ' + JSON.stringify(s)));
+    const base = ss.find(s => s.name === 'Base');
+    check(base && base.closed && base.open === 0, 'finish: the base is closed (its top under the tablet kept, the tablet bottom dropped)');
+    check(sc.report.hidden >= 1, 'finish: the tablet bottom (hidden on the base) is dropped: ' + sc.report.hidden);
+    sc.meshes.forEach(m => check(m.groups.length >= 2 && m.groups.reduce((a, g) => a + g.count, 0) === m.idx.length / 3, m.name + ': one group for each finish, covering every triangle'));
+    sc.meshes.forEach(m => check(m.cuv && m.cuv.length === m.idx.length * 2 && m.cnrm.length === m.idx.length * 3, m.name + ': a granite uv and a normal for every corner'));
+    // review 2026-12-09: a curved surface stays round in the export after a cut redrew it with corners of their own (trimMesh
+    // keeps the geometry's userData), and a loose sheet's way out is passed on
+    const curved = []; C.T3.group.traverse(o => { if (o.isMesh && o.userData.key && o.geometry.index) curved.push(o); });
+    check(curved.length && curved.every(o => o.geometry.userData.smooth === true), 'geoFrom: every surface with shared corners is marked smooth');
+    const o0 = curved.find(o => !o.geometry.userData.cap) || curved[0], g2 = o0.geometry.toNonIndexed(); g2.userData = o0.geometry.userData;
+    const m2 = new T.Mesh(g2, o0.material); m2.userData = Object.assign({}, o0.userData); const r2 = new T.Group(); r2.add(m2);
+    const c2 = X.collect(r2, T);
+    check(c2.parts.length === 1 && c2.parts[0].smooth === true && c2.parts[0].idx === null, 'collect: a cut surface (no shared corners) of a curve is still smooth');
+  }
 }
 
 bad.forEach(b => console.log('sb-selftest: ' + b));

@@ -197,7 +197,11 @@
       c.userData = { key: u.key, look: u.look, lib: u.lib, gray: u.gray };
     } else if (o.isLineSegments) c = new T.LineSegments(o.geometry.clone(), o.material.clone());
     else if (o.isLine) c = new T.Line(o.geometry.clone(), o.material.clone());
-    else if (o.isGroup || o.type === 'Object3D' || o.type === 'Group') c = new T.Group();
+    else if (o.isGroup || o.type === 'Object3D' || o.type === 'Group') {
+      c = new T.Group();
+      // owner, 2026-12-09: which piece of the stone a group is (sb-3d.js rebuild3D), so Make AR file makes one mesh of each
+      if (o.userData && o.userData.piece !== undefined) c.userData = { piece: o.userData.piece, name: o.userData.name };
+    }
     else return null;
     c.position.copy(o.position); c.quaternion.copy(o.quaternion); c.scale.copy(o.scale);
     c.visible = o.visible; c.renderOrder = o.renderOrder;
