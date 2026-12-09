@@ -16,7 +16,8 @@ namespace DeepCarve.Corel.Pricing
     /// The quote's details note (docs\Pricing-Docker-Plan.md E4; owner, 2026-12-09: "DeepCarve's price is the price", the
     /// note only tells DeepCarve's estimator everything needed to quote the project). Built only from what Request Quote
     /// already has: the quote.send arguments, the lines, what was built, the services plan and the price copy's time. Never
-    /// a customer's details and never a price of ours.
+    /// a customer's details. The only prices of ours are the shop's own lines the owner asked for (owner, 2026-12-09:
+    /// "Sandblast: 3.47 sq ft x $151 = $523.97 (minimum $280)", "Laser Etching - Custom Corner: $350"; SbBlast).
     /// Sent once, after DeepCarve saved the quote (2xx) and this PC kept its link, as a note on the quote
     /// (POST /api/quoting/{quoteNo}/notes { text, version }): the only thing besides the quote itself the add-on writes to
     /// DeepCarve. Off with the setting shapebuilder.quote.packageNote = false. A note that fails never fails the quote.
@@ -254,6 +255,16 @@ namespace DeepCarve.Corel.Pricing
                 }
                 piece["services"] = svc;
 
+                // the shop's own price lines (owner, 2026-12-09: sandblast by the square foot, the Custom Corner); DeepCarve's
+                // price of the rows above is the price
+                var shop = new JArray();
+                foreach (var t in (x?.Svc?.Shop ?? new List<(int Line, string Text)>()).Where(t => t.Line == i && !string.IsNullOrWhiteSpace(t.Text)))
+                {
+                    text.AppendLine("  " + t.Text.Trim());
+                    shop.Add(t.Text.Trim());
+                }
+                if (shop.Count > 0) piece["shop"] = shop;
+
                 // paint (the paint job's contract, PaintCount.Source; left out when it is not there)
                 var source = PaintCount.Source;
                 if (source != null)
@@ -273,7 +284,7 @@ namespace DeepCarve.Corel.Pricing
                 pieces.Add(piece);
             }
             // the services plan's own words that are not about prices (what was not put on, and why)
-            var said = (x?.Svc?.Said ?? new List<string>()).Where(s => s != null && !s.Contains("$")).ToList();
+            var said = (x?.Svc?.Said ?? new List<string>()).Where(s => s != null && !s.Contains("$") && !(x.Svc.ShopSaid?.Contains(s) ?? false)).ToList();
             if (said.Count > 0) { text.AppendLine(); foreach (var s in said) text.AppendLine(s.Trim()); }
 
             var head = text.ToString().TrimEnd();

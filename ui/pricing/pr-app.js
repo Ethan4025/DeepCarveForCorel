@@ -3,7 +3,8 @@
  * the add-on's built-in rules (yellow), then the shop's own table (green). The drop-down offers DeepCarve's names only (for a
  * finish: only the groups DeepCarve has a rate for, for that item type), and "Not sent: add it on the quote in DeepCarve".
  * Anyone may change a row (owner, 2026-12-09). Suggestions are only offered: a row is set only when someone picks it.
- * Nothing here sets or shows a price: DeepCarve's price is the price.
+ * Nothing here sets a price: DeepCarve's price is the price. The Services tab shows the shop's own sandblast rate and
+ * minimum and the etching price read only (owner, 2026-12-09: they are set in Settings and only said in the quote note).
  */
 (function () {
   'use strict';
@@ -103,6 +104,7 @@
     if (r.noRate) notes.push(r.noRate + '.');
     if (r.why) notes.push(r.why + '.');
     if (r.factorNote) notes.push(r.factorNote + '.');
+    if (r.info) notes.push(r.info + '.');   // owner, 2026-12-09: the shop's sandblast and etching prices, read only
     if (r.state === 'confirmed' && r.notSent) notes.push('Not put on the quote: add it on the quote in DeepCarve.');
     if (notes.length) kids.push(h('span', { class: 'prsub' + (r.state === 'unmatched' ? ' bad' : '') }, notes.join(' ')));
     if (r.state === 'unmatched' && names.length) {

@@ -14,10 +14,9 @@ namespace DeepCarve.Corel.ShapeBuilder
     /// "DeepCarveQuoteArt" = one of <see cref="Kinds"/>. At Request Quote the add-on reads the marks on the stone's face pages
     /// (SbServices.Find, read only, at the press) and puts them on each piece's quote line as DeepCarve services. The add-on
     /// only sends quantities: DeepCarve prices every row (total -1 on the price check, DeepCarve's 409 answer gives the price).
-    ///  - Sandblast design: included on the primary face, the face Shape Builder imported first (owner, 2026-12-08; no row). On every other face its square inches (the marked shapes'
-    ///    bounding boxes, width x height, added up per piece) go as the quantity of the "sandblast extra face" service.
-    ///    DeepCarve has no such service yet (r11 read of the services price menu: no per-square-inch service exists), so the
-    ///    default name is a placeholder the shop changes in Settings once DeepCarve has the service.
+    ///  - Sandblast design: since the owner's answer of 2026-12-09 it is measured with the piece's lettering and panels and
+    ///    priced by the square foot on DeepCarve's "Sandblast" service (SbBlast; a piece with only a family name keeps the
+    ///    family name's price). The marked design's bounding box is its area. No row of its own is made here any more.
     ///  - Corner etching: the count, on "Laser Etching - Corner Artwork" (per instance on DeepCarve).
     ///  - Premade etched scene: the count, on "Laser Etching - Full Scene (30" or Less)" or "(32" or More)" by the scene's
     ///    larger side (31" or less is the small one; Settings).
@@ -47,7 +46,7 @@ namespace DeepCarve.Corel.ShapeBuilder
 
         internal static readonly string[] KindWords =
         {
-            "Sandblast design (extra on faces other than the front)",
+            "Sandblast design (priced by the square foot with the lettering)",
             "Corner etching",
             "Premade etched scene",
             "Custom etching"
@@ -65,12 +64,17 @@ namespace DeepCarve.Corel.ShapeBuilder
         internal const string SceneLimitKey = "shapebuilder.quote-etch-scene-limit";
         internal const string CustomKey = "shapebuilder.quote-svc-etch-custom";
         internal const string MarkersKey = "shapebuilder.quote-art-markers";
+        // owner, 2026-12-09: the shop's sandblast rate and minimum, and the Custom Corner service and its price (SbBlast)
+        internal const string SandblastRateKey = "shapebuilder.quote-sandblast-rate";
+        internal const string SandblastMinKey = "shapebuilder.quote-sandblast-minimum";
+        internal const string CustomCornerKey = "shapebuilder.quote-svc-etch-custom-corner";
+        internal const string CustomCornerPriceKey = "shapebuilder.quote-etch-custom-corner-price";
 
         /// <summary>The DeepCarve service names (and the scene size limit) the marks go on.</summary>
         internal sealed class Config
         {
-            /// <summary>Placeholder: DeepCarve has no per-square-inch sandblast service yet (r11 read, 2026-12-08).</summary>
-            public string Sandblast = "Sandblast - Additional Face";
+            /// <summary>DeepCarve's square-foot sandblast service (owner, 2026-12-09; "Sandblast" on the services price menu).</summary>
+            public string Sandblast = "Sandblast";
             public string Corner = "Laser Etching - Corner Artwork";
             public string SceneSmall = "Laser Etching - Full Scene (30\" or Less)";
             public string SceneLarge = "Laser Etching - Full Scene (32\" or More)";
@@ -79,12 +83,32 @@ namespace DeepCarve.Corel.ShapeBuilder
             public double SceneLimit = 31;
             /// <summary>Put DeepCarve's $0 "Etched" and "Sandblast Design" finishing on a piece that has them.</summary>
             public bool Markers = true;
+            /// <summary>The shop's sandblast price per square foot (owner, 2026-12-09: $151). Said in the quote note only:
+            /// DeepCarve's own price of its Sandblast service is the price.</summary>
+            public double SandblastRate = 151;
+            /// <summary>The shop's sandblast minimum per piece (owner, 2026-12-09: $280). Said in the quote note only.</summary>
+            public double SandblastMin = 280;
+            /// <summary>The DeepCarve service put once on each piece with an etching in its design (owner, 2026-12-09).</summary>
+            public string CustomCorner = "Laser Etching - Custom Corner";
+            /// <summary>The shop's price of the Custom Corner (owner, 2026-12-09: $350). Said in the quote note only.</summary>
+            public double CustomCornerPrice = 350;
+
+            /// <summary>Round 11's placeholder sandblast service (square inches on faces other than the front).</summary>
+            internal const string OldSandblast = "Sandblast - Additional Face";
+
+            /// <summary>Review (owner, 2026-12-09): a sandblast service saved in Settings as round 11's placeholder now means
+            /// DeepCarve's square-foot "Sandblast" (the placeholder never existed on DeepCarve). Pure.</summary>
+            internal static string Migrated(string name)
+                => string.Equals((name ?? "").Trim(), OldSandblast, StringComparison.OrdinalIgnoreCase) ? new Config().Sandblast : name;
+
+            /// <summary>A copy (the Pricing docker's matches are put into a copy, never into the settings' own).</summary>
+            internal Config Copy() => (Config)MemberwiseClone();
 
             internal static Config FromSettings()
             {
                 var c = new Config();
                 string T(string key, string def) { var v = (ToolSettings.Text(key) ?? "").Trim(); return v.Length == 0 ? def : v; }
-                c.Sandblast = T(SandblastKey, c.Sandblast);
+                c.Sandblast = Migrated(T(SandblastKey, c.Sandblast));
                 c.Corner = T(CornerKey, c.Corner);
                 c.SceneSmall = T(SceneSmallKey, c.SceneSmall);
                 c.SceneLarge = T(SceneLargeKey, c.SceneLarge);
@@ -92,6 +116,11 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var lim = ToolSettings.Number(SceneLimitKey, 31);
                 if (lim > 0 && lim < 1000) c.SceneLimit = lim;
                 c.Markers = ToolSettings.Number(MarkersKey, 1) >= 0.5;
+                c.CustomCorner = T(CustomCornerKey, c.CustomCorner);
+                double Money(string key, double def) { var v = ToolSettings.Number(key, def); return v >= 0 && v < 1000000 ? v : def; }
+                c.SandblastRate = Money(SandblastRateKey, c.SandblastRate);
+                c.SandblastMin = Money(SandblastMinKey, c.SandblastMin);
+                c.CustomCornerPrice = Money(CustomCornerPriceKey, c.CustomCornerPrice);
                 return c;
             }
         }
@@ -99,8 +128,12 @@ namespace DeepCarve.Corel.ShapeBuilder
         internal static IEnumerable<SettingDef> Settings()
         {
             var d = new Config();
-            yield return new SettingDef { Key = SandblastKey, Group = "Shapes", Label = "Sandblast on other faces: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.Sandblast,
-                Help = "The DeepCarve service that gets the square inches of sandblast design on faces other than the front (the front is included). DeepCarve prices it. The default name is a placeholder: DeepCarve has no such service yet." };
+            yield return new SettingDef { Key = SandblastKey, Group = "Shapes", Label = "Sandblast: DeepCarve service (square foot)", Unit = "", Kind = "text", DefaultText = d.Sandblast,
+                Help = "The DeepCarve service that gets each piece's sandblast area in square feet (lettering, marked designs and panels), unless the piece has only a family name. DeepCarve prices it." };
+            yield return new SettingDef { Key = SandblastRateKey, Group = "Shapes", Label = "Sandblast: shop rate per square foot", Unit = "$", Default = d.SandblastRate, Min = 0, Max = 100000,
+                Help = "Said in the quote note with the square feet (owner, 2026-12-09: $151). DeepCarve's own price of its Sandblast service is the price." };
+            yield return new SettingDef { Key = SandblastMinKey, Group = "Shapes", Label = "Sandblast: shop minimum per piece", Unit = "$", Default = d.SandblastMin, Min = 0, Max = 100000,
+                Help = "Said in the quote note (owner, 2026-12-09: $280). DeepCarve's own price of its Sandblast service is the price." };
             yield return new SettingDef { Key = CornerKey, Group = "Shapes", Label = "Corner etching: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.Corner,
                 Help = "The DeepCarve service that gets the number of corner etchings on each piece." };
             yield return new SettingDef { Key = SceneSmallKey, Group = "Shapes", Label = "Premade scene, small: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.SceneSmall,
@@ -111,6 +144,10 @@ namespace DeepCarve.Corel.ShapeBuilder
                 Help = "A premade scene whose longer side is this size or less is a small scene." };
             yield return new SettingDef { Key = CustomKey, Group = "Shapes", Label = "Custom etching: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.Custom,
                 Help = "The DeepCarve service that gets the number of custom etchings on each piece (their square inches are in the note). DeepCarve prices it." };
+            yield return new SettingDef { Key = CustomCornerKey, Group = "Shapes", Label = "Etching in the design: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.CustomCorner,
+                Help = "Put once on each piece that has an etching (owner, 2026-12-09). DeepCarve prices it." };
+            yield return new SettingDef { Key = CustomCornerPriceKey, Group = "Shapes", Label = "Etching in the design: shop price", Unit = "$", Default = d.CustomCornerPrice, Min = 0, Max = 100000,
+                Help = "Said in the quote note (owner, 2026-12-09: $350). DeepCarve's own price of the service is the price." };
             yield return new SettingDef { Key = MarkersKey, Group = "Shapes", Label = "Etched and Sandblast Design finishing", Unit = "on/off", Default = 1, Min = 0, Max = 1,
                 Help = "Puts DeepCarve's Etched or Sandblast Design finishing ($0) on a piece that has an etching or a sandblast design, when DeepCarve offers it." };
         }
@@ -123,7 +160,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             {
                 Id = "panels.quote-art", Group = "Panels", Section = "Special panels", Caption = "Mark for the quote", Run = RunMark,
                 Tip = "Marks the selected design or etching on a face page for Request Quote: sandblast design, corner etching, premade scene " +
-                      "or custom etching. Sandblast on the front is included; DeepCarve prices the rest."
+                      "or custom etching. Sandblast is measured in square feet with the lettering; DeepCarve prices it all."
             };
         }
 
@@ -188,7 +225,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// once, as a whole, by its bounding box). An etched portrait panel (FillsEtch) with no mark goes to
         /// <paramref name="unmarked"/>. Read only, on the UI thread, inside SbServices.Find (no undo step, never in an event).
         /// </summary>
-        internal static void Collect(Page page, string part, string face, List<Mark> marks, List<Mark> unmarked, List<Mark> skipped = null)
+        internal static void Collect(Page page, string part, string face, List<Mark> marks, List<Mark> unmarked, List<Mark> skipped = null, List<SbBlast.Item> blast = null)
         {
             foreach (Layer l in page.Layers)
             {
@@ -196,13 +233,13 @@ namespace DeepCarve.Corel.ShapeBuilder
                 try { ok = !l.IsSpecialLayer && !l.Master && l.Visible && l.Printable && !string.Equals((l.Name ?? "").Trim(), "Notes", StringComparison.OrdinalIgnoreCase); }
                 catch { ok = false; }
                 if (!ok) continue;
-                foreach (Shape s in l.Shapes) Walk(s, part, face, marks, unmarked, skipped, null, 0);
+                foreach (Shape s in l.Shapes) Walk(s, part, face, marks, unmarked, skipped, null, 0, blast);
             }
         }
 
         // round 11 review: a marked shape or an etched panel inside a PowerClip ("clip") or hidden ("hidden") is not counted
         // (as Starburst inside a PowerClip, round 7) and goes to skipped, so the note says it: never left off quietly
-        private static void Walk(Shape s, string part, string face, List<Mark> marks, List<Mark> unmarked, List<Mark> skipped, string why, int depth)
+        private static void Walk(Shape s, string part, string face, List<Mark> marks, List<Mark> unmarked, List<Mark> skipped, string why, int depth, List<SbBlast.Item> blast = null)
         {
             if (depth > 30) return;
             if (why == null)
@@ -220,13 +257,20 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var m = new Mark { Part = part, Face = face, Kind = IsKind(kind) ? kind : null, W = w, H = h, Why = why };
                 if (why != null) skipped?.Add(m);
                 else (m.Kind != null ? marks : unmarked).Add(m);
+                // owner, 2026-12-09: a marked sandblast design is part of the piece's sandblast area (SbBlast)
+                if (why == null && m.Kind == Sandblast) blast?.Add(new SbBlast.Item { Part = part, Face = face, Kind = SbBlast.Design, X = x, Y = y, W = w, H = h });
+                // review (owner, 2026-12-09): an etching is not sandblast; its box is taken out of a frost panel around it
+                else if (why == null && (IsEtching(m.Kind) || m.Kind == null)) blast?.Add(new SbBlast.Item { Part = part, Face = face, Kind = SbBlast.Etch, X = x, Y = y, W = w, H = h });
                 return;
             }
+            // owner, 2026-12-09: lettering and panels are measured for the sandblast area (SbBlast.Read); a lettering group is
+            // one item, its parts only looked into for marks
+            if (why == null && blast != null && SbBlast.Read(s, part, face, blast)) blast = null;
             bool group = false;
             try { group = s.Type == cdrShapeType.cdrGroupShape; } catch { }
             var kids = new List<Shape>();
             if (group) { try { foreach (Shape c in s.Shapes) kids.Add(c); } catch { } }
-            foreach (var c in kids) Walk(c, part, face, marks, unmarked, skipped, why, depth + 1);
+            foreach (var c in kids) Walk(c, part, face, marks, unmarked, skipped, why, depth + 1, blast);
             // the PowerClip's contents: looked into only to say them
             PowerClip pc = null;
             try { pc = s.PowerClip; } catch { pc = null; }
@@ -268,7 +312,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         // the part a mark belongs to: its own id, the only piece of a one-piece stone, else none (not placed)
-        static string PartIn(string part, IList<string> ids)
+        internal static string PartIn(string part, IList<string> ids)
         {
             var p = part ?? "";
             if (ids.Contains(p)) return p;
@@ -293,8 +337,9 @@ namespace DeepCarve.Corel.ShapeBuilder
         static double R2(double v) => Math.Round(v, 2, MidpointRounding.AwayFromZero);
 
         /// <summary>
-        /// What one piece needs on its line from its marks (all faces of the piece; sandblast on the front left out), in a
-        /// fixed order: sandblast, corner, small scene, large scene, custom. Two kinds set to the same service name add up.
+        /// What one piece needs on its line from its etching marks (all faces of the piece), in a fixed order: corner, small
+        /// scene, large scene, custom. Sandblast designs are measured by SbBlast (owner, 2026-12-09). Two kinds set to the
+        /// same service name add up.
         /// Pure.
         /// </summary>
         internal static List<Need> Needs(IEnumerable<Mark> marks, string dcType, Config c, out List<string> unknownFace)
@@ -310,12 +355,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 if (have != null) { have.Qty = R2(have.Qty + qty); have.Words += ", " + words; return; }
                 needs.Add(new Need { Service = service.Trim(), Qty = R2(qty), Words = words });
             }
-            var blast = list.Where(m => m.Kind == Sandblast).ToList();
-            foreach (var m in blast.Where(m => string.IsNullOrEmpty(m.Face))) if (!unknownFace.Contains("sandblast design")) unknownFace.Add("sandblast design");
-            var extra = blast.Where(m => !string.IsNullOrEmpty(m.Face) && !Front(m, dcType)).ToList();
-            var sq = R2(extra.Sum(m => m.SqIn));
-            int faces = extra.Select(m => m.Face).Distinct().Count();
-            if (sq > 0) Add(c.Sandblast, sq, N(sq) + " sq in of sandblast on " + faces + (faces == 1 ? " other face" : " other faces"));
+            // owner, 2026-12-09: a sandblast design is no longer a row of its own (SbBlast prices the piece's whole sandblast
+            // area by the square foot)
             int corners = list.Count(m => m.Kind == Corner);
             if (corners > 0) Add(c.Corner, corners, corners + (corners == 1 ? " corner etching" : " corner etchings"));
             var scenes = list.Where(m => m.Kind == Scene).ToList();
@@ -330,27 +371,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         /// <summary>
-        /// Round 11 review: the sentence for one piece's sandblast designs, with their square inches on the front (included)
-        /// and on other faces, so the front figure is never lost (owner answer 5: "send deepcarve a sq2 of what is being
-        /// used"). Null when the piece has no sandblast design on a known face. Pure (SbArtSelfTest).
-        /// </summary>
-        internal static string SandblastWords(IEnumerable<Mark> marks, string dcType, string on)
-        {
-            var blast = (marks ?? Enumerable.Empty<Mark>()).Where(m => m != null && m.Kind == Sandblast && !string.IsNullOrEmpty(m.Face)).ToList();
-            if (blast.Count == 0) return null;
-            var front = R2(blast.Where(m => Front(m, dcType)).Sum(m => m.SqIn));
-            var other = blast.Where(m => !Front(m, dcType)).ToList();
-            var otherSq = R2(other.Sum(m => m.SqIn));
-            int faces = other.Select(m => m.Face).Distinct().Count();
-            var parts = new List<string>();
-            if (front > 0) parts.Add(N(front) + " sq in on the front (included)");
-            if (otherSq > 0) parts.Add(N(otherSq) + " sq in on " + faces + (faces == 1 ? " other face" : " other faces"));
-            if (parts.Count == 0) return null;
-            return "Sandblast design" + (on ?? "") + ": " + string.Join(" and ", parts) + ".";
-        }
-
-        /// <summary>
-        /// Puts each piece's sandblast and etching rows on its quote line after the plan's own rows (Starburst), and adds
+        /// Puts each piece's etching rows on its quote line after the plan's own rows (Starburst), and adds
         /// them to <paramref name="plan"/> so revisions, Keep / Replace and DeepCarve's prices in the note work as for Starburst.
         /// Only services DeepCarve prices by count (per piece or per instance: rate x quantity) are sent; the quantity is the
         /// count or the square inches. Marks on a face page that belongs to no piece of the stone are said. Pure (SbArtSelfTest).
@@ -373,7 +394,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (all.Count == 0) return;
             if (plan.Count.Length < items.Count) { var grown = new int[items.Count]; Array.Copy(plan.Count, grown, plan.Count.Length); plan.Count = grown; }
             bool many = items.Count > 1;
-            if (all.Any(m => PartIn(m.Part, ids) == null))
+            if (all.Any(m => m.Kind != Sandblast && PartIn(m.Part, ids) == null))
                 plan.Said.Add("A sandblast design or etching on a face page that belongs to no piece of this stone is not on the quote: add it on the quote in DeepCarve.");
             for (int i = 0; i < items.Count && i < ids.Count; i++)
             {
@@ -386,8 +407,6 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var needs = Needs(mine, dcType, c, out var unknown);
                 foreach (var u in unknown)
                     plan.Said.Add("A " + u + on + " is on a face page whose face is not known, so it is not on the quote: add it on the quote in DeepCarve.");
-                var blastWords = SandblastWords(mine, dcType, on);   // round 11 review: front and other faces, always said
-                if (blastWords != null) plan.Said.Add(blastWords);
                 if (needs.Count == 0) continue;
                 JToken list;
                 try { list = servicesOf?.Invoke(i); } catch { list = null; }
