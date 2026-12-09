@@ -22,6 +22,10 @@ namespace DeepCarve.Setup
         {
             // The part that needs administrator rights: started again by the window below, elevated.
             if (args.Length == 3 && args[0] == "--copy") return Installer.CopyAddon(args[1], args[2]);
+            // The update mode (owner, 2026-12-09: "Ask, install on close"): started by the add-on, elevated, with
+            // /waitpid <CorelDRAW> /quiet /log <update.log>. No window: it waits for CorelDRAW to close, then installs.
+            var update = DeepCarve.Shared.UpdateArgs.Parse(args);
+            if (update.WaitPid > 0 && update.Quiet) return QuietUpdate.Run(update);
             PayloadAssemblies.Hook();   // before any code that reads a shop setup file is loaded
             return Run(args);
         }
@@ -140,9 +144,47 @@ namespace DeepCarve.Setup
 
         internal static ZipArchive OpenPayload()
         {
+            CheckPayload();
             var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(Payload);
             if (s == null) throw new InvalidOperationException("This setup program holds no files to install (payload.zip is missing from it).");
             return new ZipArchive(s, ZipArchiveMode.Read);
+        }
+
+        internal const string DamagedWords = "The installer is damaged. Download it again.";
+
+        /// <summary>The update mode (/quiet) refuses a payload without its check code; the window only notes it.</summary>
+        internal static bool RequirePayloadHash;
+        /// <summary>Why the check code was not compared (interactive mode only), or null.</summary>
+        internal static string PayloadNote;
+        private static bool _payloadChecked;
+
+        /// <summary>
+        /// payload.zip against payload.sha256 (both inside this program, written by tools\make-setup.ps1; owner,
+        /// 2026-12-09). Checked once; a mismatch refuses with <see cref="DamagedWords"/>.
+        /// </summary>
+        internal static void CheckPayload()
+        {
+            if (_payloadChecked) return;
+            var asm = Assembly.GetExecutingAssembly();
+            string want = null;
+            using (var h = asm.GetManifestResourceStream("payload.sha256"))
+                if (h != null) using (var r = new StreamReader(h)) want = r.ReadToEnd().Trim().Split(' ', '\t', '\r', '\n')[0].ToLowerInvariant();
+            if (string.IsNullOrEmpty(want))
+            {
+                if (RequirePayloadHash) throw new InvalidOperationException(DamagedWords + " (it has no check code)");
+                PayloadNote = "This setup has no check code for its files (an older build); installing anyway.";
+                _payloadChecked = true;
+                return;
+            }
+            string got;
+            using (var s = asm.GetManifestResourceStream(Payload))
+            {
+                if (s == null) throw new InvalidOperationException("This setup program holds no files to install (payload.zip is missing from it).");
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    got = string.Concat(sha.ComputeHash(s).Select(b => b.ToString("x2")));
+            }
+            if (got != want) throw new InvalidOperationException(DamagedWords);
+            _payloadChecked = true;
         }
 
         /// <summary>Writes the payload's entries under <paramref name="prefix"/> into <paramref name="target"/>;
@@ -154,8 +196,13 @@ namespace DeepCarve.Setup
         /// out, so the add-on is never half one version and half another; when even that fails, the message says the
         /// add-on is partly updated and Install must be run again.
         /// </remarks>
-        private static int Extract(string prefix, string target, System.Collections.Generic.List<string> written)
+        /// <summary>The last <see cref="Extract"/> failed and put every file back as it was (the update mode then leaves
+        /// the add-on folder alone; owner, 2026-12-09).</summary>
+        internal static bool ExtractRolledBack;
+
+        internal static int Extract(string prefix, string target, System.Collections.Generic.List<string> written)
         {
+            ExtractRolledBack = false;
             var root = Path.GetFullPath(target).TrimEnd('\\') + "\\";
             var backup = Path.Combine(Path.GetTempPath(), "DeepCarveSetup-backup-" + Guid.NewGuid().ToString("N"));
             // each file touched: where it is, and its backup (null: it was not there before)
@@ -204,6 +251,7 @@ namespace DeepCarve.Setup
                 }
                 written?.Clear();
                 var why = (current == null ? "" : current + ": ") + ex.Message;
+                ExtractRolledBack = notBack == 0;
                 if (notBack == 0)
                 {
                     try { if (Directory.Exists(backup)) Directory.Delete(backup, true); } catch { /* only a temp folder */ }
@@ -643,7 +691,11 @@ namespace DeepCarve.Setup
                 Say("DeepCarve Files is running. Close it, then press Install again.");
                 return;
             }
-            _install.Enabled = _browse.Enabled = _folder.Enabled = _workspace.Enabled = _shortcut.Enabled = _fonts.Enabled = _shopSetup.Enabled = false;
+            // setup's own files, against their check code (owner, 2026-12-09)
+            try { Installer.CheckPayload(); }
+            catch (Exception ex) { Say(ex.Message); return; }
+            if (Installer.PayloadNote != null) Say(Installer.PayloadNote);
+            _install.Enabled =_browse.Enabled = _folder.Enabled = _workspace.Enabled = _shortcut.Enabled = _fonts.Enabled = _shopSetup.Enabled = false;
             try
             {
                 bool failed = false, fontsReady = false, setupApplied = false;

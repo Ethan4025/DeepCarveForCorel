@@ -88,6 +88,8 @@ namespace DeepCarve.Corel.Workspace
             try
             {
                 DockerUI.UseAddonFolder();
+                // the update check, once per CorelDRAW start, in the background a little later (owner, 2026-12-09)
+                Updates.UpdateService.EnsureStarted();
                 DeepCarveCommands.Use(app);
                 ToolKit.Use(app);
                 DeepCarveMenu.Register(app);

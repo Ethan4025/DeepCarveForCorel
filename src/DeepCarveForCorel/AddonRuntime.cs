@@ -26,6 +26,8 @@ namespace DeepCarve.Corel
                 AppDomain.CurrentDomain.ProcessExit += (s, e) => Connection.Dispose();
                 var _ = Connection.StartAsync();
             }
+            // the update check (owner, 2026-12-09); only inside CorelDRAW, once per process, never blocking
+            Updates.UpdateService.EnsureStarted();
         }
     }
 }

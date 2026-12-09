@@ -133,6 +133,8 @@ namespace DeepCarve.Corel
                 Post(new { id, payload = SubscriptionLock.Reply(why) });
                 return;
             }
+            // Check now (owner, 2026-12-09): asks the update server off CorelDRAW's thread, answers when it is done
+            if (action == "updates.checkNow") { var _ = CheckNowAsync(id); return; }
             try
             {
                 switch (action)
@@ -151,6 +153,9 @@ namespace DeepCarve.Corel
                     case "toolSettings.list": result = SettingsBridge.List(); break;
                     case "toolSettings.set": result = SettingsBridge.Set(payload); break;
                     case "toolSettings.reset": result = SettingsBridge.Reset(payload); break;
+                    // About and updates (owner, 2026-12-09): { setUp, version, channel, checkOnStart, lastCheck, lastResult, state, available }
+                    case "updates.status": result = Updates.UpdateService.Status(); break;
+                    case "updates.set": result = Updates.UpdateService.SetOptions(payload); break;   // { checkOnStart }
                     // owner, 2026-12-08: the fonts installed on this PC as CorelDRAW lists them, for the lettering font
                     // drop-downs (a setting of kind "font"); read only, on CorelDRAW's thread like the settings above
                     case "fonts.list": result = new { list = WindowFonts.All() }; break;
@@ -219,6 +224,18 @@ namespace DeepCarve.Corel
             Post(new { id, payload = result });
         }
 
+        private async Task CheckNowAsync(string id)
+        {
+            object result;
+            try
+            {
+                await Task.Run(() => Updates.UpdateService.CheckAsync(false)).ConfigureAwait(false);
+                result = Updates.UpdateService.Status();
+            }
+            catch (Exception ex) { Log.Write("settings docker: updates.checkNow failed: " + ex.GetType().Name); result = new { error = "The update check did not work." }; }
+            Post(new { id, payload = result });
+        }
+
         // the Settings actions that change the tools or the drawing (SubscriptionLock)
         private static bool LockedAction(string action)
         {
@@ -231,6 +248,8 @@ namespace DeepCarve.Corel
                 case "engraveByColor.apply":
                 case "settings.shopSetup.apply":
                 case "settings.shopSetup.undo":
+                    // updates.checkNow and updates.set are never locked (owner, 2026-12-09): they change neither the tools
+                    // nor the drawing, and a signed-out user must still be able to turn off the check when CorelDRAW opens
                     return true;
                 default:
                     return false;

@@ -22,6 +22,13 @@
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
     <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" />
+    <!-- payload.zip's SHA-256, written by tools\make-setup.ps1: setup checks its own payload before installing (owner, 2026-12-09) -->
+    <EmbeddedResource Include="payload.sha256" LogicalName="payload.sha256" Condition="Exists('payload.sha256')" />
+  </ItemGroup>
+
+  <!-- the update mode's command line (/waitpid /quiet /log), shared with the add-on (owner, 2026-12-09) -->
+  <ItemGroup>
+    <Compile Include="..\Shared\UpdateArgs.cs" Link="Shared\UpdateArgs.cs" />
   </ItemGroup>
 
   <!-- The shop setup file (*.dcsetup): the add-on's own reading / backup / merge code, linked in so setup

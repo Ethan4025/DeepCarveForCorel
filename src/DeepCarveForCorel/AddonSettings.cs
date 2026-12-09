@@ -10,6 +10,14 @@ namespace DeepCarve.Corel
         public bool Autosave { get; set; } = true;          // save open order artboards on a timer
         public int AutosaveMinutes { get; set; } = 5;
 
+        // Updates (owner, 2026-12-09: check the releases repo each time CorelDRAW opens; Updates\UpdateService.cs)
+        public bool UpdatesCheckOnStart { get; set; } = true;   // Settings > Proofs > About and updates
+        public string UpdatesChannel { get; set; } = "beta";    // "beta" now; "stable" after the beta (approved releases only)
+        public string UpdatesSource { get; set; } = "github";   // "github" now; "deepcarve" later (deepcarve.online)
+        public string UpdatesLastCheckUtc { get; set; }         // ISO time of the last check, or null
+        public string UpdatesLastResult { get; set; }           // its result in plain English
+        public string UpdatesLogSeen { get; set; }              // the failed update.log already reported (its time), so it is told once
+
         private static AddonSettings _current;
         /// <summary>The one settings object of this CorelDRAW process, shared by every docker instance.</summary>
         public static AddonSettings Current => _current ?? (_current = Load());
@@ -31,6 +39,8 @@ namespace DeepCarve.Corel
         {
             if (AutosaveMinutes < 1) AutosaveMinutes = 1;
             if (AutosaveMinutes > 120) AutosaveMinutes = 120;
+            if (UpdatesChannel != "beta" && UpdatesChannel != "stable") UpdatesChannel = "beta";
+            if (UpdatesSource != "github" && UpdatesSource != "deepcarve") UpdatesSource = "github";
             return this;
         }
 
