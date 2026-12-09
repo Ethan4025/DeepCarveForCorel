@@ -234,3 +234,30 @@ and the owner approves each release.
 Decision: a second PRIVATE repo Ethan4025/DeepCarveForCorel-Releases holds only installers + version info (no source). The
 "password" is a fine-grained GitHub token, read-only, limited to that one repo, made by the owner and put in
 tools\update-key.txt (git-ignored); the build embeds it. Later the source switches to deepcarve.online.
+
+## 2026-12-09: answers to docs\Night-Queue.md "Questions" 1-7
+1. Engravable off: a face page it already has stays and stays linked: **"Yes"** (kept as built).
+2. Pricing: **"ok"**: the quote note is still sent when this PC cannot remember the quote; 12 hours wait after a failed
+   price copy stays. Base top: **"a base flat top is fine"**: a Base's top is now DeepCarve's **Flat Top**
+   (PricingMapDefaults.BaseTopGroups: Flat Top, else Face when DeepCarve has no Base Flat Top rate; Bevel and Flush tops
+   stay Face). Tablet 2" Margins: **"you can set the price to 0, there are no 2" margins on a tablet"**: a 2" margin on a
+   Tablet is no charge (PricingMapDefaults.NoCharge): never asked of DeepCarve, never held back or "Not on the quote",
+   never "DeepCarve has no Tablet rate for 2" Margins"; only the quote line's log line names it ("left off quietly ... No
+   charge"). The Pricing window shows the row as "Built in: No charge (not sent)". A Base 2" margin is sent as before.
+3. Custom Corner: **"Yes, but rename it to Custom Corner etching, there is no such thing as Starburst lettering"**.
+   - A corner etching is priced as **Custom Corner etching** (once per piece with an etching, $350 in the quote note),
+     which replaces "Laser Etching - Corner Artwork". Corner Artwork gets the count only when Custom Corner etching is set
+     to Not sent in the Pricing window.
+   - The add-on shows and sends the name "Custom Corner etching" (Settings default, the Pricing window row, quote note,
+     help, self-tests). A Custom Corner saved in Settings under the old name now reads Custom Corner etching. DeepCarve's
+     service is found by "Custom Corner etching", else its old names "Laser Etching - Custom Corner" or "Custom Corner"
+     (the quote row keeps DeepCarve's own name so DeepCarve can match it). Rename the service on DeepCarve when convenient.
+   - No Starburst lettering: a text (or a shape tagged with a lettering role) never counts as Starburst, whatever its
+     fill; lettering is only ever measured as sandblast. The Starburst help no longer mentions lettering.
+     OrderChange's Starburst diff (DeepCarve's Starburst service row on an order) is a different thing and is unchanged.
+4. Templates: emblems grow only when the stone gets both wider and taller, by the smaller growth: **"OK"** (kept).
+5. Emblems: **"Yes"**: keep the name "Rebuild panel"; the paint area estimate (line length x width) is OK.
+6. Toolbar: the 7 questions in docs\Toolbar-Plan.md: **"I will look later"** (nothing built).
+7. Design numbers: **"they are mostly all Flexi files and I will send them later"** (nothing built). Note: the shop
+   library will likely need to import Flexi files; the Flexi / sign files converter (Documents\Sign Files Converted:
+   .fs/.plt/EPS/CASmate to DXF/SVG) is the starting point when the files arrive.

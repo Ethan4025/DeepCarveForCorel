@@ -25,6 +25,8 @@ namespace DeepCarve.Corel.Tools
         {
             public List<string> Asked = new List<string>();
             public int? Always;
+            /// <summary>Adds a "Flat Top" finishing group (a copy of the Face group) to every finish-rates answer.</summary>
+            public bool FlatTop;
             public override Task<PricingSync.Answer> GetAsync(string path, CancellationToken ct)
             {
                 Asked.Add(path);
@@ -41,7 +43,18 @@ namespace DeepCarve.Corel.Tools
                     ((JObject)o["entries"][0])["meta"] = new JObject { ["Phone"] = "555", ["kept"] = 1 };
                     body = o.ToString();
                 }
-                else if (path.StartsWith("/api/pricing/finish-rates/for-line-item", StringComparison.Ordinal)) body = PricingFixtures.FinishRates;
+                else if (path.StartsWith("/api/pricing/finish-rates/for-line-item", StringComparison.Ordinal))
+                {
+                    body = PricingFixtures.FinishRates;
+                    if (FlatTop)
+                    {
+                        var o = JObject.Parse(body);
+                        var flat = (JObject)((JArray)o["entries"]).OfType<JObject>().First(e => (string)e["name"] == "Face").DeepClone();
+                        flat["id"] = 599; flat["name"] = "Flat Top";
+                        ((JArray)o["entries"]).Add(flat);
+                        body = o.ToString();
+                    }
+                }
                 else if (path.StartsWith("/api/pricing/services/for-line-item", StringComparison.Ordinal)) body = PricingFixtures.Services;
                 else if (path.StartsWith("/api/pricing/adjustment-types", StringComparison.Ordinal)) body = PricingFixtures.AdjustmentTypes;
                 return Task.FromResult(body == null ? new PricingSync.Answer { Status = 404, Body = "{}" } : new PricingSync.Answer { Status = 200, Body = body });
@@ -329,7 +342,11 @@ namespace DeepCarve.Corel.Tools
                     int Rank(JObject r) => (string)r["state"] == "unmatched" ? 0 : (string)r["state"] == "builtin" ? 1 : 2;
                     Check(rows.Count > 0 && rows.Zip(rows.Skip(1), (p, q) => Rank(p) <= Rank(q)).All(z => z), "unmatched rows first, then built in, then confirmed");
                     var baseTop = rows.FirstOrDefault(r => (string)r["itemType"] == "Base" && (string)r["key"] == "face:top");
-                    Check(baseTop != null && (string)baseTop["state"] == "builtin" && (string)baseTop["dcName"] == "Face", "Base top: built in, Face");
+                    Check(baseTop != null && (string)baseTop["state"] == "builtin" && (string)baseTop["dcName"] == "Face", "Base top: built in, Face (this copy has no Base Flat Top; owner, 2026-12-09: Flat Top first)");
+                    // owner, 2026-12-09: a 2" margin on a Tablet is no charge, never a missing DeepCarve rate
+                    var tabMargin = rows.FirstOrDefault(r => (string)r["itemType"] == "Tablet" && (string)r["key"] == "edge:margin:2");
+                    Check(tabMargin != null && (string)tabMargin["state"] == "builtin" && (string)tabMargin["dcName"] == "No charge (not sent)" && tabMargin["noRate"] == null
+                          && (string)tabMargin["info"] == PricingMapDefaults.NoCharge, "Tablet 2\" margin: no charge, not sent, no missing rate");
                     var opts = JObject.FromObject(PricingHost.Call("options", new JObject { ["tab"] = "finishes", ["itemType"] = "Base" }, env));
                     var names = (opts["names"] as JArray).Select(n => (string)n["name"]).ToList();
                     Check(names.Contains("Straight Side") && names.Contains("2\" Margins") && names.Contains("Face") && (string)opts["notSent"] == PricingHost.NotSentChoice, "the drop-down: DeepCarve's groups with a Base rate, and Not sent");
@@ -347,6 +364,13 @@ namespace DeepCarve.Corel.Tools
                     Check(refused == PricingMap.ChangedElsewhere, "a change from an old list is refused");
                     var cleared = JObject.FromObject(PricingHost.Call("clearMatch", new JObject { ["tab"] = "finishes", ["itemType"] = "Base", ["key"] = "face:top", ["since"] = (string)set["since"] }, env));
                     Check((bool)cleared["cleared"], "a row is cleared back to the built-in rule");
+                    // review: with a Base Flat Top in DeepCarve's copy, the Pricing window's own pick for a Base top is Flat Top
+                    var flatEnv = new PricingHost.Env { CopyRoot = Path.Combine(temp, "pricing-flat"), MapPath = Path.Combine(temp, "host-map-flat.json"), ApiBase = Api, Client = () => new Fake { FlatTop = true } };
+                    var flatSync = PricingSync.RunAsync(new Fake { FlatTop = true }, flatEnv.CopyRoot, CancellationToken.None, Api, new DateTime(2026, 12, 9, 22, 0, 0, DateTimeKind.Utc)).GetAwaiter().GetResult();
+                    Check(flatSync == null, "a copy with a Base Flat Top (" + flatSync + ")");
+                    var flatRows = (JObject.FromObject(PricingHost.Call("list", new JObject { ["tab"] = "finishes" }, flatEnv))["rows"] as JArray).OfType<JObject>().ToList();
+                    var flatTop = flatRows.FirstOrDefault(r => (string)r["itemType"] == "Base" && (string)r["key"] == "face:top");
+                    Check(flatTop != null && (string)flatTop["state"] == "builtin" && (string)flatTop["dcName"] == "Flat Top", "Base top: built in, Flat Top when DeepCarve has a Base rate for it (" + (string)flatTop?["dcName"] + ")");
                     var colours = (JObject.FromObject(PricingHost.Call("list", new JObject { ["tab"] = "colours", ["granites"] = new JArray(new JObject { ["id"] = "barre-grey", ["name"] = "Barre Grey" }, new JObject { ["id"] = "x-blue", ["name"] = "Nowhere Blue" }) }, env))["rows"] as JArray).OfType<JObject>().ToList();
                     Check(colours.Count == 2 && (string)colours[0]["key"] == "x-blue" && (string)colours[0]["state"] == "unmatched" && (string)colours[1]["dcSupplierName"] == "Example Supplier", "colours: a granite DeepCarve does not have comes first, in red");
                 });

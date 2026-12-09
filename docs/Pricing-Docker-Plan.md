@@ -630,6 +630,9 @@ tabs; red/yellow/green; picking a match or "Not sent"; anyone may change matches
 
 ## E7. Open points (assumptions used until the owner answers)
 
-1. Base top: DeepCarve has "Face" (sq ft) and "Flat Top" (lin ft) for Base. Assumed **Face** (as today).
+1. Base top: DeepCarve has "Face" (sq ft) and "Flat Top" (lin ft) for Base. Assumed **Face** (as today). **Answered
+   2026-12-09: "a base flat top is fine"**: the built-in rule is now Flat Top, Face only when DeepCarve has no Base Flat Top.
 2. Same-name groups per supplier are inferred, not seen in JSON. E3.2 is safe either way; the first real sync confirms.
-3. Tablet 2" Margins: no supplier lists Tablet; it stays "no Tablet rate" until DeepCarve adds one.
+3. Tablet 2" Margins: no supplier lists Tablet; it stays "no Tablet rate" until DeepCarve adds one. **Answered
+   2026-12-09: "you can set the price to 0, there are no 2" margins on a tablet"**: no charge, never sent, never held
+   back (PricingMapDefaults.NoCharge; logged only; the docker row says "Built in: No charge (not sent)").

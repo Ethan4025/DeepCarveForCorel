@@ -179,6 +179,8 @@ namespace DeepCarve.Corel.Pricing
                     if (pick.Factor != 1) r["factorNote"] = "x " + pick.Factor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " when sent as Straight Side (owner rule), also when the shop picks Straight Side here: said in the quote note, never multiplied";
                     var m = map.Rows.FirstOrDefault(x => x.Tab == "finishes" && (x.ItemType ?? "") == type && x.Key == c.Key);
                     if (m != null) { Confirmed(r, m); rows.Add(r); continue; }
+                    // owner, 2026-12-09: a 2" margin on a Tablet costs nothing and is never sent (not a missing DeepCarve rate)
+                    if (pick.Why == PricingMapDefaults.NoCharge) { r["state"] = "builtin"; r["dcName"] = "No charge (not sent)"; r["info"] = pick.Why; rows.Add(r); continue; }
                     if (pick.Why != null) { r["state"] = "unmatched"; r["why"] = pick.Why; rows.Add(r); continue; }
                     var found = groups == null ? pick.Groups.FirstOrDefault() : pick.Groups.FirstOrDefault(g => groups.Any(x => SbSiteBook.SameName(x, g)));
                     if (found != null) { r["state"] = "builtin"; r["dcName"] = found; }
@@ -216,8 +218,11 @@ namespace DeepCarve.Corel.Pricing
                 var info = ShopInfo(s.Key, config);
                 if (info != null) r["info"] = info;
                 var m = map.Rows.FirstOrDefault(x => x.Tab == "services" && x.Key == s.Key);
+                // owner, 2026-12-09: the Custom Corner etching is also found under the DeepCarve service's old names
+                var tried = s.Key == "etch-custom-corner" ? SbArt.Config.CustomCornerNames(s.BuiltIn).ToList() : new List<string> { s.BuiltIn };
+                var hit = names == null ? s.BuiltIn : tried.Select(t => names.FirstOrDefault(n => SbSiteBook.SameName(n, t))).FirstOrDefault(n => n != null);
                 if (m != null) Confirmed(r, m);
-                else if (!string.IsNullOrWhiteSpace(s.BuiltIn) && (names == null || names.Any(n => SbSiteBook.SameName(n, s.BuiltIn)))) { r["state"] = "builtin"; r["dcName"] = s.BuiltIn; }
+                else if (!string.IsNullOrWhiteSpace(s.BuiltIn) && hit != null) { r["state"] = "builtin"; r["dcName"] = hit; }
                 else { r["state"] = "unmatched"; r["why"] = "DeepCarve has no service called " + s.BuiltIn; }
                 rows.Add(r);
             }
@@ -238,7 +243,7 @@ namespace DeepCarve.Corel.Pricing
                     return "Shop rate (read only, Settings): " + D(c.SandblastRate) + " a square foot, minimum " + D(c.SandblastMin) +
                            " a piece; a piece with only a family name keeps the family name's price. Said in the quote note; DeepCarve's own price wins";
                 case "etch-custom-corner":
-                    return "Shop price (read only, Settings): " + D(c.CustomCornerPrice) + " a piece with an etching. Said in the quote note; DeepCarve's own price wins";
+                    return "Shop price (read only, Settings): " + D(c.CustomCornerPrice) + " a piece with an etching, a corner etching too (it replaces Corner Artwork). Said in the quote note; DeepCarve's own price wins";
                 default: return null;
             }
         }

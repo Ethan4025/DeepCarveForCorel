@@ -28,6 +28,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             /// that DeepCarve has no group, finish or price for is left off quietly (Built.Quiet), never an Add in DeepCarve
             /// row: before, it was never sent at all.</summary>
             public bool Standard;
+            /// <summary>Owner, 2026-12-09: a row that costs nothing (a 2" margin on a Tablet, PricingMapDefaults.NoCharge):
+            /// never sent, never asked of DeepCarve, never "Not on the quote"; left off quietly (Built.Quiet, logged only).</summary>
+            public bool Free;
             public List<string> Groups = new List<string>();
             public List<string> Sides = new List<string>();
             public int Qty = 1;
@@ -93,6 +96,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 w.Factor = pick.Factor;
                 // the shop's own row in the Pricing docker (owner, 2026-12-09: anyone may set it)
                 var hit = map?.Resolve(type, row.Kind, row.Key, null);
+                // owner, 2026-12-09: no charge (a 2" margin on a Tablet): left off quietly, unless the shop's own row says otherwise
+                if (hit == null && no == PricingMapDefaults.NoCharge) { w.Free = true; w.Groups.Clear(); w.Why = no; wants.Add(w); continue; }
                 if (hit != null && hit.NotSent) { w.MatchedBy = ShopTable; w.Groups.Clear(); w.Factor = 1; no = null; w.Why = PricingMap.NotSentWhy; }
                 else if (hit != null)
                 {
@@ -135,9 +140,11 @@ namespace DeepCarve.Corel.ShapeBuilder
             /// (-1: held back), DeepCarve's group and finish type, the unit, and the factor said in the note.</summary>
             public List<Placed> Placed = new List<Placed>();
 
-            /// <summary>A row not sent: a standard face goes to Quiet, anything else to NotSent (Add in DeepCarve).</summary>
+            /// <summary>A row not sent: a standard face or a no-charge row (owner, 2026-12-09) goes to Quiet, anything else
+            /// to NotSent (Add in DeepCarve).</summary>
             public void Hold(Want w, string why)
             {
+                if (w != null && w.Free) { Quiet.Add((w.Key, w.Why ?? why)); Placed.Add(new Placed { W = w, Entry = -1, Why = w.Why ?? why }); return; }
                 if (w != null && w.Standard) Quiet.Add((w.Key, why));
                 else NotSent.Add((w?.Key, why));
                 if (w != null) Placed.Add(new Placed { W = w, Entry = -1, Why = why });

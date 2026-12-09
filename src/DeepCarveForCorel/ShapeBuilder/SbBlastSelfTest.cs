@@ -10,8 +10,8 @@ namespace DeepCarve.Corel.Tools
     /// <summary>
     /// Sandblast by the square foot and the Custom Corner etching on the quote (owner, 2026-12-09; SbBlast), checked with fake
     /// face-page items and a fake services list in the shape of DeepCarve's services/for-line-item (names and pricing types
-    /// as on the services price menu: "Sandblast" square foot, "Laser Etching - Custom Corner" per instance; ids and prices
-    /// made up). No call, no settings, no CorelDRAW, nothing sent to DeepCarve. Run from SbQuoteSelfTest.
+    /// as on the services price menu: "Sandblast" square foot, "Laser Etching - Custom Corner" per instance, the old name the
+    /// add-on's "Custom Corner etching" still finds, owner 2026-12-09; ids and prices made up). No call, no settings, no CorelDRAW, nothing sent to DeepCarve. Run from SbQuoteSelfTest.
     /// </summary>
     internal static class SbBlastSelfTest
     {
@@ -63,9 +63,9 @@ namespace DeepCarve.Corel.Tools
                 Check(SbBlast.PriceLine(1.5, cfg) == "Sandblast: 1.50 sq ft x $151 = $280.00 (minimum $280)", "under the minimum: $280 (" + SbBlast.PriceLine(1.5, cfg) + ")");
                 Check(SbBlast.PriceLine(5.5, cfg) == "Sandblast: 5.50 sq ft x $151 = $830.50 (minimum $280)", "over the minimum: 5.50 x 151 (" + SbBlast.PriceLine(5.5, cfg) + ")");
                 Check(Is(SbBlast.ShopPrice(1.85, cfg), 280) && Is(SbBlast.ShopPrice(1.86, cfg), 280.86), "the minimum is $280 up to 1.85 sq ft");
-                Check(SbBlast.CornerLine(cfg) == "Laser Etching - Custom Corner: $350", "the Custom Corner line");
+                Check(SbBlast.CornerLine(cfg) == "Custom Corner etching: $350", "the Custom Corner etching line (owner, 2026-12-09: the name)");
                 var shop = new SbArt.Config { SandblastRate = 160, SandblastMin = 300, CustomCornerPrice = 375.5 };
-                Check(SbBlast.PriceLine(1, shop) == "Sandblast: 1.00 sq ft x $160 = $300.00 (minimum $300)" && SbBlast.CornerLine(shop) == "Laser Etching - Custom Corner: $375.5",
+                Check(SbBlast.PriceLine(1, shop) == "Sandblast: 1.00 sq ft x $160 = $300.00 (minimum $300)" && SbBlast.CornerLine(shop) == "Custom Corner etching: $375.5",
                       "the numbers come from the settings (one place)");
             });
 
@@ -121,23 +121,27 @@ namespace DeepCarve.Corel.Tools
                 var unmarked = new[] { new SbArt.Mark { Part = "base", Face = "top", W = 8, H = 10 } };   // an etched portrait panel
                 SbBlast.Put(items, ids, names, blast, art, unmarked, i => list, i => null, -1, plan, cfg);
                 var die = (JArray)items[0]["service"];
-                Check(die.Count == 4 && (string)die[0]["service_type_name"] == "Starburst" && (string)die[1]["service_type_name"] == "Laser Etching - Corner Artwork"
-                      && (string)die[2]["service_type_name"] == "Sandblast" && Is((double)die[2]["quantity"], 5.5)
-                      && (string)die[3]["service_type_name"] == "Laser Etching - Custom Corner" && Is((double)die[3]["quantity"], 1), "die: Starburst, Corner Artwork, Sandblast 5.50 sq ft, Custom Corner once (" + die.Count + ")");
+                // owner, 2026-12-09: the corner etchings are on Custom Corner etching (found here under DeepCarve's old name), not Corner Artwork
+                Check(die.Count == 3 && (string)die[0]["service_type_name"] == "Starburst"
+                      && (string)die[1]["service_type_name"] == "Sandblast" && Is((double)die[1]["quantity"], 5.5)
+                      && (string)die[2]["service_type_name"] == "Laser Etching - Custom Corner" && Is((double)die[2]["quantity"], 1)
+                      && !die.Any(r => (string)r["service_type_name"] == "Laser Etching - Corner Artwork"), "die: Starburst, Sandblast 5.50 sq ft, Custom Corner etching once, no Corner Artwork (" + die.Count + ")");
                 Check(plan.Shop.Any(s => s.Line == 0 && s.Text == "Sandblast: 5.50 sq ft x $151 = $830.50 (minimum $280)"), "the die's note line over the minimum");
-                Check(plan.Shop.Count(s => s.Line == 0 && s.Text == "Laser Etching - Custom Corner: $350") == 1, "one Custom Corner line for the die (three etchings)");
+                Check(plan.Shop.Count(s => s.Line == 0 && s.Text == "Custom Corner etching: $350") == 1, "one Custom Corner etching line for the die (three etchings)");
                 var bas = (JArray)items[1]["service"];
-                Check(bas.Count == 1 && (string)bas[0]["service_type_name"] == "Laser Etching - Custom Corner", "base: family name only (no Sandblast), its etched panel gets the Custom Corner");
-                Check(plan.Shop.Any(s => s.Line == 1 && s.Text.StartsWith("Sandblast: family name only", StringComparison.Ordinal)) && plan.Shop.Any(s => s.Line == 1 && s.Text == "Laser Etching - Custom Corner: $350"),
+                Check(bas.Count == 1 && (string)bas[0]["service_type_name"] == "Laser Etching - Custom Corner", "base: family name only (no Sandblast), its etched panel gets the Custom Corner etching");
+                Check(plan.Shop.Any(s => s.Line == 1 && s.Text.StartsWith("Sandblast: family name only", StringComparison.Ordinal)) && plan.Shop.Any(s => s.Line == 1 && s.Text == "Custom Corner etching: $350"),
                       "the base's note lines");
-                Check(plan.Said.Contains("Sandblast on Die: 5.50 sq ft x $151 = $830.50 (minimum $280).") && plan.Said.Contains("Laser Etching - Custom Corner on Base: $350."), "the page names the piece (" + string.Join(" | ", plan.Said) + ")");
+                Check(plan.Said.Contains("Custom Corner etching (etching in the design, 2 corner etchings) on Die is on the quote."), "the die's words keep the number of corner etchings");
+                Check(plan.Said.Contains("Sandblast on Die: 5.50 sq ft x $151 = $830.50 (minimum $280).") && plan.Said.Contains("Custom Corner etching on Base: $350.")
+                      && plan.Said.Contains("Custom Corner etching (etching in the design) on Base is on the quote."), "the page names the piece and says Custom Corner etching (" + string.Join(" | ", plan.Said) + ")");
                 // the quote note: under each piece, and the shop's sentences not repeated below
                 var args = new JObject { ["parts"] = new JArray(new JObject { ["name"] = "Die" }, new JObject { ["name"] = "Base" }) };
                 var note = QuoteNote.Build(new QuoteNote.Inputs { Args = args, Items = items, Svc = plan });
                 int p1 = note.IndexOf("Piece 1: Die", StringComparison.Ordinal), p2 = note.IndexOf("Piece 2: Base", StringComparison.Ordinal);
                 int line = note.IndexOf("  Sandblast: 5.50 sq ft x $151 = $830.50 (minimum $280)", StringComparison.Ordinal);
                 Check(p1 >= 0 && p2 > p1 && line > p1 && line < p2, "the quote note has the sandblast line under the die");
-                Check(note.IndexOf("  Laser Etching - Custom Corner: $350", p2, StringComparison.Ordinal) > p2, "the quote note has the Custom Corner line under the base");
+                Check(note.IndexOf("  Custom Corner etching: $350", p2, StringComparison.Ordinal) > p2, "the quote note has the Custom Corner etching line under the base");
                 Check(note.Split('\n').Count(l => l.Contains("family name only") && !l.StartsWith("{", StringComparison.Ordinal)) == 1, "the family name line is in the note's words once (the package line aside)");
                 Check(note.Contains("\"shop\":["), "the package carries the shop lines");
             });
@@ -160,6 +164,25 @@ namespace DeepCarve.Corel.Tools
                 var p4 = new SbServices.Plan { Count = new int[1] };
                 SbBlast.Put(Lines(1), new[] { "main" }, null, null, new[] { M("main", "front", SbArt.Scene) }, null, i => Services(cornerType: "square_foot"), i => null, -1, p4, cfg);
                 Check(p4.Said.Any(s => s.Contains("not priced by count")) && p4.Added.Count == 0, "a Custom Corner not by count: refused");
+                // review: a corner etching refused on Custom Corner etching still goes on Corner Artwork, with its count
+                var p4b = new SbServices.Plan { Count = new int[1] };
+                var i4b = Lines(1);
+                SbBlast.Put(i4b, new[] { "main" }, null, null, new[] { M("main", "front", SbArt.Corner), M("main", "back", SbArt.Corner) }, null, i => Services(cornerType: "square_foot"), i => null, -1, p4b, cfg);
+                var r4b = (JArray)i4b[0]["service"];
+                Check(r4b.Count == 1 && (string)r4b[0]["service_type_name"] == "Laser Etching - Corner Artwork" && Is((double)r4b[0]["quantity"], 2)
+                      && p4b.Said.Any(s => s.Contains("not priced by count")) && p4b.Said.Contains("So the 2 corner etchings go on Laser Etching - Corner Artwork instead."),
+                      "Custom Corner refused: the 2 corner etchings go on Corner Artwork (" + string.Join(" | ", p4b.Said) + ")");
+                var p4c = new SbServices.Plan { Count = new int[1] };
+                var i4c = Lines(1);
+                var noCustom = Services(); ((JArray)noCustom["entries"]).RemoveAt(1);
+                SbBlast.Put(i4c, new[] { "main" }, null, null, new[] { M("main", "front", SbArt.Corner) }, null, i => noCustom, i => null, -1, p4c, cfg);
+                var r4c = (JArray)i4c[0]["service"];
+                Check(r4c.Count == 1 && (string)r4c[0]["service_type_name"] == "Laser Etching - Corner Artwork" && Is((double)r4c[0]["quantity"], 1)
+                      && p4c.Said.Contains("Laser Etching - Corner Artwork (1 corner etching) is on the quote."), "no Custom Corner on DeepCarve: the corner etching goes on Corner Artwork");
+                var p4d = new SbServices.Plan { Count = new int[1] };
+                var i4d = Lines(1);
+                SbBlast.Put(i4d, new[] { "main" }, null, null, new[] { M("main", "front", SbArt.Scene) }, null, i => noCustom, i => null, -1, p4d, cfg);
+                Check(((JArray)i4d[0]["service"]).Count == 0 && !p4d.Said.Any(s => s.Contains("instead")), "no Custom Corner and no corner etching: nothing on Corner Artwork");
                 var p5 = new SbServices.Plan { Count = new int[2] };
                 SbBlast.Put(Lines(2), new[] { "die", "base" }, null, new[] { I("other", "front", SbBlast.Lettering, 0, 0, 10, 2) }, null, null, never, i => null, -1, p5, cfg);
                 Check(p5.Said.Any(s => s.Contains("belongs to no piece")) && p5.Shop.Count == 0, "lettering on a page of no piece: said, not measured");
@@ -192,20 +215,38 @@ namespace DeepCarve.Corel.Tools
                 Check(!SbBlast.Measure(new[] { I("main", "front", SbBlast.Etch, 0, 0, 8, 10) }).Any, "an etching alone is not sandblast");
             });
 
-            Try("review: a corner etching is not charged twice", () =>
+            Try("owner, 2026-12-09: Custom Corner etching replaces Corner Artwork for a corner etching", () =>
             {
                 var plan = new SbServices.Plan { Count = new int[1] };
                 var items = Lines(1);
-                var art = new[] { M("main", "front", SbArt.Corner) };
+                var art = new[] { M("main", "front", SbArt.Corner), M("main", "back", SbArt.Corner) };
                 SbArt.Put(items, new[] { "main" }, null, "Tablet", art, i => Services(), i => null, -1, plan, cfg);
                 SbBlast.Put(items, new[] { "main" }, null, null, art, null, i => Services(), i => null, -1, plan, cfg);
                 var rows = (JArray)items[0]["service"];
-                Check(rows.Count == 1 && (string)rows[0]["service_type_name"] == "Laser Etching - Corner Artwork" && plan.Shop.Count == 0,
-                      "a corner etching only: Corner Artwork, no Custom Corner (" + rows.Count + ")");
-                Check(plan.Said.Contains("The corner etching is on Laser Etching - Corner Artwork, so Laser Etching - Custom Corner is not added as well."), "and it is said (" + string.Join(" | ", plan.Said) + ")");
-                var noCorner = cfg.Copy(); noCorner.Corner = "";
-                Check(SbBlast.GetsCustomCorner(art, null, "main", new[] { "main" }, noCorner, out var only) && !only, "Corner Artwork set to Not sent: the Custom Corner goes on");
-                Check(SbBlast.GetsCustomCorner(new[] { M("main", "front", SbArt.Scene) }, null, "main", new[] { "main" }, cfg, out _), "a premade scene gets the Custom Corner");
+                Check(rows.Count == 1 && (string)rows[0]["service_type_name"] == "Laser Etching - Custom Corner" && Is((double)rows[0]["quantity"], 1)
+                      && plan.Shop.Count == 1 && plan.Shop[0].Text == "Custom Corner etching: $350",
+                      "two corner etchings: Custom Corner etching once (DeepCarve's old name found), no Corner Artwork (" + rows.Count + ")");
+                Check(SbBlast.GetsCustomCorner(art, null, "main", new[] { "main" }, cfg, out var only) && !only, "a corner etching gets the Custom Corner etching");
+                Check(SbBlast.GetsCustomCorner(new[] { M("main", "front", SbArt.Scene) }, null, "main", new[] { "main" }, cfg, out _), "a premade scene gets the Custom Corner etching");
+                // DeepCarve's service already renamed, or named only "Custom Corner": found by the add-on's name, or the old one
+                JObject One(string name) => new JObject { ["entries"] = new JArray(new JObject { ["id"] = 147, ["name"] = name, ["pricingType"] = "per_instance", ["cells"] = new JArray(new JObject { ["id"] = 3147, ["bracketId"] = null, ["price"] = 350 }) }) };
+                foreach (var dc in new[] { "Custom Corner etching", "Custom Corner" })
+                {
+                    var pn = new SbServices.Plan { Count = new int[1] };
+                    var it = Lines(1);
+                    SbBlast.Put(it, new[] { "main" }, null, null, art, null, i => One(dc), i => null, -1, pn, cfg);
+                    Check(((JArray)it[0]["service"]).Count == 1 && (string)it[0]["service"][0]["service_type_name"] == dc, "DeepCarve's service called " + dc + " is found");
+                }
+                // Custom Corner etching set to Not sent in the Pricing docker: the corner etchings go on Corner Artwork, and it is said
+                var off = cfg.Copy(); off.CustomCorner = "";
+                var p2 = new SbServices.Plan { Count = new int[1] };
+                var i2 = Lines(1);
+                SbArt.Put(i2, new[] { "main" }, null, "Tablet", art, i => Services(), i => null, -1, p2, off);
+                SbBlast.Put(i2, new[] { "main" }, null, null, art, null, i => Services(), i => null, -1, p2, off);
+                var r2 = (JArray)i2[0]["service"];
+                Check(r2.Count == 1 && (string)r2[0]["service_type_name"] == "Laser Etching - Corner Artwork" && Is((double)r2[0]["quantity"], 2) && p2.Shop.Count == 0,
+                      "Custom Corner etching Not sent: Corner Artwork x 2 (" + r2.Count + ")");
+                Check(p2.Said.Contains("Custom Corner etching is set to Not sent in the Pricing docker, so the corner etching is on Laser Etching - Corner Artwork."), "and it is said (" + string.Join(" | ", p2.Said) + ")");
             });
 
             Try("review: round 11's sandblast settings", () =>
@@ -222,7 +263,7 @@ namespace DeepCarve.Corel.Tools
             Try("the Pricing docker and the shop's matches", () =>
             {
                 var svc = PricingMapDefaults.Services(cfg);
-                Check(svc.Any(s => s.Key == "sandblast" && s.BuiltIn == "Sandblast") && svc.Any(s => s.Key == "etch-custom-corner" && s.BuiltIn == "Laser Etching - Custom Corner"), "the Services tab has Sandblast and the Custom Corner");
+                Check(svc.Any(s => s.Key == "sandblast" && s.BuiltIn == "Sandblast") && svc.Any(s => s.Key == "etch-custom-corner" && s.BuiltIn == "Custom Corner etching"), "the Services tab has Sandblast and the Custom Corner etching");
                 var info = PricingHost.ShopInfo("sandblast", cfg);
                 Check(info != null && info.Contains("$151 a square foot, minimum $280") && info.Contains("read only"), "the sandblast row shows the shop's rate, read only (" + info + ")");
                 Check((PricingHost.ShopInfo("etch-custom-corner", cfg) ?? "").Contains("$350") && PricingHost.ShopInfo("starburst", cfg) == null, "the Custom Corner row shows $350; others nothing");

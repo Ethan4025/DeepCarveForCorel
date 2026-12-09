@@ -16,6 +16,10 @@ namespace DeepCarve.Corel.Pricing
     ///  - a tablet end that is not straight (tapered in or out, convex, concave) is sent as DeepCarve's "Tapered Sides" (or
     ///    "Taper Sides") when DeepCarve has it, else as a plain Straight Side with Factor 1.5: the quote note says "x 1.5". The
     ///    add-on never multiplies a price (owner, 2026-12-09).
+    /// and the owner's answers of 2026-12-09 to docs\Night-Queue.md question 2:
+    ///  - a Base's top is DeepCarve's "Flat Top" ("a base flat top is fine"); "Face" only when DeepCarve has no Base Flat Top;
+    ///  - a 2" margin on a Tablet costs nothing ("you can set the price to 0, there are no 2" margins on a tablet"): it is
+    ///    never asked of DeepCarve and never held back as missing, only logged (<see cref="NoCharge"/>).
     /// It also names each row (<see cref="RowOf"/>: the key the Pricing docker and the shop's table use) and lists every
     /// row the builder can send, per item type (<see cref="Catalogue"/>). Pure: no calls, no settings, no CorelDRAW.
     /// </summary>
@@ -29,6 +33,13 @@ namespace DeepCarve.Corel.Pricing
 
         /// <summary>The groups a non-straight tablet end is tried as, in order (owner, 2026-12-09). Factor only on the last.</summary>
         internal static readonly string[] EndGroups = { "Tapered Sides", "Taper Sides", "Straight Side" };
+
+        /// <summary>The reason of a row that costs nothing and is never sent (owner, 2026-12-09: a 2" margin on a Tablet).
+        /// SbFinishing leaves it off quietly (logged only): never "Not on the quote", never a missing DeepCarve rate.</summary>
+        internal const string NoCharge = "No charge: there are no 2\" margins on a tablet (owner, 2026-12-09)";
+
+        /// <summary>The groups a Base's top is tried as, in order (owner, 2026-12-09: "a base flat top is fine").</summary>
+        internal static readonly string[] BaseTopGroups = { "Flat Top", "Face" };
 
         static string S(JToken o, string n) => SbSiteBook.Str(o, n);
 
@@ -118,6 +129,8 @@ namespace DeepCarve.Corel.Pricing
                         case "top":
                             // a Bevel with an oval top: the Oval Top group in place of Face (FinishingMatch question 7: not both)
                             if (type == "Bevel" && S(shape, "top") == "top:oval") { group("top", new[] { "Oval Top" }); return null; }
+                            // owner, 2026-12-09: a base's top is DeepCarve's Flat Top (Face only when DeepCarve has no Base Flat Top)
+                            if (type == "Base") { group("top", BaseTopGroups); return null; }
                             group("top", new[] { "Face" }); return null;
                         case "front": case "back": case "left": case "right": group(face, new[] { "Straight Side" }); return null;
                         case "bottom": return "A bottom has no DeepCarve finishing group";
@@ -175,7 +188,8 @@ namespace DeepCarve.Corel.Pricing
                     string side = Other("front") ?? Other("back");
                     if (side != "top" && side != "left" && side != "right") return "Only the edges of a tablet's front and back have a DeepCarve edge group";
                     if (IsEdge(ask, "edge:bevel", "e_bevel") || IsEdge(ask, "edge:dimchamfer", "e_dimchamfer")) { group(side, new[] { "Chamfers", "Chamfer" }); return null; }
-                    if (margin && TwoInch(ask)) { group(side, new[] { "2\" Margins" }); return null; }
+                    // owner, 2026-12-09: "you can set the price to 0, there are no 2" margins on a tablet": no charge, never sent
+                    if (margin && TwoInch(ask)) return NoCharge;
                     return margin ? "Only a 2\" margin has a DeepCarve group" : "This edge has no DeepCarve finishing group";
                 }
                 default:
@@ -447,12 +461,13 @@ namespace DeepCarve.Corel.Pricing
                 ("starburst", "Starburst", "Starburst"),
                 // owner, 2026-12-09: sandblast by the square foot (lettering, designs and panels; not a family name alone)
                 ("sandblast", "Sandblast (square feet)", c.Sandblast),
-                ("etch-corner", "Corner etching", c.Corner),
+                // owner, 2026-12-09: a corner etching is priced as Custom Corner etching; this row is used only when that is Not sent
+                ("etch-corner", "Corner etching (when Custom Corner etching is Not sent)", c.Corner),
                 ("etch-scene-small", "Premade etched scene, small", c.SceneSmall),
                 ("etch-scene-large", "Premade etched scene, large", c.SceneLarge),
                 ("etch-custom", "Custom etching", c.Custom),
-                // owner, 2026-12-09: once on each piece with an etching in its design
-                ("etch-custom-corner", "Etching in the design (once per piece)", c.CustomCorner)
+                // owner, 2026-12-09: once on each piece with an etching in its design, a corner etching too ("Custom Corner etching")
+                ("etch-custom-corner", "Custom Corner etching (once per piece with an etching)", c.CustomCorner)
             };
         }
     }

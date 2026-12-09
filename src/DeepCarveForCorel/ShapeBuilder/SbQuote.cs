@@ -715,7 +715,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (cell != null && cell.StoneId == null && asks.Count > 0) s += " (no DeepCarve stone id for this line, so no finishing list)";
             string Why(string w) => (w ?? "").Replace(": add it on the quote in DeepCarve.", "");
             if (b != null && b.NotSent.Count > 0) s += ": " + string.Join("; ", b.NotSent.Take(20).Select(x => (x.Key ?? "?") + " - " + Why(x.Why)));
-            if (b != null && b.Quiet.Count > 0) s += "; standard faces left off: " + string.Join("; ", b.Quiet.Take(20).Select(x => (x.Key ?? "?") + " - " + Why(x.Why)));
+            if (b != null && b.Quiet.Count > 0) s += "; left off quietly (standard faces, no charge): " + string.Join("; ", b.Quiet.Take(20).Select(x => (x.Key ?? "?") + " - " + Why(x.Why)));
             return s;
         }
 

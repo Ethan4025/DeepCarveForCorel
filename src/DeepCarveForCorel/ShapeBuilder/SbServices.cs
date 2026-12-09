@@ -129,9 +129,10 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// The service fills on the stone's face pages (the pages marked as this stone's faces; the newest page when a face
         /// was imported twice; never the stone's own page, whose linked copies would show the same design twice). For each
         /// page: which service fills show on it, nothing more (round 8: no measuring). Every shape on the page's visible,
-        /// printable layers counts, the face's own outline and Starburst lettering too (any shape whose fill reads as the
-        /// service fill); an open line shows no fill and does not count; a shape inside a PowerClip is not counted and is said
-        /// (<see cref="Found.Clipped"/>). Read only, on the UI thread, from the user's press (never in a CorelDRAW event);
+        /// printable layers counts, the face's own outline too (any shape whose fill reads as the service fill); an open line
+        /// shows no fill and does not count; a shape inside a PowerClip is not counted and is said (<see cref="Found.Clipped"/>).
+        /// Lettering never counts (owner, 2026-12-09: "there is no such thing as Starburst lettering"): a text, or a shape
+        /// tagged with a lettering role, is lettering whatever its fill, and is measured with the sandblast (SbBlast). Read only, on the UI thread, from the user's press (never in a CorelDRAW event);
         /// makes no undo step.
         /// </summary>
         internal static Found Find(string stone)
@@ -179,12 +180,14 @@ namespace DeepCarve.Corel.ShapeBuilder
                     // a shape in a service fill inside a PowerClip: not counted (round 7 rule kept), said when the piece has no other
                     foreach (var s in clipped)
                     {
+                        if (Lettering(s)) continue;   // owner, 2026-12-09: there is no Starburst lettering
                         string service;
                         try { service = ServiceFor(FillsGranite.FinishOf(s, FillsGranite.ReadTag(s))); } catch { continue; }
                         if (service != null) Add(result.Clipped, part, service);
                     }
                     foreach (var s in shapes)
                     {
+                        if (Lettering(s)) continue;   // owner, 2026-12-09: there is no Starburst lettering
                         string service;
                         try { service = ServiceFor(FillsGranite.FinishOf(s, FillsGranite.ReadTag(s))); } catch { continue; }
                         if (service == null || result.Spots.Any(x => x.Part == part && string.Equals(x.Service, service, StringComparison.OrdinalIgnoreCase))) continue;
@@ -196,11 +199,18 @@ namespace DeepCarve.Corel.ShapeBuilder
             });
         }
 
-        // true unless the shape is an open line (no fill shows): lettering always shows its fill; a shape whose outline
-        // cannot be read counts, since its fill was read as the service fill
-        private static bool ShowsFill(Shape s)
+        // owner, 2026-12-09 ("there is no such thing as Starburst lettering"): a text, or a shape tagged with a lettering role
+        // (itself or a group it is in), is lettering and never a service fill
+        private static bool Lettering(Shape s)
         {
             try { if (s.Type == cdrShapeType.cdrTextShape) return true; } catch { }
+            try { return LetteringRoles.TaggedRole(s) != null; } catch { return false; }
+        }
+
+        // true unless the shape is an open line (no fill shows); a shape whose outline cannot be read counts, since its fill
+        // was read as the service fill
+        private static bool ShowsFill(Shape s)
+        {
             Curve c = null;
             try { c = s.DisplayCurve; } catch { c = null; }
             if (c == null) return true;
@@ -432,7 +442,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             /// <summary>The lines whose DeepCarve services list could not be read, so nothing was put on them (round 7 review).</summary>
             public HashSet<int> NoList = new HashSet<int>();
             /// <summary>Owner, 2026-12-09: the shop's own price lines per line (SbBlast: "Sandblast: 3.47 sq ft x $151 = $523.97
-            /// (minimum $280)", "Laser Etching - Custom Corner: $350"), written under each piece in the quote note.</summary>
+            /// (minimum $280)", "Custom Corner etching: $350"), written under each piece in the quote note.</summary>
             public List<(int Line, string Text)> Shop = new List<(int, string)>();
             /// <summary>The sentences of Said that repeat a Shop line (left out of the note's general words).</summary>
             public HashSet<string> ShopSaid = new HashSet<string>(StringComparer.Ordinal);

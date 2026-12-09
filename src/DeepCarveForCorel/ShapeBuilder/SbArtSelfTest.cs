@@ -36,6 +36,9 @@ namespace DeepCarve.Corel.Tools
             void Try(string what, Action a) { try { a(); } catch (Exception ex) { fails.Add("sandblast and etching: " + what + ": " + ex.GetType().Name + " " + ex.Message); } }
             bool Is(double v, double want) => Math.Abs(v - want) < 1e-9;
             var cfg = new SbArt.Config();
+            // owner, 2026-12-09: a corner etching is priced as Custom Corner etching (SbBlast); Corner Artwork gets the count only
+            // when Custom Corner etching is set to Not sent (an empty name), as here
+            var notSent = new SbArt.Config { CustomCorner = "" };
 
             Try("defaults and faces", () =>
             {
@@ -83,7 +86,9 @@ namespace DeepCarve.Corel.Tools
                     M("main", "back", SbArt.Scene, 12, 36),          // large (36 > 31)
                     M("main", "front", SbArt.Custom, 5, 5.5)         // 27.5 sq in
                 };
-                var needs = SbArt.Needs(marks, "Tablet", cfg, out var unknown);
+                var dflt = SbArt.Needs(marks, "Tablet", cfg, out _);
+                Check(dflt.Count == 3 && !dflt.Any(n => n.Service == cfg.Corner), "owner, 2026-12-09: corner etchings go on Custom Corner etching (SbBlast), no Corner Artwork row (" + dflt.Count + ")");
+                var needs = SbArt.Needs(marks, "Tablet", notSent, out var unknown);
                 Check(unknown.Count == 0, "every face known");
                 Check(needs.Count == 4, "four rows: corner, small scene, large scene, custom (" + needs.Count + ")");
                 Check(!needs.Any(n => n.Service == cfg.Sandblast), "no sandblast row from the marks (owner, 2026-12-09: SbBlast)");
@@ -94,9 +99,14 @@ namespace DeepCarve.Corel.Tools
                 Check(two.Count == 1 && Is(two[0].Qty, 2) && two[0].Words == "2 custom etchings, 124 sq in", "two custom etchings: quantity 2, never 124 (" + (two.Count > 0 ? two[0].Qty + ", " + two[0].Words : "none") + ")");
                 var blastOnly = SbArt.Needs(new[] { M("main", "face", SbArt.Sandblast, 20, 10), M("main", "", SbArt.Sandblast, 2, 2) }, "Slant", cfg, out var unk2);
                 Check(blastOnly.Count == 0 && unk2.Count == 0, "sandblast designs only: nothing from here, nothing said (SbBlast measures them)");
-                Check(cfg.Sandblast == "Sandblast" && Is(cfg.SandblastRate, 151) && Is(cfg.SandblastMin, 280) && cfg.CustomCorner == "Laser Etching - Custom Corner" && Is(cfg.CustomCornerPrice, 350),
-                      "owner, 2026-12-09: the Sandblast square-foot service, $151, minimum $280; Custom Corner $350");
-                var same = new SbArt.Config { SceneSmall = cfg.Corner };
+                Check(cfg.Sandblast == "Sandblast" && Is(cfg.SandblastRate, 151) && Is(cfg.SandblastMin, 280) && cfg.CustomCorner == "Custom Corner etching" && Is(cfg.CustomCornerPrice, 350),
+                      "owner, 2026-12-09: the Sandblast square-foot service, $151, minimum $280; Custom Corner etching $350");
+                Check(SbArt.Config.MigratedCorner("Laser Etching - Custom Corner") == "Custom Corner etching" && SbArt.Config.MigratedCorner(" custom corner ") == "Custom Corner etching"
+                      && SbArt.Config.MigratedCorner("Shop Etch") == "Shop Etch", "a Custom Corner saved under an old name reads Custom Corner etching (owner, 2026-12-09)");
+                Check(SbArt.Config.CustomCornerNames("Custom Corner etching").SequenceEqual(new[] { "Custom Corner etching", "Laser Etching - Custom Corner", "Custom Corner" })
+                      && SbArt.Config.CustomCornerNames("Shop Etch").SequenceEqual(new[] { "Shop Etch" }) && !SbArt.Config.CustomCornerNames("").Any(),
+                      "Custom Corner etching is also looked for under DeepCarve's old names; a shop's own name only as it is");
+                var same = new SbArt.Config { SceneSmall = cfg.Corner, CustomCorner = "" };
                 var merged = SbArt.Needs(new[] { M("main", "front", SbArt.Corner, 1, 1), M("main", "front", SbArt.Scene, 10, 10) }, "Tablet", same, out _);
                 Check(merged.Count == 1 && Is(merged[0].Qty, 2), "two kinds on the same service add up");
             });
@@ -116,7 +126,7 @@ namespace DeepCarve.Corel.Tools
                     M("die", "front", SbArt.Corner, 4, 4), M("die", "front", SbArt.Corner, 4, 4), M("die", "back", SbArt.Scene, 20, 10),
                     M("die", "back", SbArt.Sandblast, 5, 4), M("base", "front", SbArt.Custom, 3, 3), M("other", "back", SbArt.Corner, 2, 2)
                 };
-                SbArt.Put(items, ids, names, "Tablet", marks, i => list, i => null, -1, plan, cfg);
+                SbArt.Put(items, ids, names, "Tablet", marks, i => list, i => null, -1, plan, notSent);
                 var die = (JArray)items[0]["service"];
                 Check(plan.Count[0] == 3 && die.Count == 3, "die: Starburst, corner and scene rows (" + die.Count + ")");
                 Check((string)die[0]["service_type_name"] == "Starburst", "the Starburst row stays first");
@@ -147,12 +157,12 @@ namespace DeepCarve.Corel.Tools
             {
                 var items = Lines(1);
                 var plan = new SbServices.Plan { Count = new int[1] };
-                var sq = new SbArt.Config { Corner = "Sandblast" };   // a square-foot service: never by count
+                var sq = new SbArt.Config { Corner = "Sandblast", CustomCorner = "" };   // a square-foot service: never by count
                 SbArt.Put(items, new[] { "main" }, new[] { "Tablet" }, "Tablet", new[] { M("main", "front", SbArt.Corner, 2, 2) },
                           i => Services((97, "Sandblast", "square_foot")), i => null, -1, plan, sq);
                 Check(plan.Count[0] == 0 && ((JArray)items[0]["service"]).Count == 0 && plan.Said.Any(s => s.Contains("not priced by count")), "a square-foot service is refused");
                 var p2 = new SbServices.Plan { Count = new int[1] };
-                SbArt.Put(Lines(1), new[] { "main" }, null, "Tablet", new[] { M("main", "front", SbArt.Corner, 2, 2) }, i => null, i => null, -1, p2, cfg);
+                SbArt.Put(Lines(1), new[] { "main" }, null, "Tablet", new[] { M("main", "front", SbArt.Corner, 2, 2) }, i => null, i => null, -1, p2, notSent);
                 Check(p2.NoList.Contains(0) && p2.Said.Any(s => s.Contains("could not be read")), "no services list: nothing sent, said");
                 var p3 = new SbServices.Plan { Count = new int[1] };
                 SbArt.Put(Lines(1), new[] { "main" }, null, "Tablet", new[] { M("main", "front", SbArt.Sandblast, 20, 20) }, i => { throw new InvalidOperationException("never read"); }, i => null, -1, p3, cfg);

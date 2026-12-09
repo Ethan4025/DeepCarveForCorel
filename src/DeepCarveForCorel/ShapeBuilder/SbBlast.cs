@@ -10,7 +10,7 @@ namespace DeepCarve.Corel.ShapeBuilder
 {
     /// <summary>
     /// Sandblast by the square foot and the Custom Corner etching on the quote (owner, 2026-12-09; docs\Questions-2026-12-08.md,
-    /// last section, answers 2 and 3).
+    /// last section, answers 2 and 3; docs\Night-Queue.md question 3, answered 2026-12-09).
     ///  - Sandblast: "If we only have a family name on a piece it just uses that price, otherwise we will make a sq ft rate
     ///    (minimum of $280 and a rate of $151 a square ft)". At Request Quote each piece's sandblast on its face pages is
     ///    measured (<see cref="Read"/>, inside SbServices.Find): lettering (text, or lettering tagged with a role), designs
@@ -21,10 +21,13 @@ namespace DeepCarve.Corel.ShapeBuilder
     ///    panel holding only that) gets no row: the family name's price, as before. Any other piece gets DeepCarve's "Sandblast" service (a
     ///    square-foot service on DeepCarve) at quantity = its square feet, and the quote note says
     ///    "Sandblast: 3.47 sq ft x $151 = $523.97 (minimum $280)".
-    ///  - Custom Corner: "used if we add an etching into the design, and it will cost $350". A piece with an etching in its
-    ///    design (a corner etching, premade scene or custom etching marked for the quote, or an etched portrait panel) gets
-    ///    "Laser Etching - Custom Corner" once, quantity 1, and the note says "Laser Etching - Custom Corner: $350". A piece
-    ///    whose only etchings are corner etchings already on "Laser Etching - Corner Artwork" does not get it as well.
+    ///  - Custom Corner etching: "used if we add an etching into the design, and it will cost $350". A piece with an etching
+    ///    in its design (a corner etching, premade scene or custom etching marked for the quote, or an etched portrait panel)
+    ///    gets "Custom Corner etching" once, quantity 1, and the note says "Custom Corner etching: $350". Owner, 2026-12-09
+    ///    ("Yes, but rename it to Custom Corner etching"): it replaces "Laser Etching - Corner Artwork" for a corner etching
+    ///    (SbArt no longer puts corner etchings on Corner Artwork, unless Custom Corner etching is set to Not sent), and the
+    ///    name the add-on shows and sends is "Custom Corner etching"; a DeepCarve service still called "Laser Etching - Custom
+    ///    Corner" or "Custom Corner" is found too (SbArt.Config.CustomCornerNames).
     /// The add-on never sets a price on the quote: the rows go at the price check's -1 and DeepCarve's 409 answer prices them
     /// (DeepCarve's own price wins; until the owner sets the rates there it may be $0). The shop's $151, $280 and $350 live
     /// in Settings (SbArt.Config, one place) and are only said in the note and shown in the Pricing docker. Everything but
@@ -233,11 +236,15 @@ namespace DeepCarve.Corel.ShapeBuilder
                    + SbServices.Money(ShopPrice(sqFt, c)) + " (minimum " + D(c.SandblastMin) + ")";
         }
 
-        /// <summary>"Laser Etching - Custom Corner: $350" (owner, 2026-12-09). Pure.</summary>
+        /// <summary>The Custom Corner etching's name as the add-on shows it (owner, 2026-12-09: "Custom Corner etching"). Pure.</summary>
+        internal static string CornerName(SbArt.Config c)
+            => c == null || string.IsNullOrWhiteSpace(c.CustomCorner) ? SbArt.Config.CustomCornerName : c.CustomCorner.Trim();
+
+        /// <summary>"Custom Corner etching: $350" (owner, 2026-12-09). Pure.</summary>
         internal static string CornerLine(SbArt.Config c)
         {
             c = c ?? new SbArt.Config();
-            return (string.IsNullOrWhiteSpace(c.CustomCorner) ? "Laser Etching - Custom Corner" : c.CustomCorner.Trim()) + ": " + D(c.CustomCornerPrice);
+            return CornerName(c) + ": " + D(c.CustomCornerPrice);
         }
 
         static string Plural(int n, string one, string many) => n + " " + (n == 1 ? one : many);
@@ -264,10 +271,10 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         /// <summary>
-        /// True when piece <paramref name="part"/> gets the Custom Corner: an etching in its design. Review (owner's words,
-        /// 2026-12-09: "Laser Etching - Custom Corner" for "an etching into the design"): a piece whose only etchings are
-        /// corner etchings already on DeepCarve's Corner Artwork service is not charged the Custom Corner as well (one corner
-        /// etching, one etching charge), unless the Corner Artwork is set to Not sent. Pure.
+        /// True when piece <paramref name="part"/> gets the Custom Corner etching: an etching in its design, a corner etching
+        /// too (owner, 2026-12-09: Custom Corner etching replaces Corner Artwork for a corner etching). Only when Custom Corner
+        /// etching is set to Not sent do corner etchings go on Corner Artwork (SbArt.Needs): <paramref name="cornerOnly"/> is
+        /// then true for a piece whose only etchings are corner etchings. Pure.
         /// </summary>
         internal static bool GetsCustomCorner(IEnumerable<SbArt.Mark> art, IEnumerable<SbArt.Mark> unmarked, string part, IList<string> partIds, SbArt.Config c, out bool cornerOnly)
         {
@@ -277,7 +284,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             var mine = (art ?? Enumerable.Empty<SbArt.Mark>()).Where(m => Mine(m) && SbArt.IsEtching(m.Kind)).ToList();
             bool other = mine.Any(m => m.Kind != SbArt.Corner) || (unmarked ?? Enumerable.Empty<SbArt.Mark>()).Any(Mine);
             bool corner = mine.Any(m => m.Kind == SbArt.Corner);
-            cornerOnly = corner && !other && !string.IsNullOrWhiteSpace(c.Corner);
+            cornerOnly = corner && !other && string.IsNullOrWhiteSpace(c.CustomCorner) && !string.IsNullOrWhiteSpace(c.Corner);
             return other || (corner && !cornerOnly);
         }
 
@@ -333,39 +340,45 @@ namespace DeepCarve.Corel.ShapeBuilder
                     plan.Said.Add(words + ".");
                     plan.ShopSaid.Add(words + ".");
                 }
-                void Send(string name, double qty, string what, bool sqft)
+                // false only when DeepCarve's list was read and has no such service, or prices it another way
+                bool Send(string name, double qty, string what, bool sqft)
                 {
                     if (string.IsNullOrWhiteSpace(name))
                     {
                         plan.Said.Add("The " + what + on + " is set to Not sent in the Pricing docker: add it on the quote in DeepCarve.");
-                        return;
+                        return true;
                     }
                     var l = List();
                     if (l == null)
                     {
                         plan.NoList.Add(i);
                         plan.Said.Add("DeepCarve's service list could not be read, so the " + what + on + " is not on the quote: add it on the quote in DeepCarve.");
-                        return;
+                        return true;
                     }
-                    var cell = SbSiteBook.Service(l, name, bracketOf?.Invoke(i));
+                    // owner, 2026-12-09: "Custom Corner etching" is also found under the DeepCarve service's old names
+                    var tried = sqft ? new[] { name.Trim() } : SbArt.Config.CustomCornerNames(name).ToArray();
+                    string found = name.Trim();
+                    SbSiteBook.Cell cell = null;
+                    foreach (var n in tried) { cell = SbSiteBook.Service(l, n, bracketOf?.Invoke(i)); if (cell != null) { found = n; break; } }
                     if (cell == null)
                     {
                         plan.Said.Add(SbServices.NoService(name) + ", so the " + what + on + " is not on the quote: add it on the quote in DeepCarve, or set the service in Settings.");
-                        return;
+                        return false;
                     }
                     // Sandblast only by the square foot (quantity = square feet); Custom Corner only by count (one per piece)
                     if (sqft ? cell.Unit != "sqft" : cell.Pricing != "perpiece" && cell.Pricing != "perinstance")
                     {
                         plan.Said.Add("DeepCarve's " + name + " service is not priced " + (sqft ? "by the square foot" : "by count") + ", so the " + what + on + " is not on the quote: add it on the quote in DeepCarve.");
-                        return;
+                        return false;
                     }
                     if (!(items[i]["service"] is JArray rows)) items[i]["service"] = rows = new JArray();
-                    var exact = SbSiteBook.Str(Entries(l).FirstOrDefault(e => SbSiteBook.SameName(SbSiteBook.Str(e, "name"), name)), "name") ?? name;
+                    var exact = SbSiteBook.Str(Entries(l).FirstOrDefault(e => SbSiteBook.SameName(SbSiteBook.Str(e, "name"), found)), "name") ?? found;
                     rows.Insert(plan.Count[i], SbServices.Row(cell, exact, qty, total));
                     plan.Count[i]++;
                     var said = name.Trim() + " (" + what + ")" + on + " is on the quote.";
                     plan.Added.Add((i, name.Trim(), said));
                     plan.Said.Add(said);
+                    return true;
                 }
 
                 // sandblast (owner, 2026-12-09)
@@ -379,15 +392,23 @@ namespace DeepCarve.Corel.ShapeBuilder
                     Send(c.Sandblast, m.SqFt, m.SqFt.ToString("0.00", CultureInfo.InvariantCulture) + " sq ft of sandblast", true);
                 }
 
-                // the Custom Corner, once per piece with an etching (owner, 2026-12-09)
+                // the Custom Corner etching, once per piece with an etching, a corner etching too (owner, 2026-12-09)
                 if (GetsCustomCorner(art, unmarked, ids[i], ids, c, out var cornerOnly))
                 {
                     Shop(CornerLine(c), true);
-                    Send(c.CustomCorner, SbServices.PerPiece, "etching in the design", false);
+                    // review: the number of corner etchings stays in the words, and when DeepCarve has no Custom Corner etching
+                    // (or prices it another way) the corner etchings still go on Corner Artwork, as before
+                    int corners = (art ?? Enumerable.Empty<SbArt.Mark>()).Count(a => a != null && a.Kind == SbArt.Corner && SbArt.PartIn(a.Part, ids) == ids[i]);
+                    var cornerWords = corners + (corners == 1 ? " corner etching" : " corner etchings");
+                    if (!Send(c.CustomCorner, SbServices.PerPiece, "etching in the design" + (corners > 0 ? ", " + cornerWords : ""), false)
+                        && corners > 0 && !string.IsNullOrWhiteSpace(c.Corner))
+                    {
+                        plan.Said.Add("So the " + cornerWords + on + " go on " + c.Corner.Trim() + " instead.");
+                        Send(c.Corner, corners, cornerWords, false);
+                    }
                 }
                 else if (cornerOnly)
-                    plan.Said.Add("The corner etching" + on + " is on " + c.Corner.Trim() + ", so " +
-                                  (string.IsNullOrWhiteSpace(c.CustomCorner) ? "Laser Etching - Custom Corner" : c.CustomCorner.Trim()) + " is not added as well.");
+                    plan.Said.Add("Custom Corner etching is set to Not sent in the Pricing docker, so the corner etching" + on + " is on " + c.Corner.Trim() + ".");
             }
         }
     }

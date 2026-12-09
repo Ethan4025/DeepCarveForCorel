@@ -80,7 +80,12 @@ namespace DeepCarve.Corel.Tools
                 Check(spot != null && spot["fk_finish_rate_price_id"].Type == JTokenType.Integer, "Spot Joint: its price cell with no size bracket is used");
                 Check(Entry(b, "Chamfers") != null && Side(Entry(b, "Chamfers"), "top"), "a name chamfer = Chamfers along the top");
                 Check(Why(b, "main.a_c2")?.Contains("not offered in Sawn") == true, "a Sawn chamfer is not on the Chamfers list: Add in DeepCarve");
-                Check(Why(b, "main.bottom") != null && Why(b, "main.wingL") != null && Why(b, "main.e_front~top") != null, "bottom, wing face and a tablet edge: not sent");
+                Check(Why(b, "main.bottom") != null && Why(b, "main.wingL") != null, "bottom and wing face: not sent");
+                // owner, 2026-12-09: "there are no 2" margins on a tablet": no charge, never sent, never held back as missing
+                Check(Why(b, "main.e_front~top") == null && b.Quiet.Any(q => q.Key == "main.e_front~top" && q.Why == DeepCarve.Corel.Pricing.PricingMapDefaults.NoCharge)
+                      && b.Placed.Any(p => p.W.Key == "main.e_front~top" && p.W.Free && p.Entry < 0), "a 2\" margin on a tablet: no charge, left off quietly (logged only)");
+                var mline = SbQuote.FinishingLine(0, "Tablet", part, b);
+                Check(mline.Contains("main.e_front~top - No charge"), "the log line says the tablet margin is no charge (" + mline + ")");
                 Check(b.Entries.OfType<JObject>().All(e => e["sqft"] == null && e["linft"] == null && e["length"] == null && e["width"] == null && e["height"] == null
                       && e["fk_finish_service_name"] == null && e["fk_finish_service_type_name"] == null), "never feet or a size (DeepCarve works them out), and no unproven ids");
 
@@ -129,6 +134,12 @@ namespace DeepCarve.Corel.Tools
                 Check(Why(b, "main.e_top~right")?.Contains("2\"") == true && Why(b, "main.e_front~left") != null, "a 3\" margin, or an upright edge: Add in DeepCarve");
                 Check(Entry(b, "Bevel Front") != null && Side(Entry(b, "Bevel Front"), "front") && Why(b, "main.a_b2") != null, "bevel front = Bevel Front, front; Sawn is not offered");
                 Check(Why(b, "main.bottom") != null, "the bottom: not sent");
+                // owner, 2026-12-09: "a base flat top is fine": Flat Top when DeepCarve has a Base Flat Top, Face otherwise (above)
+                var flatList = List(G("Face", "square_foot", All5, null, 12, "75"), G("Flat Top", "linear_foot", All5, new[] { "top" }, 12, "75"));
+                var ft = SbFinishing.Build(SbFinishing.Map("Base", Part(new JObject(), Face("top", "polished"))), flatList, "12", "75", -1);
+                Check(Entry(ft, "Flat Top") != null && Side(Entry(ft, "Flat Top"), "top") && Entry(ft, "Face") == null, "a base's top is Flat Top (owner, 2026-12-09)");
+                var bev = SbFinishing.Build(SbFinishing.Map("Bevel", Part(new JObject(), Face("top", "polished"))), List(G("Face", "square_foot", All5, null, 12, "75"), G("Flat Top", "linear_foot", All5, new[] { "top" }, 12, "75")), "12", "75", -1);
+                Check(Entry(bev, "Face") != null && Entry(bev, "Flat Top") == null, "a bevel's top is still Face (only the base changed)");
             });
 
             // owner, 2026-12-08: quote Q-2189-26-0002 (a serp-top tablet with chamfers on a base) went with "2 lines, 0

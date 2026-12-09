@@ -49,7 +49,8 @@ namespace DeepCarve.Corel.Tools
 
             Try("service fills: Starburst gathered per piece (presence only, round 8)", () =>
             {
-                // die front: two Starburst panels and Starburst lettering; die back: one more panel; base front: a band.
+                // die front: two Starburst panels and a Starburst band; die back: one more panel; base front: a band (lettering is never
+                // Starburst, owner 2026-12-09).
                 // Round 8: no measuring, so each piece simply has Starburst or not, however many designs it holds
                 var spots = new List<SbServices.Spot> { A("die", "Starburst"), A("die", "Starburst"), A("die", "starburst"), A("base", "Starburst") };
                 var by = SbServices.ByPart(spots, new[] { "die", "base" }, out var lost);

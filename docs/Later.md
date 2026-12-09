@@ -10,6 +10,11 @@
   version call (`POST /api/quoting/{q}/versions` with `clone_source_version` worked on beta); a Design Proof upload does
   not by itself set the status to Design uploaded.
 - The owner's short note for the morning: docs\Morning-2026-12-08.md.
+- Design numbers (Night-Queue question 7, 2026-12-09): "they are mostly all Flexi files and I will send them later".
+  When they come, the shop library will likely need to import Flexi files: start from the Flexi / sign files converter
+  (Documents\Sign Files Converted: Flexi .fs/.plt, EPS, CASmate .scv to DXF/SVG). Nothing built yet.
+- Templates resize rule (Night-Queue question 4): emblems grow only when the stone gets both wider and taller, by the
+  smaller growth: **OK** (owner, 2026-12-09).
 
 ## Emblem editor: open after round 4 (2026-12-09; docs\Emblem-Editor-Plan.md section 11)
 - Nothing of rounds 1-4 is tried in CorelDRAW yet. `EmblemProbe.Run(Document)` (Tools\Library\EmblemProbe.cs) runs the
@@ -79,7 +84,9 @@
   sends the **number** of custom etchings there (one per marked etching) and puts the square inches in the message
   (before, the square inches were the quantity, which would multiply a per-scene price). The owner's "per custom square
   inch" was a maybe: if DeepCarve adds a per-square-inch etching service, the add-on can send square inches to it.
-  Question: should "Laser Etching - Custom Corner" (147, $0) be used for anything (it is not used now)?
+  ~~Question: should "Laser Etching - Custom Corner" (147, $0) be used for anything (it is not used now)?~~ **Answered
+  2026-12-09:** used once per piece with an etching ($350), and (Night-Queue question 3) it replaces Corner Artwork for a
+  corner etching; renamed **"Custom Corner etching"** in the add-on (DeepCarve's old name still found). OwnerAnswers, last section.
 - Open: since batch review the message gives each piece's sandblast square inches on the front (included) and on other
   faces. They reach DeepCarve only as the message the user reads. Question: a per-square-inch service, or a note on the
   quote (DeepCarve's field for it is not known; nothing new is sent to production without trying it)?
@@ -515,7 +522,9 @@ site or in CorelDRAW. This REPLACES the measuring in the s1 and sb notes below (
 piece, one cell (bracketId null) at 350, minimum charge 350, on both sites (set by the owner's OK, OwnerAnswers 2026-12-08).
 - `SbServices.Find` (was Measure) only looks whether the Starburst fill shows on each piece's face pages: any shape whose
   fill reads as Starburst (FillsGranite.FinishOf, the same reading as before), Starburst lettering included (a text shape
-  always counts; it was counted only by its outline before), the face's own outline when it is Starburst. Kept from round
+  always counts; it was counted only by its outline before), the face's own outline when it is Starburst. **Changed
+  2026-12-09 (owner: "there is no such thing as Starburst lettering"):** lettering (a text, or a shape tagged with a
+  lettering role) never counts as Starburst; it is measured only as sandblast. Kept from round
   7: only visible, printable, non-master layers ("Notes" never), newest page per face, never the stone's own page, a
   shop finish that Looks Like Starburst counts, an open line (no fill) does not count, a shape inside a PowerClip is not
   counted. New: a shape whose outline cannot be read counts (its fill was read as Starburst).
@@ -1119,7 +1128,8 @@ plot files into Cut File.
    Selection window: owner said build it. Its name is "DeepCarve" (title bar and toolbar toggle button that
    shows/hides it); the current main docker "DeepCarve" is renamed "DeepCarve Orders". Build after toolbar
    round 2, from docs\previews\selection-window.html (round 5). DONE 2026-12-06 (see the top of item 7).
-   Menu toolbar questions (two toolbars? regroupings?) still unanswered.
+   Menu toolbar questions (two toolbars? regroupings?) still unanswered (2026-12-09: the owner will look at the 7
+   questions in docs\Toolbar-Plan.md later).
    **Selection window (owner, 2026-12-06):** a floating window that can dock (changed 2026-12-07: floats only, never docks) and remembers its place, changing
    with the selection like Flexi's DesignCentral (our own design). First version: granite piece (color/texture,
    finish, size, piece type), text/lettering (font, real sizes, alignment, kerning, spacing, role), panel
@@ -1219,4 +1229,5 @@ standard. Left for later or to check live:
   Ctrl+Z after Rebuild panel (one step), and that the shadow stays just in front of the steeled piece after Fit panel to
   names.
 - **Owner's earlier name:** the button was "Edit Panel" on the Size tab (owner, 2026-12-07). Plan 9.5 / 11.7 call it
-  **Rebuild panel** on the Panel tab, so it is "Rebuild panel" now; ask the owner if he wants "Edit Panel" back.
+  **Rebuild panel** on the Panel tab, so it is "Rebuild panel" now; ~~ask the owner if he wants "Edit Panel" back~~
+  **answered 2026-12-09: keep "Rebuild panel"** (the paint area estimate is OK too).

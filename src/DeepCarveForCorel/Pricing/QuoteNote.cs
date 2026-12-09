@@ -17,7 +17,7 @@ namespace DeepCarve.Corel.Pricing
     /// note only tells DeepCarve's estimator everything needed to quote the project). Built only from what Request Quote
     /// already has: the quote.send arguments, the lines, what was built, the services plan and the price copy's time. Never
     /// a customer's details. The only prices of ours are the shop's own lines the owner asked for (owner, 2026-12-09:
-    /// "Sandblast: 3.47 sq ft x $151 = $523.97 (minimum $280)", "Laser Etching - Custom Corner: $350"; SbBlast).
+    /// "Sandblast: 3.47 sq ft x $151 = $523.97 (minimum $280)", "Custom Corner etching: $350"; SbBlast).
     /// Sent once, after DeepCarve saved the quote (2xx) and this PC kept its link, as a note on the quote
     /// (POST /api/quoting/{quoteNo}/notes { text, version }): the only thing besides the quote itself the add-on writes to
     /// DeepCarve. Off with the setting shapebuilder.quote.packageNote = false. A note that fails never fails the quote.
@@ -235,7 +235,7 @@ namespace DeepCarve.Corel.Pricing
 
                 // held back, with their reason (Add in DeepCarve), and any taken off because they were removed in DeepCarve
                 var held = new JArray();
-                foreach (var p in placed.Where(p => p.Entry < 0 && !p.W.Standard))
+                foreach (var p in placed.Where(p => p.Entry < 0 && !p.W.Standard && !p.W.Free))   // owner, 2026-12-09: a no-charge row is not "Not on the quote"
                 {
                     var label = p.W.Label ?? p.W.Key ?? "?";
                     var why = p.Why ?? p.W.Why ?? "";
@@ -255,7 +255,7 @@ namespace DeepCarve.Corel.Pricing
                 }
                 piece["services"] = svc;
 
-                // the shop's own price lines (owner, 2026-12-09: sandblast by the square foot, the Custom Corner); DeepCarve's
+                // the shop's own price lines (owner, 2026-12-09: sandblast by the square foot, the Custom Corner etching); DeepCarve's
                 // price of the rows above is the price
                 var shop = new JArray();
                 foreach (var t in (x?.Svc?.Shop ?? new List<(int Line, string Text)>()).Where(t => t.Line == i && !string.IsNullOrWhiteSpace(t.Text)))

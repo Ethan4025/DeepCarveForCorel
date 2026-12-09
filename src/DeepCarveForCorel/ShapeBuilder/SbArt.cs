@@ -17,7 +17,9 @@ namespace DeepCarve.Corel.ShapeBuilder
     ///  - Sandblast design: since the owner's answer of 2026-12-09 it is measured with the piece's lettering and panels and
     ///    priced by the square foot on DeepCarve's "Sandblast" service (SbBlast; a piece with only a family name keeps the
     ///    family name's price). The marked design's bounding box is its area. No row of its own is made here any more.
-    ///  - Corner etching: the count, on "Laser Etching - Corner Artwork" (per instance on DeepCarve).
+    ///  - Corner etching: since the owner's answer of 2026-12-09 ("Yes, but rename it to Custom Corner etching") a corner
+    ///    etching is priced by SbBlast's "Custom Corner etching" (once per piece with an etching), which replaces "Laser
+    ///    Etching - Corner Artwork". The count goes on Corner Artwork only when Custom Corner etching is set to Not sent.
     ///  - Premade etched scene: the count, on "Laser Etching - Full Scene (30" or Less)" or "(32" or More)" by the scene's
     ///    larger side (31" or less is the small one; Settings).
     ///  - Custom etching: the count (one per marked etching), on "Laser Etching - Custom Scene" (per instance, one custom
@@ -88,10 +90,18 @@ namespace DeepCarve.Corel.ShapeBuilder
             public double SandblastRate = 151;
             /// <summary>The shop's sandblast minimum per piece (owner, 2026-12-09: $280). Said in the quote note only.</summary>
             public double SandblastMin = 280;
-            /// <summary>The DeepCarve service put once on each piece with an etching in its design (owner, 2026-12-09).</summary>
-            public string CustomCorner = "Laser Etching - Custom Corner";
-            /// <summary>The shop's price of the Custom Corner (owner, 2026-12-09: $350). Said in the quote note only.</summary>
+            /// <summary>The DeepCarve service put once on each piece with an etching in its design, a corner etching too
+            /// (owner, 2026-12-09: "Yes, but rename it to Custom Corner etching").</summary>
+            public string CustomCorner = CustomCornerName;
+            /// <summary>The shop's price of the Custom Corner etching (owner, 2026-12-09: $350). Said in the quote note only.</summary>
             public double CustomCornerPrice = 350;
+
+            /// <summary>The name the add-on shows and sends (owner, 2026-12-09).</summary>
+            internal const string CustomCornerName = "Custom Corner etching";
+
+            /// <summary>The names DeepCarve's service may still have (before the owner's rename of 2026-12-09): matched when
+            /// DeepCarve has no service called <see cref="CustomCornerName"/>.</summary>
+            internal static readonly string[] CustomCornerOld = { "Laser Etching - Custom Corner", "Custom Corner" };
 
             /// <summary>Round 11's placeholder sandblast service (square inches on faces other than the front).</summary>
             internal const string OldSandblast = "Sandblast - Additional Face";
@@ -100,6 +110,24 @@ namespace DeepCarve.Corel.ShapeBuilder
             /// DeepCarve's square-foot "Sandblast" (the placeholder never existed on DeepCarve). Pure.</summary>
             internal static string Migrated(string name)
                 => string.Equals((name ?? "").Trim(), OldSandblast, StringComparison.OrdinalIgnoreCase) ? new Config().Sandblast : name;
+
+            /// <summary>Owner, 2026-12-09: a Custom Corner service saved in Settings under an old name ("Laser Etching - Custom
+            /// Corner", "Custom Corner") now reads "Custom Corner etching" (DeepCarve's service is still found by its old name,
+            /// <see cref="CustomCornerNames"/>). Pure.</summary>
+            internal static string MigratedCorner(string name)
+                => CustomCornerOld.Any(o => string.Equals((name ?? "").Trim(), o, StringComparison.OrdinalIgnoreCase)) ? CustomCornerName : name;
+
+            /// <summary>
+            /// The DeepCarve names tried for the Custom Corner etching service <paramref name="name"/>, in order: the name
+            /// itself, then (when it is "Custom Corner etching") the old names DeepCarve's service may still have. Pure.
+            /// </summary>
+            internal static IEnumerable<string> CustomCornerNames(string name)
+            {
+                if (string.IsNullOrWhiteSpace(name)) yield break;
+                yield return name.Trim();
+                if (!string.Equals(name.Trim(), CustomCornerName, StringComparison.OrdinalIgnoreCase)) yield break;
+                foreach (var o in CustomCornerOld) yield return o;
+            }
 
             /// <summary>A copy (the Pricing docker's matches are put into a copy, never into the settings' own).</summary>
             internal Config Copy() => (Config)MemberwiseClone();
@@ -116,7 +144,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var lim = ToolSettings.Number(SceneLimitKey, 31);
                 if (lim > 0 && lim < 1000) c.SceneLimit = lim;
                 c.Markers = ToolSettings.Number(MarkersKey, 1) >= 0.5;
-                c.CustomCorner = T(CustomCornerKey, c.CustomCorner);
+                c.CustomCorner = MigratedCorner(T(CustomCornerKey, c.CustomCorner));
                 double Money(string key, double def) { var v = ToolSettings.Number(key, def); return v >= 0 && v < 1000000 ? v : def; }
                 c.SandblastRate = Money(SandblastRateKey, c.SandblastRate);
                 c.SandblastMin = Money(SandblastMinKey, c.SandblastMin);
@@ -135,7 +163,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             yield return new SettingDef { Key = SandblastMinKey, Group = "Shapes", Label = "Sandblast: shop minimum per piece", Unit = "$", Default = d.SandblastMin, Min = 0, Max = 100000,
                 Help = "Said in the quote note (owner, 2026-12-09: $280). DeepCarve's own price of its Sandblast service is the price." };
             yield return new SettingDef { Key = CornerKey, Group = "Shapes", Label = "Corner etching: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.Corner,
-                Help = "The DeepCarve service that gets the number of corner etchings on each piece." };
+                Help = "Used only when Custom Corner etching is set to Not sent in the Pricing docker: then it gets the number of corner etchings on each piece. Otherwise a corner etching is priced as Custom Corner etching (owner, 2026-12-09)." };
             yield return new SettingDef { Key = SceneSmallKey, Group = "Shapes", Label = "Premade scene, small: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.SceneSmall,
                 Help = "The DeepCarve service for a premade etched scene up to the scene size limit." };
             yield return new SettingDef { Key = SceneLargeKey, Group = "Shapes", Label = "Premade scene, large: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.SceneLarge,
@@ -144,9 +172,9 @@ namespace DeepCarve.Corel.ShapeBuilder
                 Help = "A premade scene whose longer side is this size or less is a small scene." };
             yield return new SettingDef { Key = CustomKey, Group = "Shapes", Label = "Custom etching: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.Custom,
                 Help = "The DeepCarve service that gets the number of custom etchings on each piece (their square inches are in the note). DeepCarve prices it." };
-            yield return new SettingDef { Key = CustomCornerKey, Group = "Shapes", Label = "Etching in the design: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.CustomCorner,
-                Help = "Put once on each piece that has an etching (owner, 2026-12-09). DeepCarve prices it." };
-            yield return new SettingDef { Key = CustomCornerPriceKey, Group = "Shapes", Label = "Etching in the design: shop price", Unit = "$", Default = d.CustomCornerPrice, Min = 0, Max = 100000,
+            yield return new SettingDef { Key = CustomCornerKey, Group = "Shapes", Label = "Custom Corner etching: DeepCarve service", Unit = "", Kind = "text", DefaultText = d.CustomCorner,
+                Help = "Put once on each piece that has an etching, a corner etching too (owner, 2026-12-09). A DeepCarve service still called Laser Etching - Custom Corner or Custom Corner is found too. DeepCarve prices it." };
+            yield return new SettingDef { Key = CustomCornerPriceKey, Group = "Shapes", Label = "Custom Corner etching: shop price", Unit = "$", Default = d.CustomCornerPrice, Min = 0, Max = 100000,
                 Help = "Said in the quote note (owner, 2026-12-09: $350). DeepCarve's own price of the service is the price." };
             yield return new SettingDef { Key = MarkersKey, Group = "Shapes", Label = "Etched and Sandblast Design finishing", Unit = "on/off", Default = 1, Min = 0, Max = 1,
                 Help = "Puts DeepCarve's Etched or Sandblast Design finishing ($0) on a piece that has an etching or a sandblast design, when DeepCarve offers it." };
@@ -357,7 +385,10 @@ namespace DeepCarve.Corel.ShapeBuilder
             }
             // owner, 2026-12-09: a sandblast design is no longer a row of its own (SbBlast prices the piece's whole sandblast
             // area by the square foot)
-            int corners = list.Count(m => m.Kind == Corner);
+            // owner, 2026-12-09: a corner etching is priced as Custom Corner etching (SbBlast), which replaces Corner Artwork;
+            // the count goes on Corner Artwork only when Custom Corner etching is set to Not sent (SbBlast.Put also sends it on
+            // Corner Artwork when DeepCarve has no Custom Corner etching, or does not price it by count)
+            int corners = string.IsNullOrWhiteSpace(c.CustomCorner) ? list.Count(m => m.Kind == Corner) : 0;
             if (corners > 0) Add(c.Corner, corners, corners + (corners == 1 ? " corner etching" : " corner etchings"));
             var scenes = list.Where(m => m.Kind == Scene).ToList();
             int small = scenes.Count(m => Math.Max(m.W, m.H) <= c.SceneLimit + 1e-9), large = scenes.Count - small;
