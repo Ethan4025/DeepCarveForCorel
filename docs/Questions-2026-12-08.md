@@ -36,3 +36,19 @@
 11. Do you have **design numbers** (catalog numbers) for your monuments that a template should keep?
 12. Which **folders** do you want to start with (for monuments, and for emblems)?
 13. Should a template keep its **granite**, or always come in gray until a granite is picked?
+
+## Owner's answers (2026-12-09, late night)
+- Done items: "That's ok", "ok"; production test quote Q-2189-26-0001 (Test org): **"you can delete it"**.
+- **New request:** a new row of **square buttons** in the workspace with **new icons**, grouped where it makes sense; a
+  team works out the groups, the button types and the icons, and presents a **plan** first.
+1. Etching proof slot: **b** (the picture the add-on makes from the photo goes in the proof slot).
+2. Sandblast: **if a piece has only a family name, it uses that price; otherwise a square-foot rate: $151 per sq ft with a
+   $280 minimum.** Work out the area and give DeepCarve the square feet; also put it in a note. (The owner offered to have
+   the rate set up on DeepCarve.)
+3. Laser Etching - Custom Corner: **used when an etching is added to the design; it costs $350.**
+4. **SEPT.**  5. **No** (Format dates also formats dates that came from Place inscription).
+6. **Both** emblems and monument templates.  7. **Its own folder.**
+8. Emblems **keep their size when the template gets smaller, and grow with the monument when it gets larger.**
+9. There is no online library yet; **we will sync them.**  10. Monu-Cad emblems: **in the shop only.**
+11. **Yes**: design numbers are the names of the current files (owner sends them tomorrow).
+12. **Make some folders up** and we will adjust.  13. **Grey until a granite is picked.**

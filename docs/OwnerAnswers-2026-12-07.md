@@ -225,3 +225,12 @@ Pricing answers (2026-12-09, docs\Pricing-Docker-Plan.md section D): package lat
 package = all info needed to quote; French Curve/Gothic = Half Serp; tapered/convex/concave ends to be added in DeepCarve at
 1.5x Straight Side for all finishing categories; Base Straight Side and 2" Margins exist in DeepCarve's finishing table
 (fix our lookup); anyone may change matches; formulas document saved in docs.
+
+## 2026-12-09: update checker and installer
+Owner: check for updates every time CorelDRAW opens; fetch the needed files; installer points to the repo. Keep it private
+("Can we set up a password for it? I do not want to make it public ... when we are finished building it we can host on
+DeepCarve"). Flow: ask, then install when CorelDRAW closes. Publishing: every round for now (beta); after beta, version 1
+and the owner approves each release.
+Decision: a second PRIVATE repo Ethan4025/DeepCarveForCorel-Releases holds only installers + version info (no source). The
+"password" is a fine-grained GitHub token, read-only, limited to that one repo, made by the owner and put in
+tools\update-key.txt (git-ignored); the build embeds it. Later the source switches to deepcarve.online.
