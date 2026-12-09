@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- DeepCarveSetup.exe: one file that installs the add-on (and, if wanted, the DeepCarve workspace)
+       on a PC with CorelDRAW 2026. Build it with tools\make-setup.ps1, which makes payload.zip first. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>DeepCarveSetup</AssemblyName>
+    <RootNamespace>DeepCarve.Setup</RootNamespace>
+    <Company>G3 Innovations (Gemstone Memorials)</Company>
+    <Product>DeepCarve for CorelDRAW Setup</Product>
+    <!-- Version, LangVersion and the package versions: ..\Directory.Build.props -->
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" />
+  </ItemGroup>
+
+  <!-- The shop setup file (*.dcsetup): the add-on's own reading / backup / merge code, linked in so setup
+       and Settings > Load shop setup behave the same (ShopSetupStep.cs is the only caller). It reads JSON
+       with Newtonsoft.Json: only compiled against here, never copied beside setup; at run time setup
+       loads the copy inside payload.zip (PayloadAssemblies), so DeepCarveSetup.exe stays one file. -->
+  <PropertyGroup Condition="Exists('..\Shared\ShopSetupFile.cs')">
+    <DefineConstants>$(DefineConstants);SHOP_SETUP</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('..\Shared\ShopSetupFile.cs')">
+    <Compile Include="..\Shared\ShopSetupFile.cs" Link="Shared\ShopSetupFile.cs" />
+    <Compile Include="..\Shared\ShopSetupTypes.cs" Link="Shared\ShopSetupTypes.cs" />
+    <Compile Include="..\Shared\ShopSetupFileStore.cs" Link="Shared\ShopSetupFileStore.cs" />
+    <Compile Include="..\Shared\ShopSetupApply.cs" Link="Shared\ShopSetupApply.cs" />
+    <Compile Include="..\Shared\ShopSetupSelfTest.cs" Link="Shared\ShopSetupSelfTest.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="$(DcNewtonsoftJsonVersion)" ExcludeAssets="runtime" />
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
+
+</Project>

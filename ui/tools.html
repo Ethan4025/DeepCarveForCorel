@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DeepCarve Tools</title>
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="tools/tools.css" />
+</head>
+<body class="tools-page">
+  <header class="topbar">
+    <span class="lockup">
+      <img class="lockup-mark" src="assets/mark-blue.svg" alt="" />
+      <img class="lockup-word" src="assets/wordmark-accent.svg" alt="DeepCarve" />
+      <span class="tools-word">Tools</span>
+    </span>
+    <span class="topbar-right">
+      <button id="tools-help" class="icon-btn" type="button" aria-label="Help" title="Help: how the tools work">
+        <svg viewBox="0 0 24 24" class="ic"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
+      </button>
+      <button id="tools-settings" class="icon-btn" type="button" aria-label="Settings" title="Settings (opens the DeepCarve Settings docker)">
+        <svg viewBox="0 0 24 24" class="ic"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </span>
+  </header>
+
+  <!-- One tab per toolbar group that has a panel, plus Help. Each panel's script (ui/tools/<name>.js) fills its section.
+       The tab names match the DeepCarve Tools toolbar: Granite, Panels, Lettering, Plot (Shapes has its own docker: the Shape Builder).
+       The Granite drop-down has two tabs: Granite (the granite itself) and Finishes & colors (finishes and paint colors, 2026-12-05). -->
+  <nav class="tabs" role="tablist" id="tool-tabs">
+    <button role="tab" data-panel="fills" aria-selected="true" title="Granite: pick and apply granite, favorites, the library, grayscale and back">Granite</button>
+    <button role="tab" data-panel="finishes" aria-selected="false" title="Finishes &amp; colors: Polished, Steeled, Sawn, Rock Pitch and Starburst finishes, Lithichrome paint and leaf">Finishes &amp; colors</button>
+    <button role="tab" data-panel="panels" aria-selected="false" title="Panels: build panels around lettering, exact spacing">Panels</button>
+    <button role="tab" data-panel="lettering" aria-selected="false" title="Lettering: Letter Size, quick edit">Lettering</button>
+    <button role="tab" data-panel="plot" aria-selected="false" title="Plot: plot page, leave off, exports">Plot</button>
+    <button role="tab" data-panel="help" aria-selected="false" title="Help: how everything works">Help</button>
+  </nav>
+
+  <main class="tools-main">
+    <section class="tpanel" id="tp-fills" data-panel="fills"></section>
+    <section class="tpanel" id="tp-finishes" data-panel="finishes" hidden></section>
+    <section class="tpanel" id="tp-panels" data-panel="panels" hidden></section>
+    <section class="tpanel" id="tp-lettering" data-panel="lettering" hidden></section>
+    <section class="tpanel" id="tp-plot" data-panel="plot" hidden></section>
+    <section class="tpanel" id="tp-help" data-panel="help" hidden></section>
+  </main>
+
+  <div class="tnote" id="tnote" role="status" hidden></div>
+
+  <script src="common/page-kit.js"></script>
+  <script src="common/call-bridge.js"></script>
+  <script src="common/length.js"></script>
+  <script src="tools/core.js"></script>
+  <script src="tools/fills.js"></script>
+  <script src="tools/finishes.js"></script>
+  <script src="tools/panels.js"></script>
+  <script src="tools/lettering.js"></script>
+  <script src="tools/plot.js"></script>
+  <script src="tools/help.js"></script>
+  <script>DCT.start();</script>
+</body>
+</html>

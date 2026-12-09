@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DeepCarve finish shades: gray or muted blue</title>
+<style>
+  :root { --navy: #173C79; --ink: #1d2430; --muted: #5b6575; --line: #d9dee6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 32px 48px; font: 15px/1.45 "Segoe UI", system-ui, sans-serif; color: var(--ink); background: #f6f7f9; }
+  h1 { margin: 0 0 4px; font-size: 22px; color: var(--navy); }
+  h2 { margin: 32px 0 10px; font-size: 17px; color: var(--navy); }
+  p.lead { margin: 0 0 18px; color: var(--muted); max-width: 820px; }
+  table { border-collapse: collapse; background: #fff; border: 1px solid var(--line); }
+  th, td { padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; background: #fafbfc; }
+  td.name { font-weight: 600; }
+  .sw { display: inline-block; width: 64px; height: 36px; border-radius: 4px; border: 1px solid rgba(0,0,0,.18); vertical-align: middle; }
+  .val { font: 12px/1.3 Consolas, monospace; color: var(--muted); display: inline-block; margin-left: 8px; vertical-align: middle; }
+  .faces { display: flex; gap: 28px; flex-wrap: wrap; }
+  .face { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px 10px; }
+  .face h3 { margin: 0 0 8px; font-size: 15px; }
+  .face p { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+  .print { filter: grayscale(1); }
+  .note { font-size: 13px; color: var(--muted); max-width: 820px; }
+</style>
+</head>
+<body>
+<h1>Finish shades: old grays and the new muted blues</h1>
+<p class="lead">The flat color each finish gets on a drawing with no granite picture (gray design, proofs, printouts, the Tools docker's dots).
+The blues keep the same light-to-dark order and about the same lightness as the grays, so black lettering stands out the same.
+The shop can switch in DeepCarve Settings: <b>Finish shades</b> = Blue or Gray. Drawings made with either are read the same way.</p>
+
+<h2>Swatches</h2>
+<table>
+  <thead><tr><th>Finish</th><th>Old gray (CMYK, screen)</th><th>New muted blue (CMYK, screen)</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<h2>Sample monument face</h2>
+<div class="faces" id="faces"></div>
+
+<h2>The same faces on a black-and-white printer</h2>
+<p class="note">How the two palettes come out when a proof is printed without color (lightness only). They should read alike.</p>
+<div class="faces print" id="printFaces"></div>
+
+<p class="note" style="margin-top:24px">Screen colors are the plain CMYK-to-screen figures DeepCarve uses for its dots; CorelDRAW's own color management may show them a touch differently.
+Black lettering (K100) and white (K0) do not change.</p>
+
+<script>
+  // the two tables, as in Tools\Fills\FillsLibrary.cs (FinishShades)
+  const SHADES = [
+    { name: 'Steeled',    key: 10, gray: [0, 0, 0, 10], blue: [6, 3, 0, 8] },
+    { name: 'Rock Pitch', key: 20, gray: [0, 0, 0, 20], blue: [10, 6, 0, 16] },
+    { name: 'Polished',   key: 30, gray: [0, 0, 0, 30], blue: [17, 10, 0, 24] },
+    { name: 'Sawn',       key: 40, gray: [0, 0, 0, 40], blue: [25, 15, 0, 31] },
+    { name: 'Starburst',  key: 50, gray: [0, 0, 0, 50], blue: [37, 22, 0, 39] }
+  ];
+  const ch = (ink, k) => Math.round(255 * (1 - ink / 100) * (1 - k / 100));
+  const hex = ([c, m, y, k]) => '#' + [ch(c, k), ch(m, k), ch(y, k)].map(v => v.toString(16).padStart(2, '0')).join('');
+  const cmyk = ([c, m, y, k]) => c || m || y ? 'C' + c + ' M' + m + ' Y' + y + ' K' + k : 'K' + k;
+  const cell = col => '<td><span class="sw" style="background:' + hex(col) + '"></span><span class="val">' + cmyk(col) + '<br>' + hex(col).toUpperCase() + '</span></td>';
+  document.getElementById('rows').innerHTML = SHADES.map(s => '<tr><td class="name">' + s.name + '</td>' + cell(s.gray) + cell(s.blue) + '</tr>').join('');
+
+  // a tablet: Rock Pitch sides (the stone's rough edges), a Steeled border band, a Polished face, black lettering
+  function face(pal, title) {
+    const c = n => hex(SHADES.find(s => s.name === n)[pal]);
+    const W = 420, H = 300;
+    const svg =
+      '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, \'Times New Roman\', serif">' +
+      // rock pitch sides: an uneven outline around the tablet
+      '<path d="M18 74 Q22 40 60 30 Q120 10 210 8 Q300 10 360 30 Q398 40 402 74 L406 150 L402 228 Q404 262 396 288 L24 288 Q16 262 18 228 L14 150 Z" fill="' + c('Rock Pitch') + '" stroke="#000" stroke-width="1"/>' +
+      // steeled border band
+      '<path d="M48 84 Q56 56 92 48 Q150 34 210 33 Q270 34 328 48 Q364 56 372 84 L372 262 L48 262 Z" fill="' + c('Steeled') + '" stroke="#000" stroke-width="0.8"/>' +
+      // polished face
+      '<path d="M66 92 Q74 70 104 64 Q156 52 210 51 Q264 52 316 64 Q346 70 354 92 L354 244 L66 244 Z" fill="' + c('Polished') + '" stroke="#000" stroke-width="0.8"/>' +
+      // black lettering
+      '<text x="210" y="122" text-anchor="middle" font-size="40" font-weight="bold" fill="#000" letter-spacing="3">MILLER</text>' +
+      '<text x="140" y="168" text-anchor="middle" font-size="17" fill="#000">JOHN A.</text>' +
+      '<text x="140" y="190" text-anchor="middle" font-size="14" fill="#000">1941 – 2019</text>' +
+      '<text x="280" y="168" text-anchor="middle" font-size="17" fill="#000">MARY E.</text>' +
+      '<text x="280" y="190" text-anchor="middle" font-size="14" fill="#000">1945 – 2024</text>' +
+      '<text x="210" y="226" text-anchor="middle" font-size="13" font-style="italic" fill="#000">Together forever</text>' +
+      '</svg>';
+    return '<div class="face"><h3>' + title + '</h3>' + svg + '<p>Polished face, Steeled border, Rock Pitch sides, black lettering.</p></div>';
+  }
+  const both = face('gray', 'Old grays') + face('blue', 'New muted blues');
+  document.getElementById('faces').innerHTML = both;
+  document.getElementById('printFaces').innerHTML = both;
+</script>
+</body>
+</html>

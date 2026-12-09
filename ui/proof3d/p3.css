@@ -1,0 +1,36 @@
+/* DeepCarve 3D Proof docker: navy #173C79, Geist (ui/fonts), status as a word and a color, one navy button */
+@font-face{font-family:"Geist";src:url("../fonts/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+:root{--navy:#173C79;--navy-dark:#102c5a;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--canvas:#f0f0f0;--good:#15803d;--bad:#b91c1c;--wait:#b45309}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font-family:"Geist",system-ui,"Segoe UI",sans-serif;font-size:13px;color:var(--ink);background:#fff;overflow:hidden}
+button{font:inherit;cursor:pointer}
+button:disabled{cursor:default;opacity:.5}
+.p3top{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);min-height:40px}
+.p3title{font-weight:600;color:var(--navy)}
+.p3status{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500}
+.p3dot{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+.p3status.good{color:var(--good)} .p3status.bad{color:var(--bad)} .p3status.wait{color:var(--wait)}
+.p3what{flex:1;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p3icon{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--navy);font-weight:600;padding:0}
+.p3stage{position:relative;flex:1;min-height:200px;background:var(--canvas);overflow:hidden}
+.p3canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.p3canvas:active{cursor:grabbing}
+.p3msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;padding:12px 16px;background:#fff;border:1px solid var(--line);border-radius:8px;text-align:center;line-height:1.45;z-index:2}
+.p3msg.bad{color:var(--bad)}
+.p3notes{padding:6px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--wait);max-height:96px;overflow:auto}
+.p3notes p{margin:2px 0}
+/* what Save Picture or Make AR file did (the status word and color say it too) */
+.p3said{padding:6px 12px;border-top:1px solid var(--line);font-size:12px;line-height:1.4;color:var(--ink)}
+.p3said.good{color:var(--good)} .p3said.warn{color:var(--wait)} .p3said.bad{color:var(--bad)}
+.p3bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--line)}
+.p3views{display:inline-flex;flex-wrap:wrap;gap:2px}
+.grow{flex:1}
+.link{background:none;border:0;color:var(--navy);padding:4px 6px;border-radius:4px}
+.link:hover:not(:disabled){background:#eef2f8}
+.sec{background:#fff;color:var(--navy);border:1px solid var(--navy);border-radius:6px;padding:5px 12px}
+.sec:hover:not(:disabled){background:#eef2f8}
+.primary{background:var(--navy);color:#fff;border:1px solid var(--navy);border-radius:6px;padding:5px 14px;font-weight:500}
+.primary:hover:not(:disabled){background:var(--navy-dark)}
+/* the hidden Shape Builder that builds the stones: drawn (WebGL needs it) but never seen or clicked */
+.p3engine{position:fixed;left:0;top:0;width:320px;height:240px;opacity:0;pointer-events:none;z-index:-1;border:0}

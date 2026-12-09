@@ -1,0 +1,190 @@
+/* The DeepCarve window (a CorelDRAW docker titled "DeepCarve"). Look: docs/previews/selection-window.html (round 5).
+   Built for a 280 to 600 px wide docker. Geist comes with the add-on (ui/fonts); nothing loads from the internet. */
+@font-face { font-family: "Geist"; src: url("../fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("../fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+:root {
+  --navy: #173C79; --navy-2: #2a4f8c; --navy-soft: #e7edf6;
+  --ink: #1d2430; --muted: #5b6575; --line: #d9dee6; --bg: #fbfbfc; --field: #c3cad5;
+  --ok: #1f7a46; --ok-bg: #e5f3ea; --warn: #9a5b00; --warn-bg: #fbf0dc; --bad: #a42828; --bad-bg: #f8e4e4;
+  --off: #5b6575; --off-bg: #eceff3;
+  --font-ui: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 12.5px/1.45 var(--font-ui); color: var(--ink); background: var(--bg); display: flex; flex-direction: column; min-width: 260px; overflow: hidden; }
+[hidden] { display: none !important; }
+button, input, select { font: inherit; color: inherit; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--navy); outline-offset: 1px; }
+
+/* preview-only sample switcher (mock.js); never shown inside CorelDRAW */
+.pvbar { flex: none; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 4px 8px; background: #fff8e6; border-bottom: 1px solid #ecd9a6; font-size: 11px; color: var(--muted); }
+.pvbar select { height: 22px; width: auto; font-size: 11px; }
+
+/* top notes: subscription closed, busy */
+.wnote { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 11.5px; border-bottom: 1px solid var(--line); background: #fff; }
+.wnote .grow { flex: 1; min-width: 0; }
+.wnote.busy { background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+
+/* tabs */
+.tabs { flex: none; display: flex; border-bottom: 1px solid var(--line); background: #f3f5f8; }
+.tabs button { flex: 1 1 0; min-width: 0; border: 0; background: transparent; padding: 5px 2px 4px; cursor: pointer; color: var(--muted); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 1px; border-bottom: 2px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tabs button svg { width: 16px; height: 16px; flex: none; }
+.tabs button:hover { color: var(--navy); }
+.tabs button.on { color: var(--navy); border-bottom-color: var(--navy); background: #fff; font-weight: 600; }
+
+/* body */
+.body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px 10px; }
+.body.busy { opacity: .55; pointer-events: none; }
+/* a locked layer: everything grayed and still, except the remembered choices that never change the drawing (.pc-free,
+   window.js ANYTIME). Only the outermost parts without a .pc-free inside are grayed, so nothing is grayed twice; while
+   busy, .body.busy alone grays it. */
+.body.locked { pointer-events: none; }
+.body.locked:not(.busy):not(:has(.pc-free)) { opacity: .55; }
+.body.locked:not(.busy):has(.pc-free) > :not(.pc-free):not(:has(.pc-free)),
+.body.locked:not(.busy) :has(.pc-free) > :not(.pc-free):not(:has(.pc-free)) { opacity: .55; }
+.body.locked:not(.busy) .pc-free { pointer-events: auto; }
+.empty { padding: 26px 8px; text-align: center; color: var(--muted); font-size: 13px; }
+.sec { margin: 4px 0 12px; }
+.sec > .h { display: flex; align-items: center; font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 0 0 4px; }
+.row { display: flex; align-items: center; gap: 6px; margin: 4px 0; min-height: 24px; flex-wrap: wrap; }
+.row > label, .row > .lab { width: 84px; color: var(--muted); flex: none; }
+.row > label.short { width: 18px; }
+.row > label.chk { width: auto; color: inherit; margin: 0; }
+.row > label.auto { width: auto; margin-left: 4px; }
+.row .grow { flex: 1; min-width: 0; }
+.row > select { flex: 1 1 0; width: auto; min-width: 0; }
+.row .note { color: var(--muted); font-size: 11px; }
+input[type=text], select { font-size: 12px; height: 24px; padding: 0 6px; border: 1px solid var(--field); border-radius: 3px; background: #fff; width: 100%; min-width: 0; }
+input[type=text]:focus, select:focus { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy); }
+input[type=text]::placeholder { color: #9aa4b3; }
+input:disabled, select:disabled { background: #f1f3f6; color: #8a93a2; cursor: not-allowed; }
+input.num { width: 66px; flex: none; text-align: right; }
+input.num.dirty { background: #fffbea; }
+input.num.bad { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.unit { color: var(--muted); font-size: 11px; min-width: 10px; }
+.seg { display: inline-flex; border: 1px solid var(--field); border-radius: 3px; overflow: hidden; flex-wrap: nowrap; max-width: 100%; }
+.seg button { border: 0; border-right: 1px solid var(--field); background: #fff; height: 24px; min-width: 26px; padding: 0 7px; cursor: pointer; font-size: 11.5px; display: grid; place-items: center; white-space: nowrap; }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { color: var(--navy); }
+.seg button.on { background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+.seg button:disabled { color: #9aa4b3; cursor: not-allowed; }
+.seg.icons button { width: 30px; padding: 0; }
+.seg.icons button svg { width: 16px; height: 16px; flex: none; }
+.btn { font-size: 12px; height: 26px; padding: 0 10px; border: 1px solid #b9c1cd; border-radius: 3px; background: #fff; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--navy); color: var(--navy); }
+.btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
+.btn.primary:hover { background: var(--navy-2); color: #fff; }
+.btn.pressed { background: var(--navy-soft); border-color: var(--navy); color: var(--navy); font-weight: 600; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.wide { width: 104px; flex: none; }
+.btns { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+.chk { display: flex; align-items: center; gap: 6px; margin: 4px 0; cursor: pointer; }
+.chk input { margin: 0; accent-color: var(--navy); }
+.chk.dis { color: #8a93a2; cursor: not-allowed; }
+
+/* status: always a word and a color */
+.status { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.status.ok { color: var(--ok); background: var(--ok-bg); }
+.status.warn { color: var(--warn); background: var(--warn-bg); }
+.status.bad { color: var(--bad); background: var(--bad-bg); }
+.status.off { color: var(--off); background: var(--off-bg); }
+/* an order's own status (Order tab): the same colors as the DeepCarve Orders list (ui/app.css .dot[data-status]) */
+.status.blue { color: #0154A7; background: #e3eefa; }
+.status.navy { color: var(--navy); background: var(--navy-soft); }
+.status.teal { color: #0e7490; background: #e0f2f5; }
+
+/* granite list: search on top, Favorites, then one open/close group per color (like the Granite tab) */
+.gsearch { margin: 0 0 4px; }
+.glist { border: 1px solid var(--field); border-radius: 3px; background: #fff; max-height: 230px; overflow: auto; }
+.glist > div { display: flex; align-items: center; gap: 7px; padding: 3px 6px; cursor: pointer; min-height: 22px; }
+.glist > div:hover { background: #f1f4f8; }
+.glist .gi { padding-left: 18px; }
+.glist .gi.on { background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+.glist .gh { font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; background: #f3f5f8; border-bottom: 1px solid #e3e7ed; position: sticky; top: 0; z-index: 1; }
+.glist .gh:hover { background: #e9edf3; }
+.glist .gh .car { width: 10px; }
+.glist .gh .cnt { margin-left: auto; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.glist .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; border: 1px solid rgba(0,0,0,.2); }
+.glist .star { margin-left: auto; color: #b58a1a; font-size: 11px; }
+.glist .gh .star { margin: 0; }
+.glist .empty { color: var(--muted); cursor: default; padding: 6px; font-size: 12px; text-align: left; }
+.glist .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw { width: 22px; height: 14px; border-radius: 2px; border: 1px solid rgba(0,0,0,.25); flex: none; object-fit: cover; background: #ccc; }
+.gnow { font-size: 11.5px; color: var(--muted); margin: 0 0 4px; }
+.gnow b { color: var(--ink); }
+
+/* finish tiles */
+.fin { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.fin button { border: 1px solid var(--field); border-radius: 3px; background: #fff; padding: 3px 2px 2px; cursor: pointer; font-size: 10.5px; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.fin button span { max-width: 100%; text-align: center; line-height: 1.15; overflow-wrap: anywhere; }
+.fin button i { display: block; width: 100%; height: 14px; border-radius: 2px; border: 1px solid rgba(0,0,0,.08); }
+.fin button:hover { border-color: var(--navy); }
+.fin button.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; color: var(--navy); font-weight: 600; }
+
+/* 9-point anchor */
+.anchor { display: inline-grid; grid-template-columns: repeat(3, 12px); gap: 3px; padding: 3px; border: 1px solid var(--field); border-radius: 3px; background: #fff; }
+.anchor button { width: 12px; height: 12px; padding: 0; border: 1px solid #9aa4b3; border-radius: 2px; background: #fff; cursor: pointer; }
+.anchor button.on { background: var(--navy); border-color: var(--navy); }
+
+/* keep proportions lock: closed navy = Locked, open orange-yellow = Unlocked */
+.lock { width: 24px; height: 24px; padding: 0; border: 1px solid var(--navy); border-radius: 3px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; cursor: pointer; flex: none; }
+.lock.off { border-color: #d9b46a; background: var(--warn-bg); color: var(--warn); }
+.lockbtn { font-size: 11.5px; font-weight: 600; height: 26px; padding: 0 9px; border-radius: 3px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; border: 1px solid; }
+.lockbtn.locked { color: var(--navy); background: var(--navy-soft); border-color: var(--navy); }
+.lockbtn.unlocked { color: var(--warn); background: var(--warn-bg); border-color: #d9b46a; }
+.lockbtn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* small square buttons (flip, contour corner) and picture buttons (nodes) */
+.sqb { width: 26px; height: 24px; padding: 0; border: 1px solid var(--field); border-radius: 3px; background: #fff; cursor: pointer; display: grid; place-items: center; color: var(--navy); flex: none; }
+.sqb:hover, .sqb.open { border-color: var(--navy); }
+.sqb.open { background: var(--navy-soft); }
+.sqb:disabled { opacity: .5; cursor: not-allowed; }
+.pgrid { display: flex; gap: 5px; flex-wrap: wrap; margin: 2px 0 4px; }
+.pbtn { width: 62px; height: 50px; padding: 3px 2px 2px; border: 1px solid var(--field); border-radius: 3px; background: #fff; cursor: pointer; font-size: 10.5px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+.pbtn:hover { border-color: var(--navy); }
+.pbtn.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+.pbtn:disabled { opacity: .45; cursor: not-allowed; }
+.pbtn svg { width: 36px; height: 26px; flex: none; }
+.cornerwrap { position: relative; display: inline-block; }
+.fly { position: absolute; top: 27px; left: -4px; z-index: 5; display: flex; gap: 6px; padding: 5px 6px 4px; background: #fff; border: 1px solid #aab2bf; border-radius: 4px; box-shadow: 0 4px 12px rgba(20,30,50,.2); }
+.fly .fopt { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--muted); }
+.cprev { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; }
+.cprev svg { flex: none; border: 1px solid var(--field); border-radius: 3px; }
+.cpick { width: 26px; height: 24px; padding: 0; border: 1px solid var(--field); border-radius: 3px; background: #fff; cursor: pointer; flex: none; -webkit-appearance: none; appearance: none; }
+.cpick::-webkit-color-swatch-wrapper { padding: 2px; }
+.cpick::-webkit-color-swatch { border: 1px solid rgba(0,0,0,.25); border-radius: 2px; }
+input.hex { width: 80px; flex: none; font-family: var(--font-mono); text-transform: uppercase; }
+.grayed { opacity: .5; pointer-events: none; }
+.why { font-size: 11.5px; color: var(--muted); margin: 2px 0 6px; }
+
+/* letter count by role */
+.cnt-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.cnt-row label { width: 112px; color: var(--muted); flex: none; }
+.cnt-row b { min-width: 26px; text-align: right; padding: 0 5px; }
+.cnt-row.over label, .cnt-row.over b { color: var(--warn); }
+.cnt-row.over b { background: var(--warn-bg); border-radius: 8px; }
+
+/* ? help: a small round button; its text opens in a popover (Esc or a click outside closes it) */
+.qh { width: 15px; height: 15px; padding: 0; margin-left: 5px; border: 1px solid #b9c1cd; border-radius: 50%; background: #fff; color: var(--muted); font: 700 10px/1 var(--font-ui); text-transform: none; letter-spacing: 0; cursor: pointer; display: inline-grid; place-items: center; vertical-align: middle; flex: none; }
+.qh:hover, .qh.open { border-color: var(--navy); color: var(--navy); }
+.qh.open { background: var(--navy-soft); }
+.pop { position: fixed; z-index: 50; max-width: 240px; padding: 7px 9px; background: #fff; border: 1px solid #aab2bf; border-radius: 4px; box-shadow: 0 4px 14px rgba(20,30,50,.22); font-size: 11.5px; line-height: 1.4; }
+
+/* footer: what is selected (left), the last change or Units (right) */
+.foot { flex: none; border-top: 1px solid var(--line); padding: 5px 10px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; background: #f3f5f8; }
+.foot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot .r { flex: none; max-width: 60%; }
+.foot .r.ok { color: var(--ok); font-weight: 600; }
+.foot .r.bad { color: var(--bad); font-weight: 600; }
+.foot .r.warn { color: var(--warn); font-weight: 600; }
+.foot .r.off { color: var(--off); font-weight: 600; }
+
+@media (min-width: 460px) {
+  .body { padding: 10px 14px 12px; }
+  .row > label, .row > .lab { width: 104px; }
+  .glist { max-height: 320px; }
+}

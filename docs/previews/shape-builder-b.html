@@ -1,0 +1,1169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shape Builder mockup B: steps across the top</title>
+<style>
+@font-face{font-family:"Geist";src:url("../../ui/fonts/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url("../../ui/fonts/GeistMono-Variable.woff2") format("woff2");font-weight:100 900;font-display:swap}
+:root{
+  --navy:#173C79; --navy-h:#1f4c94; --navy-50:#eef2f9; --navy-100:#dbe3f1;
+  --ink:#1d2430; --body:#3d4757; --muted:#667085; --line:#dde2ea; --soft:#f5f7fa; --page:#eceff3;
+  --green:#1f7a4d; --green-bg:#e7f5ee; --amber:#9a6200; --amber-bg:#fff8e6; --red:#b42318; --red-bg:#fdecea; --gray:#667085;
+  /* finish shades: muted navy-family blue-grays (docs\previews\finish-shades-preview.html) */
+  --f-steeled:#DCE4EB; --f-rock:#C1C9D6; --f-polished:#A1AEC2; --f-sawn:#8496B0; --f-starburst:#B3BFD0;
+  --font:"Geist",system-ui,"Segoe UI",Arial,sans-serif; --mono:"Geist Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{font:14px/1.45 var(--font);color:var(--ink);background:var(--page)}
+button,input,select{font:inherit;color:inherit}
+h1,h2,h3,h4{margin:0;font-weight:600}
+a{color:var(--navy)}
+
+/* ---------- the page around the mockups ---------- */
+.doc{max-width:1560px;margin:0 auto;padding:24px 28px 60px}
+.doc>header h1{font-size:24px;color:var(--navy)}
+.doc>header p{margin:6px 0 0;color:var(--body);max-width:980px}
+.pagenav{position:sticky;top:0;z-index:50;display:flex;gap:4px;flex-wrap:wrap;background:var(--page);padding:12px 0;margin:12px 0 4px;border-bottom:1px solid var(--line)}
+.pagenav a{padding:6px 12px;border-radius:6px;text-decoration:none;color:var(--ink);font-weight:500;font-size:13px}
+.pagenav a:hover{background:#fff}
+.sec{margin-top:40px}
+.sec>h2{font-size:19px;color:var(--navy)}
+.sec>p.lead{margin:4px 0 14px;color:var(--body);max-width:1000px}
+.demo{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px;font-size:13px;color:var(--body)}
+.demo b{color:var(--ink)}
+.demo button{height:28px;padding:0 10px;border:1px dashed #98a2b3;background:#fff;border-radius:6px;cursor:pointer;font-size:12px}
+.demo button.on{border-style:solid;border-color:var(--navy);color:var(--navy)}
+.fit{width:100%}
+.frame{background:#fff;border:1px solid #c9d0db;border-radius:8px;box-shadow:0 10px 30px rgba(16,24,40,.12);overflow:hidden;position:relative;transform-origin:0 0}
+.cap{font-size:12px;color:var(--muted);margin:6px 2px 0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(640px,1fr));gap:28px;align-items:start}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:24px;align-items:start}
+.qnote{background:#fff;border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:6px;padding:10px 14px;margin:10px 0;font-size:13px;max-width:1000px}
+.qnote b{color:var(--amber)}
+
+/* ---------- shared controls inside the mockups ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:#fff;color:var(--ink);font-weight:500;font-size:13px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#b8c1cf}
+.btn.out{border-color:var(--navy);color:var(--navy)}
+.btn.out:hover{background:var(--navy-50)}
+.btn.pri{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.pri:hover{background:var(--navy-h)}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn.danger{background:var(--red);border-color:var(--red);color:#fff}
+.btn.split{padding-right:8px}
+.btn.split .arr{border-left:1px solid currentColor;padding-left:8px;margin-left:4px;opacity:.8}
+.link{background:none;border:0;padding:0;color:var(--navy);text-decoration:underline;cursor:pointer;font-size:13px;font-weight:500}
+.link.red{color:var(--red)}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.mono{font-family:var(--mono)}
+label.f{display:block;font-size:12px;font-weight:600;color:var(--body);margin:0 0 4px}
+.in,.sel{height:32px;border:1px solid #c9d0db;border-radius:6px;padding:0 9px;background:#fff;width:100%;font-size:13px}
+.sel{padding-right:4px}
+.in:focus,.sel:focus{outline:2px solid rgba(23,60,121,.3);border-color:var(--navy)}
+.row{display:flex;gap:10px;align-items:flex-end}
+.row>*{flex:1;min-width:0}
+.row>.nf{flex:none}
+.hint{font-size:12px;color:var(--muted);margin-top:4px}
+.seg{display:inline-flex;border:1px solid #c9d0db;border-radius:6px;overflow:hidden;background:#fff}
+.seg button{border:0;background:none;padding:0 11px;height:30px;font-size:12px;font-weight:500;cursor:pointer;border-right:1px solid #c9d0db;white-space:nowrap}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--navy-50);color:var(--navy);box-shadow:inset 0 -2px 0 var(--navy)}
+.sw{display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
+.sw i{width:32px;height:18px;border-radius:9px;background:#c9d0db;position:relative;flex:none}
+.sw i::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:.15s}
+.sw.on i{background:var(--navy)}
+.sw.on i::after{left:16px}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap}
+.status::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.st-green{color:var(--green)} .st-gray{color:var(--gray)} .st-red{color:var(--red)} .st-amber{color:var(--amber)}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;background:var(--soft);border:1px solid var(--line);font-size:11px;font-weight:500;color:var(--body);white-space:nowrap}
+.tag.navy{background:var(--navy-50);border-color:var(--navy-100);color:var(--navy)}
+.tag.green{background:var(--green-bg);border-color:#bfe3cf;color:var(--green)}
+.tag.gray{color:var(--gray)}
+.chk{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid #c9d0db;border-radius:5px;background:#fff;font-size:12px;cursor:pointer;white-space:nowrap}
+.chk::before{content:"";width:12px;height:12px;border:1.5px solid #98a2b3;border-radius:3px;flex:none}
+.chk.on{border-color:var(--navy);background:var(--navy-50);color:var(--navy)}
+.chk.on::before{background:var(--navy);border-color:var(--navy);box-shadow:inset 0 0 0 2px #fff}
+.fin{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(23,60,121,.25);vertical-align:-2px;flex:none}
+.fin.polished{background:var(--f-polished)} .fin.steeled{background:var(--f-steeled)} .fin.sawn{background:var(--f-sawn)}
+.fin.rock{background:repeating-linear-gradient(135deg,var(--f-rock) 0 3px,#aab4c4 3px 5px)}
+.fin.starburst{background:repeating-conic-gradient(from 0deg at 50% 50%,var(--f-starburst) 0 15deg,#dfe5ee 15deg 30deg)}
+details.fold{border-top:1px solid var(--line)}
+details.fold>summary{list-style:none;display:flex;align-items:baseline;gap:8px;padding:11px 0;cursor:pointer;font-weight:600;font-size:13px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);margin-right:3px;flex:none;align-self:center}
+details.fold[open]>summary::before{transform:rotate(45deg)}
+details.fold>summary .sum{font-weight:400;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.fold>.body{padding:0 0 14px}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px;background:#fff}
+.card+.card{margin-top:10px}
+.cardhead{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:600;font-size:13px}
+.cardhead .sp{flex:1}
+.ticks{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:6px 8px;border-bottom:1px solid var(--line)}
+.tbl td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl tr.sel td{background:var(--navy-50)}
+.tbl tr.click{cursor:pointer}
+.tbl tr.click:hover td{background:var(--soft)}
+.lock{display:flex;align-items:center;gap:8px}
+.lock svg{width:24px;height:24px}
+.lock b{font-size:15px;color:var(--navy);font-weight:600}
+.ico{width:32px;height:32px;border:0;background:none;border-radius:6px;color:var(--navy);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.ico:hover{background:var(--soft)}
+.ico svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- the large builder ---------- */
+#big{width:1440px;height:900px;display:flex;flex-direction:column}
+.tb{height:48px;flex:none;display:flex;align-items:center;gap:14px;padding:0 14px 0 16px;border-bottom:1px solid var(--line)}
+.menu{display:flex;gap:2px;margin-left:10px}
+.menu button{border:0;background:none;height:48px;padding:0 12px;font-weight:500;font-size:13px;cursor:pointer;color:var(--body);box-shadow:inset 0 -2px 0 transparent}
+.menu button.on{color:var(--navy);box-shadow:inset 0 -2px 0 var(--navy)}
+.tb .grow{flex:1}
+.chip{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:5px;background:var(--navy-50);color:var(--navy);font-size:12px;font-weight:500;white-space:nowrap}
+.editing{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--body);white-space:nowrap}
+.editing b{color:var(--ink)}
+.vsep{width:1px;height:22px;background:var(--line)}
+.steps{height:64px;flex:none;display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:var(--soft);padding:0 8px 0 8px}
+.step{display:flex;align-items:center;gap:10px;padding:0 18px;border:0;background:none;cursor:pointer;text-align:left;box-shadow:inset 0 -3px 0 transparent;min-width:0}
+.step .n{width:24px;height:24px;border-radius:6px;border:1.5px solid #98a2b3;color:var(--body);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex:none;background:#fff}
+.step .t{display:flex;flex-direction:column;min-width:0}
+.step .t b{font-size:14px;font-weight:600;color:var(--ink)}
+.step .t span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.step.on{box-shadow:inset 0 -3px 0 var(--navy);background:#fff}
+.step.on .n{background:var(--navy);border-color:var(--navy);color:#fff}
+.step.on .t b{color:var(--navy)}
+.step .chev{color:#b8c1cf;margin-left:8px}
+.steps .grow{flex:1}
+.stepsright{display:flex;align-items:center;gap:14px;padding:0 8px}
+.total{border:0;background:none;text-align:right;cursor:pointer;padding:4px 6px;border-radius:6px}
+.total:hover{background:#fff}
+.total b{display:block;font:600 16px/1.2 var(--mono);color:var(--ink)}
+.total span{font-size:11px;color:var(--muted)}
+.btn.put{height:40px;padding:0 18px;font-size:14px}
+.chbar{height:40px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--line);font-size:13px}
+.chbar.changed{background:var(--amber-bg);border-bottom-color:#f1d58c}
+.chbar .txt{flex:1;color:var(--body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.work{flex:1;display:flex;min-height:0}
+.stage{flex:1;display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line);position:relative;background:#fafbfc}
+.vbar{height:46px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--line);background:#fff}
+.vbar .grow{flex:1}
+.canvas{flex:1;position:relative;min-height:0}
+.canvas svg.stone{position:absolute;inset:0;width:100%;height:100%}
+.facepick{flex:none;display:flex;align-items:center;gap:6px;padding:10px 14px;border-top:1px solid var(--line);background:#fff;flex-wrap:wrap}
+.facepick .lab{font-size:12px;color:var(--muted);margin-right:4px}
+.fbtn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid var(--line);border-radius:5px;background:#fff;font-size:12px;cursor:pointer}
+.fbtn.on{border-color:var(--navy);color:var(--navy);background:var(--navy-50)}
+.stagehint{position:absolute;left:14px;bottom:10px;font-size:12px;color:var(--muted)}
+.face{cursor:pointer;transition:filter .1s}
+.face:hover{filter:brightness(1.18)}
+.face.sel{stroke:#2f6fd6;stroke-width:4}
+.dimlab{font:500 13px var(--mono);fill:var(--navy);cursor:pointer}
+.dimlab:hover{text-decoration:underline}
+.flab{font:600 12px var(--font);fill:#fff;pointer-events:none;paint-order:stroke;stroke:rgba(0,0,0,.45);stroke-width:3px}
+.handle{fill:#2f6fd6;stroke:#fff;stroke-width:1.5;cursor:move}
+.panel{width:470px;flex:none;display:flex;flex-direction:column;min-height:0;background:#fff}
+.phead{padding:16px 20px 10px;border-bottom:1px solid var(--line)}
+.phead h3{font-size:17px;color:var(--navy)}
+.phead p{margin:3px 0 0;font-size:12px;color:var(--muted)}
+.subtabs{display:flex;gap:0;margin:10px -4px -11px}
+.subtabs button{border:0;background:none;padding:8px 10px;font-size:13px;font-weight:500;cursor:pointer;color:var(--body);box-shadow:inset 0 -2px 0 transparent;white-space:nowrap}
+.subtabs button.on{color:var(--navy);box-shadow:inset 0 -2px 0 var(--navy)}
+.subtabs button em{font-style:normal;font-size:11px;color:var(--muted);margin-left:3px}
+.pbody{flex:1;overflow:auto;padding:14px 20px}
+.pfoot{flex:none;display:flex;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid var(--line)}
+.pfoot .grow{flex:1}
+.fgroup{margin-bottom:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px}
+.tile{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 4px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:500;text-align:center;line-height:1.2}
+.tile svg{width:58px;height:36px;fill:#e8edf4;stroke:var(--navy);stroke-width:1.6}
+.tile:hover{border-color:#98a2b3}
+.tile.on{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy);background:var(--navy-50)}
+.gtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+.gtile{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px;cursor:pointer;text-align:left}
+.gtile .gs{height:62px;border-radius:5px;border:1px solid rgba(0,0,0,.12)}
+.gtile b{display:block;font-size:12px;font-weight:600;margin-top:5px;line-height:1.2}
+.gtile span{display:block;font-size:10.5px;color:var(--muted);line-height:1.25}
+.gtile:hover{border-color:#98a2b3}
+.gtile.on{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy)}
+.gtile.on b::after{content:" · Chosen";color:var(--navy);font-weight:500}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+.frow{display:grid;grid-template-columns:18px 112px 1fr;gap:8px;align-items:center;padding:7px 6px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:4px}
+.frow:hover{background:var(--soft)}
+.frow.sel{background:var(--navy-50)}
+.frow .nm{font-weight:600;font-size:13px}
+.frow .nm small{display:block;font-weight:400;color:var(--muted);font-size:11px}
+.frow .px{text-align:right;font:500 12px var(--mono)}
+.frow .seg{justify-self:end}
+.frow .seg button{padding:0 7px;height:26px;font-size:11.5px}
+.frow .seg button.std{position:relative}
+.frow .seg button.std::after{content:"";position:absolute;left:50%;top:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--muted)}
+.frow.dis{opacity:.5}
+.pop{position:absolute;z-index:20;width:320px;background:#fff;border:1px solid #c9d0db;border-radius:8px;box-shadow:0 12px 28px rgba(16,24,40,.18);padding:12px 14px;font-size:13px}
+.pop h4{font-size:14px;color:var(--navy);display:flex;align-items:center}
+.pop h4 .sp{flex:1}
+.pop .x{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:var(--muted)}
+.pop .sec2{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.pop .lbl{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:5px}
+.erow{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.erow:last-child{border-bottom:0}
+.sizebox{position:absolute;z-index:21;background:#fff;border:1px solid var(--navy);border-radius:6px;box-shadow:0 6px 18px rgba(16,24,40,.18);padding:6px;display:flex;gap:6px;align-items:center;font-size:12px}
+.sizebox .in{width:70px;height:28px}
+.menu-pop{position:absolute;z-index:30;background:#fff;border:1px solid #c9d0db;border-radius:6px;box-shadow:0 10px 24px rgba(16,24,40,.16);padding:4px;min-width:220px}
+.menu-pop button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:4px;font-size:13px;cursor:pointer}
+.menu-pop button:hover{background:var(--soft)}
+.pricepop{width:400px;right:180px;top:110px}
+.pl{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.pl .mono{white-space:nowrap}
+.flat{background:#f2f4f7;border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;justify-content:center}
+.note{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:#fff;border:1px solid var(--line);border-left:4px solid var(--green);border-radius:6px;padding:9px 14px;box-shadow:0 8px 20px rgba(16,24,40,.14);font-size:13px;z-index:40}
+.note.err{border-left-color:var(--red)}
+
+/* ---------- smaller frames ---------- */
+.mini .tb{height:44px}
+.mini .menu button{height:44px}
+.dock{width:340px;display:flex;flex-direction:column}
+.dock .tb{gap:8px;padding:0 8px 0 12px}
+.dockbody{padding:14px;display:flex;flex-direction:column;gap:12px}
+.thumb{background:#f2f4f7;border:1px solid var(--line);border-radius:8px;height:150px;display:flex;align-items:center;justify-content:center}
+.lib{width:1180px;height:720px;display:flex;flex-direction:column}
+.libbody{flex:1;overflow:hidden;padding:18px 22px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:12px;margin-top:14px}
+.lcard{border:1px solid var(--line);border-radius:8px;padding:10px;background:#fff;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.lcard .draw{height:84px;background:#f5f7fa;border-radius:6px;display:flex;align-items:center;justify-content:center}
+.lcard .draw svg{width:120px;height:70px;fill:#e2e8f0;stroke:var(--navy);stroke-width:1.6}
+.lcard b{font-size:13px}
+.lcard .links{display:flex;gap:12px;margin-top:4px;flex-wrap:wrap}
+.adm{width:1180px;height:760px;display:flex;flex-direction:column}
+.admwrap{flex:1;display:flex;min-height:0}
+.admnav{width:220px;flex:none;border-right:1px solid var(--line);padding:14px 10px;background:var(--soft);overflow:auto}
+.admnav h5{margin:12px 8px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.admnav h5:first-child{margin-top:0}
+.admnav button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 10px;border-radius:5px;font-size:13px;cursor:pointer;color:var(--ink)}
+.admnav button.on{background:#fff;color:var(--navy);font-weight:600;box-shadow:inset 3px 0 0 var(--navy)}
+.admmain{flex:1;overflow:auto;padding:18px 22px}
+.admmain h3{font-size:17px;color:var(--navy)}
+.admpage{display:none}
+.admpage.on{display:block}
+.toolrow{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.dlg{max-width:100%;background:#fff;border:1px solid #c9d0db;border-radius:10px;box-shadow:0 18px 40px rgba(16,24,40,.2);overflow:hidden}
+.dlg .dh{display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+.dlg .dh h3{font-size:16px;color:var(--navy);flex:1}
+.dlg .dh .x{border:0;background:none;font-size:20px;color:var(--muted);cursor:pointer;line-height:1}
+.dlg .db{padding:16px 18px}
+.dlg .df{display:flex;gap:10px;justify-content:flex-end;align-items:center;padding:12px 18px;border-top:1px solid var(--line);background:var(--soft)}
+.dlg .df .grow{flex:1}
+.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.formgrid .full{grid-column:1/-1}
+.numh{font-size:13px;font-weight:600;color:var(--navy);margin:14px 0 8px}
+.numh:first-child{margin-top:0}
+.backdrop{background:rgba(16,24,40,.35);padding:28px;border-radius:8px;display:flex;justify-content:center;align-items:flex-start}
+.screen{position:relative}
+.changes{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);font-size:13px}
+.changes th,.changes td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.changes th{background:var(--navy);color:#fff;font-weight:600;font-size:12px}
+.changes tr:nth-child(even) td{background:#f6f8fc}
+.changes td:first-child{font-weight:600;white-space:nowrap}
+.cr{display:inline-block;width:56px;height:34px;border-radius:5px;border:1px solid var(--line);vertical-align:middle}
+.cornerdemo{display:flex;gap:20px;align-items:center}
+.peditor{width:1100px;height:620px;display:flex;flex-direction:column}
+.pe-top,.pe-bot{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
+.pe-bot{border-top:1px solid var(--line);border-bottom:0;margin-top:auto}
+</style>
+</head>
+<body>
+<div class="doc">
+<header>
+  <h1>Shape Builder, mockup B: steps across the top</h1>
+  <p>The Shape Builder opens large (about 3/4 of the screen, drawn here at 1440 × 900) while a stone is being built. A step bar runs across the top:
+  <b>1 Shape · 2 Granite · 3 Finishing · 4 Engraving</b>, then the one navy button, <b>Put in CorelDRAW</b>. The stone is on the left; the choices for the current step are on the right.
+  After the stone is on the artboard the builder is put back away as a small docked panel. No big round buttons anywhere; Copy and Save are gone.
+  Sample data only. Click the steps, the faces on the stone, the granite tiles and the face rows: they work.</p>
+</header>
+<nav class="pagenav">
+  <a href="#s-big">Builder (large)</a>
+  <a href="#s-dock">Put away (docked)</a>
+  <a href="#s-pop">Popovers, bars and status</a>
+  <a href="#s-pe">Point editor</a>
+  <a href="#s-lib">Library</a>
+  <a href="#s-adm">Admin</a>
+  <a href="#s-edit">Admin editors</a>
+  <a href="#s-dlg">Dialogs</a>
+  <a href="#s-chg">What changed</a>
+</nav>
+
+<!-- ===================================================================== -->
+<section class="sec" id="s-big">
+<h2>1. The builder, opened large</h2>
+<p class="lead">Opens at about 3/4 of the screen, floating and centered, every time a stone is started or opened for editing. Step numbers are small rounded squares, not big circles. The price and the stone's name sit beside Put in CorelDRAW; click the price for the breakdown.</p>
+<div class="demo"><b>Try:</b>
+  <button data-demo="changed">Show the "Changed" bar (editing a stone)</button>
+  <button data-demo="admin">Admin switch on</button>
+  <button data-demo="note">Show the note after Put in CorelDRAW</button>
+  <span class="muted">Click a face on the stone, a size number, or the total.</span>
+</div>
+<div class="fit" data-w="1440"><div class="frame" id="big">
+  <!-- top bar -->
+  <div class="tb">
+    <div class="lock">
+      <svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#173C79"/><path d="M7 17V7h4.5a5 5 0 0 1 0 10H7z" fill="none" stroke="#fff" stroke-width="2"/></svg>
+      <b>Shape Builder</b>
+    </div>
+    <div class="menu" id="bigmenu"><button class="on">Builder</button><button data-go="s-lib">Library</button><button data-go="s-adm" class="adminonly" hidden>Admin</button></div>
+    <div class="vsep"></div>
+    <div class="editing" id="editingLine"><span class="muted">Editing</span> <b>Smith Tablet</b> <button class="link">New stone</button></div>
+    <button class="btn sm out" title="Opens the stone selected in CorelDRAW">Edit selected: Jones Base</button>
+    <div class="grow"></div>
+    <span class="status st-green" title="DeepCarve account">Signed in</span>
+    <span class="chip" title="Smith family">Order 12345</span>
+    <span class="sw" id="adminSw" title="Shown only to a DeepCarve admin"><i></i>Admin</span>
+    <button class="ico" title="Help: Shape Builder"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.5"/><path d="M12 17h.01"/></svg></button>
+    <button class="ico" title="Settings > Shape Builder: shared folder, units, default granite"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <button class="btn sm" data-go="s-dock" title="Shrink the Shape Builder back to a small docked panel">Put away</button>
+  </div>
+  <!-- step bar -->
+  <div class="steps" id="steps">
+    <button class="step on" data-step="1"><span class="n">1</span><span class="t"><b>Shape</b><span>Tablet 24 × 8 × 24 · Serp top</span></span></button>
+    <button class="step" data-step="2"><span class="n">2</span><span class="t"><b>Granite</b><span id="graniteSum">Jet Black</span></span></button>
+    <button class="step" data-step="3"><span class="n">3</span><span class="t"><b>Finishing</b><span>2 polished · 3 rock pitch · 1 sawn · 2 extras</span></span></button>
+    <button class="step" data-step="4"><span class="n">4</span><span class="t"><b>Engraving</b><span>5 of 6 faces engravable</span></span></button>
+    <div class="grow"></div>
+    <div class="stepsright">
+      <button class="total" id="totalBtn" title="See the price lines"><b>$1,234.00</b><span>Tablet and Base · price from DeepCarve</span></button>
+      <button class="btn pri put" id="putBtn">Update in CorelDRAW</button>
+    </div>
+  </div>
+  <!-- changed bar -->
+  <div class="chbar" id="chbar">
+    <span class="status st-green" id="chStatus">Up to date</span>
+    <span class="txt" id="chText">The stone in the drawing matches this design.</span>
+    <span id="chActions" hidden style="display:flex;gap:12px;align-items:center">
+      <button class="btn sm pri">Update</button>
+      <span class="chk on">Also update the face pages</span>
+      <button class="link">Not now</button>
+    </span>
+  </div>
+  <div class="work">
+    <!-- stage -->
+    <div class="stage">
+      <div class="vbar">
+        <div class="seg" id="dimSeg"><button>2D</button><button class="on">3D</button></div>
+        <select class="sel" id="faceSel" style="width:130px;display:none"><option>Front</option><option>Back</option><option>Left End</option><option>Right End</option><option>Top</option><option>Bottom</option></select>
+        <div class="vsep"></div>
+        <button class="link" title="Ctrl+Z">Undo</button><button class="link" title="Ctrl+Shift+Z">Redo</button>
+        <div class="vsep"></div>
+        <span class="sw" id="epSw" title="Drag corners and curves on the 2D drawing (Front or Right End)"><i></i>Edit Points</span>
+        <span id="epLinks" hidden><button class="link">Make Curve</button> &nbsp; <button class="link red">Delete Point</button></span>
+        <div class="grow"></div>
+        <span class="small muted" id="vhint">Click a face to set its finish. Drag to turn, scroll to zoom.</span>
+      </div>
+      <div class="canvas" id="canvas">
+        <svg class="stone" id="stone" viewBox="140 110 560 500" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <pattern id="gran" width="14" height="14" patternUnits="userSpaceOnUse">
+              <rect width="14" height="14" id="g0" fill="#16181b"/>
+              <circle cx="3" cy="4" r="1.1" id="g1" fill="#33373d"/><circle cx="10" cy="9" r="1.4" id="g2" fill="#2a2d32"/><circle cx="7" cy="12" r=".8" id="g3" fill="#43474e"/><circle cx="12" cy="2" r=".7" id="g4" fill="#3b3f45"/>
+            </pattern>
+            <pattern id="rock" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="9" height="9" fill="none"/><path d="M0 2h9M0 6.5h9" stroke="rgba(255,255,255,.16)" stroke-width="1.4"/></pattern>
+          </defs>
+          <g id="v3d">
+            <!-- base -->
+            <polygon class="face" data-face="Base Top" points="200,470 560,470 644,411 284,411" fill="url(#gran)"/>
+            <polygon points="200,470 560,470 644,411 284,411" fill="#fff" opacity=".10" pointer-events="none"/>
+            <polygon points="200,470 560,470 644,411 284,411" fill="url(#rock)" pointer-events="none" opacity="0"/>
+            <rect class="face" data-face="Base Front" x="200" y="470" width="360" height="96" fill="url(#gran)"/>
+            <rect x="200" y="470" width="360" height="96" fill="url(#rock)" pointer-events="none"/>
+            <polygon class="face" data-face="Base Right End" points="560,470 644,411 644,507 560,566" fill="url(#gran)"/>
+            <polygon points="560,470 644,411 644,507 560,566" fill="#000" opacity=".22" pointer-events="none"/>
+            <polygon points="560,470 644,411 644,507 560,566" fill="url(#rock)" pointer-events="none"/>
+            <!-- tablet -->
+            <path class="face" data-face="Top" d="M290 205 C330 205 360 195 380 185 C410 169 458 169 488 185 C508 195 538 205 578 205 L626 171 C586 171 556 161 536 151 C506 135 458 135 428 151 C408 161 378 171 338 171 Z" fill="url(#gran)"/>
+            <path d="M290 205 C330 205 360 195 380 185 C410 169 458 169 488 185 C508 195 538 205 578 205 L626 171 C586 171 556 161 536 151 C506 135 458 135 428 151 C408 161 378 171 338 171 Z" fill="#fff" opacity=".12" pointer-events="none"/>
+            <path d="M290 205 C330 205 360 195 380 185 C410 169 458 169 488 185 C508 195 538 205 578 205 L626 171 C586 171 556 161 536 151 C506 135 458 135 428 151 C408 161 378 171 338 171 Z" fill="url(#rock)" pointer-events="none"/>
+            <path class="face" data-face="Front" d="M290 457 V205 C330 205 360 195 380 185 C410 169 458 169 488 185 C508 195 538 205 578 205 V457 Z" fill="url(#gran)"/>
+            <path d="M300 440 L560 230" stroke="#fff" stroke-opacity=".07" stroke-width="40" pointer-events="none"/>
+            <polygon class="face" data-face="Right End" points="578,205 626,171 626,423 578,457" fill="url(#gran)"/>
+            <polygon points="578,205 626,171 626,423 578,457" fill="#000" opacity=".22" pointer-events="none"/>
+            <polygon points="578,205 626,171 626,423 578,457" fill="url(#rock)" pointer-events="none"/>
+            <g class="finlabels" style="display:none">
+              <text class="flab" x="434" y="330" text-anchor="middle">Polished</text>
+              <text class="flab" x="458" y="166" text-anchor="middle">Rock Pitch</text>
+              <text class="flab" x="380" y="524" text-anchor="middle">Rock Pitch</text>
+              <text class="flab" x="420" y="447" text-anchor="middle">Polished</text>
+            </g>
+          </g>
+          <g id="v2d" style="display:none">
+            <path class="face" data-face="Front" d="M260 460 V196 C306 196 340 184 364 172 C398 154 452 154 486 172 C510 184 544 196 590 196 V460 Z" fill="url(#gran)"/>
+            <rect class="face" data-face="Base Front" x="222" y="460" width="406" height="100" fill="url(#gran)"/>
+            <rect x="222" y="460" width="406" height="100" fill="url(#rock)" pointer-events="none"/>
+            <rect class="handle" x="420" y="152" width="10" height="10"/><rect class="handle" x="585" y="320" width="10" height="10"/>
+            <line x1="260" y1="140" x2="590" y2="140" stroke="#173C79" stroke-width="1"/>
+            <text class="dimlab" x="425" y="132" text-anchor="middle" data-dim="Length">24"</text>
+            <line x1="215" y1="160" x2="215" y2="460" stroke="#173C79" stroke-width="1"/>
+            <text class="dimlab" x="206" y="314" text-anchor="end" data-dim="Height">24"</text>
+            <line x1="222" y1="584" x2="628" y2="584" stroke="#173C79" stroke-width="1"/>
+            <text class="dimlab" x="425" y="602" text-anchor="middle" data-dim="Base length">30"</text>
+            <text class="dimlab" x="640" y="514" data-dim="Base height">8"</text>
+            <text class="dimlab" x="425" y="177" text-anchor="middle" data-dim="Rise" style="font-size:11px">rise 3"</text>
+          </g>
+        </svg>
+        <div class="stagehint" id="stagehint">Front view of Tablet on Base. Rock Pitch faces show their chipped texture.</div>
+      </div>
+      <div class="facepick" id="facepick">
+        <span class="lab">Faces you cannot see:</span>
+        <button class="fbtn" data-face="Back"><i class="fin polished"></i>Back</button>
+        <button class="fbtn" data-face="Left End"><i class="fin rock"></i>Left End</button>
+        <button class="fbtn" data-face="Bottom"><i class="fin sawn"></i>Bottom</button>
+        <button class="fbtn" data-face="Base Back"><i class="fin rock"></i>Base Back</button>
+        <button class="fbtn" data-face="Base Left End"><i class="fin rock"></i>Base Left End</button>
+        <button class="fbtn" data-face="Base Bottom"><i class="fin sawn"></i>Base Bottom</button>
+      </div>
+    </div>
+
+    <!-- step panel -->
+    <div class="panel">
+      <!-- STEP 1 -->
+      <div class="pstep" data-p="1" style="display:contents">
+        <div class="phead"><h3>1 · Shape and size</h3><p>What the piece is, how big, and the outline of its top, sides and corners.</p>
+          <div class="subtabs" data-sub="s1"><button class="on" data-t="t1a">Tablet</button><button data-t="t1b">Base</button><button data-t="t1c" title="Another part on this stone">+ Add a part</button></div>
+        </div>
+        <div class="pbody">
+          <div data-tp="t1a">
+          <div class="row fgroup">
+            <div><label class="f">Item Type</label>
+              <select class="sel"><optgroup label="Uprights"><option selected>Tablet</option><option>Vase</option><option>Cross</option><option>Pedestal</option><option>Bench Legs</option></optgroup><optgroup label="Shaped from the end"><option>Base</option><option>Flush</option><option>Bevel</option><option>Slant</option><option>Ledger</option><option>Coping</option><option>Footstone</option></optgroup><optgroup label="Benches"><option>Bench Top</option><option>Bench Pedestal</option></optgroup><optgroup label="Other"><option>Columbarium</option><option>Custom</option></optgroup><optgroup label="The shop's own"><option>Lawn Marker</option></optgroup></select>
+              <div class="hint">Choosing a new type starts this part fresh.</div></div>
+            <div><label class="f">Stone Name</label><input class="in" value="Smith Tablet"><div class="hint">The name it gets in CorelDRAW.</div></div>
+          </div>
+          <div class="fgroup">
+            <div class="row">
+              <div><label class="f">Length</label><input class="in mono" value="24"></div>
+              <div><label class="f">Thickness</label><input class="in mono" value="8"></div>
+              <div><label class="f">Height</label><input class="in mono" value="24"></div>
+              <div class="nf"><label class="f">Shown In</label><div class="seg"><button class="on">Inches</button><button>Ft-in</button></div></div>
+            </div>
+            <div class="hint">Type 30 or 2-6. Sizes snap to 1/4" and stop at 120". Arrow keys move 2".</div>
+            <div class="row" style="margin-top:8px">
+              <div><label class="f">DeepCarve Sizes</label><select class="sel"><optgroup label="Shop sizes"><option>24 × 24</option></optgroup><optgroup label="Recently used"><option>36 × 24</option></optgroup><optgroup label="DeepCarve Price Matrix"><option>Choose a size</option><option>20 × 20</option><option>30 × 24</option></optgroup></select></div>
+              <div><label class="f">Thickness</label><select class="sel"><option>8"</option><option>6"</option><option>10"</option></select></div>
+            </div>
+          </div>
+          <details class="fold" open><summary>Shape <span class="sum">Serp top · Straight sides · Check corners</span></summary><div class="body">
+            <div class="row" style="margin-bottom:10px"><div class="nf"><label class="f">Outline</label><div class="seg"><button class="on">Top, sides and corners</button><button>Special shape</button></div></div>
+              <div class="nf"><label class="f">&nbsp;</label><span class="sw on" title="The right side and right corners follow the left."><i></i>Symmetric</span></div></div>
+            <label class="f">Top <button class="link small" style="float:right">Edit points</button></label>
+            <div class="tiles" id="topTiles"></div>
+            <div class="row" style="margin-top:8px"><div><label class="f">Rise</label><input class="in mono" value="3"></div><div class="nf" style="padding-bottom:6px"><span class="muted small">Flat tops have no rise.</span></div></div>
+            <label class="f" style="margin-top:12px">Sides <button class="link small" style="float:right">Edit points</button></label>
+            <div class="tiles" id="sideTiles"></div>
+            <label class="f" style="margin-top:12px">Corners</label>
+            <div class="row"><div><select class="sel"><option>Top: Check</option><option>Sharp</option><option>Round</option><option>Scotia</option><option>OG</option><option>Straight Cut</option></select></div><div><select class="sel"><option>3x3</option><option>2x2</option><option>4x4</option><option>2x4</option><option>3x6</option></select></div><div><select class="sel"><option>Polished</option><option>Steeled</option><option>Sawn</option></select></div></div>
+            <div class="row" style="margin-top:6px"><div><select class="sel"><option>Bottom: Sharp</option></select></div><div><select class="sel" disabled><option>None</option></select></div><div><select class="sel" disabled><option>Sawn</option></select></div></div>
+            <div class="hint">Corners are billed as finishing. They also show in step 3, Finishing. Sizes come from the finishing type's list (Check 2x2 to 3x6, Round 1 to 12, Scotia 1 to 4, OG and Straight Cut 2x2 to 4x4).</div>
+            <div class="hint">With Symmetric off: Left and Right sides, all four corners, and "Flip the top left to right" for a top that is not symmetric. A Tapered, Convex or Concave side adds an Amount box.</div>
+            <div class="hint"><b>Special shape</b> swaps the tiles for one Shape choice (Single Heart, Double Heart, Circle or Oval, Diamond, Latin Cross, plus library shapes) with Edit points. The whole outline stretches with length and height.</div>
+          </div></details>
+          <details class="fold"><summary>Wings <span class="sum">None</span></summary><div class="body">
+            <span class="sw"><i></i>Recessed Wings</span>
+            <div class="row" style="margin-top:8px;opacity:.55"><div><label class="f">Wings On</label><select class="sel"><option>Both sides</option><option>Left side only</option><option>Right side only</option></select></div><div><label class="f">Recessed On</label><select class="sel"><option>The front</option><option>The back</option><option>Front and back</option></select></div></div>
+            <div class="row" style="margin-top:8px;opacity:.55"><div><label class="f">Wing Width</label><input class="in" value="6"></div><div><label class="f">Outer Height</label><input class="in" value="18"></div><div><label class="f">Rise to Tablet</label><input class="in" value="2"></div><div><label class="f">Recess</label><input class="in" value="1"></div></div>
+            <div class="hint">Plus Wing Top (a top shape) and "Both wings match".</div>
+          </div></details>
+          <details class="fold"><summary>When the Piece Stretches <span class="sum">Rise stays · Corners stay · Taper stays</span></summary><div class="body">
+            <div class="row"><div><label class="f">Top Rise</label><select class="sel"><option>Stays the same</option><option>Scales with length</option></select></div><div><label class="f">Corners</label><select class="sel"><option>Stay the same</option><option>Scale with length</option></select></div><div><label class="f">Side Taper</label><select class="sel"><option>Stays the same</option><option>Scales with height</option></select></div></div>
+          </div></details>
+          <details class="fold"><summary>Columbarium Parts and Granite by Part <span class="sum">Only for a Columbarium</span></summary><div class="body small muted">Walls, Back Wall, Doors and Shelf thickness; Doors stacked or side by side; Base Height, Cap Height and Overhang. Granite by Part moves to step 2 as a "Part" choice above the granite tiles.</div></details>
+          </div>
+          <div data-tp="t1b" hidden>
+            <div class="row fgroup"><div><label class="f">Item Type</label><select class="sel"><option>Base</option></select></div><div><label class="f">Part Name</label><input class="in" value="Base"></div></div>
+            <div class="row fgroup"><div><label class="f">Length</label><input class="in mono" value="30"></div><div><label class="f">Width</label><input class="in mono" value="14"></div><div><label class="f">Height</label><input class="in mono" value="8"></div></div>
+            <details class="fold" open><summary>End Profile <span class="sum">Rectangle</span></summary><div class="body">
+              <label class="f">Profile <button class="link small" style="float:right">Edit points</button></label>
+              <div class="tiles" id="endTiles"></div>
+              <div class="hint">A Slant adds Top Nosing and Front Nosing (0 gives a western or full-face slant). A Bevel adds Drop. A Flush is always rectangular.</div>
+            </div></details>
+          </div>
+          <div data-tp="t1c" hidden><p class="muted small">Pick an item type to add another part to this stone, for example a second Base or a Vase. Each part has its own shape, size, granite and finishes.</p><select class="sel"><option>Choose an item type</option><option>Vase</option><option>Base</option></select></div>
+        </div>
+        <div class="pfoot"><span class="small muted">Stone: Tablet on Base</span><div class="grow"></div><button class="btn out" data-next="2">Next: Granite</button></div>
+      </div>
+
+      <!-- STEP 2 -->
+      <div class="pstep" data-p="2" style="display:none">
+        <div class="phead"><h3>2 · Granite</h3><p>Pick the color. It shows on the stone right away.</p>
+          <div class="subtabs" data-sub="s2"><button class="on">Whole stone</button><button>Tablet</button><button>Base</button></div>
+        </div>
+        <div class="pbody">
+          <input class="in" id="gsearch" placeholder="Search 58 colors: name, code or origin">
+          <div class="filters" id="gfilters"></div>
+          <div class="gtiles" id="gtiles"></div>
+          <div class="card" style="margin-top:14px" id="gdetail"></div>
+          <div class="hint">Default granite comes from Settings > Shape Builder. Arrow keys move between tiles; Enter picks. A color with no photo is marked "drawn swatch".</div>
+        </div>
+        <div class="pfoot"><button class="link" data-next="1">Back</button><div class="grow"></div><button class="btn out" data-next="3">Next: Finishing</button></div>
+      </div>
+
+      <!-- STEP 3 -->
+      <div class="pstep" data-p="3" style="display:none">
+        <div class="phead"><h3>3 · Finishing</h3><p>Click a face on the stone, or pick it below. A dot marks each face's standard finish; anything else is billed as extra finishing.</p>
+          <div class="subtabs" data-sub="s3"><button class="on" data-t="t3a">Faces <em>12</em></button><button data-t="t3b">Edges <em>1</em></button><button data-t="t3c">Corners <em>1</em></button><button data-t="t3d">Extras <em>0</em></button><button data-t="t3e">Additions <em>1</em></button></div>
+        </div>
+        <div class="pbody">
+          <div data-tp="t3a">
+            <div class="row" style="margin-bottom:6px"><div class="nf"><div class="seg"><button class="on">Tablet</button><button>Base</button></div></div><div></div></div>
+            <div id="frows"></div>
+            <div class="hint">Right End follows Left End while Symmetric is on.</div>
+            <div style="display:flex;gap:10px;margin-top:12px;align-items:center"><button class="link">Reset to Standard</button><button class="btn sm adminonly" hidden title="Admin: saves these finishes as the standard for every new Tablet">Set as Standard</button></div>
+          </div>
+          <div data-tp="t3b" hidden>
+            <p class="small muted" style="margin-top:0">Choose the edge once, then tick every place it goes.</p>
+            <div class="card">
+              <div class="cardhead">Margin 2", Polished <span class="tag">On 3 edges</span><span class="sp"></span><span class="mono small">$86.00</span><button class="link red small">Remove</button></div>
+              <div class="row"><div><label class="f">Edge</label><select class="sel"><option>Margin</option><option>Bevel or Chamfer</option><option>Diminishing Chamfer</option><option>Drop Wash</option><option>Pencil Round</option><option>OG Edge</option></select></div><div><label class="f">Size</label><select class="sel"><option>2"</option><option>1"</option><option>3"</option></select></div><div><label class="f">Finish</label><select class="sel"><option>Polished</option><option>Steeled</option><option>Sawn</option></select></div></div>
+              <div class="ticks"><span class="chk on">Front / Top</span><span class="chk on">Front / Left End</span><span class="chk on">Front / Right End</span><span class="chk">Back / Top</span><span class="chk">Back / Left End</span><span class="chk">Back / Right End</span><span class="chk">Top / Left End</span><span class="chk">Top / Right End</span></div>
+            </div>
+            <button class="btn sm" style="margin-top:10px">Add Edge Finish</button>
+            <div class="hint">An edge where a shaped corner is sets that corner back to Sharp, and the other way round. A Diminishing Chamfer adds "Runs out": Standard / Bottom, left or front / Top, right or back / Middle.</div>
+          </div>
+          <div data-tp="t3c" hidden>
+            <div class="card">
+              <div class="cardhead">Check 3x3, Polished <span class="tag">On 2 corners</span><span class="sp"></span><span class="mono small">$48.00</span><button class="link red small">Remove</button></div>
+              <div class="row"><div><label class="f">Corner</label><select class="sel"><option>Check</option><option>Round</option><option>Scotia</option><option>OG</option><option>Straight Cut</option></select></div><div><label class="f">Size</label><select class="sel"><option>3x3</option></select></div><div><label class="f">Finish</label><select class="sel"><option>Polished</option></select></div></div>
+              <div class="ticks"><span class="chk on">Top Left</span><span class="chk on">Top Right</span><span class="chk">Bottom Left</span><span class="chk">Bottom Right</span></div>
+            </div>
+            <button class="btn sm" style="margin-top:10px">Add Corner</button>
+            <div class="hint">The same corners as in step 1. Both places change the same thing.</div>
+          </div>
+          <div data-tp="t3d" hidden>
+            <div class="row"><div><label class="f">Add From the Library</label><select class="sel"><option>Cross Cut-Out</option><option>Heart Cut-Out</option><option>Square Cut-Out</option><option>Circle Cut-Out</option><option>Recessed Panel</option></select></div><div class="nf"><button class="btn">Add</button></div></div>
+            <div class="card" style="margin-top:12px;opacity:.9">
+              <div class="cardhead">Heart Cut-Out <span class="tag gray">Example</span><span class="sp"></span><button class="link red small">Remove</button></div>
+              <div class="row"><div><label class="f">Size</label><select class="sel"><option>6 × 6</option></select></div><div><label class="f">Center X</label><input class="in mono" value="12"></div><div><label class="f">Center Y</label><input class="in mono" value="14"></div></div>
+              <div class="hint">At least 2" in from the edge, cut all the way through. Drag it on the Front view to move it.</div>
+            </div>
+          </div>
+          <div data-tp="t3e" hidden>
+            <div class="row"><div><label class="f">Add</label><select class="sel"><option>Core Hole</option><option>Notch</option><option>Name Chamfer</option><option>Facets</option><option>Recessed Area on Face</option><option>Stipple or Thermal Finish (priced only)</option><option>Tapered Ends</option><option>Dowel or Lug Hole</option><option>Spot Joint</option><option>Ceramic Picture Recess</option></select></div><div class="nf"><button class="btn">Add</button></div></div>
+            <div class="card" style="margin-top:12px">
+              <div class="cardhead">Core Hole on Base Top <span class="sp"></span><span class="mono small">$20.00</span><button class="link red small">Remove</button></div>
+              <div class="row"><div><label class="f">Diameter</label><input class="in mono" value="1"></div><div><label class="f">Depth</label><input class="in mono" value="4"></div><div><label class="f">Count</label><input class="in mono" value="2"></div><div><label class="f">Spacing</label><input class="in mono" value="12"></div></div>
+              <div class="hint">$1.50 per inch of depth beyond 3".</div>
+              <div class="row" style="margin-top:8px"><div><label class="f">Finish</label><select class="sel"><option>Sawn</option><option>Steeled</option><option>Polished</option></select></div><div><label class="f">From Left</label><input class="in mono" value="9"></div><div><label class="f">From Bottom</label><input class="in mono" value="7"></div></div>
+              <button class="btn sm" style="margin-top:10px" data-go="s-dlg">Move on the Face</button>
+            </div>
+            <div class="hint" style="margin-top:10px">Other additions show their own boxes in the same card: Option, Where, Style and Face; an area's Shape (Rectangle, Oval, Drawn with the pen), Length, Height, Depth and Quantity, with "Draw or Place on the Face"; a spot's Width, Height and Quantity; a notch or chamfer's Edge, Size, Length, Down the Face and From the Middle. A priced-only addition has Quantity and Length or Area, and says "Not drawn on the model."</div>
+          </div>
+        </div>
+        <div class="pfoot"><button class="link" data-next="2">Back</button><div class="grow"></div><button class="btn out" data-next="4">Next: Engraving</button></div>
+      </div>
+
+      <!-- STEP 4 -->
+      <div class="pstep" data-p="4" style="display:none">
+        <div class="phead"><h3>4 · Engraving</h3><p>Every face laid flat at its true size. Import faces to design on them; engraving types and cut styles stay in DeepCarve's Engraving and Lettering tools.</p></div>
+        <div class="pbody">
+          <div class="flat"><svg width="400" height="150" viewBox="0 0 400 150">
+            <g stroke="#173C79" stroke-width="1.2">
+              <path d="M110 120 V30 C125 30 135 26 142 22 C152 16 168 16 178 22 C185 26 195 30 210 30 V120 Z" fill="#A1AEC2"/>
+              <rect x="215" y="30" width="100" height="90" fill="#A1AEC2"/>
+              <rect x="80" y="30" width="26" height="90" fill="#C1C9D6"/><rect x="319" y="30" width="26" height="90" fill="#C1C9D6"/>
+              <rect x="110" y="5" width="104" height="20" fill="#C1C9D6"/><rect x="110" y="124" width="100" height="22" fill="#8496B0"/>
+            </g>
+            <g font-family="Geist,sans-serif" font-size="10" fill="#1d2430" text-anchor="middle"><text x="160" y="80">Front</text><text x="265" y="80">Back</text><text x="93" y="80">L</text><text x="332" y="80">R</text><text x="162" y="18">Top</text><text x="160" y="138">Bottom</text></g>
+          </svg></div>
+          <p class="small" style="margin:8px 0 12px">6 faces, 4 engravable on the Tablet. Each face is laid flat at its true size.</p>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;position:relative">
+            <button class="btn out split" id="impBtn">Import Engravable Faces (4)<span class="arr">▾</span></button>
+            <div class="menu-pop" id="impMenu" hidden style="top:38px;left:0"><button>Import All Faces (6)</button></div>
+            <button class="link">Link Drawing Now</button>
+            <button class="link" title="Saves face pages that carry a design into the order's folder">Save Designed Faces</button><span class="tag" style="border-color:#f1d58c;background:var(--amber-bg);color:var(--amber)">Owner to decide</span>
+          </div>
+          <div class="hint">Each face goes on a new CorelDRAW page at true size, linked both ways with the stone. Drawing links by itself when you switch pages.</div>
+          <table class="tbl" style="margin-top:12px">
+            <thead><tr><th></th><th>Face</th><th>Finish · size</th><th>Status</th></tr></thead>
+            <tbody id="erows"></tbody>
+          </table>
+          <details class="fold" style="margin-top:10px"><summary>How a Curved Face Is Laid Flat <span class="sum">Strips, plus 0.5" and 1" margin outlines</span></summary><div class="body small muted">A curved face is cut into thin strips and laid out along the surface, so its flat length is longer than its straight length. Two hidden outlines, "0.5" Margin" and "1" Margin", come with each face page.</div></details>
+          <details class="fold"><summary>Which Faces Can Be Engraved <span class="sum">Rules, in order</span></summary><div class="body small"><ol style="margin:0;padding-left:18px"><li>Rock Pitch is never engraved.</li><li>An exemption that matches wins.</li><li>Then a no-engraving rule for the finish.</li><li>Then the item type's own off list (by default the bottom).</li><li>Otherwise the face can be engraved.</li></ol><div class="hint">Set in Admin > Engraving Rules.</div></div></details>
+        </div>
+        <div class="pfoot"><button class="link" data-next="3">Back</button><div class="grow"></div><span class="small muted">Done? Use Update in CorelDRAW above.</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- popovers living in the big frame -->
+  <div class="pop" id="facePop" hidden></div>
+  <div class="sizebox" id="sizeBox" hidden><span id="sizeLab">Length</span><input class="in mono" value="24"><span class="muted">Enter keeps · Esc cancels</span></div>
+  <div class="pop pricepop" id="pricePop" hidden>
+    <h4>Smith Tablet <span class="sp"></span><button class="x" data-close="pricePop">×</button></h4>
+    <div class="small muted" style="margin:2px 0 8px">Order 12345 · Smith family · prices from DeepCarve</div>
+    <div class="pl"><span>Tablet 24 × 8 × 24, Jet Black</span><span class="mono">$812.00</span></div>
+    <div class="pl"><span>Base 30 × 14 × 8, Jet Black</span><span class="mono">$268.00</span></div>
+    <div class="pl"><span>Margin 2" Polished, 3 edges <span class="tag">Finishing</span></span><span class="mono">$86.00</span></div>
+    <div class="pl"><span>Check corners 3x3 Polished <span class="tag">Finishing</span></span><span class="mono">$48.00</span></div>
+    <div class="pl"><span>Core Hole × 2 <span class="tag">Addition</span></span><span class="mono">$20.00</span></div>
+    <div class="pl" style="border-bottom:0;font-weight:600"><span>Total</span><span class="mono">$1,234.00</span></div>
+    <div class="hint">Polished front and back, Rock Pitch top and ends: standard, in the granite price. A line with no DeepCarve price makes the total read "Request for quote".</div>
+  </div>
+  <div class="note" id="bigNote" hidden>Updated in CorelDRAW. The Shape Builder will be put away. <button class="link">Keep it open</button></div>
+</div></div>
+<p class="cap">Drawn at 1440 × 900, about 3/4 of a 1920 × 1200 screen. In a narrower window the panel stays 470 px and the stone view shrinks.</p>
+<div class="qnote"><b>Opening large:</b> Start or Edit selected floats the docker at about 75% of the screen width and height, centered. It does this every time a stone is being built, not only the first time.</div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sec" id="s-dock">
+<h2>2. Put away: the small docked panel</h2>
+<p class="lead">After Put in CorelDRAW (or the Put away button) the docker goes back to its docked place, about 340 px wide. It keeps only what is needed between stones: status, the stone that is selected, Update, and a way back to the large builder.</p>
+<div class="grid3" style="grid-template-columns:repeat(auto-fit,minmax(360px,1fr))">
+  <div>
+    <div class="frame dock mini" style="height:620px">
+      <div class="tb"><div class="lock"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#173C79"/><path d="M7 17V7h4.5a5 5 0 0 1 0 10H7z" fill="none" stroke="#fff" stroke-width="2"/></svg><b style="font-size:14px">Shape Builder</b></div><div class="grow" style="flex:1"></div><button class="ico" title="Help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.5"/></svg></button><button class="ico" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg></button></div>
+      <div class="dockbody">
+        <div style="display:flex;justify-content:space-between"><span class="status st-green">Signed in</span><span class="chip">Order 12345</span></div>
+        <div class="thumb"><svg width="160" height="130" viewBox="190 130 470 450"><use href="#v3d"/></svg></div>
+        <div><b>Smith Tablet</b><div class="small muted">Tablet 24 × 8 × 24 on Base 30 × 14 × 8 · Jet Black</div><div class="small mono" style="margin-top:2px">$1,234.00</div></div>
+        <span class="status st-green">Up to date</span>
+        <button class="btn pri" data-go="s-big">Open large to edit</button>
+        <button class="btn">New stone</button>
+        <div class="hint">Select another Shape Builder stone in CorelDRAW to edit it here.</div>
+      </div>
+    </div>
+    <p class="cap">After Put in CorelDRAW, the placed stone selected.</p>
+  </div>
+  <div>
+    <div class="frame dock mini" style="height:620px">
+      <div class="tb"><div class="lock"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#173C79"/><path d="M7 17V7h4.5a5 5 0 0 1 0 10H7z" fill="none" stroke="#fff" stroke-width="2"/></svg><b style="font-size:14px">Shape Builder</b></div></div>
+      <div class="dockbody">
+        <span class="status st-green">Signed in</span>
+        <div class="card" style="background:var(--soft)"><div class="small muted">Selected in CorelDRAW</div><b>Jones Base</b><div class="small muted">Base 36 × 14 × 8 · Bahama Blue</div></div>
+        <button class="btn pri">Edit selected: Jones Base</button>
+        <div class="hint">Opens it large. If Smith Tablet has changes that are not in the drawing yet, it asks first. An old Shapes-tab stone opens as a tablet die; Put in CorelDRAW then draws a new die.</div>
+        <hr style="border:0;border-top:1px solid var(--line);width:100%">
+        <div class="small muted">Last stone: Smith Tablet <span class="status st-green" style="margin-left:6px">Up to date</span></div>
+        <button class="btn">New stone</button>
+      </div>
+    </div>
+    <p class="cap">Another stone selected: Edit selected is the navy button.</p>
+  </div>
+  <div>
+    <div class="frame dock mini" style="height:620px">
+      <div class="tb"><div class="lock"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#173C79"/><path d="M7 17V7h4.5a5 5 0 0 1 0 10H7z" fill="none" stroke="#fff" stroke-width="2"/></svg><b style="font-size:14px">Shape Builder</b></div></div>
+      <div class="dockbody">
+        <span class="status st-gray">Signed out</span>
+        <div class="card" style="background:var(--amber-bg);border-color:#f1d58c"><span class="status st-amber">Changed</span><div class="small" style="margin-top:4px">Smith Tablet has changed. Update it in the drawing?</div>
+          <span class="chk on" style="margin-top:8px">Also update the face pages</span></div>
+        <button class="btn pri">Update</button>
+        <div style="display:flex;gap:10px"><button class="btn out" style="flex:1">Open large</button><button class="link">Not now</button></div>
+        <hr style="border:0;border-top:1px solid var(--line);width:100%">
+        <div class="small"><span class="status st-gray">Locked</span> <button class="link">Sign in</button></div>
+        <div class="small"><span class="status st-red">Prices failed</span> <button class="link">Try again</button></div>
+        <div class="small"><span class="status st-gray">Not in CorelDRAW</span></div>
+      </div>
+    </div>
+    <p class="cap">Changed and not yet updated. The other status words, for reference.</p>
+  </div>
+</div>
+<div class="qnote"><b>Owner to decide:</b> put away automatically right after Put in CorelDRAW (the note offers "Keep it open"), or only when the Put away button is pressed? Drawn here as automatic, with the button always there too.</div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sec" id="s-pop">
+<h2>3. Popovers, bars and status on the stone</h2>
+<p class="lead">Clicking a face, edge, corner or addition on the stone opens a small card over the view. The finish choice is a row of square-cornered buttons with the finish shade, not pills or circles.</p>
+<div class="grid3">
+  <div class="pop" style="position:static;width:auto">
+    <h4>Front (Tablet)<span class="sp"></span><button class="x">×</button></h4>
+    <div class="lbl" style="margin-top:8px">Finish</div>
+    <div class="seg"><button class="on"><i class="fin polished"></i> Polished</button><button><i class="fin steeled"></i> Steeled</button><button><i class="fin sawn"></i> Sawn</button><button><i class="fin rock"></i> Rock Pitch</button><button>More ▾</button></div>
+    <div class="small" style="margin-top:8px">Standard finish. Included in the granite price. <button class="link small">Bill it</button></div>
+    <div class="small" style="margin-top:4px"><span class="status st-green">Engravable</span></div>
+    <div class="sec2"><div class="lbl">Edges (2 set)</div>
+      <div class="erow"><span>Front / Top</span><span>Margin 2", Polished</span></div>
+      <div class="erow"><span>Front / Left End</span><span>Margin 2", Polished</span></div>
+      <div class="erow"><span>Front / Bottom</span><span class="muted">None</span></div></div>
+  </div>
+  <div class="pop" style="position:static;width:auto">
+    <h4>Top (Tablet)<span class="sp"></span><button class="x">×</button></h4>
+    <div class="lbl" style="margin-top:8px">Finish</div>
+    <div class="seg"><button><i class="fin polished"></i> Polished</button><button><i class="fin steeled"></i> Steeled</button><button><i class="fin sawn"></i> Sawn</button><button class="on"><i class="fin rock"></i> Rock Pitch</button></div>
+    <div class="small" style="margin-top:8px"><span class="status st-gray">Locked</span> Rock Pitch is never engraved.</div>
+    <div class="sec2"><div class="lbl">Shape</div>
+      <div class="row"><div><label class="f">Profile</label><select class="sel"><option>Serp</option></select></div><div><label class="f">Rise</label><input class="in mono" value="3"></div><div class="nf"><button class="link small">Edit points</button></div></div></div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:14px">
+    <div class="pop" style="position:static;width:auto">
+      <h4>Edge: Front / Top<span class="sp"></span><button class="x">×</button></h4>
+      <div class="row" style="margin-top:8px"><div><label class="f">Edge</label><select class="sel"><option>Margin</option><option>None</option></select></div><div><label class="f">Size</label><select class="sel"><option>2"</option></select></div><div><label class="f">Finish</label><select class="sel"><option>Polished</option><option>Steeled</option><option>Sawn</option></select></div></div>
+      <div class="hint">Choose None to take it off.</div>
+    </div>
+    <div class="pop" style="position:static;width:auto">
+      <h4>Corner: Top Left<span class="sp"></span><button class="x">×</button></h4>
+      <div class="row" style="margin-top:8px"><div><label class="f">Corner</label><select class="sel"><option>Check</option></select></div><div><label class="f">Size</label><select class="sel"><option>3x3</option></select></div><div><label class="f">Finish</label><select class="sel"><option>Polished</option></select></div></div>
+    </div>
+    <div class="pop" style="position:static;width:auto">
+      <h4>Core Hole<span class="sp"></span><button class="x">×</button></h4>
+      <div class="row" style="margin-top:8px"><div><label class="f">Diameter</label><input class="in mono" value="1"></div><div><label class="f">Depth</label><input class="in mono" value="4"></div></div>
+      <div class="lbl" style="margin-top:8px">Finish</div><div class="seg"><button class="on"><i class="fin sawn"></i> Sawn</button><button><i class="fin steeled"></i> Steeled</button><button><i class="fin polished"></i> Polished</button></div>
+      <div style="margin-top:8px;display:flex;gap:14px"><button class="link">Size and Position</button><button class="link red">Remove</button></div>
+    </div>
+  </div>
+</div>
+<h3 style="margin:24px 0 8px;font-size:15px">The "Changed" bar, three states (shown only while a stone is being edited)</h3>
+<div class="frame" style="max-width:1100px">
+  <div class="chbar"><span class="status st-green">Up to date</span><span class="txt">The stone in the drawing matches this design.</span></div>
+  <div class="chbar changed"><span class="status st-amber">Changed</span><span class="txt">This stone has changed. Update it in the drawing?</span><button class="btn sm pri">Update</button><span class="chk on">Also update the face pages</span><button class="link">Not now</button></div>
+  <div class="chbar" style="border-bottom:0"><span class="status st-gray">Not updated</span><span class="txt">The drawing still has the old design. Use Update in CorelDRAW when you are ready.</span></div>
+</div>
+<p class="cap">While "Changed" shows, its Update is the navy button and the step bar's Update in CorelDRAW turns outlined.</p>
+<h3 style="margin:24px 0 8px;font-size:15px">Size box on the drawing, and the 2D view bar with Edit Points on</h3>
+<div class="grid2">
+  <div class="frame"><div class="vbar"><div class="seg"><button class="on">2D</button><button>3D</button></div><select class="sel" style="width:120px"><option>Front</option></select><div class="vsep"></div><button class="link">Undo</button><button class="link">Redo</button><div class="vsep"></div><span class="sw on"><i></i>Edit Points</span><button class="link">Make Curve</button><button class="link red">Delete Point</button><div class="grow"></div><span class="small muted">Drag the blue squares to reshape. Click a line to add a point.</span></div></div>
+  <div style="position:relative;height:60px"><div class="sizebox" style="position:static;display:inline-flex"><span>Length</span><input class="in mono" value="2-6"><span class="muted">Enter keeps · Esc cancels</span></div></div>
+</div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sec" id="s-pe">
+<h2>4. Point editor</h2>
+<p class="lead">Opened by any "Edit points" link, or by Draw New and Points in Admin. It takes the place of the stone view; the step panel steps aside. The step bar's button is off until it is closed ("Finish the point editor first: Save or Cancel.").</p>
+<div class="fit" data-w="1100"><div class="frame peditor">
+  <div class="pe-top"><b style="color:var(--navy)">Editing: Top</b><div class="vsep"></div><button class="link">Make Curve</button><button class="link red">Delete Point</button><div class="vsep"></div><span class="chk on">Symmetric</span><label class="small">Sized by <select class="sel" style="width:150px;display:inline-block"><option>Width and depth</option><option>Radius</option></select></label><label class="small">Price group <select class="sel" style="width:190px;display:inline-block"><option>Serp Top</option><option>Request for quote</option></select></label><div style="flex:1"></div><button class="ico" title="Help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 17h.01M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.5"/></svg></button></div>
+  <div style="flex:1;background:#fafbfc;position:relative;background-image:linear-gradient(#eef1f5 1px,transparent 1px),linear-gradient(90deg,#eef1f5 1px,transparent 1px);background-size:24px 24px">
+    <svg viewBox="0 0 1100 440" style="width:100%;height:100%">
+      <g font-family="Geist,sans-serif" font-size="11" fill="#667085"><line x1="150" y1="150" x2="950" y2="150" stroke="#98a2b3" stroke-dasharray="4 4"/><text x="955" y="154">Shoulder</text><line x1="150" y1="80" x2="950" y2="80" stroke="#98a2b3" stroke-dasharray="4 4"/><text x="955" y="84">Full rise</text><line x1="550" y1="50" x2="550" y2="420" stroke="#98a2b3" stroke-dasharray="4 4"/><text x="556" y="64">Center</text></g>
+      <path d="M200 400 V150 C300 150 360 130 400 112 C470 80 630 80 700 112 C740 130 800 150 900 150 V400" fill="none" stroke="#173C79" stroke-width="2.5"/>
+      <g class="handle"><rect x="195" y="145" width="10" height="10"/><rect x="395" y="107" width="10" height="10"/><rect x="545" y="75" width="10" height="10"/><rect x="695" y="107" width="10" height="10"/><rect x="895" y="145" width="10" height="10"/></g>
+      <g stroke="#2f6fd6" stroke-width="1"><line x1="400" y1="112" x2="360" y2="130"/><line x1="400" y1="112" x2="470" y2="80"/></g><circle cx="360" cy="130" r="4" fill="#fff" stroke="#2f6fd6"/><circle cx="470" cy="80" r="4" fill="#fff" stroke="#2f6fd6"/>
+    </svg>
+  </div>
+  <div class="pe-bot"><span class="adminonly-static small muted">Admin:</span><input class="in" style="width:220px" value="Serp Top (shop)"><div style="flex:1"></div><button class="btn">Cancel</button><button class="btn sm" title="Admin, an existing library shape: saved as a new version">Save Changes</button><button class="btn sm">Save as New Type</button><button class="btn pri">Use on This Piece</button></div>
+</div></div>
+<p class="cap">Delete removes a point, Esc closes. Name, Save Changes and Save as New Type show only with the Admin switch on. While it is open, Use on This Piece is the one navy button.</p>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sec" id="s-lib">
+<h2>5. Library page</h2>
+<p class="lead">Top menu > Library takes the whole builder area. The step bar is replaced by the library's own tabs. "Use" puts the shape on the piece and goes back to the step it belongs to, or says why it does not fit, for example "Single Heart is not set up for a base."</p>
+<div class="fit" data-w="1180"><div class="frame lib mini">
+  <div class="tb"><div class="lock"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#173C79"/><path d="M7 17V7h4.5a5 5 0 0 1 0 10H7z" fill="none" stroke="#fff" stroke-width="2"/></svg><b>Shape Builder</b></div><div class="menu"><button>Builder</button><button class="on">Library</button><button>Admin</button></div><div style="flex:1"></div><span class="status st-green">Signed in</span><button class="ico" title="Help: Shape Builder"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.5"/><path d="M12 17h.01"/></svg></button><button class="ico" title="Settings &gt; Shape Builder"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg></button><button class="btn pri sm" title="Works from the Library too">Update in CorelDRAW</button></div>
+  <div class="steps" style="height:46px"><div class="subtabs" id="libtabs" style="margin:0 0 0 10px;align-items:stretch"><button>Top Shapes</button><button>Side Shapes</button><button>Corners</button><button>Edges</button><button>Extras</button><button class="on">Shapes</button><button>Colors</button></div></div>
+  <div class="libbody">
+    <div class="toolrow" style="margin-top:0"><input class="in" style="width:300px" placeholder="Search name or tag"><select class="sel" style="width:170px"><option>All groups</option></select><select class="sel" style="width:170px"><option>All tags</option></select><span class="small muted">12 shapes</span></div>
+    <div class="cards" id="libcards"></div>
+    <h4 style="margin:20px 0 6px;font-size:13px">Colors tab</h4>
+    <div class="toolrow" style="margin-top:0"><input class="in" style="width:300px" placeholder="Search 58 colors"><select class="sel" style="width:200px"><option>All color families</option></select><span class="small muted">58 of 58 colors. Each preview shows 24" of stone.</span></div>
+    <div class="cards" id="libcolors"></div>
+  </div>
+</div></div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sec" id="s-adm">
+<h2>6. Admin page</h2>
+<p class="lead">Top menu > Admin (Admin switch on). A plain left menu in three groups; click it, every page is here. Everything saves to the shared Shape Builder folder for every PC.</p>
+<div class="fit" data-w="1180"><div class="frame adm mini">
+  <div class="tb"><div class="lock"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#173C79"/><path d="M7 17V7h4.5a5 5 0 0 1 0 10H7z" fill="none" stroke="#fff" stroke-width="2"/></svg><b>Shape Builder</b></div><div class="menu"><button>Builder</button><button>Library</button><button class="on">Admin</button></div><div style="flex:1"></div><span class="status st-green">Signed in</span><span class="sw on"><i></i>Admin</span><button class="ico" title="Help: Shape Builder"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.5"/><path d="M12 17h.01"/></svg></button><button class="ico" title="Settings &gt; Shape Builder"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg></button><button class="btn pri sm">Update in CorelDRAW</button></div>
+  <div class="admwrap">
+    <div class="admnav" id="admnav">
+      <h5>Asset Library</h5><button class="on" data-a="a-assets">Top Shapes</button><button data-a="a-assets">Side Shapes</button><button data-a="a-assets">Corners</button><button data-a="a-assets">Edges</button><button data-a="a-assets">Extras</button><button data-a="a-assets">Shapes</button><button data-a="a-colors">Colors</button>
+      <h5>Finishing</h5><button data-a="a-ftypes">Finishing Types</button><button data-a="a-fins">Finishes</button><button data-a="a-adds">Additions</button>
+      <h5>Items and Rules</h5><button data-a="a-items">Item Types</button><button data-a="a-rules">Engraving Rules</button>
+    </div>
+    <div class="admmain">
+      <div class="admpage on" id="a-assets">
+        <h3 id="assetTitle">Top Shapes</h3>
+        <div class="toolrow"><input class="in" style="width:260px" placeholder="Search name or tag"><select class="sel" style="width:150px"><option>All groups</option></select><select class="sel" style="width:150px" title="Edges only"><option>New shape category: Edge</option><option>End Profile</option></select><div style="flex:1"></div><button class="btn out">Upload DXF or SVG</button><button class="btn">Draw New</button></div>
+        <div class="cards" id="admcards"></div>
+      </div>
+      <div class="admpage" id="a-colors">
+        <h3>Colors</h3><p class="small muted">Pattern size sets how big the granite picture is drawn. Inside CorelDRAW the library picture's own tile size wins.</p>
+        <div class="cards" id="admcolors"></div>
+      </div>
+      <div class="admpage" id="a-ftypes">
+        <h3>Finishing Types</h3>
+        <div class="toolrow"><span class="small muted">23 types</span><div style="flex:1"></div><button class="btn">New Finishing Type</button></div>
+        <table class="tbl" style="margin-top:10px"><thead><tr><th>Name</th><th>Used for</th><th>Priced by</th><th>Sizes</th><th></th></tr></thead><tbody id="ftrows"></tbody></table>
+      </div>
+      <div class="admpage" id="a-fins">
+        <h3>Finishes</h3>
+        <div class="toolrow"><div style="flex:1"></div><button class="btn">New Finish</button></div>
+        <table class="tbl" style="margin-top:10px"><thead><tr><th></th><th>Name</th><th>Looks like</th><th></th></tr></thead><tbody>
+          <tr><td><i class="fin polished"></i></td><td>Polished</td><td>Polished</td><td><span class="tag">Standard</span> <button class="link">Edit</button></td></tr>
+          <tr><td><i class="fin steeled"></i></td><td>Steeled</td><td>Steeled</td><td><span class="tag">Standard</span> <button class="link">Edit</button></td></tr>
+          <tr><td><i class="fin sawn"></i></td><td>Sawn</td><td>Sawn</td><td><span class="tag">Standard</span> <button class="link">Edit</button></td></tr>
+          <tr><td><i class="fin rock"></i></td><td>Rock Pitch</td><td>Rock Pitch</td><td><span class="tag">Standard</span> <button class="link">Edit</button></td></tr>
+          <tr><td><i class="fin starburst"></i></td><td>Starburst</td><td>Starburst</td><td><span class="tag">Standard</span> <button class="link">Edit</button></td></tr>
+        </tbody></table>
+        <p class="hint">Dusted is approved as its own finish and will join this list.</p>
+      </div>
+      <div class="admpage" id="a-adds">
+        <h3>Additions</h3>
+        <div class="toolrow"><div style="flex:1"></div><button class="btn">New Addition</button></div>
+        <table class="tbl" style="margin-top:10px"><thead><tr><th>Name</th><th>Priced by</th><th>Drawn as</th><th>Cut out of engraving</th><th></th></tr></thead><tbody>
+          <tr><td>Core Hole</td><td>Each</td><td>Round hole</td><td>Yes</td><td><span class="tag">Standard</span> <button class="link">Edit</button></td></tr>
+          <tr><td>Notch</td><td>Each</td><td>Notch</td><td>Yes</td><td><span class="tag">Standard</span> <button class="link">Edit</button></td></tr>
+          <tr><td>Recessed Area on Face</td><td>Square foot</td><td>Recessed area</td><td>Yes</td><td><span class="tag">Standard</span> <button class="link">Edit</button></td></tr>
+          <tr><td>Stipple or Thermal Finish</td><td>Square foot</td><td>Not drawn, priced only</td><td>No</td><td><span class="tag">Standard</span> <button class="link">Edit</button></td></tr>
+          <tr><td>Vase Hole (shop)</td><td>Each</td><td>Round hole</td><td>Yes</td><td><button class="link">Edit</button> <button class="link red">Delete</button></td></tr>
+        </tbody></table>
+      </div>
+      <div class="admpage" id="a-items">
+        <h3>Item Types</h3>
+        <div class="toolrow"><span class="small muted">16 types plus the shop's own</span><div style="flex:1"></div><button class="btn">New Item Type</button></div>
+        <table class="tbl" style="margin-top:10px"><thead><tr><th>Name</th><th>Built as</th><th>Faces</th><th></th></tr></thead><tbody id="itrows"></tbody></table>
+      </div>
+      <div class="admpage" id="a-rules">
+        <h3>Engraving Rules</h3>
+        <p class="small muted">Rock Pitch is never engraved. An exemption that matches wins; then a finish rule; then the item type's own off list. Every change saves at once.</p>
+        <h4 style="font-size:13px;margin:12px 0 6px">No Engraving by Finish</h4>
+        <div class="row" style="max-width:640px"><div><select class="sel"><option>Any surface</option><option>A face</option><option>Margin edge</option><option>A corner</option></select></div><div><select class="sel"><option>Sawn</option></select></div><div class="nf"><button class="link red">Remove</button></div></div>
+        <button class="btn sm" style="margin-top:8px">Add Finish Rule</button>
+        <h4 style="font-size:13px;margin:16px 0 6px">Exemptions</h4>
+        <div class="row" style="max-width:640px"><div><select class="sel"><option>Margin edge</option></select></div><div><select class="sel"><option>Polished</option></select></div><div class="nf"><button class="link red">Remove</button></div></div>
+        <button class="btn sm" style="margin-top:8px">Add Exemption</button>
+      </div>
+    </div>
+  </div>
+</div></div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sec" id="s-edit">
+<h2>7. Admin editors</h2>
+<p class="lead">Same dialog frame everywhere: title, close X, numbered groups, Cancel and one navy Save.</p>
+<div class="grid2">
+  <div class="backdrop"><div class="dlg" style="width:560px">
+    <div class="dh"><h3>Finishing Type: Margin</h3><button class="x">×</button></div>
+    <div class="db formgrid">
+      <div class="full"><label class="f">Name</label><input class="in" value="Margin"></div>
+      <div><label class="f">Used For</label><select class="sel"><option>Edges</option><option>Top shapes and shapes</option><option>Side shapes</option><option>Corners</option><option>Extras</option></select></div>
+      <div><label class="f">Sizing</label><select class="sel"><option>A choice of sizes</option><option>Stretches</option><option>One size, as drawn</option></select></div>
+      <div class="full"><label class="f">Sizes</label><input class="in" value="1, 2, 3, 4, 5, 6"><div class="hint">Commas, like 2, 3 or 2x4.</div></div>
+      <div><label class="f">Priced By</label><select class="sel"><option>Linear foot</option><option>Square foot</option><option>Per piece</option><option>Per instance</option></select></div>
+      <div><label class="f">Price Varies by Finish</label><div class="seg"><button>No</button><button class="on">Yes</button></div></div>
+      <div><label class="f">Minimum (inches)</label><input class="in mono" value="12"></div>
+    </div>
+    <div class="df"><span class="small muted">Give it a name first.</span><div class="grow"></div><button class="btn">Cancel</button><button class="btn pri">Save</button></div>
+  </div></div>
+
+  <div class="backdrop"><div class="dlg" style="width:560px">
+    <div class="dh"><h3>Addition: Core Hole</h3><button class="x">×</button></div>
+    <div class="db formgrid">
+      <div class="full"><label class="f">Name</label><input class="in" value="Core Hole"></div>
+      <div><label class="f">Priced By</label><select class="sel"><option>Each</option><option>Linear foot</option><option>Square foot</option></select></div>
+      <div><label class="f">Price Varies by Finish</label><div class="seg"><button class="on">No</button><button>Yes</button></div></div>
+      <div><label class="f">Minimum</label><input class="in mono" value="1"></div>
+      <div><label class="f">Drawn As</label><select class="sel"><option>Round hole</option><option>Not drawn, priced only</option><option>Recessed area</option><option>Flat ground area</option><option>Bevel along part of an edge</option><option>Notch</option></select></div>
+      <div><label class="f">Standard Diameter</label><input class="in mono" value="1"></div>
+      <div><label class="f">Standard Height</label><input class="in mono" value="" placeholder="none"></div>
+      <div><label class="f">Extra per Inch of Depth ($)</label><input class="in mono" value="1.50"></div>
+      <div><label class="f">Cut Out of Engraving</label><div class="seg"><button class="on">Yes</button><button>No</button></div></div>
+    </div>
+    <div class="df"><div class="grow"></div><button class="btn">Cancel</button><button class="btn pri">Save</button></div>
+  </div></div>
+
+  <div class="backdrop"><div class="dlg" style="width:460px">
+    <div class="dh"><h3>New Finish</h3><button class="x">×</button></div>
+    <div class="db formgrid">
+      <div class="full"><label class="f">Name</label><input class="in" value="Honed"></div>
+      <div class="full"><label class="f">Looks Like</label><div class="seg"><button><i class="fin polished"></i> Polished</button><button class="on"><i class="fin steeled"></i> Steeled</button><button><i class="fin sawn"></i> Sawn</button><button><i class="fin rock"></i> Rock Pitch</button><button><i class="fin starburst"></i> Starburst</button></div></div>
+    </div>
+    <div class="df"><div class="grow"></div><button class="btn">Cancel</button><button class="btn pri">Save</button></div>
+  </div></div>
+
+  <div class="backdrop"><div class="dlg" style="width:620px">
+    <div class="dh"><h3>Shape Details: Lotus Top</h3><button class="x">×</button></div>
+    <div class="db formgrid">
+      <div><label class="f">Name</label><input class="in" value="Lotus Top"></div>
+      <div><label class="f">Group</label><input class="in" value="Shop tops"></div>
+      <div class="full"><label class="f">Tags</label><input class="in" value="floral, serp"></div>
+      <div><label class="f">Finishing Type</label><select class="sel"><option>Serp Top</option><option>Request for quote</option></select></div>
+      <div><label class="f">Drawn For</label><select class="sel"><option>Tablet 24 × 24</option></select></div>
+      <div class="full"><label class="f">Applicable To</label><div class="ticks" style="margin-top:0"><span class="chk on">Tablet</span><span class="chk on">Vase</span><span class="chk">Pedestal</span><span class="chk">Bench Legs</span><span class="chk">All item types</span></div></div>
+      <div><label class="f">Fits On</label><div class="ticks" style="margin-top:0"><span class="chk on">Top</span><span class="chk">Wing top</span></div></div>
+      <div><label class="f">Can Be Flipped</label><div class="seg"><button class="on">Yes</button><button>No</button></div></div>
+      <div><label class="f">Drawn Rise</label><input class="in mono" value="4"></div>
+      <div class="hint full">Extras also get Placement, Distance From Edge, Depth (through, recessed or surface) and Recess Depth.</div>
+    </div>
+    <div class="df"><div class="grow"></div><button class="btn">Cancel</button><button class="btn pri">Save</button></div>
+  </div></div>
+
+  <div class="backdrop" style="grid-column:1/-1"><div class="dlg" style="width:880px">
+    <div class="dh"><h3>Item Type: Tablet</h3><button class="x">×</button></div>
+    <div class="db" style="display:grid;grid-template-columns:1fr 1.25fr;gap:24px">
+      <div>
+        <div class="numh">1. What It Is</div>
+        <label class="f">Name</label><input class="in" value="Tablet">
+        <label class="f" style="margin-top:10px">Built As</label><select class="sel"><option>Upright, shaped from the front</option><option>Profile, shaped from the end</option></select>
+        <label class="f" style="margin-top:10px">End Profile</label><select class="sel"><option>Rectangle</option></select>
+        <div class="numh">2. Size and Price</div>
+        <div class="row"><div><label class="f">Priced By</label><select class="sel"><option>Square foot, length × height</option><option>Square foot, length × width</option><option>Linear foot</option><option>Per piece</option></select></div><div><label class="f">Price Key</label><select class="sel"><option>Thickness</option><option>Height</option><option>Size</option><option>Per piece</option><option>Entered by hand</option></select></div></div>
+        <label class="f" style="margin-top:10px">Starting Size</label><div class="row"><input class="in mono" value="24"><input class="in mono" value="8"><input class="in mono" value="24"></div>
+      </div>
+      <div>
+        <div class="numh">3. Its 6 Faces</div>
+        <table class="tbl"><thead><tr><th>Face</th><th>Standard finish</th><th>Can be engraved</th></tr></thead><tbody>
+          <tr><td>Front</td><td><select class="sel"><option>Polished</option></select></td><td><span class="sw on"><i></i>Yes</span></td></tr>
+          <tr><td>Back</td><td><select class="sel"><option>Polished</option></select></td><td><span class="sw on"><i></i>Yes</span></td></tr>
+          <tr><td>Top</td><td><select class="sel"><option>Rock Pitch</option></select></td><td><span class="sw on"><i></i>Yes</span></td></tr>
+          <tr><td>Left End</td><td><select class="sel"><option>Rock Pitch</option></select></td><td><span class="sw on"><i></i>Yes</span></td></tr>
+          <tr><td>Right End</td><td><select class="sel"><option>Rock Pitch</option></select></td><td><span class="sw on"><i></i>Yes</span></td></tr>
+          <tr><td>Bottom</td><td><select class="sel"><option>Sawn</option></select></td><td><span class="sw"><i></i>No</span></td></tr>
+        </tbody></table>
+        <div class="hint">An assembly (Columbarium) lists "Faces of Each Part" in folding groups.</div>
+      </div>
+    </div>
+    <div class="df"><div class="grow"></div><button class="btn">Cancel</button><button class="btn pri">Save</button></div>
+  </div></div>
+</div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sec" id="s-dlg">
+<h2>8. Dialogs</h2>
+<p class="lead">Upload a Shape, Place on the face, the yes/no question, the note at the bottom and the Import menu.</p>
+<div class="backdrop" style="margin-bottom:28px"><div class="dlg" style="width:1040px">
+  <div class="dh"><h3>Upload a Shape</h3><button class="x">×</button></div>
+  <div class="db" style="display:grid;grid-template-columns:1fr 1.1fr;gap:24px">
+    <div>
+      <div style="border:2px dashed #b8c1cf;border-radius:8px;padding:22px;text-align:center;color:var(--body)">Drop a DXF or SVG here, or <button class="link">choose a file</button></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
+        <div><label class="f">As Drawn</label><div class="flat" style="height:130px;align-items:center"><svg width="120" height="80" viewBox="0 0 64 40"><path d="M4 36 V18 Q8 6 32 2 Q56 6 60 18 V36" fill="#e8edf4" stroke="#173C79" stroke-width="1.4"/></svg></div><div style="display:flex;gap:8px;margin-top:6px"><button class="btn sm">Rotate</button><button class="btn sm">Mirror</button></div></div>
+        <div><label class="f">On a Sample Tablet</label><div class="flat" style="height:130px;align-items:center"><svg width="110" height="100" viewBox="0 0 64 60"><path d="M6 58 V22 Q10 10 32 6 Q54 10 58 22 V58 Z" fill="#2a2d32" stroke="#173C79"/></svg></div></div>
+      </div>
+    </div>
+    <div>
+      <div class="numh">1. File Units</div><div class="seg"><button class="on">Inches</button><button>Millimeters</button><button>Centimeters</button></div>
+      <div class="numh">2. Name and Library</div><div class="formgrid"><div><label class="f">Name</label><input class="in" value="Lotus Top"></div><div><label class="f">Category</label><select class="sel"><option>Top Shapes</option></select></div><div><label class="f">Group</label><input class="in" value="Shop tops"></div><div><label class="f">Tags</label><input class="in" value="floral"></div></div>
+      <div class="numh">3. Where It Fits</div><div class="ticks" style="margin-top:0"><span class="chk on">Tablet</span><span class="chk on">Vase</span><span class="chk">All item types</span><span class="chk on">Can be flipped</span></div>
+      <div class="numh">4. Size and Price</div><select class="sel"><option>Serp Top</option><option>Request for quote</option></select>
+      <div class="numh">5. Placement and Depth <span class="muted small" style="font-weight:400">(extras only)</span></div><div class="row" style="opacity:.5"><select class="sel"><option>Centered</option></select><select class="sel"><option>Through</option></select></div>
+    </div>
+  </div>
+  <div class="df"><span class="small muted">New shapes go straight into the shared Shape Builder folder.</span><div class="grow"></div><button class="btn">Cancel</button><button class="btn pri">Add to Library</button></div>
+</div></div>
+
+<div class="grid2">
+  <div class="backdrop"><div class="dlg" style="width:600px">
+    <div class="dh"><h3>Core Hole on Base Top</h3><button class="x">×</button></div>
+    <div class="db">
+      <div class="seg" style="margin-bottom:10px"><button class="on">Move</button><button>Rectangle</button><button>Oval</button><button>Pen</button></div>
+      <div class="flat" style="height:200px;align-items:center"><svg width="480" height="160" viewBox="0 0 300 140"><rect x="10" y="10" width="280" height="120" fill="#C1C9D6" stroke="#173C79"/><rect x="60" y="40" width="40" height="40" fill="none" stroke="#98a2b3" stroke-dasharray="3 3"/><text x="80" y="95" font-size="8" text-anchor="middle" fill="#667085">Notch</text><circle cx="120" cy="70" r="6" fill="#2f6fd6"/><circle cx="180" cy="70" r="6" fill="#2f6fd6"/></svg></div>
+      <div class="hint">Other additions show in gray, this one in blue. Pen mode adds Undo Point and Close Shape.</div>
+    </div>
+    <div class="df"><button class="btn">Center It</button><div class="grow"></div><button class="btn pri">Done</button></div>
+  </div></div>
+  <div style="display:flex;flex-direction:column;gap:20px">
+    <div class="backdrop"><div class="dlg" style="width:460px">
+      <div class="dh"><h3>Open the other stone?</h3><button class="x">×</button></div>
+      <div class="db">Your changes to Smith Tablet are not in the drawing yet. Open Jones Base anyway?</div>
+      <div class="df"><div class="grow"></div><button class="btn">Cancel</button><button class="btn pri">Open</button></div>
+    </div></div>
+    <div class="backdrop"><div class="dlg" style="width:460px">
+      <div class="dh"><h3>Delete this version?</h3><button class="x">×</button></div>
+      <div class="db">Delete this version of "Lotus Top"? Pieces already drawn with it keep their shape.</div>
+      <div class="df"><div class="grow"></div><button class="btn">Cancel</button><button class="btn danger">Delete</button></div>
+    </div></div>
+    <div class="screen" style="height:120px;background:#fafbfc;border:1px solid var(--line);border-radius:8px">
+      <div class="note" style="bottom:66px">Put in CorelDRAW.</div>
+      <div class="note err" style="bottom:14px">Finish the point editor first: Save or Cancel.</div>
+    </div>
+    <div class="screen" style="height:110px;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:14px">
+      <button class="btn out split">Import Engravable Faces (4)<span class="arr">▾</span></button>
+      <div class="menu-pop" style="top:52px;left:14px"><button>Import All Faces (6)</button></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sec" id="s-chg">
+<h2>9. What changed</h2>
+<table class="changes">
+<thead><tr><th>Area</th><th>Today</th><th>Mockup B</th></tr></thead>
+<tbody>
+<tr><td>Docker size</td><td>Large only the very first time (and floating often fails); then wherever the user left it.</td><td>Opens at about 3/4 of the screen whenever a stone is started or edited; put back away (docked, about 340 px) after Put in CorelDRAW or with Put away.</td></tr>
+<tr><td>Main menus</td><td>Rail of three big round buttons (Granite, Finishing, Engraving) with a slide-out 320 px panel.</td><td>Step bar across the top: 1 Shape · 2 Granite · 3 Finishing · 4 Engraving, small square numbers and a one-line summary each; a fixed 470 px panel on the right.</td></tr>
+<tr><td>Shape and size</td><td>Inside the Granite panel, mixed with the granite picker.</td><td>Its own step 1. Parts (Tablet, Base, Add a part) are tabs. Tops, sides and end profiles are small drawn tiles instead of drop-downs.</td></tr>
+<tr><td>Granite</td><td>A button that opens a searchable drop-down list.</td><td>Step 2: a grid of small labeled tiles with search, color-family and Domestic/Imported filters, and a detail card. Granite by Part is the Whole stone / Tablet / Base tabs.</td></tr>
+<tr><td>Face finishes</td><td>Grid of 16 px radio circles, one column per finish.</td><td>One row per face with square finish buttons in the finish shade; a dot marks the standard; the extra price on the right. Clicking a row picks the face on the stone, and the other way round.</td></tr>
+<tr><td>Edges, corners, extras, additions</td><td>Folding sections stacked in one long Finishing panel; pill toggles.</td><td>Tabs inside step 3 with counts; square check toggles. Same "pick once, tick where it goes" rule.</td></tr>
+<tr><td>Faces you cannot see</td><td>Turn the 3D view, or use the Face drop-down in 2D.</td><td>A row of face buttons under the stone (Back, Left End, Bottom...) opens the same popover.</td></tr>
+<tr><td>Save This Piece / Saved Pieces</td><td>Name box plus Save Design; a saved-pieces list with Open and Delete.</td><td>Removed. The Stone Name box moves to step 1. To edit a placed stone, select it in CorelDRAW and use Edit selected.</td></tr>
+<tr><td>Engraving Copy / Save</td><td>Save All as ZIP; per-face Save and Copy; the SVG text box.</td><td>Removed. Import Engravable Faces / Import All Faces and Link Drawing Now stay. Save Designed Faces (order folder) is marked for the owner to decide.</td></tr>
+<tr><td>Price</td><td>Monospace summary in the top bar, hidden in a narrow docker.</td><td>Total beside Put in CorelDRAW; click it for every line, with Finishing and Addition tags and the order.</td></tr>
+<tr><td>Status strip</td><td>A separate strip under the top bar.</td><td>Folded into the top bar: Signed in, Order chip, Editing X · New stone, Edit selected. The Changed bar stays under the step bar.</td></tr>
+<tr><td>Finish colors</td><td>Grays (#4a5560, #b9c0c6, #dfe2e4).</td><td>Muted navy blue-grays: Steeled #DCE4EB, Rock Pitch #C1C9D6, Polished #A1AEC2, Sawn #8496B0.</td></tr>
+<tr><td>Library and Admin</td><td>Whole pages; Admin cards show a "Copy" link.</td><td>Same pages and functions in the new look; the admin "Copy" link is renamed "Copy and edit" so it is not confused with the removed Copy.</td></tr>
+<tr><td>Narrow docker</td><td>Rail becomes 76 px round buttons; panels stack under the stage.</td><td>The docked panel is a short summary. Editing happens in the large window, so no narrow editing layout is needed.</td></tr>
+</tbody></table>
+</section>
+</div>
+
+<script>
+(function(){
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+
+/* ---------- scale frames to fit ---------- */
+function fit(){ $$('.fit').forEach(w=>{const f=w.firstElementChild, W=+w.dataset.w; const s=Math.min(1,w.clientWidth/W); f.style.zoom=s;}); }
+addEventListener('resize',fit);
+
+/* ---------- sample data ---------- */
+const granites=[
+ {n:'Jet Black',c:'JB',fam:'Black',org:'India / China',imp:1,b:'#141517',s:['#2c3036','#3a3e44','#24272b']},
+ {n:'Absolute Black',c:'AB',fam:'Black',org:'India',imp:1,b:'#0d0e10',s:['#1d1f22','#25282c','#151719']},
+ {n:'Bahama Blue',c:'BB',fam:'Multi',org:'India',imp:1,b:'#6f7882',s:['#2f3a46','#b9bfc5','#4a5562']},
+ {n:'Blue Pearl',c:'BP',fam:'Blue',org:'Norway',imp:1,b:'#3c4655',s:['#7d8ea8','#273040','#9fb0c8']},
+ {n:'India Red',c:'IR',fam:'Red',org:'India',imp:1,b:'#8a3a2f',s:['#2a1a18','#c47a64','#5c2620']},
+ {n:'Imperial Red',c:'IMR',fam:'Red',org:'India',imp:1,b:'#7a2e2a',s:['#3a1714','#b2604f','#9a4038']},
+ {n:'Georgia Gray',c:'GG',fam:'Gray',org:'Georgia',imp:0,b:'#a3a5a7',s:['#45484c','#d2d3d4','#6c6f72']},
+ {n:'Barre Gray',c:'BG',fam:'Gray',org:'Vermont',imp:0,b:'#7f8388',s:['#3e4246','#b2b5b8','#5a5e62']},
+ {n:'Dakota Mahogany',c:'DM',fam:'Brown',org:'South Dakota',imp:0,b:'#5a2a24',s:['#1d1110','#8a4a3e','#3a1c18']},
+ {n:'Mountain Rose',c:'MR',fam:'Pink',org:'India',imp:1,b:'#b98a80',s:['#5a3f3a','#e0c2ba','#8a6058']},
+ {n:'Emerald Pearl',c:'EP',fam:'Green',org:'Norway',imp:1,b:'#2f3b37',s:['#6c8a80','#1b2320','#4c5e57']},
+ {n:'Paradiso',c:'PA',fam:'Multi',org:'India',imp:1,b:'#6b5a63',s:['#2a2226','#a8949f','#4a3d44']}
+];
+const fams=['All','Black','Gray','Blue','Red','Pink','Brown','Green','Multi'];
+function gcss(g){return `radial-gradient(circle at 20% 30%,${g.s[0]} 0 1.5px,transparent 2px),radial-gradient(circle at 70% 60%,${g.s[1]} 0 1.2px,transparent 1.8px),radial-gradient(circle at 45% 80%,${g.s[2]} 0 2px,transparent 2.6px),${g.b}`;}
+function gstyle(g){return `background:${gcss(g)};background-size:9px 9px,11px 11px,13px 13px,auto`;}
+
+/* ---------- steps ---------- */
+let step=1;
+function goStep(n){ step=+n;
+  $$('.step').forEach(b=>b.classList.toggle('on',+b.dataset.step===step));
+  $$('.pstep').forEach(p=>p.style.display=(+p.dataset.p===step)?'contents':'none');
+  $('.finlabels').style.display=(step===3)?'':'none';
+  $('#stagehint').textContent={1:'Front view of Tablet on Base. Click a size on the 2D view to type it.',2:'The stone shows the granite you pick.',3:'Finish names show on the faces. Click a face to change it.',4:'Faces that can be engraved are listed on the right.'}[step];
+  hide('facePop');
+}
+$$('.step').forEach(b=>b.onclick=()=>goStep(b.dataset.step));
+$$('[data-next]').forEach(b=>b.onclick=()=>goStep(b.dataset.next));
+function hide(id){const e=document.getElementById(id); if(e) e.hidden=true;}
+$$('[data-close]').forEach(b=>b.onclick=()=>hide(b.dataset.close));
+$$('[data-go]').forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.go).scrollIntoView({behavior:'smooth'})));
+
+/* sub tabs */
+$$('.subtabs').forEach(st=>{ $$('button',st).forEach(b=>b.addEventListener('click',()=>{
+  $$('button',st).forEach(x=>x.classList.toggle('on',x===b));
+  if(b.dataset.t){ const panel=st.closest('.pstep'); $$('[data-tp]',panel).forEach(p=>p.hidden=(p.dataset.tp!==b.dataset.t)); }
+}));});
+$$('.seg').forEach(s=>$$('button',s).forEach(b=>b.addEventListener('click',()=>{ if(s.closest('.frow')) return; $$('button',s).forEach(x=>x.classList.toggle('on',x===b)); })));
+$$('.chk').forEach(c=>c.addEventListener('click',()=>c.classList.toggle('on')));
+$$('.sw').forEach(s=>s.addEventListener('click',()=>s.classList.toggle('on')));
+
+/* tiles */
+const tops=[['Flat','M4 36 V8 H60 V36 Z'],['Oval','M4 36 V14 Q32 -4 60 14 V36 Z'],['Serp','M4 36 V14 Q16 14 22 9 Q32 1 42 9 Q48 14 60 14 V36 Z'],['Rooftop','M4 36 V14 L32 3 L60 14 V36 Z'],['Half Serp','M4 36 V8 H28 Q44 8 52 12 Q56 14 60 14 V36 Z'],['French Curve','M4 36 V8 Q40 4 60 18 V36 Z'],['Gothic','M4 36 V18 Q8 6 32 2 Q56 6 60 18 V36 Z'],['Lotus Top','M4 36 V16 Q14 6 24 12 Q32 0 40 12 Q50 6 60 16 V36 Z']];
+const sides=[['Straight','M14 36 V4 H50 V36 Z'],['Tapered In','M10 36 L16 4 H48 L54 36 Z'],['Tapered Out','M16 36 L10 4 H54 L48 36 Z'],['Convex','M14 36 Q8 20 14 4 H50 Q56 20 50 36 Z'],['Concave','M12 36 Q20 20 12 4 H52 Q44 20 52 36 Z']];
+const ends=[['Rectangle','M8 34 V10 H56 V34 Z'],['Slant','M8 34 V22 L44 6 H56 V34 Z'],['Bevel','M8 34 V16 L20 8 H44 L56 16 V34 Z'],['Flush','M4 34 V26 H60 V34 Z']];
+function tiles(el,list,on){ el.innerHTML=list.map(([n,d])=>`<div class="tile${n===on?' on':''}"><svg viewBox="0 0 64 40"><path d="${d}"/></svg>${n}${n==='Lotus Top'?'<span class="muted" style="font-size:10px">Library</span>':''}</div>`).join('');
+  $$('.tile',el).forEach(t=>t.onclick=()=>{$$('.tile',el).forEach(x=>x.classList.toggle('on',x===t));}); }
+tiles($('#topTiles'),tops,'Serp'); tiles($('#sideTiles'),sides,'Straight'); tiles($('#endTiles'),ends,'Rectangle');
+
+/* granite grid */
+let gOn='Jet Black', gFam='All', gq='';
+$('#gfilters').innerHTML=fams.map(f=>`<span class="chk${f==='All'?' on':''}" data-f="${f}">${f}</span>`).join('')+'<span style="width:10px"></span><span class="chk on" data-o="0">Domestic</span><span class="chk on" data-o="1">Imported</span>';
+$$('#gfilters [data-f]').forEach(c=>c.onclick=e=>{e.stopPropagation();gFam=c.dataset.f;$$('#gfilters [data-f]').forEach(x=>x.classList.toggle('on',x===c));drawG();});
+$$('#gfilters [data-o]').forEach(c=>c.addEventListener('click',()=>{c.classList.toggle('on');drawG();}));
+$('#gsearch').oninput=e=>{gq=e.target.value.toLowerCase();drawG();};
+function drawG(){
+  const okO=$$('#gfilters [data-o]').filter(c=>c.classList.contains('on')).map(c=>+c.dataset.o);
+  const list=granites.filter(g=>(gFam==='All'||g.fam===gFam)&&okO.includes(g.imp)&&(!gq||(g.n+' '+g.c+' '+g.org).toLowerCase().includes(gq)));
+  $('#gtiles').innerHTML=list.map(g=>`<button class="gtile${g.n===gOn?' on':''}" data-g="${g.n}"><div class="gs" style="${gstyle(g)}"></div><b>${g.n}</b><span>${g.c} · ${g.fam} · ${g.org}</span></button>`).join('')||'<p class="muted small">No colors match.</p>';
+  $$('#gtiles .gtile').forEach(t=>t.onclick=()=>{gOn=t.dataset.g;setGranite();drawG();});
+  const g=granites.find(x=>x.n===gOn);
+  $('#gdetail').innerHTML=`<div style="display:flex;gap:12px;align-items:center"><div style="width:72px;height:56px;border-radius:6px;${gstyle(g)}"></div><div><b>${g.n}</b> <span class="tag">${g.imp?'Imported':'Domestic'}</span><div class="small muted">${g.c} · ${g.fam} · ${g.org}</div><div class="small">On the whole stone: Tablet and Base.</div></div></div>`;
+}
+function setGranite(){ const g=granites.find(x=>x.n===gOn); $('#g0').setAttribute('fill',g.b); ['g1','g2','g3','g4'].forEach((id,i)=>$('#'+id).setAttribute('fill',g.s[i%3])); $('#graniteSum').textContent=g.n; }
+drawG();
+
+/* faces and finishes */
+const FIN=[['polished','Polished'],['steeled','Steeled'],['sawn','Sawn'],['rock','Rock Pitch']];
+const faces=[
+ {f:'Front',std:'polished',cur:'polished',eng:1},{f:'Back',std:'polished',cur:'polished',eng:1},{f:'Top',std:'rock',cur:'rock',eng:0},
+ {f:'Left End',std:'rock',cur:'rock',eng:0},{f:'Right End',std:'rock',cur:'rock',eng:0,dis:1},{f:'Bottom',std:'sawn',cur:'sawn',eng:0}];
+let selFace=null;
+function drawF(){
+  $('#frows').innerHTML=faces.map((x,i)=>{
+    const extra=x.cur!==x.std;
+    return `<div class="frow${selFace===x.f?' sel':''}${x.dis?' dis':''}" data-face="${x.f}"><i class="fin ${x.cur}"></i><div class="nm">${x.f}<small>${extra?'Extra, <span class="mono">$42.00</span>':'In granite price'}</small></div>
+    <div class="seg">${FIN.map(([k,n])=>`<button data-i="${i}" data-k="${k}" class="${x.cur===k?'on':''} ${x.std===k?'std':''}" title="${n}${x.std===k?' (standard)':''}">${n}</button>`).join('')}<button title="Starburst and the shop's own finishes">More ▾</button></div></div>`;}).join('');
+  $$('#frows .frow').forEach(r=>r.onclick=e=>{ if(e.target.dataset.k){ const x=faces[+e.target.dataset.i]; if(x.dis) return; x.cur=e.target.dataset.k; if(x.f==='Left End'){faces[4].cur=x.cur;} } pick(r.dataset.face,false); drawF(); });
+  $('#erows').innerHTML=faces.map(x=>{const ok=x.cur!=='rock'&&x.f!=='Bottom'; const why=x.cur==='rock'?'Rock Pitch is never engraved.':(x.f==='Bottom'?'Bottom is off for a Tablet.':'');
+    return `<tr><td><i class="fin ${x.cur}"></i></td><td>Tablet, ${x.f}</td><td class="small">${FIN.find(f=>f[0]===x.cur)[1]} · ${x.f==='Top'?'24" × 8"<div class="muted">Curved: 24" straight, 25.4" along the surface</div>':x.f.includes('End')?'8" × 24"':'24" × 24"'}</td><td><span class="status ${ok?'st-green':'st-gray'}">${ok?'Engravable':'Locked'}</span>${why?`<div class="small muted">${why}</div>`:''}</td></tr>`;}).join('');
+}
+drawF();
+
+/* clicking faces on the stone */
+function pick(name,pop,ev){
+  selFace=name;
+  $$('#stone .face').forEach(f=>f.classList.toggle('sel',f.dataset.face===name));
+  $$('#facepick .fbtn').forEach(b=>b.classList.toggle('on',b.dataset.face===name));
+  if(step===3) drawF();
+  if(pop){ showPop(name,ev); }
+}
+function showPop(name,ev){
+  const p=$('#facePop'), frame=$('#big'), r=frame.getBoundingClientRect(), z=parseFloat(frame.style.zoom)||1;
+  const fx=faces.find(x=>x.f===name)||{std:name.includes('Bottom')?'sawn':name.includes('Top')&&!name.includes('Base')?'rock':'rock',cur:name==='Base Top'?'polished':'rock'};
+  const cur=fx.cur, extra=fx.std!==cur;
+  p.innerHTML=`<h4>${name}${name.startsWith('Base')?'':' (Tablet)'}<span class="sp"></span><button class="x">×</button></h4>
+   <div class="lbl" style="margin-top:8px">Finish</div>
+   <div class="seg">${FIN.map(([k,n])=>`<button class="${k===cur?'on':''}"><i class="fin ${k}"></i> ${n}</button>`).join('')}</div>
+   <div class="small" style="margin-top:8px">${extra?'Billed as extra finishing, $42.00.':'Standard finish. Included in the granite price.'} <button class="link small">${extra?'Include it':'Bill it'}</button></div>
+   <div class="small" style="margin-top:4px">${cur==='rock'?'<span class="status st-gray">Locked</span> Rock Pitch is never engraved.':'<span class="status st-green">Engravable</span>'}</div>
+   ${name==='Top'?'<div class="sec2"><div class="lbl">Shape</div><div class="row"><div><label class="f">Profile</label><select class="sel"><option>Serp</option></select></div><div><label class="f">Rise</label><input class="in mono" value="3"></div></div></div>':''}
+   <div class="sec2"><div class="lbl">Edges (${name==='Front'?3:0} set)</div>${name==='Front'?'<div class="erow"><span>Front / Top</span><span>Margin 2", Polished</span></div><div class="erow"><span>Front / Left End</span><span>Margin 2", Polished</span></div><div class="erow"><span>Front / Right End</span><span>Margin 2", Polished</span></div>':'<div class="erow"><span>All edges</span><span class="muted">None</span></div>'}</div>`;
+  p.hidden=false;
+  let x=ev?(ev.clientX-r.left)/z+16:520, y=ev?(ev.clientY-r.top)/z-40:240;
+  x=Math.min(x,1440-470-340); y=Math.max(130,Math.min(y,900-380));
+  p.style.left=x+'px'; p.style.top=y+'px';
+  $('.x',p).onclick=()=>p.hidden=true;
+  $$('.seg button',p).forEach((b,i)=>b.onclick=()=>{ if(fx.f){fx.cur=FIN[i][0]; if(fx.f==='Left End')faces[4].cur=fx.cur; drawF();} showPop(name,ev); });
+}
+$$('#stone .face').forEach(f=>f.addEventListener('click',e=>{e.stopPropagation();pick(f.dataset.face,true,e);}));
+$$('#facepick .fbtn').forEach(b=>b.onclick=e=>pick(b.dataset.face,true,e));
+
+/* 2D / 3D */
+const ds=$$('#dimSeg button');
+ds[0].addEventListener('click',()=>{ $('#v2d').style.display=''; $('#v3d').style.display='none'; $('#faceSel').style.display=''; $('#vhint').textContent='Click an edge, a corner or a size to edit it. Drag the blue squares to reshape.'; });
+ds[1].addEventListener('click',()=>{ $('#v2d').style.display='none'; $('#v3d').style.display=''; $('#faceSel').style.display='none'; $('#vhint').textContent='Click a face to set its finish. Drag to turn, scroll to zoom.'; });
+$('#epSw').addEventListener('click',()=>{ $('#epLinks').hidden=!$('#epSw').classList.contains('on'); if($('#epSw').classList.contains('on')) ds[0].click(), ds.forEach((b,i)=>b.classList.toggle('on',i===0)); });
+$$('.dimlab').forEach(t=>t.addEventListener('click',e=>{ e.stopPropagation(); const b=$('#sizeBox'), r=$('#big').getBoundingClientRect(), z=parseFloat($('#big').style.zoom)||1; $('#sizeLab').textContent=t.dataset.dim; $('input',b).value=t.textContent.replace(/[^\d.-]/g,''); b.hidden=false; b.style.left=((e.clientX-r.left)/z+10)+'px'; b.style.top=((e.clientY-r.top)/z-16)+'px'; $('input',b).focus(); $('input',b).select(); }));
+$('#sizeBox input').addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key==='Escape') $('#sizeBox').hidden=true; });
+
+/* price, import menu */
+$('#totalBtn').onclick=e=>{e.stopPropagation(); $('#pricePop').hidden=!$('#pricePop').hidden;};
+$('#impBtn').onclick=e=>{e.stopPropagation(); $('#impMenu').hidden=!$('#impMenu').hidden;};
+$('#big').addEventListener('click',e=>{ if(!e.target.closest('#pricePop,#totalBtn')) hide('pricePop'); if(!e.target.closest('#impMenu,#impBtn')) hide('impMenu'); if(!e.target.closest('#sizeBox,.dimlab')) hide('sizeBox'); });
+
+/* demo toggles */
+$$('[data-demo]').forEach(b=>b.onclick=()=>{ b.classList.toggle('on'); const on=b.classList.contains('on');
+  if(b.dataset.demo==='changed'){ const bar=$('#chbar'); bar.classList.toggle('changed',on); $('#chStatus').className='status '+(on?'st-amber':'st-green'); $('#chStatus').textContent=on?'Changed':'Up to date'; $('#chText').textContent=on?'This stone has changed. Update it in the drawing?':'The stone in the drawing matches this design.'; $('#chActions').hidden=!on; $('#chActions').style.display=on?'flex':'none'; $('#putBtn').classList.toggle('pri',!on); $('#putBtn').classList.toggle('out',on); }
+  if(b.dataset.demo==='admin'){ $('#adminSw').classList.toggle('on',on); $$('#big .adminonly').forEach(x=>x.hidden=!on); }
+  if(b.dataset.demo==='note'){ $('#bigNote').hidden=!on; }
+});
+$('#adminSw').addEventListener('click',()=>{ const on=$('#adminSw').classList.contains('on'); $$('#big .adminonly').forEach(x=>x.hidden=!on); $('[data-demo=admin]').classList.toggle('on',on); });
+$('#chActions').style.display='none';
+
+/* library */
+const libShapes=[['Single Heart','Shape · Hearts','Heart Shape','Standard','M32 38 C10 24 4 12 14 6 C22 2 30 8 32 12 C34 8 42 2 50 6 C60 12 54 24 32 38 Z'],['Double Heart','Shape · Hearts','Heart Shape','Standard','M20 38 C4 26 2 14 10 8 C16 4 22 8 24 12 C30 4 36 4 40 8 C46 4 54 6 56 14 C58 24 46 32 40 38 Z'],['Circle or Oval','Shape · Basic','Included','Standard','M32 38 A26 18 0 1 1 32 2 A26 18 0 1 1 32 38 Z'],['Diamond','Shape · Basic','Included','Standard','M32 2 L60 20 L32 38 L4 20 Z'],['Latin Cross','Shape · Crosses','Cross Shape','Standard','M26 38 V16 H12 V8 H26 V2 H38 V8 H52 V16 H38 V38 Z'],['Praying Hands','Shape · Shop','Request for quote','v2 · 1 older','M22 38 V20 Q24 4 32 2 Q40 4 42 20 V38 Z']];
+$('#libcards').innerHTML=libShapes.map(s=>`<div class="lcard"><div class="draw"><svg viewBox="0 0 64 40"><path d="${s[4]}"/></svg></div><b>${s[0]}</b><span class="muted">${s[1]}</span><span>${s[2]}</span><div><span class="tag ${s[3]==='Standard'?'':'navy'}">${s[3]}</span> <span class="tag">tablet</span></div><div class="links"><button class="link">Use</button></div></div>`).join('');
+$('#libcolors').innerHTML=granites.slice(0,6).map(g=>`<div class="lcard"><div class="draw" style="${gstyle(g)}"></div><b>${g.n}</b><span class="muted">${g.c} · ${g.fam} · ${g.imp?'Imported':'Domestic'}</span><span>${g.org} · Pattern 12"</span><div class="links"><button class="link">Use</button></div></div>`).join('');
+$('#admcards').innerHTML=tops.map(([n,d],i)=>{const custom=n==='Lotus Top';return `<div class="lcard"><div class="draw"><svg viewBox="0 0 64 40"><path d="${d}"/></svg></div><b>${n}</b><span class="muted">Top Shapes · ${custom?'Shop tops':'Standard'}</span><span>${n==='Flat'?'Included':n+' Top'}</span>${custom?'<span class="small">For: Tablet, Vase</span>':''}<div><span class="tag ${custom?'navy':''}">${custom?'v2 · 1 older':'Standard'}</span></div><div class="links"><button class="link">Use</button>${custom?'<button class="link">Details</button><button class="link">Points</button><button class="link red">Delete</button>':'<button class="link">Copy and edit</button>'}</div></div>`;}).join('');
+$('#admcolors').innerHTML=granites.slice(0,6).map((g,i)=>`<div class="lcard"><div class="draw" style="${gstyle(g)}"></div><b>${g.n}</b><span class="muted">${g.c} · ${g.fam} · ${g.org}</span><div style="display:flex;align-items:center;gap:6px"><button class="btn sm" style="width:28px;padding:0">−</button><input type="range" min="2" max="48" value="${i===2?18:12}" style="flex:1"><button class="btn sm" style="width:28px;padding:0">+</button></div><span class="small">Pattern ${i===2?18:12}" ${i===2?'<button class="link small">Reset to 12"</button>':''}</span></div>`).join('');
+const ftypes=[['Serp Top','Top shapes and shapes','Per piece','One size, as drawn',1],['Oval Top','Top shapes and shapes','Per piece','Stretches',1],['Check Corner','Corners','Per instance','2x2, 3x3, 4x4, 2x4, 3x6',1],['Round Corner','Corners','Per instance','1 to 12',1],['Margin','Edges','Linear foot','1 to 6',1],['Bevel or Chamfer','Edges','Linear foot','1 to 3',1],['Heart Shape','Top shapes and shapes','Per piece','Stretches',1],['Lotus Top','Top shapes and shapes','Per piece','One size, as drawn',0]];
+$('#ftrows').innerHTML=ftypes.map(f=>`<tr><td>${f[0]}</td><td>${f[1]}</td><td>${f[2]}</td><td class="small">${f[3]}</td><td>${f[4]?'<span class="tag">Standard</span> ':''}<button class="link">Edit</button>${f[4]?'':' <button class="link red">Delete</button>'}</td></tr>`).join('')+'<tr><td colspan="5" class="small muted">and 15 more</td></tr>';
+const items=[['Tablet','Upright','6 faces · 1 not engraved'],['Base','Profile','6 faces · 1 not engraved'],['Flush','Profile','6 faces · 5 not engraved'],['Bevel','Profile','7 faces · 1 not engraved'],['Slant','Profile','8 faces · 1 not engraved'],['Vase','Upright','6 faces · 1 not engraved'],['Columbarium','Assembly','Faces of each part'],['Lawn Marker (shop)','Profile','6 faces · 1 not engraved']];
+$('#itrows').innerHTML=items.map(t=>`<tr><td>${t[0]}</td><td>${t[1]}</td><td class="small">${t[2]}</td><td>${t[0].includes('shop')?'':'<span class="tag">Standard</span> '}<button class="link">Edit</button>${t[0].includes('shop')?' <button class="link red">Delete</button>':''}</td></tr>`).join('')+'<tr><td colspan="4" class="small muted">and 9 more</td></tr>';
+$$('#admnav button').forEach(b=>b.onclick=()=>{ $$('#admnav button').forEach(x=>x.classList.toggle('on',x===b)); $$('.admpage').forEach(p=>p.classList.toggle('on',p.id===b.dataset.a)); if(b.dataset.a==='a-assets') $('#assetTitle').textContent=b.textContent; });
+
+/* default granite pattern + fit */
+setGranite(); fit();
+})();
+</script>
+</body>
+</html>

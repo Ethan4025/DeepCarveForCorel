@@ -1,0 +1,4168 @@
+[
+ {
+  "orderId": "0007-26-0112",
+  "familyLastName": "MacAllister",
+  "organization": "Heritage Monument Co.",
+  "status": "Pending",
+  "receivedOn": "2026-12-02",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Helen MacAllister",
+    "Mary Ellen MacAllister"
+   ],
+   "dates": [
+    "1933 – 2020",
+    "1935 –"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0007-26-0112",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 24,
+    "heightInches": 20,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0007-26-0112",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0111",
+  "familyLastName": "Petrov",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Approved",
+  "receivedOn": "2026-12-01",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Ruth Evelyn Petrov",
+    "Elizabeth Anne Petrov"
+   ],
+   "dates": [
+    "1941 – 2020",
+    "1943 – 2022"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Forever in Our Hearts"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0111",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 60,
+    "heightInches": 28,
+    "thicknessInches": 8,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0111",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 72,
+    "heightInches": 14,
+    "thicknessInches": 10,
+    "granite": "India Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0015-26-0111",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0111",
+    "itemNumber": 4,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Blasting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0110",
+  "familyLastName": "Whitaker",
+  "organization": "Gemstone Memorials",
+  "status": "Need to Revise",
+  "receivedOn": "2026-11-30",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Robert A. Whitaker"
+   ],
+   "dates": [
+    "1946 – 2019"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Gone Fishing"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0110",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Bahama Blue",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0110",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Bahama Blue",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0109",
+  "familyLastName": "Papadopoulos",
+  "organization": "Gemstone Memorials",
+  "status": "Proof in Process",
+  "receivedOn": "2026-11-29",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "William \"Bill\" Papadopoulos",
+    "Frank Papadopoulos"
+   ],
+   "dates": [
+    "1933 – 2025",
+    "1935 – 2024"
+   ],
+   "dateFormat": "YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0109",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 24,
+    "heightInches": 20,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0109",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0108",
+  "familyLastName": "Smith",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Approved",
+  "receivedOn": "2026-11-28",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Ruth Evelyn Smith",
+    "William \"Bill\" Smith"
+   ],
+   "dates": [
+    "1947 – 2026",
+    "1949 –"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Together Forever"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0108",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Jet Black",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0108",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Jet Black",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0107",
+  "familyLastName": "Papadopoulos",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Approved",
+  "receivedOn": "2026-11-27",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Margaret Papadopoulos",
+    "Margaret Papadopoulos"
+   ],
+   "dates": [
+    "1961 – 2023",
+    "1963 –"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Loving Wife, Mother and Grandmother — Her Light Still Guides Us"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0107",
+    "itemNumber": 1,
+    "pieceType": "Bevel Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Blue Pearl",
+    "finishing": "Polish Top / Rock Pitch Sides",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0007-26-0106",
+  "familyLastName": "MacAllister",
+  "organization": "Heritage Monument Co.",
+  "status": "Approved",
+  "receivedOn": "2026-11-24",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Helen MacAllister",
+    "Patricia MacAllister"
+   ],
+   "dates": [
+    "1959 – 2020",
+    "1961 – 2025"
+   ],
+   "dateFormat": "YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0007-26-0106",
+    "itemNumber": 1,
+    "pieceType": "Slant",
+    "widthInches": 24,
+    "heightInches": 10,
+    "thicknessInches": 16,
+    "granite": "American Bouquet",
+    "finishing": "Polish Face / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0007-26-0106",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 14,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0007-26-0105",
+  "familyLastName": "Abernathy",
+  "organization": "Heritage Monument Co.",
+  "status": "Need to Revise",
+  "receivedOn": "2026-11-22",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Patricia Abernathy"
+   ],
+   "dates": [
+    "1931 – 2021"
+   ],
+   "dateFormat": "YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0007-26-0105",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Dakota Mahogany",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0007-26-0105",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Dakota Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0104",
+  "familyLastName": "Brown",
+  "organization": "Riverside Memorial Works",
+  "status": "Need to Revise",
+  "receivedOn": "2026-11-21",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Robert A. Brown"
+   ],
+   "dates": [
+    "1952 – 2019"
+   ],
+   "dateFormat": "MMM D, YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0104",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 60,
+    "heightInches": 28,
+    "thicknessInches": 8,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0104",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 72,
+    "heightInches": 14,
+    "thicknessInches": 10,
+    "granite": "Georgia Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0104",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0104",
+    "itemNumber": 4,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0103",
+  "familyLastName": "MacAllister",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Pending",
+  "receivedOn": "2026-11-26",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Ruth Evelyn MacAllister",
+    "Mary Ellen MacAllister"
+   ],
+   "dates": [
+    "1930 – 2021",
+    "1932 – 2019"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Beloved Father"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0103",
+    "itemNumber": 1,
+    "pieceType": "Bevel Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Bahama Blue",
+    "finishing": "Polish Top / Rock Pitch Sides",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0102",
+  "familyLastName": "Ramirez",
+  "organization": "Riverside Memorial Works",
+  "status": "Approved",
+  "receivedOn": "2026-11-26",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Patricia Ramirez",
+    "Mary Ellen Ramirez"
+   ],
+   "dates": [
+    "1928 – 2025",
+    "1930 –"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0102",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "India Mahogany",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0011-26-0102",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "India Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0101",
+  "familyLastName": "Smith",
+  "organization": "Riverside Memorial Works",
+  "status": "Draft",
+  "receivedOn": "2026-11-21",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Dorothy M. Smith"
+   ],
+   "dates": [
+    "1931 – 2025"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Beloved Father"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0101",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "India Mist",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0101",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "India Mist",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0100",
+  "familyLastName": "Lee",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-11-22",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "William \"Bill\" Lee"
+   ],
+   "dates": [
+    "1931 – 2023"
+   ],
+   "dateFormat": "MM/DD/YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0100",
+    "itemNumber": 1,
+    "pieceType": "Bevel Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Jet Black",
+    "finishing": "Polish Top / Rock Pitch Sides",
+    "productionStage": "Blasting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0099",
+  "familyLastName": "Garcia",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Approved",
+  "receivedOn": "2026-11-15",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Mary Ellen Garcia"
+   ],
+   "dates": [
+    "1956 – 2025"
+   ],
+   "dateFormat": "YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0099",
+    "itemNumber": 1,
+    "pieceType": "Bevel Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Barre Gray",
+    "finishing": "Polish Top / Rock Pitch Sides",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0098",
+  "familyLastName": "Smith",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Proof in Process",
+  "receivedOn": "2026-11-17",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Margaret Smith"
+   ],
+   "dates": [
+    "1928 – 2021"
+   ],
+   "dateFormat": "MMM D, YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0098",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 42,
+    "heightInches": 26,
+    "thicknessInches": 8,
+    "granite": "Jet Black",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0098",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Jet Black",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0015-26-0098",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Dakota Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0097",
+  "familyLastName": "Whitaker",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-11-25",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Frank Whitaker",
+    "James Whitaker"
+   ],
+   "dates": [
+    "1942 – 2024",
+    "1944 –"
+   ],
+   "dateFormat": "MMM D, YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0097",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 24,
+    "heightInches": 20,
+    "thicknessInches": 6,
+    "granite": "India Mahogany",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0097",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "India Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0096",
+  "familyLastName": "Lee",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Approved",
+  "receivedOn": "2026-11-17",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Frank Lee"
+   ],
+   "dates": [
+    "1941 – 2026"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Beloved Father"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0096",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0096",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0096",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0096",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "India Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0015-26-0096",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0095",
+  "familyLastName": "Lee",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Rejected",
+  "receivedOn": "2026-11-12",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Joseph P. Lee",
+    "Frank Lee"
+   ],
+   "dates": [
+    "1940 – 2025",
+    "1942 – 2025"
+   ],
+   "dateFormat": "MM/DD/YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0095",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0095",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0095",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0095",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "Georgia Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0095",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Jet Black",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0094",
+  "familyLastName": "Garcia",
+  "organization": "Riverside Memorial Works",
+  "status": "Approved",
+  "receivedOn": "2026-11-16",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Elizabeth Anne Garcia",
+    "William \"Bill\" Garcia"
+   ],
+   "dates": [
+    "1935 – 2025",
+    "1937 –"
+   ],
+   "dateFormat": "YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0094",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Blasting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0094",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0094",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0094",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "Georgia Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0094",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Bahama Blue",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0007-26-0093",
+  "familyLastName": "Smith",
+  "organization": "Heritage Monument Co.",
+  "status": "Approved",
+  "receivedOn": "2026-11-13",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Thanh Smith"
+   ],
+   "dates": [
+    "1941 – 2025"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Loving Wife, Mother and Grandmother — Her Light Still Guides Us"
+  },
+  "items": [
+   {
+    "orderId": "0007-26-0093",
+    "itemNumber": 1,
+    "pieceType": "Bevel Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "Polish Top / Rock Pitch Sides",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0092",
+  "familyLastName": "St. Clair",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Approved",
+  "receivedOn": "2026-11-13",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "James St. Clair"
+   ],
+   "dates": [
+    "1939 – 2022"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Loving Wife, Mother and Grandmother — Her Light Still Guides Us"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0092",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 60,
+    "heightInches": 28,
+    "thicknessInches": 8,
+    "granite": "Bahama Blue",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0015-26-0092",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 72,
+    "heightInches": 14,
+    "thicknessInches": 10,
+    "granite": "Bahama Blue",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0092",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "Barre Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0092",
+    "itemNumber": 4,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "Bahama Blue",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0091",
+  "familyLastName": "Brown",
+  "organization": "Gemstone Memorials",
+  "status": "Draft",
+  "receivedOn": "2026-11-11",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Mary Ellen Brown"
+   ],
+   "dates": [
+    "1962 – 2023"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Gone Fishing"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0091",
+    "itemNumber": 1,
+    "pieceType": "Flat Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 4,
+    "granite": "India Mist",
+    "finishing": "Polish Top / Sawn Sides",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0090",
+  "familyLastName": "Papadopoulos",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-11-12",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Margaret Papadopoulos"
+   ],
+   "dates": [
+    "1962 – 2021"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Loving Wife, Mother and Grandmother — Her Light Still Guides Us"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0090",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0090",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0090",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0090",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "American Bouquet",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0090",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0089",
+  "familyLastName": "Kowalski",
+  "organization": "Riverside Memorial Works",
+  "status": "Draft",
+  "receivedOn": "2026-11-12",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Charles Kowalski",
+    "Walter Kowalski"
+   ],
+   "dates": [
+    "1954 – 2026",
+    "1956 – 2025"
+   ],
+   "dateFormat": "MM/DD/YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0089",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0089",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0089",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0089",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "American Bouquet",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0011-26-0089",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0088",
+  "familyLastName": "Vandenberg-Castellanos",
+  "organization": "Gemstone Memorials",
+  "status": "Draft",
+  "receivedOn": "2026-11-14",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Ruth Evelyn Vandenberg-Castellanos"
+   ],
+   "dates": [
+    "1950 – 2025"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Gone Fishing"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0088",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 42,
+    "heightInches": 26,
+    "thicknessInches": 8,
+    "granite": "Georgia Gray",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0088",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Georgia Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0088",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Georgia Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0087",
+  "familyLastName": "Ramirez",
+  "organization": "Gemstone Memorials",
+  "status": "Pending",
+  "receivedOn": "2026-11-11",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Margaret Ramirez",
+    "Charles Ramirez"
+   ],
+   "dates": [
+    "1935 – 2024",
+    "1937 – 2019"
+   ],
+   "dateFormat": "YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0087",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "Bahama Blue",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0087",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Bahama Blue",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0087",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Bahama Blue",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0087",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "Bahama Blue",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0087",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Bahama Blue",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0086",
+  "familyLastName": "Yoder",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-11-01",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Walter Yoder",
+    "Joseph P. Yoder"
+   ],
+   "dates": [
+    "1928 – 2022",
+    "1930 –"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Loving Wife, Mother and Grandmother — Her Light Still Guides Us"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0086",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "Jet Black",
+    "finishing": "All Polish",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0086",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Jet Black",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0086",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Jet Black",
+    "finishing": "All Polish",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0086",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "Jet Black",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0086",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Jet Black",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0085",
+  "familyLastName": "Abernathy",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-11-03",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Joseph P. Abernathy"
+   ],
+   "dates": [
+    "1950 – 2022"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Gone Fishing"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0085",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0085",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0085",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0085",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "India Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0085",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0084",
+  "familyLastName": "Thibodeaux",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Proof in Process",
+  "receivedOn": "2026-11-10",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Frank Thibodeaux"
+   ],
+   "dates": [
+    "1950 – 2025"
+   ],
+   "dateFormat": "YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0084",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Bahama Blue",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0084",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Bahama Blue",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0083",
+  "familyLastName": "Thibodeaux",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-11-08",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Walter Thibodeaux"
+   ],
+   "dates": [
+    "1934 – 2019"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Gone Fishing"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0083",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0083",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0082",
+  "familyLastName": "Papadopoulos",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-11-10",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Margaret Papadopoulos"
+   ],
+   "dates": [
+    "1938 – 2022"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Beloved Father"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0082",
+    "itemNumber": 1,
+    "pieceType": "Flat Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 4,
+    "granite": "India Mist",
+    "finishing": "Polish Top / Sawn Sides",
+    "productionStage": "Blasting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0081",
+  "familyLastName": "Chen",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Pending",
+  "receivedOn": "2026-10-23",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Margaret Chen"
+   ],
+   "dates": [
+    "1936 – 2026"
+   ],
+   "dateFormat": "MMM D, YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0081",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 24,
+    "heightInches": 20,
+    "thicknessInches": 6,
+    "granite": "Barre Gray",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0081",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Barre Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0080",
+  "familyLastName": "Nguyen",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Need to Revise",
+  "receivedOn": "2026-11-08",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "James Nguyen"
+   ],
+   "dates": [
+    "1953 – 2019"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Gone Fishing"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0080",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0080",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0080",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0080",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0080",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0079",
+  "familyLastName": "Fitzgerald",
+  "organization": "Riverside Memorial Works",
+  "status": "Approved",
+  "receivedOn": "2026-10-23",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Charles Fitzgerald",
+    "Elizabeth Anne Fitzgerald"
+   ],
+   "dates": [
+    "1929 – 2021",
+    "1931 – 2021"
+   ],
+   "dateFormat": "MM/DD/YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0079",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Blue Pearl",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0011-26-0079",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Blue Pearl",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0078",
+  "familyLastName": "O'Malley",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Rejected",
+  "receivedOn": "2026-11-06",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Thanh O'Malley"
+   ],
+   "dates": [
+    "1950 – 2023"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Forever in Our Hearts"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0078",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "Barre Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0078",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Barre Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0078",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Barre Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0078",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "Barre Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0078",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Barre Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0077",
+  "familyLastName": "St. Clair",
+  "organization": "Riverside Memorial Works",
+  "status": "Need to Revise",
+  "receivedOn": "2026-10-17",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Patricia St. Clair",
+    "Dorothy M. St. Clair"
+   ],
+   "dates": [
+    "1960 – 2020",
+    "1962 – 2023"
+   ],
+   "dateFormat": "YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0077",
+    "itemNumber": 1,
+    "pieceType": "Flat Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 4,
+    "granite": "Barre Gray",
+    "finishing": "Polish Top / Sawn Sides",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0076",
+  "familyLastName": "Hollingsworth",
+  "organization": "Gemstone Memorials",
+  "status": "Pending",
+  "receivedOn": "2026-10-25",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Charles Hollingsworth"
+   ],
+   "dates": [
+    "1942 – 2026"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Together Forever"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0076",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "Jet Black",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0076",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Jet Black",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0076",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Jet Black",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0076",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "Jet Black",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0076",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Jet Black",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0075",
+  "familyLastName": "Smith",
+  "organization": "Gemstone Memorials",
+  "status": "Need to Revise",
+  "receivedOn": "2026-10-14",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Joseph P. Smith",
+    "Walter Smith"
+   ],
+   "dates": [
+    "1934 – 2020",
+    "1936 –"
+   ],
+   "dateFormat": "MM/DD/YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0075",
+    "itemNumber": 1,
+    "pieceType": "Slant",
+    "widthInches": 24,
+    "heightInches": 10,
+    "thicknessInches": 16,
+    "granite": "Blue Pearl",
+    "finishing": "Polish Face / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0075",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 14,
+    "thicknessInches": 6,
+    "granite": "Blue Pearl",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0074",
+  "familyLastName": "Smith",
+  "organization": "Riverside Memorial Works",
+  "status": "Pending",
+  "receivedOn": "2026-10-21",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Walter Smith"
+   ],
+   "dates": [
+    "1949 – 2024"
+   ],
+   "dateFormat": "YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0074",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Blue Pearl",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0074",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Blue Pearl",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0073",
+  "familyLastName": "Okafor",
+  "organization": "Gemstone Memorials",
+  "status": "Draft",
+  "receivedOn": "2026-10-19",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Dorothy M. Okafor"
+   ],
+   "dates": [
+    "1957 – 2020"
+   ],
+   "dateFormat": "YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0073",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 60,
+    "heightInches": 28,
+    "thicknessInches": 8,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0073",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 72,
+    "heightInches": 14,
+    "thicknessInches": 10,
+    "granite": "India Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0073",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0073",
+    "itemNumber": 4,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "Blue Pearl",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0072",
+  "familyLastName": "Dubois",
+  "organization": "Riverside Memorial Works",
+  "status": "Proof in Process",
+  "receivedOn": "2026-10-24",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Patricia Dubois"
+   ],
+   "dates": [
+    "1946 – 2026"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Loving Wife, Mother and Grandmother — Her Light Still Guides Us"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0072",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 60,
+    "heightInches": 28,
+    "thicknessInches": 8,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0011-26-0072",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 72,
+    "heightInches": 14,
+    "thicknessInches": 10,
+    "granite": "India Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0072",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0072",
+    "itemNumber": 4,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0071",
+  "familyLastName": "DiMaggio",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-10-18",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Patricia DiMaggio",
+    "Robert A. DiMaggio"
+   ],
+   "dates": [
+    "1947 – 2023",
+    "1949 – 2023"
+   ],
+   "dateFormat": "MM/DD/YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0071",
+    "itemNumber": 1,
+    "pieceType": "Flat Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 4,
+    "granite": "India Mahogany",
+    "finishing": "Polish Top / Sawn Sides",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0070",
+  "familyLastName": "Dubois",
+  "organization": "Gemstone Memorials",
+  "status": "Proof in Process",
+  "receivedOn": "2026-10-27",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Elizabeth Anne Dubois",
+    "Charles Dubois"
+   ],
+   "dates": [
+    "1957 – 2020",
+    "1959 – 2026"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Loving Wife, Mother and Grandmother — Her Light Still Guides Us"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0070",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Jet Black",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0070",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Jet Black",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0069",
+  "familyLastName": "Tanaka",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Need to Revise",
+  "receivedOn": "2026-10-05",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Charles Tanaka",
+    "James Tanaka"
+   ],
+   "dates": [
+    "1951 – 2021",
+    "1953 – 2023"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Forever in Our Hearts"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0069",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0069",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0069",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0069",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "American Bouquet",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0015-26-0069",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0068",
+  "familyLastName": "O'Malley",
+  "organization": "Gemstone Memorials",
+  "status": "Proof in Process",
+  "receivedOn": "2026-10-14",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Thanh O'Malley"
+   ],
+   "dates": [
+    "1940 – 2023"
+   ],
+   "dateFormat": "YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0068",
+    "itemNumber": 1,
+    "pieceType": "Flat Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 4,
+    "granite": "Barre Gray",
+    "finishing": "Polish Top / Sawn Sides",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0007-26-0067",
+  "familyLastName": "Olsen",
+  "organization": "Heritage Monument Co.",
+  "status": "Approved",
+  "receivedOn": "2026-10-11",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Charles Olsen"
+   ],
+   "dates": [
+    "1957 – 2022"
+   ],
+   "dateFormat": "YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0007-26-0067",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 24,
+    "heightInches": 20,
+    "thicknessInches": 6,
+    "granite": "Dakota Mahogany",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0007-26-0067",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Dakota Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Blasting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0066",
+  "familyLastName": "Vandenberg-Castellanos",
+  "organization": "Riverside Memorial Works",
+  "status": "Approved",
+  "receivedOn": "2026-10-12",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Mary Ellen Vandenberg-Castellanos"
+   ],
+   "dates": [
+    "1945 – 2020"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Gone Fishing"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0066",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 42,
+    "heightInches": 26,
+    "thicknessInches": 8,
+    "granite": "India Mist",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Blasting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0011-26-0066",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "India Mist",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0066",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "India Mist",
+    "finishing": "All Polish",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0007-26-0065",
+  "familyLastName": "Montgomery",
+  "organization": "Heritage Monument Co.",
+  "status": "Rejected",
+  "receivedOn": "2026-10-01",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Charles Montgomery"
+   ],
+   "dates": [
+    "1948 – 2022"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Together Forever"
+  },
+  "items": [
+   {
+    "orderId": "0007-26-0065",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 24,
+    "heightInches": 20,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0007-26-0065",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   }
+  ]
+ },
+ {
+  "orderId": "0007-26-0064",
+  "familyLastName": "Garcia",
+  "organization": "Heritage Monument Co.",
+  "status": "Approved",
+  "receivedOn": "2026-10-04",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Dorothy M. Garcia"
+   ],
+   "dates": [
+    "1938 – 2023"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Together Forever"
+  },
+  "items": [
+   {
+    "orderId": "0007-26-0064",
+    "itemNumber": 1,
+    "pieceType": "Bevel Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Dakota Mahogany",
+    "finishing": "Polish Top / Rock Pitch Sides",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0007-26-0063",
+  "familyLastName": "Abernathy",
+  "organization": "Heritage Monument Co.",
+  "status": "Approved",
+  "receivedOn": "2026-10-16",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Joseph P. Abernathy"
+   ],
+   "dates": [
+    "1952 – 2020"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Forever in Our Hearts"
+  },
+  "items": [
+   {
+    "orderId": "0007-26-0063",
+    "itemNumber": 1,
+    "pieceType": "Slant",
+    "widthInches": 24,
+    "heightInches": 10,
+    "thicknessInches": 16,
+    "granite": "Jet Black",
+    "finishing": "Polish Face / Balance Rock Pitch",
+    "productionStage": "Blasting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0007-26-0063",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 14,
+    "thicknessInches": 6,
+    "granite": "Jet Black",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0062",
+  "familyLastName": "Ramirez",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Approved",
+  "receivedOn": "2026-10-25",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Joseph P. Ramirez"
+   ],
+   "dates": [
+    "1934 – 2021"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Loving Wife, Mother and Grandmother — Her Light Still Guides Us"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0062",
+    "itemNumber": 1,
+    "pieceType": "Bevel Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "Polish Top / Rock Pitch Sides",
+    "productionStage": "Blasting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0061",
+  "familyLastName": "Brown",
+  "organization": "Gemstone Memorials",
+  "status": "Rejected",
+  "receivedOn": "2026-11-03",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Helen Brown",
+    "James Brown"
+   ],
+   "dates": [
+    "1931 – 2022",
+    "1933 – 2022"
+   ],
+   "dateFormat": "MM/DD/YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0061",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 60,
+    "heightInches": 28,
+    "thicknessInches": 8,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0061",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 72,
+    "heightInches": 14,
+    "thicknessInches": 10,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0061",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0061",
+    "itemNumber": 4,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Rejected",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0060",
+  "familyLastName": "Brown",
+  "organization": "Gemstone Memorials",
+  "status": "Proof in Process",
+  "receivedOn": "2026-10-31",
+  "proofVersion": 2,
+  "inscription": {
+   "names": [
+    "Walter Brown",
+    "Ruth Evelyn Brown"
+   ],
+   "dates": [
+    "1931 – 2025",
+    "1933 – 2026"
+   ],
+   "dateFormat": "MMM D, YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0060",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 42,
+    "heightInches": 26,
+    "thicknessInches": 8,
+    "granite": "Barre Gray",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0060",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Barre Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0060",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Barre Gray",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0059",
+  "familyLastName": "Petrov",
+  "organization": "Gemstone Memorials",
+  "status": "Pending",
+  "receivedOn": "2026-11-09",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Elizabeth Anne Petrov"
+   ],
+   "dates": [
+    "1948 – 2021"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Beloved Father"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0059",
+    "itemNumber": 1,
+    "pieceType": "Bench Seat",
+    "widthInches": 48,
+    "heightInches": 4,
+    "thicknessInches": 14,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0059",
+    "itemNumber": 2,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0059",
+    "itemNumber": 3,
+    "pieceType": "Bench Leg",
+    "widthInches": 14,
+    "heightInches": 16,
+    "thicknessInches": 4,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0059",
+    "itemNumber": 4,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 6,
+    "thicknessInches": 20,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0059",
+    "itemNumber": 5,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0058",
+  "familyLastName": "O'Malley",
+  "organization": "Gemstone Memorials",
+  "status": "Pending",
+  "receivedOn": "2026-11-03",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Walter O'Malley"
+   ],
+   "dates": [
+    "1932 – 2025"
+   ],
+   "dateFormat": "YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0058",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 24,
+    "heightInches": 20,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0058",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0057",
+  "familyLastName": "Thibodeaux",
+  "organization": "Riverside Memorial Works",
+  "status": "Draft",
+  "receivedOn": "2026-10-08",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Elizabeth Anne Thibodeaux"
+   ],
+   "dates": [
+    "1939 – 2022"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Gone Fishing"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0057",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Jet Black",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0057",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Jet Black",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Draft",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0011-26-0056",
+  "familyLastName": "Tanaka",
+  "organization": "Riverside Memorial Works",
+  "status": "Proof in Process",
+  "receivedOn": "2026-10-08",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Walter Tanaka"
+   ],
+   "dates": [
+    "1932 – 2024"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Forever in Our Hearts"
+  },
+  "items": [
+   {
+    "orderId": "0011-26-0056",
+    "itemNumber": 1,
+    "pieceType": "Slant",
+    "widthInches": 24,
+    "heightInches": 10,
+    "thicknessInches": 16,
+    "granite": "Georgia Gray",
+    "finishing": "Polish Face / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0011-26-0056",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 30,
+    "heightInches": 14,
+    "thicknessInches": 6,
+    "granite": "Georgia Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0055",
+  "familyLastName": "Dubois",
+  "organization": "Gemstone Memorials",
+  "status": "Pending",
+  "receivedOn": "2026-10-15",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Dorothy M. Dubois",
+    "James Dubois"
+   ],
+   "dates": [
+    "1962 – 2026",
+    "1964 – 2024"
+   ],
+   "dateFormat": "YYYY",
+   "other": "Forever in Our Hearts"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0055",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 60,
+    "heightInches": 28,
+    "thicknessInches": 8,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0055",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 72,
+    "heightInches": 14,
+    "thicknessInches": 10,
+    "granite": "India Mahogany",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0055",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0055",
+    "itemNumber": 4,
+    "pieceType": "Granite Vase",
+    "widthInches": 7,
+    "heightInches": 10,
+    "thicknessInches": 7,
+    "granite": "India Mahogany",
+    "finishing": "All Polish",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0054",
+  "familyLastName": "Smith",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Need to Revise",
+  "receivedOn": "2026-10-30",
+  "proofVersion": 3,
+  "inscription": {
+   "names": [
+    "Ruth Evelyn Smith"
+   ],
+   "dates": [
+    "1942 – 2019"
+   ],
+   "dateFormat": "YYYY"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0054",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Georgia Gray",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0054",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Georgia Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Need to Revise",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0053",
+  "familyLastName": "Fitzgerald",
+  "organization": "Gemstone Memorials",
+  "status": "Pending",
+  "receivedOn": "2026-10-17",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Charles Fitzgerald"
+   ],
+   "dates": [
+    "1940 – 2019"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "Forever in Our Hearts"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0053",
+    "itemNumber": 1,
+    "pieceType": "Bevel Marker",
+    "widthInches": 24,
+    "heightInches": 12,
+    "thicknessInches": 6,
+    "granite": "Jet Black",
+    "finishing": "Polish Top / Rock Pitch Sides",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0052",
+  "familyLastName": "Schwarzenegger-Whitfield",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-10-11",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Ngozi Schwarzenegger-Whitfield",
+    "Ngozi Schwarzenegger-Whitfield"
+   ],
+   "dates": [
+    "1939 – 2022",
+    "1941 – 2024"
+   ],
+   "dateFormat": "MM/DD/YYYY",
+   "other": "Together Forever"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0052",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0052",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "American Bouquet",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Blasting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Shape Carving"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0015-26-0051",
+  "familyLastName": "Lee",
+  "organization": "Three Rivers Granite & Bronze",
+  "status": "Pending",
+  "receivedOn": "2026-10-29",
+  "proofVersion": 0,
+  "inscription": {
+   "names": [
+    "Joseph P. Lee"
+   ],
+   "dates": [
+    "1934 – 2022"
+   ],
+   "dateFormat": "YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0015-26-0051",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "American Bouquet",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0015-26-0051",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "American Bouquet",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Pending",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0050",
+  "familyLastName": "Tanaka",
+  "organization": "Gemstone Memorials",
+  "status": "Approved",
+  "receivedOn": "2026-11-03",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Thanh Tanaka"
+   ],
+   "dates": [
+    "1955 – 2025"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0050",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 42,
+    "heightInches": 26,
+    "thicknessInches": 8,
+    "granite": "Barre Gray",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0050",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 54,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Barre Gray",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Plotting",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast"
+    ],
+    "plotFilesRequired": 1
+   },
+   {
+    "orderId": "0002-26-0050",
+    "itemNumber": 3,
+    "pieceType": "Granite Vase",
+    "widthInches": 6,
+    "heightInches": 9,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "All Polish",
+    "productionStage": "Finishing",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ },
+ {
+  "orderId": "0002-26-0049",
+  "familyLastName": "Garcia",
+  "organization": "Gemstone Memorials",
+  "status": "Proof in Process",
+  "receivedOn": "2026-10-14",
+  "proofVersion": 1,
+  "inscription": {
+   "names": [
+    "Ngozi Garcia"
+   ],
+   "dates": [
+    "1940 – 2025"
+   ],
+   "dateFormat": "MMM D, YYYY",
+   "other": "In God's Care"
+  },
+  "items": [
+   {
+    "orderId": "0002-26-0049",
+    "itemNumber": 1,
+    "pieceType": "Tablet",
+    "widthInches": 36,
+    "heightInches": 24,
+    "thicknessInches": 6,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish 2 / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Proof in Process",
+    "services": [
+     "Sandblast",
+     "Etching"
+    ],
+    "plotFilesRequired": 2
+   },
+   {
+    "orderId": "0002-26-0049",
+    "itemNumber": 2,
+    "pieceType": "Base",
+    "widthInches": 48,
+    "heightInches": 14,
+    "thicknessInches": 8,
+    "granite": "Lake Superior Green",
+    "finishing": "Polish Top / Balance Rock Pitch",
+    "productionStage": "Design",
+    "proofStatus": "Approved",
+    "services": [
+     "Sandblast",
+     "Ceramic Photo"
+    ],
+    "plotFilesRequired": 1
+   }
+  ]
+ }
+]

@@ -1,0 +1,197 @@
+using System;
+using System.Windows.Threading;
+using CDoc = Corel.Interop.VGCore.Document;
+using CShape = Corel.Interop.VGCore.Shape;
+using CPage = Corel.Interop.VGCore.Page;
+using CScope = Corel.Interop.VGCore.cdrShapeChangeScope;
+using CTools = Corel.Interop.VGCore.cdrTools;
+using DeepCarve.Corel.Proof3D;
+using DeepCarve.Corel.ShapeBuilder;
+using DeepCarve.Corel.Tools;
+
+namespace DeepCarve.Corel
+{
+    /// <summary>
+    /// Hears the drawing's edits for a docker that shows the stone's face designs in 3D, and some time after the last one
+    /// (when nothing is at work) calls <c>changed</c> once. Moved out of Proof3DDocker (round 14) so the Shape Builder's own
+    /// 3D view uses the same rules (owner, 2026-12-08: "I did link it and the text is still not showing up on the 3D
+    /// model"; the builder's 3D view now shows the face pages' designs by itself). Nothing of the drawing is read here:
+    /// CorelDRAW's events are only noted, and the timer asks <see cref="ChangeReady"/> before calling.
+    /// </summary>
+    internal sealed class DrawingWatch
+    {
+        /// <summary>
+        /// How long after the last edit the docker is told (longer than the face links' own wait, SbLinks LiveMs 900, so a
+        /// linked face is copied to its page before its design is read).
+        /// </summary>
+        internal const int ChangeMs = 1800;
+        // after one of our own exports, its late echoes are not taken for an edit
+        internal const int QuietMs = 1500;
+        // a wait (mouse down, another tool at work ...) is given up after this many ticks (about 15 minutes)
+        private const int MaxChangeWaits = 500;
+
+        private readonly Dispatcher _dispatcher;
+        private readonly Func<bool> _ready;
+        private readonly Action _changed;
+        private readonly string _who;
+        private bool _listening;
+        private DispatcherTimer _timer;
+        private CDoc _doc;
+        private int _waits;
+
+        /// <param name="dispatcher">the docker's own dispatcher (the timer runs there)</param>
+        /// <param name="ready">whether the docker's page can be told now (else the wait ends quietly)</param>
+        /// <param name="changed">called on the docker's thread when the drawing changed and nothing is at work</param>
+        /// <param name="who">the docker's name for the log</param>
+        public DrawingWatch(Dispatcher dispatcher, Func<bool> ready, Action changed, string who)
+        {
+            _dispatcher = dispatcher;
+            _ready = ready ?? (() => true);
+            _changed = changed;
+            _who = who ?? "docker";
+        }
+
+        public bool Listening => _listening;
+
+        /// <summary>
+        /// Whether the docker is told "changed" now (pure; Proof3DSelfTest): it waits while a Shape Builder action or a face
+        /// link runs (busy), while our own face pictures are being made or have just been made (exporting, quiet), and
+        /// whenever an automatic face link would wait (SbLinks.LiveReady: mouse down, text being typed or the Text tool in
+        /// hand, CorelDRAW's events off, another drawing in front). It is never skipped: every drawing may show stones.
+        /// </summary>
+        internal static SbLinks.Live ChangeReady(bool busy, bool exporting, bool quiet, bool mouseDown, bool editingText, bool eventsOn, bool inFront, bool textTool)
+        {
+            if (exporting || quiet) return SbLinks.Live.Wait;
+            return SbLinks.LiveReady(busy, true, mouseDown, editingText, eventsOn, false, inFront, textTool);
+        }
+
+        public void Listen(bool on)
+        {
+            if (on == _listening) return;
+            _listening = on;
+            try
+            {
+                if (on)
+                {
+                    DocumentEvents.ShapeCreated += OnShape;
+                    DocumentEvents.ShapeChanged += OnShapeChanged;
+                    DocumentEvents.ShapesDeleted += OnDeleted;
+                    DocumentEvents.ShapeMoved += OnShape;
+                    DocumentEvents.ShapeTransformed += OnShape;
+                    DocumentEvents.ToolFinished += OnDoc;
+                    DocumentEvents.Activated += OnDoc;
+                    DocumentEvents.PageActivated += OnPage;
+                }
+                else
+                {
+                    DocumentEvents.ShapeCreated -= OnShape;
+                    DocumentEvents.ShapeChanged -= OnShapeChanged;
+                    DocumentEvents.ShapesDeleted -= OnDeleted;
+                    DocumentEvents.ShapeMoved -= OnShape;
+                    DocumentEvents.ShapeTransformed -= OnShape;
+                    DocumentEvents.ToolFinished -= OnDoc;
+                    DocumentEvents.Activated -= OnDoc;
+                    DocumentEvents.PageActivated -= OnPage;
+                    try { _timer?.Stop(); } catch { }
+                    _doc = null;
+                }
+            }
+            catch (Exception ex) { Log.Write(_who + ": the drawing's edits are not heard: " + ex.Message); }
+        }
+
+        private void OnShape(CDoc d, CShape s) => OnEdit(d);
+        private void OnShapeChanged(CDoc d, CShape s, CScope scope) => OnEdit(d);
+        private void OnDeleted(CDoc d, int n) => OnEdit(d);
+        private void OnDoc(CDoc d) => OnEdit(d);
+        private void OnPage(CDoc d, CPage p) => OnEdit(d);
+
+        // an edit: only noted (CorelDRAW's event; nothing of the drawing is read here), the docker is told on the timer
+        private void OnEdit(CDoc d)
+        {
+            if (!_listening || d == null || SbLinks.Busy || Proof3DArt.Exporting) return;
+            // round 14 review: an event that arrives just after one of our own exports is its late echo (the export
+            // switches pages and documents), not the owner's edit; it must not start the timer again
+            if (Proof3DArt.ExportEnded != 0 && unchecked(Environment.TickCount - Proof3DArt.ExportEnded) < QuietMs) return;
+            try
+            {
+                _dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        if (!_listening) return;
+                        _doc = d;
+                        _waits = 0;
+                        if (_timer == null)
+                        {
+                            _timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = TimeSpan.FromMilliseconds(ChangeMs) };
+                            _timer.Tick += (o, e) => Tick();
+                        }
+                        _timer.Stop();
+                        _timer.Start();
+                    }
+                    catch (Exception ex) { Log.Write(_who + ": an edit was not noted: " + ex.Message); }
+                }));
+            }
+            catch { }
+        }
+
+        private void Tick()
+        {
+            var d = _doc;
+            bool ready = false;
+            try { ready = _ready(); } catch { }
+            if (d == null || !_listening || !ready) { _timer?.Stop(); return; }
+            bool eventsOn = false, inFront = false, editing = false, textTool = false;
+            var app = ToolKit.App;
+            if (app != null)
+            {
+                try { eventsOn = app.EventsEnabled && !app.Optimization && !ToolKit.Running && !ToolCatalog.Active; } catch { }
+                try { inFront = DocumentEvents.Same(app.ActiveDocument, d); } catch { }
+                if (inFront)
+                {
+                    // text that cannot be read counts as text being typed (wait), as for the face links
+                    try { textTool = app.ActiveTool == CTools.cdrToolDrawText; } catch { editing = true; }
+                    try { editing = editing || d.SelectionInfo.IsEditingText; } catch { editing = true; }
+                }
+            }
+            bool quiet = unchecked(Environment.TickCount - Proof3DArt.ExportEnded) < QuietMs && Proof3DArt.ExportEnded != 0;
+            var r = ChangeReady(SbLinks.Busy, Proof3DArt.Exporting, quiet, MouseDown(), editing, eventsOn, inFront, textTool);
+            if (r == SbLinks.Live.Wait)
+            {
+                if (++_waits > MaxChangeWaits) { _timer.Stop(); _doc = null; }
+                return;   // the timer ticks again
+            }
+            _timer.Stop();
+            _doc = null;
+            if (r == SbLinks.Live.Go)
+            {
+                try { _changed?.Invoke(); }
+                catch (Exception ex) { Log.Write(_who + ": the drawing's change was not passed on: " + ex.Message); }
+            }
+        }
+
+        /// <summary>
+        /// round 14 review: whether the owner is at work in this drawing right now (a mouse button down, text being typed or
+        /// the Text tool in hand): the same checks the timer makes (<see cref="ChangeReady"/>). An automatic face picture
+        /// export is refused meanwhile, as making the pictures switches documents and pages.
+        /// </summary>
+        internal static bool OwnerAtWork(CDoc d)
+        {
+            bool editing = false, textTool = false;
+            var app = ToolKit.App;
+            if (app != null && d != null)
+            {
+                // text that cannot be read counts as text being typed, as in Tick
+                try { textTool = app.ActiveTool == CTools.cdrToolDrawText; } catch { editing = true; }
+                try { editing = editing || d.SelectionInfo.IsEditingText; } catch { editing = true; }
+            }
+            return ChangeReady(false, false, false, MouseDown(), editing, true, true, textTool) == SbLinks.Live.Wait;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+        internal static bool MouseDown()
+        {
+            try { return (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0; } catch { return false; }
+        }
+    }
+}

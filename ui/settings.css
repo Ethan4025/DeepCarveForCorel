@@ -1,0 +1,180 @@
+/* DeepCarve Settings docker (settings.html), design B: tabs by what is being set up. Builds on app.css (tokens, .topbar,
+   .search, .btn-sec, .btn-navy, .link, .unit, .set-ok, .shop-tag, .lib-*). Made for a 280-300 px docker; wider is fine. */
+.dcs-title { font-size: var(--fs-h); font-weight: 600; color: var(--gray-900); }
+.dcs .topbar .shop-tag { margin-right: 2px; }
+
+/* find box */
+.sd-find { flex: none; padding: 8px 12px 6px; display: flex; }
+
+/* tabs: three to a row in a narrow docker, five when wider, all nine in one row when wide. The match count sits inside
+   the tab (the label shortens first), so it never runs into the next tab. */
+.sd-tabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 8px; border-bottom: 1px solid var(--gray-200); }
+@media (min-width: 480px) { .sd-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (min-width: 820px) { .sd-tabs { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+.sd-tabs button {
+  min-width: 0; height: 26px; padding: 0 4px; border: 0; border-bottom: 2px solid transparent; background: transparent; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  font-size: var(--fs-md); font-weight: 500; color: var(--gray-500);
+}
+.sd-tabs button:hover { color: var(--gray-900); }
+.sd-tabs button[aria-selected="true"] { color: var(--navy); border-bottom-color: var(--navy); font-weight: 600; }
+.sd-tabs .t-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-tabs .t-n { flex: none; min-width: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--selected-surface);
+  font: 600 var(--fs-xs)/14px var(--font-mono); color: var(--navy); text-align: center; }
+.sd-tabs button.none { color: var(--gray-300); }
+
+/* the panel of a tab */
+.sd-body { display: block; padding: 0 0 16px; }
+.sd-wait { margin: 8px 12px; }
+.sd-none { margin: 0; padding: 28px 16px; text-align: center; font-size: var(--fs-md); color: var(--gray-500); }
+.sd-panel { display: none; }
+.sd-panel.on { display: block; }
+.sd-phead { padding: 10px 12px 8px; border-bottom: 1px solid var(--gray-100); }
+.sd-phead h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--fs-h); font-weight: 600; color: var(--gray-900); }
+.sd-open { display: none; margin-left: auto; font-size: var(--fs-sm); font-weight: 400; }
+
+/* a group: title (with its "?"), whole shop / this PC */
+.sd-grp { padding: 10px 12px; border-bottom: 1px solid var(--gray-100); display: flex; flex-direction: column; gap: 6px; }
+.sd-ghead { display: flex; align-items: center; gap: 6px; }
+.sd-ghead h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--gray-700); }
+.sd-sub { margin: 6px 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--gray-500); }
+.sd-tag { flex: none; display: inline-block; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--gray-100);
+  font-size: var(--fs-xs); font-weight: 600; line-height: 14px; color: var(--gray-700); white-space: nowrap; vertical-align: 1px; }
+.sd-tag.shop { background: #e7f6ec; color: var(--status-confirmed); }
+.sd-label .sd-tag { margin-left: 5px; }
+
+/* a row: a short label (with a "?" when there is something to explain), the value, Reset */
+.sd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 28px; }
+.sd-row.off { display: none; }
+.sd-crumb { display: none; flex-basis: 100%; font-size: var(--fs-xs); line-height: 13px; color: var(--gray-400); white-space: normal; overflow-wrap: anywhere; }
+/* the name is plain text flow, so the "?" always sits right after the last word, also when the label wraps */
+.sd-name { flex: 1 1 120px; min-width: 0; display: block; line-height: 18px; }
+.sd-row.pair .sd-name { flex-basis: 50px; }
+.sd-label { font-size: var(--fs-base); line-height: 18px; color: var(--gray-900); overflow-wrap: anywhere; }
+
+/* the "?" help button and the line it opens (one open at a time, Esc closes it) */
+.sd-q {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: 5px; padding: 0;
+  border: 1px solid var(--gray-300); border-radius: 50%; background: var(--white); cursor: pointer;
+  font: 600 10px/1 var(--font-ui); color: var(--gray-500); vertical-align: -3px;
+}
+.sd-q:hover { border-color: var(--navy); color: var(--navy); }
+.sd-q:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 1px; }
+.sd-q[aria-expanded="true"] { border-color: var(--navy); background: var(--navy); color: var(--white); }
+.sd-ghead h3 .sd-q { text-transform: none; letter-spacing: 0; }
+.sd-help {
+  flex-basis: 100%; margin: 0; padding: 6px 8px; border-left: 2px solid var(--navy); border-radius: var(--radius-sm); background: var(--gray-50);
+  font-size: var(--fs-sm); line-height: 16px; color: var(--gray-700); overflow-wrap: anywhere;
+}
+.sd-help[hidden] { display: none; }
+.sd-val { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; margin-left: auto; max-width: 100%; }
+.sd-end { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.sd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; min-width: 0; }
+.sd-acts .spacer { flex: 1; }
+.sd-row.block .sd-val { flex: 1 1 100%; margin-left: 0; justify-content: flex-start; }
+.sd-row.block .sd-val .sd-in.wide, .sd-row.block .sd-val select.sd-in { flex: 1 1 150px; max-width: none; width: auto; }
+.sd-go { flex: none; font-size: var(--fs-md); white-space: nowrap; }
+
+/* check boxes: the whole row is the label */
+.sd-row.chk { align-items: flex-start; }
+.sd-chk { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-start; gap: 8px; cursor: pointer; padding-top: 2px; }
+.sd-chk input { flex: none; margin: 2px 0 0; accent-color: var(--navy); }
+.sd-row.chk .sd-end { padding-top: 2px; }
+
+/* value boxes */
+.sd-in {
+  width: 64px; height: 28px; padding: 0 6px; border: 1px solid var(--gray-300); border-radius: var(--radius-md); background: var(--white);
+  font: inherit; font-size: var(--fs-base); color: var(--gray-900); text-align: right;
+}
+.sd-in.sm { width: 48px; }
+.sd-in.wide { width: 100%; text-align: left; }
+select.sd-in { width: auto; max-width: 170px; text-align: left; }
+/* a narrow docker: "Font [Times New Roman] Reset" stays on one line */
+.sd-row.choice .sd-name { flex-basis: 80px; }
+@media (max-width: 360px) { select.sd-in { max-width: 140px; } }
+textarea.sd-in { height: auto; min-height: 64px; padding: 6px; line-height: 18px; resize: vertical; text-align: left; }
+.sd-in:focus { outline: 2px solid var(--brand-blue); outline-offset: -1px; }
+/* a two-way toggle (layout row "toggle", e.g. Shape Builder sizes: Inches / Ft - Inch): the chosen side is outlined in
+   navy on the selected surface, not filled, so the view keeps its one navy button */
+.sd-tog { display: inline-flex; border: 1px solid var(--gray-300); border-radius: var(--radius-md); overflow: hidden; background: var(--white); }
+.sd-tog button { height: 28px; padding: 0 10px; border: 0; background: transparent; font: inherit; font-size: var(--fs-base); color: var(--gray-900); cursor: pointer; white-space: nowrap; }
+.sd-tog button + button { border-left: 1px solid var(--gray-300); }
+.sd-tog button[aria-pressed="true"] { background: var(--selected-surface); color: var(--navy); font-weight: 600; box-shadow: inset 0 0 0 1px var(--navy); }
+.sd-tog button:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: -2px; }
+.sd-tog button:disabled { cursor: default; color: var(--gray-500); }
+.sd-in[readonly], .sd-in:disabled { background: var(--gray-50); color: var(--gray-500); }
+.sd-in.bad { border-color: var(--status-declined); background: #fff7f7; }
+.sd-in.hex { width: 84px; text-align: left; }
+.sd-in.num { width: 44px; }
+.sd-reset { font-size: var(--fs-sm); }
+/* Reset shows only on a row that was changed; hidden (not removed) so the column stays lined up */
+.sd-reset:disabled { visibility: hidden; }
+
+/* states and messages: always a word plus a color */
+.sd-err { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); line-height: 15px; color: var(--status-declined); }
+.sd-warn { flex-basis: 100%; margin: 0; padding: 4px 8px; border-radius: var(--radius-sm); background: #fdf1e3; font-size: var(--fs-sm); line-height: 15px; color: var(--status-change); }
+.sd-note { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); line-height: 15px; color: var(--gray-500); }
+.sd-note.bad { color: var(--status-declined); }
+.sd-note.good { color: var(--status-confirmed); }
+.sd-state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); font-weight: 600; color: var(--gray-700); }
+.sd-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gray-400); }
+.sd-state.ok { color: var(--status-confirmed); }
+.sd-state.ok::before { background: var(--status-confirmed); }
+.sd-state.bad { color: var(--status-declined); }
+.sd-state.bad::before { background: var(--status-declined); }
+.sd-status { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); line-height: 15px; color: var(--gray-500); }
+.sd-status.shared { color: var(--status-confirmed); }
+.sd-status.offline { color: var(--status-change); }
+.sd-row.folder .sd-acts .shop-tag { margin-right: 0; }
+
+/* the shop setup file: what loading changes, before anything is changed */
+.sd-confirm { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--navy); border-radius: var(--radius-md); background: var(--selected-surface); }
+.sd-confirm p { margin: 0; font-size: var(--fs-md); line-height: 17px; color: var(--gray-700); }
+.sd-confirm .c-title { font-weight: 600; color: var(--gray-900); overflow-wrap: anywhere; }
+.btn-navy.inline { width: auto; height: 30px; font-size: var(--fs-md); padding: 0 14px; }
+
+/* boxed lists (granite library folders) */
+.sd-box { flex-basis: 100%; min-width: 0; border: 1px solid var(--gray-200); border-radius: var(--radius-md); padding: 0 8px; }
+.sd-box .lib-row:first-child { border-top: 0; }
+
+/* search: every tab's matches in one list, each row with where it lives (tab > group > sub-heading) */
+.searching .sd-panel { display: block; }
+.searching .sd-panel.nomatch, .searching .sd-grp.nomatch, .searching .sd-row.miss, .searching .sd-sub, .searching .sd-grp > .sd-help { display: none; }
+.searching .sd-row.off:not(.miss) { display: flex; }
+.searching .sd-phead { padding: 6px 12px; background: var(--gray-50); }
+.searching .sd-open { display: inline; }
+.searching .sd-crumb { display: block; }
+
+/* footer */
+.sd-foot { flex: none; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 12px; border-top: 1px solid var(--gray-200); background: var(--white); }
+.sd-saved { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--gray-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-saved b { color: var(--status-confirmed); font-weight: 600; }
+
+/* Engraving by fill color */
+.ebc-wrap { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ebc { display: flex; flex-direction: column; border: 1px solid var(--gray-200); border-radius: var(--radius-md); overflow: hidden; }
+.ebc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 36px; padding: 4px 8px; border-top: 1px solid var(--gray-100); }
+.ebc-row:first-child { border-top: 0; }
+.ebc-row.editing { background: var(--selected-surface); }
+.ebc-empty { padding: 10px 8px; font-size: var(--fs-md); color: var(--gray-500); }
+.swatch { flex: none; width: 16px; height: 16px; border-radius: var(--radius-xs); border: 1px solid rgba(0, 0, 0, .18); background: #888; }
+.swatch.leaf { background-image: linear-gradient(135deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, .18)); }
+.ebc-color { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-base); }
+.ebc-arrow { flex: none; font-size: var(--fs-sm); color: var(--gray-500); }
+.ebc-row select.sd-in { flex: 1 1 110px; max-width: 160px; height: 26px; font-size: var(--fs-md); }
+.ebc-links { display: inline-flex; gap: 8px; margin-left: auto; }
+.ebc-links .link { font-size: var(--fs-sm); }
+select.sd-in option.sep { color: var(--gray-400); }
+.ebc-edit { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--gray-200); border-radius: var(--radius-md); background: var(--gray-50); }
+.ebc-edit .e-title { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--gray-700); }
+.ebc-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ebc-line > .f-label { flex: 0 0 92px; font-size: var(--fs-md); color: var(--gray-700); }
+.ebc-line select.sd-in { flex: 1 1 130px; max-width: none; }
+.ebc-line .cm { font-size: var(--fs-sm); color: var(--gray-500); }
+.ebc-line input[type="color"] { width: 32px; height: 28px; padding: 0 2px; border: 1px solid var(--gray-300); border-radius: var(--radius-md); background: var(--white); cursor: pointer; }
+.ebc-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* reference swatches */
+.sw-grid { flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px 10px; }
+.sw-item { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-md); color: var(--gray-700); }
+.sw-item span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

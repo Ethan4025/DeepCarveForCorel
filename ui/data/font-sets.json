@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "about": "DeepCarve starter font sets (MLC fonts). The shop's own copy is Documents\\DeepCarve\\Lettering\\font-sets.json (Lettering > Edit font sets). Each set: name, familyName, names, dates, epitaph (font names as CorelDRAW lists them; leave one empty to keep that line's font), why (one line).",
+  "sets": [
+    {
+      "name": "Classic Roman",
+      "familyName": "MLC Roman Bold SS",
+      "names": "MLC Classic Roman SR",
+      "dates": "MLC Classic Roman SR",
+      "epitaph": "MLC Vermarco SR",
+      "why": "Safe everyday stone: bold roman family name, classic roman names, Vermarco epitaph"
+    },
+    {
+      "name": "Old English",
+      "familyName": "MLC Old English SR",
+      "names": "MLC Modified Roman SR",
+      "dates": "MLC Vermarco SR",
+      "epitaph": "MLC Vermarco SR",
+      "why": "Traditional look: Old English family name over plain roman names"
+    },
+    {
+      "name": "Shadow outline",
+      "familyName": "MLC Shadow Outline SS",
+      "names": "MLC Modified Roman SR",
+      "dates": "MLC Modified Roman SR",
+      "epitaph": "MLC Vermarco SR",
+      "why": "Family name with depth (shadow) that stands out on a large die"
+    },
+    {
+      "name": "Double outline",
+      "familyName": "MLC Double Outline SKS 2in-3.5in",
+      "names": "MLC Modified Roman SKS 1.25in-3.5in",
+      "dates": "MLC Modified Roman SKS .75in-1in",
+      "epitaph": "MLC Vermarco SKS",
+      "why": "Detailed double-outline family name; SKS fonts sized for each line"
+    },
+    {
+      "name": "Polished edge",
+      "familyName": "MLC Polished Edge SKS 2in-3in",
+      "names": "MLC Modified Roman SKS 1.25in-3.5in",
+      "dates": "MLC Modified Roman SKS .75in-1in",
+      "epitaph": "MLC Vermarco SKS",
+      "why": "Polished-edge family name in a frosted panel, matching SKS roman"
+    },
+    {
+      "name": "Lombardic",
+      "familyName": "MLC Lombardic FAH",
+      "names": "MLC Classic Roman FAH",
+      "dates": "MLC Classic Roman FAH",
+      "epitaph": "MLC Elbreco SS",
+      "why": "Old-world ornate capitals with a calm roman and an Elbreco epitaph"
+    },
+    {
+      "name": "Rose Deco",
+      "familyName": "MLC Rose Deco SS",
+      "names": "MLC Modified Roman Sans SS",
+      "dates": "MLC Modified Roman Sans SS",
+      "epitaph": "MLC Elbreco SS",
+      "why": "Decorative family name for floral designs; SS fonts throughout"
+    },
+    {
+      "name": "Art-Line",
+      "familyName": "MLC Art-Line CR",
+      "names": "MLC De Luxe Roman SR",
+      "dates": "MLC Vermarco CR",
+      "epitaph": "MLC Vermarco CR",
+      "why": "Line-art family name for a lighter, upscale look"
+    },
+    {
+      "name": "Condensed roman",
+      "familyName": "MLC Roman Bold SS",
+      "names": "MLC Condensed Roman SR",
+      "dates": "MLC Condensed Roman SR",
+      "epitaph": "MLC Vermarco SR",
+      "why": "Long names or narrow tablets: condensed roman fits more letters"
+    },
+    {
+      "name": "Presto cut",
+      "familyName": "MLC Triple Outline PC",
+      "names": "MLC Modified Roman PC 1.25in-1.75in",
+      "dates": "MLC Modified Roman PC .75in-1in",
+      "epitaph": "MLC Vermarco PC",
+      "why": "PC fonts all from one maker, sized for each line"
+    },
+    {
+      "name": "Uncial",
+      "familyName": "MLC Uncial Gothic SR",
+      "names": "MLC Special Roman 2 SR",
+      "dates": "MLC Special Roman 2 SR",
+      "epitaph": "MLC Elbreco SS",
+      "why": "Celtic feel for Irish and Scottish families"
+    },
+    {
+      "name": "Script family name",
+      "familyName": "MLC Formal Script SS Original",
+      "names": "MLC Classic Roman SR",
+      "dates": "MLC Classic Roman SR",
+      "epitaph": "MLC Vermarco SR",
+      "why": "Soft script family name over clear roman names"
+    },
+    {
+      "name": "Broad double outline",
+      "familyName": "MLC Broad Double Outline CR",
+      "names": "MLC Modified Roman SR",
+      "dates": "MLC Modified Roman SR",
+      "epitaph": "MLC Vermarco CR",
+      "why": "Heavy outlined family name that reads from the road on wide monuments"
+    },
+    {
+      "name": "Frosted bar",
+      "familyName": "MLC Frosted Bar ERP",
+      "names": "MLC Modified Roman SR",
+      "dates": "MLC Modified Roman SR",
+      "epitaph": "MLC Vermarco SR",
+      "why": "Frosted-bar family name for a bold, modern panel"
+    },
+    {
+      "name": "Modern sans",
+      "familyName": "MLC Modern Outline DGW",
+      "names": "MLC Commercial Gothic SS",
+      "dates": "MLC Commercial Gothic SS",
+      "epitaph": "MLC Elbreco SS",
+      "why": "Clean modern look; the only set without a roman (veterans, modern designs)"
+    }
+  ]
+}

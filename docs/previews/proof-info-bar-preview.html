@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Proof info bar preview: granite table and approval block</title>
+<style>
+  body { margin: 0; padding: 24px 32px 48px; background: #e5e7eb; color: #1f2937; font: 14px/1.5 Geist, Arial, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: #173C79; }
+  h2 { font-size: 16px; margin: 32px 0 8px; color: #173C79; }
+  p.lead { margin: 0 0 12px; max-width: 900px; color: #374151; }
+  .sheet { background: #fff; padding: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.15); display: inline-block; }
+  .sheet svg { display: block; width: 900px; height: auto; }
+  .sheet svg.zoom { width: 1400px; max-width: calc(100vw - 120px); }
+  label { display: inline-flex; gap: 6px; align-items: center; margin: 4px 0 0; cursor: pointer; }
+  .note { font-size: 12px; color: #6b7280; max-width: 900px; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<h1>Proof info bar: how the new layout will look</h1>
+<p class="lead">Sample order 10452, SMITH: a Jet Black Tablet on a Jet Black Base. The drawing below uses the same sizes,
+fonts, colors, column widths and line wrapping as the add-on's code (ProofInfoBar.cs), for artwork 30 in wide and 32 in tall.
+The approval wording is the shop's starting wording. The shop changes it in Settings &gt; Proofs &gt; Proof info bar, under Customer approval;
+the lines to sign are typed one per line there. The Tablet's finishing lines are worked out
+here the same way the add-on reads them: "Serp Top – Polish (Top)" from the Shape Builder finish grid
+(Edges: Top Edge Serp Top, Polish) and "Laser Etching – Corner Artwork" from the order's services. Under each
+whole proof is a close-up of its bar.</p>
+<label><input type="checkbox" id="four"> Show four lines to sign (Signature, Printed name, Date, Dealer) instead of the starting two</label>
+
+<h2>1. Approval block in the right column (as today)</h2>
+<div class="sheet" id="right"></div>
+
+<h2>2. Approval block along the bottom</h2>
+<div class="sheet" id="bottom"></div>
+<p class="note">Tall artwork (a vase, a narrow tablet) keeps the bar as one column at the right of the artwork with either choice:
+the order, the table, notes, then the approval block and its footer sentence.</p>
+
+<script>
+(function () {
+  "use strict";
+  var NAVY = "#173C79", INK = "#1F2937", MUTED = "#6B7280", RULE = "#D1D5DB", PAPER = "#F6F7F9", WHITE = "#FFFFFF", BLUE = "#EAF2FB";
+  var FONT = "Geist, Arial, sans-serif";
+  var SVGNS = "http://www.w3.org/2000/svg";
+
+  // ---- the table's text, as ProofInfoBar.cs writes it
+  var NBSP = "\u00A0";
+  function inches(v) {                                  // Inches: to the nearest 1/8, a no-break space before a fraction
+    var e = Math.round(Math.abs(v) * 8), whole = Math.floor(e / 8), num = e % 8, den = 8;
+    if (!num) return String(whole);
+    while (num % 2 === 0) { num /= 2; den /= 2; }
+    return (whole > 0 ? whole + NBSP : "") + num + "/" + den;
+  }
+  function inchSize(w, t, h) {                          // InchSize: W × T × H joined with no-break spaces
+    var p = [];
+    if (w > 0) p.push(inches(w));
+    if (t > 0) p.push(inches(t));
+    if (h > 0) p.push(inches(h));
+    return p.length ? p.join(NBSP + "×" + NBSP) : null;
+  }
+  function pretty(s) { var at = s.indexOf(": "); return at > 0 ? s.slice(0, at) + " – " + s.slice(at + 2) : s; }
+  function dash(s) { var at = s.lastIndexOf(", "); return at > 0 ? s.slice(0, at).trim() + " – " + s.slice(at + 2).trim() : s; }
+  function billed(s) { return / \(billed\)$/i.test(s) ? s.slice(0, -9).trim() : s; }
+  // Faces: the Shape Builder finish grid (several lines) as table lines, each with its part (null: the piece itself)
+  function faces(grid) {
+    var out = [];
+    String(grid || "").replace(/\r/g, "").split("\n").forEach(function (row, r) {
+      if (r === 0) return;                              // "Tablet 24 × 8 × 24, Jet Black": not a finish
+      row = row.trim();
+      if (!row) return;
+      var kind = null;
+      ["Edges:", "Corners:", "Additions:"].forEach(function (k) { if (!kind && row.toLowerCase().indexOf(k.toLowerCase()) === 0) { kind = k; row = row.slice(k.length).trim(); } });
+      row.split(";").forEach(function (e0) {
+        var e = billed(e0.trim()), part = null;
+        if (!e) return;
+        if (kind === "Additions:") { out.push([null, e]); return; }
+        if (kind === "Edges:") {
+          var edge = e.indexOf(" Edge ");
+          if (edge <= 0) { out.push([null, dash(e)]); return; }
+          var head = e.slice(0, edge), comma = head.indexOf(", ");
+          if (comma > 0) { part = head.slice(0, comma); e = e.slice(comma + 2); edge -= comma + 2; }
+          var side = e.slice(0, edge).trim(), rest = e.slice(edge + 6).trim(), fin = rest.lastIndexOf(", ");
+          var shape = (fin > 0 ? rest.slice(0, fin) : rest).trim().replace(/\s+[\d./ ]+"$/, "");
+          out.push([part, (fin > 0 ? shape + " – " + rest.slice(fin + 2).trim() : shape) + (side ? " (" + side + ")" : "")]);
+          return;
+        }
+        if (kind === "Corners:") {
+          var end = e.indexOf(" End ");
+          out.push([null, end > 0 ? dash(e.slice(end + 5).trim()) + " (" + e.slice(0, end + 4).trim() + ")" : dash(e)]);
+          return;
+        }
+        var at = e.indexOf(":");
+        if (at <= 0) { out.push([null, e]); return; }
+        var face = e.slice(0, at).trim(), what = e.slice(at + 1).trim(), c = face.indexOf(", ");
+        if (c > 0) { part = face.slice(0, c).trim(); face = face.slice(c + 2).trim(); }
+        out.push([part, !what ? face : !face ? what : what + " (" + face + ")"]);
+      });
+    });
+    return out;
+  }
+
+  // ---- the sample order (what ProofInfoBar.Gather would collect)
+  var TABLET_GRID = "Tablet 24 × 8 × 24, Jet Black\nEdges: Top Edge Serp Top, Polish";
+  var ORDER_ITEMS = [
+    { item: 1, pieceType: "Tablet", granite: "Jet Black", finishing: "Polish", services: ["Laser Etching: Corner Artwork"] },
+    { item: 2, pieceType: "Base", granite: "Jet Black", finishing: null, services: [] }
+  ];
+  function tabletFinishing() {                          // BuildTable: grid lines, the item's finish if not named, services
+    var f = faces(TABLET_GRID).map(function (x) { return x[1]; }), it = ORDER_ITEMS[0];
+    if (it.finishing && !f.some(function (x) { return x.toLowerCase().indexOf(it.finishing.toLowerCase()) >= 0; })) f.unshift(it.finishing);
+    it.services.forEach(function (s) { f.push(pretty(s)); });
+    return f;
+  }
+  var INFO = {
+    orderId: "10452", family: "SMITH", organization: "Oak Hill Cemetery", version: 1, revision: 0, date: "Dec 6, 2026",
+    designer: "Pat Lee", notes: "Center the family name on the tablet.", addOnVersion: "0.1.0",
+    rise: "2'8\"", riseInches: 32,
+    table: [
+      { color: "Jet Black", size: inchSize(24, 8, 24), item: "Tablet", finishing: tabletFinishing() },
+      { color: "Jet Black", size: inchSize(30, 14, 8), item: "Base", finishing: [] }
+    ]
+  };
+  function approval(bottom) {
+    return {
+      heading: "CUSTOMER APPROVAL",
+      sentence: "Please check spelling, dates, sizes and layout. Sign to approve this proof as shown.",
+      lines: document.getElementById("four").checked ? ["Signature", "Printed name", "Date", "Dealer"] : ["Signature", "Date"],
+      footer: "Approve through email or sign and return to your local dealer. Ask for changes with the buttons in the proof email.",
+      alongBottom: bottom
+    };
+  }
+
+  var HEADS = ["COLOR", "SIZE (IN) · ITEM", "FINISHING & SERVICES"], COLS = [0.26, 0.30, 0.44];
+  var TABLE_SCALE = 0.85, HEAD_SCALE = 0.72;
+
+  function ln(o) { var l = { text: "", scale: 1, bold: false, rgb: INK, gap: 0, signature: false, signRow: null, table: null, rows: null, maxLines: 0 }; for (var k in o) l[k] = o[k]; return l; }
+
+  // ---- drawing primitives in CorelDRAW coordinates (inches, y up), mapped onto the SVG (y down)
+  function Canvas(svg, y0) { this.svg = svg; this.y0 = y0; this.minX = 1e9; this.maxX = -1e9; this.minY = 1e9; this.maxY = -1e9; }
+  Canvas.prototype.grow = function (l, b, r, t) { this.minX = Math.min(this.minX, l); this.maxX = Math.max(this.maxX, r); this.minY = Math.min(this.minY, b); this.maxY = Math.max(this.maxY, t); };
+  Canvas.prototype.add = function (name, attrs) { var n = document.createElementNS(SVGNS, name); for (var k in attrs) n.setAttribute(k, attrs[k]); this.svg.appendChild(n); return n; };
+  Canvas.prototype.rect = function (l, b, r, t, fill, stroke, w) {
+    this.grow(l, b, r, t);
+    return this.add("rect", { x: l, y: this.y0 - t, width: r - l, height: t - b, fill: fill || "none", stroke: stroke || "none", "stroke-width": w || 0 });
+  };
+  Canvas.prototype.line = function (x1, y1, x2, y2, color, w) {
+    return this.add("line", { x1: x1, y1: this.y0 - y1, x2: x2, y2: this.y0 - y2, stroke: color, "stroke-width": w });
+  };
+  Canvas.prototype.text = function (s, left, baseline, size, bold, color, anchor) {
+    if (!s) return null;
+    var t = this.add("text", { x: left, y: this.y0 - baseline, "font-family": FONT, "font-size": size, "font-weight": bold ? 700 : 400, fill: color, "text-anchor": anchor || "start" });
+    t.textContent = s;
+    return t;
+  };
+  // never wider than its column (CorelDRAW: StretchEx from the bottom left)
+  function fitWidth(t, width) {
+    if (!t || !(width > 0)) return;
+    var w = t.getComputedTextLength();
+    if (w > width) t.setAttribute("font-size", parseFloat(t.getAttribute("font-size")) * width / w);
+  }
+
+  // ---- layout, line for line as ProofInfoBar.cs
+  function wrapWords(text, max) {
+    var words = String(text || "").split(" ").filter(function (w) { return w.length > 0; });
+    if (!words.length) return [""];
+    var out = [], line = "";
+    words.forEach(function (w) {
+      while (w.length > max && w.indexOf(NBSP) < 0) { /* never cut a size: fitWidth shrinks it */ if (line.length) { out.push(line); line = ""; } out.push(w.slice(0, max)); w = w.slice(max); }
+      if (!line.length) line = w;
+      else if (line.length + 1 + w.length <= max) line += " " + w;
+      else { out.push(line); line = w; }
+    });
+    if (line.length) out.push(line);
+    return out;
+  }
+  function wrap(lines, width, M) {
+    var out = [];
+    lines.forEach(function (l) {
+      if (l.rows) { out.push(ln({ table: layoutTable(l.rows, width, M), gap: l.gap })); return; }
+      if (l.signature || l.signRow) { out.push(l); return; }
+      var max = Math.max(8, Math.floor(width / (M.charW * l.scale * (l.bold ? 1.08 : 1))));
+      var pieces = [];
+      String(l.text || "").split("\n").forEach(function (p) { pieces = pieces.concat(wrapWords(p, max)); });
+      var cut = l.maxLines > 0 && pieces.length > l.maxLines;
+      if (cut) pieces = pieces.slice(0, l.maxLines);
+      pieces.forEach(function (p, i) { out.push(ln({ text: p, scale: l.scale, bold: l.bold, rgb: l.rgb, gap: i === 0 ? l.gap : 0 })); });
+      if (cut) out.push(ln({ text: "(more in the order's notes)", scale: 0.8, rgb: MUTED }));
+    });
+    return out;
+  }
+  function layoutTable(rows, width, M) {
+    var em = M.lineH / 1.35;
+    var t = { rows: rows, padX: em * 0.45, padY: em * 0.35, colW: [width * COLS[0], width * COLS[1], 0], cells: [], rowH: [] };
+    t.colW[2] = width - t.colW[0] - t.colW[1];
+    t.headerH = M.lineH * HEAD_SCALE + 2 * t.padY;
+    rows.forEach(function (r) {
+      var color = r.color ? [ln({ text: r.color, scale: TABLE_SCALE })] : [];
+      var size = [];
+      if (r.size) size.push(ln({ text: r.size, scale: TABLE_SCALE }));
+      if (r.item) size.push(ln({ text: r.item, scale: TABLE_SCALE, bold: true }));
+      var cells = [color, size].map(function (c, i) { return wrap(c, Math.max(M.charW * 4, t.colW[i] - 2 * t.padX), M); });
+      cells.push(finishCell(r.finishing, Math.max(M.charW * 4, t.colW[2] - 2 * t.padX), M));
+      t.cells.push(cells);
+      t.rowH.push(Math.max(M.lineH * TABLE_SCALE, Math.max.apply(null, cells.map(function (c) { return height(c, M); }))) + 2 * t.padY);
+    });
+    t.width = t.colW[0] + t.colW[1] + t.colW[2];
+    t.height = t.headerH + t.rowH.reduce(function (a, b) { return a + b; }, 0);
+    return t;
+  }
+  // FinishCell: at most 8 lines; past that, the entries that fit in 7, then "+ N more (see order)"
+  var FINISH_MAX = 8;
+  function finishCell(finishing, width, M) {
+    var each = finishing.map(function (f) { return wrap([ln({ text: f, scale: TABLE_SCALE })], width, M); });
+    var all = [].concat.apply([], each);
+    if (all.length <= FINISH_MAX) return all;
+    var cell = [], shown = 0;
+    for (var k = 0; k < each.length; k++) { if (cell.length + each[k].length > FINISH_MAX - 1) break; cell = cell.concat(each[k]); shown++; }
+    cell.push(ln({ text: "+ " + (each.length - shown) + " more (see order)", scale: TABLE_SCALE * 0.9, rgb: MUTED }));
+    return cell;
+  }
+  function height(lines, M) {
+    var h = 0;
+    lines.forEach(function (l) {
+      h += l.gap * M.lineH;
+      if (l.table) h += l.table.height;
+      else if (l.signature || l.signRow) h += M.lineH * 2.4;
+      else h += M.lineH * l.scale;
+    });
+    return h;
+  }
+  function render(C, lines, left, top, width, M) {
+    var y = top;
+    lines.forEach(function (l) {
+      y -= l.gap * M.lineH;
+      if (l.table) { renderTable(C, l.table, left, y, M); y -= l.table.height; return; }
+      if (l.signature) {
+        y -= M.lineH * 1.5;
+        C.line(left, y, left + width * 0.92, y, INK, M.em * 0.05);
+        C.text(l.text, left, y - M.lineH * 0.75, M.em * l.scale, false, MUTED);
+        y -= M.lineH * 0.9;
+        return;
+      }
+      if (l.signRow) {
+        y -= M.lineH * 1.5;
+        var n = Math.max(1, l.signRow.length), gap = M.em * 1.2, slot = (width - gap * (n - 1)) / n;
+        l.signRow.forEach(function (name, i) {
+          var x = left + i * (slot + gap);
+          C.line(x, y, x + slot, y, INK, M.em * 0.05);
+          fitWidth(C.text(name, x, y - M.lineH * 0.75, M.em * l.scale, false, MUTED), slot);
+        });
+        y -= M.lineH * 0.9;
+        return;
+      }
+      var h = M.lineH * l.scale;
+      fitWidth(C.text(l.text, left, y - h * 0.78, M.em * l.scale, l.bold, l.rgb), width);
+      y -= h;
+    });
+  }
+  function renderTable(C, t, left, top, M) {
+    C.rect(left, top - t.headerH, left + t.width, top, NAVY);
+    var x = left;
+    for (var i = 0; i < 3; i++) {
+      fitWidth(C.text(HEADS[i], x + t.padX, top - t.padY - M.lineH * HEAD_SCALE * 0.78, M.em * HEAD_SCALE, true, WHITE), t.colW[i] - 2 * t.padX);
+      x += t.colW[i];
+    }
+    var y = top - t.headerH;
+    t.cells.forEach(function (cells, r) {
+      var rh = t.rowH[r];
+      C.rect(left, y - rh, left + t.width, y, r % 2 === 0 ? WHITE : BLUE);
+      x = left;
+      for (var i = 0; i < 3; i++) { render(C, cells[i], x + t.padX, y - t.padY, t.colW[i] - 2 * t.padX, M); x += t.colW[i]; }
+      y -= rh;
+    });
+    C.line(left, y, left + t.width, y, RULE, M.em * 0.04);
+  }
+
+  function gapFirst(col, g) { if (col.length) col[0].gap = Math.max(col[0].gap, g); return col; }
+  function orderColumn(i) {
+    var c = [ln({ text: "Order " + i.orderId, scale: 1.5, bold: true, rgb: NAVY })];
+    if (i.family) c.push(ln({ text: i.family, scale: 1.15, bold: true }));
+    if (i.organization) c.push(ln({ text: i.organization }));
+    var rev = i.revision < 0 ? "" : "  ·  " + (i.revision === 0 ? "first design" : "revision " + i.revision);
+    c.push(ln({ text: "Proof v" + i.version + rev + "  ·  " + i.date, gap: 0.3 }));
+    if (i.designer) c.push(ln({ text: "Designer: " + i.designer, rgb: MUTED }));
+    return c;
+  }
+  function tableColumn(i) {
+    var c = [i.table.length ? ln({ rows: i.table }) : ln({ text: "Order details not loaded", rgb: MUTED })];
+    if (!i.table.length) (i.engraving || []).slice(0, 12).forEach(function (e) { c.push(ln({ text: pretty(e), scale: TABLE_SCALE })); });
+    if (i.riseInches != null) c.push(ln({ text: "Overall rise  " + inches(i.riseInches) + " in  (" + i.rise + ")", scale: 0.9, bold: true, gap: 0.35 }));
+    return c;
+  }
+  function notesLines(i) { return i.notes ? [ln({ text: "NOTES", scale: 0.8, bold: true, rgb: MUTED }), ln({ text: i.notes, maxLines: 12 })] : []; }
+  function approvalLines(a, sideBySide) {
+    var c = [];
+    if (a.heading) c.push(ln({ text: a.heading, scale: 0.8, bold: true, rgb: NAVY }));
+    if (a.sentence) c.push(ln({ text: a.sentence, scale: 0.85, rgb: MUTED }));
+    if (!a.lines.length) return c;
+    if (sideBySide) c.push(ln({ signRow: a.lines, scale: 0.8 }));
+    else a.lines.forEach(function (l) { c.push(ln({ text: l, signature: true, scale: 0.8 })); });
+    return c;
+  }
+  function footerLine(a) { return a.footer ? ln({ text: a.footer, scale: 0.75, rgb: MUTED }) : null; }
+
+  function draw(host, a) {
+    host.innerHTML = "";
+    var svg = document.createElementNS(SVGNS, "svg");
+    host.appendChild(svg);
+    // the artwork: a 24 x 24 tablet on a 30 x 8 base (front view), 30 in wide, 32 in tall
+    var ax = 0, ay = 0, aw = 30, ah = 32;
+    var longSide = Math.max(aw, ah), m = Math.max(0.25, longSide * 0.04);
+    var frameW = aw + 2 * m, frameH = ah + 2 * m;
+    var pt = Math.max(7, Math.min(160, Math.max(frameW, frameH) * 0.75));
+    var em = pt / 72, M = { em: em, lineH: em * 1.35, charW: em * 0.52 }, lineH = M.lineH, pad = em * 1.2, charW = M.charW;
+    var L = ax - m, R = ax + aw + m, T = ay + ah + m, artBottom = ay - m;
+    var C = new Canvas(svg, T + 1);
+
+    // the stones
+    C.rect(0, 0, 30, 8, "#26282b", "#111", 0.05);
+    C.rect(3, 8, 27, 32, "#26282b", "#111", 0.05);
+    var name = C.text("SMITH", 15, 21.5, 4.2, true, "#b8bcc2", "middle"); if (name) name.setAttribute("letter-spacing", "0.3");
+    C.line(7, 19.2, 23, 19.2, "#8a8f96", 0.06);
+    C.rect(4.2, 28.2, 7.2, 31, "none", "#8a8f96", 0.05);   // corner artwork
+    C.rect(22.8, 28.2, 25.8, 31, "none", "#8a8f96", 0.05);
+
+    var barB, version = "DeepCarve for CorelDRAW " + INFO.addOnVersion;
+    if (!a.alongBottom) {
+      var inner = (R - L) - 4 * pad, widths = [inner * 0.25, inner * 0.47, inner * 0.28];
+      var c3 = notesLines(INFO), ap = approvalLines(a, false);
+      if (c3.length && ap.length) ap[0].gap = Math.max(ap[0].gap, 0.35);
+      c3 = c3.concat(ap);
+      var foot = footerLine(a);
+      if (foot) { foot.gap = c3.length ? 0.5 : 0; c3.push(foot); }
+      var cols = [wrap(orderColumn(INFO), widths[0], M), wrap(tableColumn(INFO), widths[1], M), wrap(c3, widths[2], M)];
+      var contentH = Math.max.apply(null, cols.map(function (c) { return height(c, M); }));
+      barB = artBottom - (pad + contentH + lineH * 1.2 + pad * 0.6);
+      C.rect(L, barB, R, artBottom, PAPER);
+      var x = L + pad;
+      for (var i = 0; i < 3; i++) {
+        render(C, cols[i], x, artBottom - pad, widths[i], M);
+        x += widths[i] + pad;
+        if (i < 2) C.line(x - pad / 2, artBottom - pad * 0.6, x - pad / 2, barB + lineH * 1.4, RULE, em * 0.04);
+      }
+      C.line(L, artBottom, R, artBottom, NAVY, em * 0.06);
+    } else {
+      var inner2 = (R - L) - 3 * pad, w2 = [inner2 * 0.30, inner2 * 0.70];
+      var c1 = orderColumn(INFO), notes = notesLines(INFO);
+      if (notes.length) { notes[0].gap = Math.max(notes[0].gap, 0.6); c1 = c1.concat(notes); }
+      var cols2 = [wrap(c1, w2[0], M), wrap(tableColumn(INFO), w2[1], M)];
+      var topH = Math.max(height(cols2[0], M), height(cols2[1], M));
+      var full = (R - L) - 2 * pad;
+      var words = approvalLines(a, true).filter(function (l) { return !l.signRow; });
+      var signs = a.lines.length > 0;
+      var wl = !words.length ? 0 : signs ? full * 0.36 : full;
+      var wr = !signs ? 0 : !words.length ? full : full - wl - pad;
+      var left = wrap(words, Math.max(wl, charW * 8), M);
+      var signRow = signs ? [ln({ signRow: a.lines, scale: 0.8 })] : [];
+      var strip = left.length > 0 || signRow.length > 0;
+      var stripH = Math.max(height(left, M), height(signRow, M));
+      var versionW = charW * 0.75 * version.length + pad;
+      var fl = footerLine(a), footL = fl ? wrap([fl], Math.max(charW * 8, full - versionW), M) : [];
+      var footH = Math.max(lineH * 1.2, height(footL, M) + lineH * 0.3);
+      barB = artBottom - (pad + topH + (strip ? pad * 0.8 + stripH : 0) + footH + pad * 0.6);
+      C.rect(L, barB, R, artBottom, PAPER);
+      render(C, cols2[0], L + pad, artBottom - pad, w2[0], M);
+      var x2 = L + pad + w2[0] + pad;
+      render(C, cols2[1], x2, artBottom - pad, w2[1], M);
+      C.line(x2 - pad / 2, artBottom - pad * 0.6, x2 - pad / 2, artBottom - pad - topH, RULE, em * 0.04);
+      if (strip) {
+        var y0 = artBottom - pad - topH - pad * 0.4;
+        C.line(L + pad, y0, R - pad, y0, RULE, em * 0.04);
+        if (left.length) render(C, left, L + pad, y0 - pad * 0.4, wl, M);
+        if (signRow.length) render(C, signRow, R - pad - wr, y0 - pad * 0.4, wr, M);
+      }
+      if (footL.length) render(C, footL, L + pad, barB + pad * 0.5 + height(footL, M) - lineH * 0.15, full - versionW, M);
+      C.line(L, artBottom, R, artBottom, NAVY, em * 0.06);
+    }
+    // the version, bottom right; the frame around everything
+    C.text(version, R - pad, barB + pad * 0.5 + em * 0.75 * 0.2, em * 0.75, false, MUTED, "end");
+    C.rect(L, barB, R, T, null, NAVY, em * 0.08);
+
+    var b = 0.4;
+    svg.setAttribute("viewBox", (C.minX - b) + " " + (C.y0 - C.maxY - b) + " " + (C.maxX - C.minX + 2 * b) + " " + (C.maxY - C.minY + 2 * b));
+    // the same drawing again, cut to the bar, so the small print can be read here
+    var cap = document.createElement("p"); cap.className = "note"; cap.textContent = "Close-up of the bar (same drawing, enlarged):";
+    host.appendChild(cap);
+    var zoom = svg.cloneNode(true);
+    zoom.setAttribute("class", "zoom");
+    zoom.setAttribute("viewBox", (L - b) + " " + (C.y0 - artBottom - b) + " " + (R - L + 2 * b) + " " + (artBottom - barB + 2 * b));
+    host.appendChild(zoom);
+  }
+
+  function drawAll() { draw(document.getElementById("right"), approval(false)); draw(document.getElementById("bottom"), approval(true)); }
+  document.getElementById("four").addEventListener("change", drawAll);
+  drawAll();
+})();
+</script>
+</body>
+</html>

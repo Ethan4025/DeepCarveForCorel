@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "about": "Font groups share the smallest letter height (cap height, inches). A font belongs to a group when its CorelDRAW name contains one of the group's 'match' words (any case; * stands for any letters, ? for one letter). When a font matches more than one group, the group with the larger smallest height wins (so an outlined Old English font gets the outline size); on a tie the match with the most letters wins. Each group's smallest height is set in Settings > Lettering ('smallest' here is its starting value). A font's own smallest size (Lettering > Smallest size per font) or the size in its name ('... .75in-1in') comes before its group. The shop's own copy is Documents\\DeepCarve\\Lettering\\font-groups.json (Lettering > Edit font groups); a group added here shows in Settings after CorelDRAW restarts.",
+  "groups": [
+    { "name": "Line fonts", "smallest": 0.375, "why": "Just lines: they hold up small.", "match": [ "Vermarco", "Elbreco" ] },
+    { "name": "Roman and gothic", "smallest": 0.5, "match": [ "Roman", "Gothic", "Sans" ] },
+    { "name": "Script", "smallest": 0.75, "why": "Thin lines.", "match": [ "Script" ] },
+    { "name": "Old English and detailed", "smallest": 0.75, "why": "Dots and fine details.", "match": [ "Old English", "Lombardic", "Uncial" ] },
+    { "name": "Outline, shadow and art", "smallest": 1.0, "match": [ "Outline", "Shadow", "Art-Line", "Rose Deco", "Frosted Bar" ] },
+    { "name": "Broad and triple outline", "smallest": 1.5, "match": [ "Broad*Outline", "Triple*Outline", "Broad", "Triple" ] }
+  ]
+}

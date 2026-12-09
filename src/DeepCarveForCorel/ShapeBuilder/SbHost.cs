@@ -1,0 +1,333 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using DeepCarve.Corel.Proof3D;
+using DeepCarve.Corel.Tools;
+using Newtonsoft.Json.Linq;
+
+namespace DeepCarve.Corel.ShapeBuilder
+{
+    /// <summary>
+    /// The Shape Builder page's actions (panel "sb"), exactly as docs\ShapeBuilder_Bridge.md section 3 lists them:
+    /// (round 17, owner 2026-12-08: also log, chunk and export3d) hello, store.list, store.set, store.del, granites, fills, insert, readSelection, sizes, pricing,
+    /// facesToPages, linkFaces, facePages, faceArt (owner, 2026-12-08: the face designs on the builder's own 3D view), and (2026-12-07) quote.send, quote.state and quote.customers, and change.compare, change.draft, change.send, change.cancel and change.open (Request Change, round 7 batch cr; change.open round 9 review). (saveFile and saveDesignedFaces were taken out with the Save buttons, 2026-12-06.)
+    /// Called on CorelDRAW's thread by <see cref="ShapeBuilderDocker"/>; throws <see cref="ToolStop"/> for a plain note.
+    /// No reply or event ever carries the DeepCarve access token, cookies or the user's e-mail.
+    /// </summary>
+    internal static class SbHost
+    {
+        public static async Task<object> Call(string action, JObject args)
+        {
+            switch (action)
+            {
+                case "hello": return await HelloAsync();
+                case "store.list": return SbStore.List(args);
+                // saving and deleting in the shared folder: refused without Admin rights from the account (SbStore.Set and Delete
+                // start with SbStore.RequireAdmin, owner Q11); no other action writes to the shared folder
+                case "store.set": return SbStore.Set(args);
+                case "store.del": return SbStore.Delete(args);
+                case "granites":
+                    try { return SbGranites.BridgeList(); }
+                    catch (Exception ex) { Log.Write("shape builder: granite library not read: " + ex.Message); return new { granites = new object[0] }; }
+                case "fills":
+                    try { return SbGranites.BridgeFills(args); }
+                    catch (Exception ex) { Log.Write("shape builder: granite pictures not read: " + ex.Message); return new { granite = (string)null, key = (string)null, name = (string)null, finishes = new JObject(), notes = new string[0] }; }
+                case "insert": return Insert(args);
+                case "readSelection": return SbDraw.Load();
+                case "sizes": return await SbPricing.SizesBridgeAsync(args);
+                // the background price check is off (owner, 2026-12-07): an older page gets every line unpriced, no call
+                case "pricing": return SbPricing.PricingBridgeOff(args);
+                // Request Quote (the navy button at the end of the steps): only when the user presses it (SbQuote)
+                case "quote.send": return await SbQuote.SendAsync(args);
+                case "quote.state": return SbQuote.State(args);
+                // the funeral homes or retailers and their contacts for a new quote (round 7, batch cp): read only, at the press;
+                // names only, never an e-mail (SbCustomers)
+                case "quote.customers": return await SbCustomers.ListAsync(args);
+                // Request Change, for a stone in an ORDER's drawing (round 7, batch cr; owner answer 5): only on a press, one
+                // window the user confirms; the POST stays off unless Settings turns it on on this PC (SbOrderChange, OrderChange)
+                case "change.compare": return SbOrderChange.Compare(args);
+                case "change.draft": return await SbOrderChange.DraftAsync(args);
+                case "change.send": return await SbOrderChange.SendAsync(args);
+                case "change.cancel": return SbOrderChange.Cancel(args);
+                case "change.open": return SbOrderChange.OpenPage(args);
+                case "facesToPages": return SbFaces.Place(args);
+                case "linkFaces": return SbLinks.LinkNow(args);
+                case "facePages": return SbLinks.Count(args);
+                case "faceArt": return FaceArt(args);
+                // round 17 (owner, 2026-12-08): a line in the add-on's log from the page (why a face design is not shown on
+                // the 3D view), the pieces of a 3D file the page made, and Export 3D (the whole project with its designs)
+                case "log": return LogLine(args);
+                case "chunk": return Proof3DSave.Chunk(args);
+                case "export3d": return SbExport3D.Export(args);
+                default:
+                    throw new ToolStop("The Shape Builder asked for something this add-on does not know (" + action + "). Install the latest DeepCarve add-on.");
+            }
+        }
+
+        /// <summary>log { text }: one line "shape builder: ..." in the add-on's log, at most 400 characters, on one line
+        /// (owner, 2026-12-08). -> {}</summary>
+        private static object LogLine(JObject args)
+        {
+            var text = LogText((string)args?["text"]);
+            if (text.Length > 0) Log.Write("shape builder: " + text);
+            return new { };
+        }
+
+        /// <summary>The page's log text made safe for one log line: line breaks and control characters become spaces, cut
+        /// to 400 characters. Pure.</summary>
+        internal static string LogText(string text)
+        {
+            var s = new string((text ?? "").Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+            return s.Length > 400 ? s.Substring(0, 400) : s;
+        }
+
+        // ------------------------------------------------------------------ faceArt (owner, 2026-12-08)
+
+        /// <summary>
+        /// faceArt { stone, fresh, mark }: a picture of each face page's design of the stone being edited, for the builder's
+        /// own 3D view (owner, 2026-12-08: "I did link it and the text is still not showing up on the 3D model"). The same
+        /// pictures as the 3D Proof's (Proof3DArt.Export), kept in the builder's own cache so neither docker deletes the
+        /// other's. -> { token, faces, notes, mark }; { same: true, mark } when the face pages did not change since
+        /// <c>mark</c> (nothing is made); { busy: true } when the owner is at work in the drawing (an automatic look
+        /// waits: making the pictures switches documents and pages). fresh: every picture is made again.
+        /// </summary>
+        private static object FaceArt(JObject args)
+        {
+            var stone = ((string)args?["stone"] ?? "").Trim();
+            if (stone.Length == 0) return new { token = (string)null, faces = new object[0], notes = new string[0], mark = (string)null };
+            bool fresh = args?["fresh"] != null && args["fresh"].Type == JTokenType.Boolean && (bool)args["fresh"];
+            var was = (string)args?["mark"];
+            try { if (ToolKit.Doc == null) throw new ToolStop(Proof3DStone.NoDrawing); }
+            catch (ToolStop) { throw new ToolStop("Open the drawing with this stone first."); }
+            return ToolKit.Look<object>(d =>
+            {
+                // review, owner 2026-12-08: the owner at work is checked FIRST, so an automatic look while the Text tool is in hand
+                // never reads every face page's design on CorelDRAW's thread (it only answers busy)
+                if (!fresh && DrawingWatch.OwnerAtWork(d)) return new { busy = true };
+                var marks = Proof3DStone.FaceMarks(d, new List<string> { stone });
+                // another drawing in front (no face page of this stone and the stone not in it): the pictures already shown
+                // stay, instead of the designs dropping off until the stone's own drawing is in front again
+                if (marks.Count == 0 && !string.IsNullOrEmpty(was) && SbLinks.MainPage(d, stone) == null) return new { same = true, mark = was };
+                var now = ArtMark(d, stone, marks);
+                if (!fresh && !string.IsNullOrEmpty(was) && was == now) return new { same = true, mark = now };
+                if (marks.Count == 0) return new { token = (string)null, faces = new object[0], notes = new string[0], mark = now };
+                var r = JObject.FromObject(Proof3DArt.Export(d, new List<string> { stone }, fresh, marks, Proof3DArt.ForBuilder));
+                r["mark"] = now;
+                return r;
+            });
+        }
+
+        // the face pages' own mark for one stone (the drawing's words and each face page's mark; Proof3DStone.DrawingMarkOf)
+        private static string ArtMark(global::Corel.Interop.VGCore.Document d, string stone, List<Proof3DStone.FaceMark> marks)
+        {
+            string file = "", title = "";
+            try { file = d.FullFileName ?? ""; } catch { }
+            try { title = d.Title ?? ""; } catch { }
+            return Proof3DStone.DrawingMarkOf(file + "|" + title, new List<(string, string)> { (stone, "") },
+                marks.Select(m => (m.Face.Stone, m.Face.Key, FaceSized(m.Mark, m.Face.W, m.Face.H))).ToList());
+        }
+
+        // review, owner 2026-12-08: each face's size goes into its mark, so a stone resized and updated (the design put back
+        // unchanged on a bigger face page) makes new pictures instead of keeping the old ones the 3D view no longer fits
+        internal static string FaceSized(string mark, double w, double h)
+        {
+            return (mark ?? "") + "@" + w.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                + "x" + h.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        // ------------------------------------------------------------------ insert
+
+        /// <summary>
+        /// Bridge 3.4 "insert". With updateFaces: true and faces (as facesToPages sends them) when an existing stone is
+        /// updated, its face pages are rebuilt to the new sizes and finishes in the SAME undo step: first anything drawn on
+        /// either side since the last page switch is linked (the page in front wins), then the stone is replaced, then the
+        /// face pages are rebuilt (designs kept) and their designs put on the new stone (SbFaces.UpdatePages).
+        /// </summary>
+        private static object Insert(JObject args)
+        {
+            var stone = (string)args["stone"];
+            bool faces = !string.IsNullOrEmpty(stone) && ((bool?)args["updateFaces"] ?? false) && args["faces"] is JArray arr && arr.Count > 0;
+            // Update clicked while a face page is in front: the stone is looked for on the active page only, so its main
+            // page comes to the front first (else a second stone would be drawn on the face page)
+            var cameFrom = ToStonePage(stone);
+            if (!faces)
+            {
+                // the face pages stay as they are; the new end view (and face views) show their granite again in the same step.
+                // Busy: the update's own end (ToolFinished) sets off no link of its own, so the update stays one undo step and
+                // one Ctrl+Z takes it back; the next edit or page switch links as usual
+                SbLinks.Busy = true;
+                // 2026-12-08: face pages imported before the stone was drawn are linked with it now (SbLinks.Adopt, owner),
+                // and missing face views are laid out (DressViews): with face pages in the drawing this is one step record of
+                // the face links, as the update with its face pages is (a drawing with no face page: as before, none)
+                bool noted0 = false;
+                try { noted0 = ToolKit.Look(d => AnyFacePage(d) && SbLinks.Begin(d)); }
+                catch (Exception ex) { Log.Write("shape builder: face links not noted before the stone: " + ex.Message); }
+                try
+                {
+                    return SbDraw.Build(args, null, (d, id, notes) =>
+                    {
+                        try { SbLinks.Adopt(d, id, stone, notes); }
+                        catch (Exception ex) { Log.Write("shape builder: face pages not linked with the new stone: " + ex.Message); }
+                        SbLinks.DressViews(d, id, notes);
+                    });
+                }
+                finally
+                {
+                    if (noted0)
+                    {
+                        try { ToolKit.Look(d => { SbLinks.End(d, true); return 0; }); }
+                        catch (Exception ex) { SbLinks.Abandon(); Log.Write("shape builder: face links not noted after the stone: " + ex.Message); }
+                    }
+                    BackTo(cameFrom); SbLinks.Busy = false;
+                }
+            }
+            SbLinks.Busy = true;
+            // the whole update (stone and face pages) is one step record of the face links: Undo of it puts the face page
+            // marks and linked-copy tags back too, so the page activation Undo raises links nothing (and Redo stays)
+            bool noted = false;
+            try { noted = ToolKit.Look(d => SbLinks.Begin(d)); }
+            catch (Exception ex) { Log.Write("shape builder: face links not noted before the update: " + ex.Message); }
+            try
+            {
+                return SbDraw.Build(args,
+                    (d, notes) =>
+                    {
+                        try
+                        {
+                            global::Corel.Interop.VGCore.Page front = cameFrom;
+                            if (front == null) { try { front = d.ActivePage; } catch { } }
+                            SbLinks.Sync(d, stone, front, null, notes);
+                        }
+                        catch (Exception ex) { Log.Write("shape builder: face designs not linked before the update: " + ex.Message); }
+                    },
+                    (d, id, notes) =>
+                    {
+                        // pages of the stone that was being edited, when it was drawn again as a new stone (its old parts
+                        // were gone), or pages with no stone yet: taken over first, so they are brought up to date too
+                        // (2026-12-08, owner: faces imported before the stone link once it is drawn)
+                        try { SbLinks.Adopt(d, id, stone, notes, false); }
+                        catch (Exception ex) { Log.Write("shape builder: face pages not linked with the new stone: " + ex.Message); }
+                        try { SbFaces.UpdatePages(d, id, args, notes); }
+                        catch (ToolStop ex) { notes.Add(ex.Message); }
+                        catch (Exception ex)
+                        {
+                            Log.Write("shape builder: face pages not updated: " + ex.Message);
+                            notes.Add("The stone was updated, but its face pages could not be: use Import Engravable Faces to bring them up to date.");
+                        }
+                    });
+            }
+            finally
+            {
+                try { ToolKit.Look(d => { SbLinks.End(d, noted); return 0; }); }
+                catch (Exception ex) { if (noted) SbLinks.Abandon(); Log.Write("shape builder: face links not noted after the update: " + ex.Message); }
+                BackTo(cameFrom);
+                SbLinks.Busy = false;
+            }
+        }
+
+        // true when the drawing has an engraving face page
+        private static bool AnyFacePage(global::Corel.Interop.VGCore.Document d)
+        {
+            try { foreach (global::Corel.Interop.VGCore.Page p in d.Pages) if (SbLinks.Mark(p) != null) return true; }
+            catch { }
+            return false;
+        }
+
+        // the face page that was in front when Update was clicked comes back to the front (no sync: Busy)
+        private static void BackTo(global::Corel.Interop.VGCore.Page page)
+        {
+            if (page == null) return;
+            bool was = SbLinks.Busy;
+            SbLinks.Busy = true;
+            try { page.Activate(); }
+            catch (Exception ex) { Log.Write("shape builder: the face page was not brought back to the front: " + ex.Message); }
+            finally { SbLinks.Busy = was; }
+        }
+
+        // the face page in front when the stone's main page was brought to the front for an update, else null
+        private static global::Corel.Interop.VGCore.Page ToStonePage(string stone)
+        {
+            if (string.IsNullOrEmpty(stone)) return null;
+            try
+            {
+                var d = ToolKit.App?.ActiveDocument;
+                if (d == null) return null;
+                var page = d.ActivePage;
+                if (page == null || SbLinks.Mark(page) == null) return null;
+                var main = SbLinks.MainPage(d, stone);
+                if (main == null) return null;
+                SbLinks.Busy = true;
+                try { main.Activate(); }
+                finally { SbLinks.Busy = false; }
+                return page;
+            }
+            catch (Exception ex) { Log.Write("shape builder: the stone's page was not brought to the front: " + ex.Message); return null; }
+        }
+
+        // ------------------------------------------------------------------ hello
+
+        private static async Task<object> HelloAsync()
+        {
+            string version = null;
+            try { version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(); } catch { }
+            bool signedIn = SbPricing.SignedIn;
+            var order = OrderNow();
+            if (order != null && signedIn)
+            {
+                // the family name, when DeepCarve answers quickly (never the customer's e-mail)
+                try
+                {
+                    var client = AddonRuntime.Client;
+                    var task = client.GetOrderAsync(order.number);
+                    if (await Task.WhenAny(task, Task.Delay(3000)) == task && task.Status == TaskStatus.RanToCompletion && task.Result != null)
+                        order.family = task.Result.FamilyLastName;
+                }
+                catch (Exception ex) { Log.Write("shape builder: order family not read: " + ex.GetType().Name); }
+            }
+            return new
+            {
+                version = version ?? "",
+                signedIn,
+                // the DeepCarve tools are locked (no active subscription): the page says so, with Sign in
+                locked = !SubscriptionLock.IsOpen,
+                // the DeepCarve account decides (owner Q11, 2026-12-07): role "admin" or the pricing settings permission;
+                // signed out or any other account: false, and the page hides its Admin switch and the shape Save and edit
+                // controls (ShapeBuilderTools.Admin)
+                admin = ShapeBuilderTools.Admin,
+                order,
+                settings = ShapeBuilderTools.PageSettings()
+            };
+        }
+
+        internal sealed class OrderInfo
+        {
+            public string number, family, folder;
+            /// <summary>The order was changed in DeepCarve since this PC opened it, as the kept order list says (no call;
+            /// Connection\OrderWatch.cs). The page shows "Changed in DeepCarve" beside the order.</summary>
+            public bool changed;
+        }
+
+        /// <summary>The order drawing in front: { number, family, folder } or null (family is filled in by hello only).</summary>
+        internal static OrderInfo OrderNow()
+        {
+            var (order, folder) = DocOrder();
+            if (order == null) return null;
+            bool changed = false;
+            try { changed = (AddonRuntime.Client as Connection.SessionBridgeClient)?.ChangedNow(order) == true; } catch { }
+            return new OrderInfo { number = order, folder = folder, family = null, changed = changed };
+        }
+
+        private static (string Order, string Folder) DocOrder()
+        {
+            try
+            {
+                var app = ToolKit.App;
+                if (app == null || app.Documents.Count == 0) return (null, null);
+                return SbFaces.OrderOf(app.ActiveDocument);
+            }
+            catch { return (null, null); }
+        }
+    }
+}

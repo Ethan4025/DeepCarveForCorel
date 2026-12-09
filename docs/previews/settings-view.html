@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head><script>try{localStorage.setItem("dc.settings.docker.tab.v1",location.hash.slice(1)||"shop")}catch(e){}</script><base href="file:///C:/Users/Ethan/Desktop/DC%20Desktop/DeepCarveForCorel/ui/">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DeepCarve Settings</title>
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<!-- The DeepCarve Settings docker (Docker\SettingsDocker.cs). Every setting, on tabs named for what is being set up, with
+     a find box that searches every tab. Drawn by settings.js from toolSettings.list; saved through toolSettings.set /
+     toolSettings.reset. The Shop tab also saves and loads the shop setup file (.dcsetup). -->
+<body class="dcs">
+  <header class="topbar">
+    <span class="lockup">
+      <img class="lockup-mark" src="assets/mark-blue.svg" alt="" />
+      <strong class="dcs-title">Settings</strong>
+    </span>
+    <span class="topbar-right">
+      <span class="shop-tag" id="shopTag" data-state="local" title="Where the shop's settings are kept">This PC</span>
+      <button id="helpBtn" class="icon-btn" type="button" aria-label="Help about settings" title="Help about settings">
+        <svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      </button>
+    </span>
+  </header>
+  <div class="sd-find">
+    <label class="search">
+      <svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="q" type="text" placeholder="Find a setting on any tab" autocomplete="off" spellcheck="false" aria-label="Find a setting on any tab" />
+      <button id="qClear" class="clear-btn" type="button" aria-label="Clear" hidden>✕</button>
+    </label>
+  </div>
+  <nav id="tabs" class="sd-tabs" role="tablist" aria-label="Settings tabs"></nav>
+  <div class="outlet sd-body" id="body">
+    <p id="wait" class="note sd-wait">Reading the settings…</p>
+    <p id="none" class="sd-none" hidden>No setting matches. Try another word, like "margin" or "folder".</p>
+  </div>
+  <footer class="sd-foot">
+    <span class="sd-saved" id="saved">Changes are saved as you make them.</span>
+  </footer>
+  <script src="file:///C:/Users/Ethan/Desktop/DC%20Desktop/DeepCarveForCorel/docs/previews/settings-stub.js"></script><script src="common/page-kit.js"></script><script src="common/length.js"></script><script src="settings-layout.js"></script><script src="settings-ebc.js"></script><script src="settings-shop-setup.js"></script><script src="settings.js"></script>
+</body>
+</html>

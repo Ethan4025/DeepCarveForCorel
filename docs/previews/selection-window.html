@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DeepCarve selection window: mockup</title>
+<style>
+  :root {
+    --navy: #173C79; --navy-2: #2a4f8c; --navy-soft: #e7edf6;
+    --ink: #1d2430; --muted: #5b6575; --line: #d9dee6; --bg: #f6f7f9;
+    --ok: #1f7a46; --ok-bg: #e5f3ea; --warn: #9a5b00; --warn-bg: #fbf0dc; --bad: #a42828; --bad-bg: #f8e4e4;
+    /* finish shades (muted navy-family blue-grays, from FillsLibrary FinishShades "Blue") */
+    --steeled: #dde4eb; --rockpitch: #c1c9d6; --polished: #a1aec2; --sawn: #8496b0; --starburst: #62799c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 28px 56px; font: 14px/1.45 "Geist", "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  h1 { margin: 0 0 4px; font-size: 22px; color: var(--navy); }
+  h2 { margin: 30px 0 8px; font-size: 17px; color: var(--navy); }
+  p.lead { margin: 0 0 16px; color: var(--muted); max-width: 900px; }
+  .note { font-size: 13px; color: var(--muted); max-width: 900px; }
+
+  /* sample-selection switcher (part of this page, not of the window) */
+  .switch { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; align-items: center; }
+  .switch span { font-size: 13px; color: var(--muted); margin-right: 4px; }
+  .switch button { font: inherit; font-size: 13px; padding: 5px 12px; border: 1px solid var(--line); background: #fff; border-radius: 16px; cursor: pointer; color: var(--ink); }
+  .switch button.on { border-color: var(--navy); color: var(--navy); background: var(--navy-soft); font-weight: 600; }
+
+  /* fake CorelDRAW work area */
+  .stage { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .canvas { position: relative; width: 640px; height: 640px; background: #e9ebee; border: 1px solid #c8cdd5; border-radius: 4px; overflow: hidden; }
+  .canvas .page { position: absolute; left: 40px; top: 40px; width: 300px; height: 220px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .canvas .cap { position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: #7a8291; }
+  .canvas .art { position: absolute; inset: 0; }
+
+  /* the window itself */
+  .win { position: absolute; right: 18px; top: 18px; width: 300px; background: #fbfbfc; border: 1px solid #aab2bf; border-radius: 6px; box-shadow: 0 6px 22px rgba(20,30,50,.22); font-size: 12.5px; }
+  .win.docked { position: absolute; right: 0; top: 0; bottom: 0; border-radius: 0; border-width: 0 0 0 1px; box-shadow: none; }
+  .tbar { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; background: #eef1f5; border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; cursor: move; user-select: none; }
+  .win.docked .tbar { border-radius: 0; cursor: default; }
+  .tbar b { flex: 1; font-size: 12px; color: var(--navy); }
+  .tbar .ib { width: 22px; height: 20px; border: 0; background: transparent; border-radius: 3px; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
+  .tbar .ib:hover { background: #dde3ec; }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); background: #f3f5f8; }
+  .tabs button { flex: 1; border: 0; background: transparent; padding: 5px 2px 4px; cursor: pointer; color: var(--muted); font: inherit; font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 1px; border-bottom: 2px solid transparent; }
+  .tabs button svg { width: 16px; height: 16px; }
+  .tabs button.on { color: var(--navy); border-bottom-color: var(--navy); background: #fff; font-weight: 600; }
+  .body { padding: 8px 10px 10px; max-height: 470px; overflow: auto; }
+  .win.docked .body { max-height: none; }
+  .sec { margin: 4px 0 10px; }
+  .sec > .h { font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 0 0 4px; }
+  .row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .row label { width: 78px; color: var(--muted); flex: none; }
+  .row .grow { flex: 1; min-width: 0; }
+  input[type=text], select { font: inherit; font-size: 12px; height: 24px; padding: 0 6px; border: 1px solid #c3cad5; border-radius: 3px; background: #fff; color: var(--ink); width: 100%; }
+  input.num { width: 62px; text-align: right; }
+  .unit { color: var(--muted); font-size: 11px; }
+  .seg { display: inline-flex; border: 1px solid #c3cad5; border-radius: 3px; overflow: hidden; }
+  .seg button { border: 0; border-right: 1px solid #c3cad5; background: #fff; height: 24px; min-width: 26px; padding: 0 6px; cursor: pointer; font: inherit; font-size: 11.5px; color: var(--ink); display: grid; place-items: center; }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+  .btn { font: inherit; font-size: 12px; height: 26px; padding: 0 10px; border: 1px solid #b9c1cd; border-radius: 3px; background: #fff; color: var(--ink); cursor: pointer; }
+  .btn:hover { border-color: var(--navy); }
+  .btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: var(--navy-2); }
+  .btns { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+  .chk { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .status { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; }
+  .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .status.ok { color: var(--ok); background: var(--ok-bg); }
+  .status.warn { color: var(--warn); background: var(--warn-bg); }
+  .status.bad { color: var(--bad); background: var(--bad-bg); }
+  .status.off { color: var(--muted); background: #eceff3; }
+  .glist { border: 1px solid #c3cad5; border-radius: 3px; background: #fff; max-height: 138px; overflow: auto; }
+  .glist div { display: flex; align-items: center; gap: 7px; padding: 3px 6px; cursor: pointer; }
+  .glist div:hover { background: #f1f4f8; }
+  .glist div.on { background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+  .sw { width: 22px; height: 14px; border-radius: 2px; border: 1px solid rgba(0,0,0,.25); flex: none; }
+  .fin { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .fin button { border: 1px solid #c3cad5; border-radius: 3px; background: #fff; padding: 3px 2px 2px; cursor: pointer; font: inherit; font-size: 10.5px; color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .fin button i { display: block; width: 100%; height: 14px; border-radius: 2px; }
+  .fin button.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; color: var(--navy); font-weight: 600; }
+  .anchor { display: grid; grid-template-columns: repeat(3, 12px); gap: 3px; padding: 3px; border: 1px solid #c3cad5; border-radius: 3px; background: #fff; }
+  .anchor i { width: 12px; height: 12px; border: 1px solid #9aa4b3; border-radius: 2px; cursor: pointer; }
+  .anchor i.on { background: var(--navy); border-color: var(--navy); }
+  /* keep proportions: a lock button; closed navy = Locked, open orange-yellow = Unlocked */
+  .lock { width: 24px; height: 24px; padding: 0; margin-left: 4px; border: 1px solid var(--navy); border-radius: 3px; background: var(--navy-soft); color: var(--navy); display: grid; place-items: center; cursor: pointer; flex: none; }
+  .lock.off { border-color: #d9b46a; background: var(--warn-bg); color: var(--warn); }
+  /* picture buttons (node types, node edits, flip): same-size squares with a short caption */
+  .pgrid { display: flex; gap: 5px; flex-wrap: wrap; margin: 2px 0 4px; }
+  .pbtn { width: 62px; height: 50px; padding: 3px 2px 2px; border: 1px solid #c3cad5; border-radius: 3px; background: #fff; cursor: pointer; font: inherit; font-size: 10.5px; color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+  .pbtn:hover { border-color: var(--navy); }
+  .pbtn.on { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+  .pbtn svg { width: 36px; height: 26px; flex: none; }
+  .gsearch { margin: 0 0 4px; }
+  .glist { max-height: 190px; }
+  .glist .gh { font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; background: #f3f5f8; border-bottom: 1px solid #e3e7ed; position: sticky; top: 0; z-index: 1; }
+  .glist .gh:hover { background: #e9edf3; }
+  .glist .gh .car { width: 10px; color: var(--muted); }
+  .glist .gh .cnt { margin-left: auto; font-weight: 400; text-transform: none; letter-spacing: 0; }
+  .glist .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; border: 1px solid rgba(0,0,0,.2); }
+  .glist .gi { padding-left: 18px; }
+  .glist .star { margin-left: auto; color: #b58a1a; font-size: 11px; }
+  .glist .empty { color: var(--muted); cursor: default; padding: 6px; }
+  .cnt-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .cnt-row label { width: 112px; color: var(--muted); flex: none; }
+  .cnt-row b { min-width: 24px; text-align: right; padding: 0 5px; }
+  .cnt-row.over b, .cnt-row.over label { color: var(--warn); }
+  .cnt-row.over b { background: var(--warn-bg); border-radius: 8px; }
+  .lockbtn { font: inherit; font-size: 11.5px; font-weight: 600; height: 26px; padding: 0 9px; border-radius: 3px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; border: 1px solid; }
+  .lockbtn.locked { color: var(--navy); background: var(--navy-soft); border-color: var(--navy); }
+  .lockbtn.unlocked { color: var(--warn); background: var(--warn-bg); border-color: #d9b46a; }
+  .cprev { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; }
+  .cprev svg { flex: none; border: 1px solid #c3cad5; border-radius: 3px; }
+  /* contour corner: one square button showing the corner; click opens the other two */
+  .cornerwrap { position: relative; display: inline-block; vertical-align: middle; margin-left: 4px; }
+  .sqb { width: 22px; height: 22px; padding: 0; border: 1px solid #c3cad5; border-radius: 3px; background: #fff; cursor: pointer; display: grid; place-items: center; }
+  .sqb:hover, .sqb.open { border-color: var(--navy); }
+  .sqb.open { background: var(--navy-soft); }
+  .fly { position: absolute; top: 25px; left: -4px; z-index: 5; display: flex; gap: 6px; padding: 5px 6px 4px; background: #fff; border: 1px solid #aab2bf; border-radius: 4px; box-shadow: 0 4px 12px rgba(20,30,50,.2); }
+  .fly .fopt { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--muted); }
+  /* small round "?" help button; the explanation opens in a popover on click (Esc or a click outside closes it) */
+  .qh { width: 15px; height: 15px; padding: 0; margin-left: 5px; border: 1px solid #b9c1cd; border-radius: 50%; background: #fff; color: var(--muted); font: 700 10px/1 "Geist", "Segoe UI", system-ui, sans-serif; text-transform: none; letter-spacing: 0; cursor: pointer; display: inline-grid; place-items: center; vertical-align: middle; flex: none; }
+  .qh:hover, .qh.open { border-color: var(--navy); color: var(--navy); }
+  .qh.open { background: var(--navy-soft); }
+  .pop { position: fixed; z-index: 50; max-width: 230px; padding: 7px 9px; background: #fff; border: 1px solid #aab2bf; border-radius: 4px; box-shadow: 0 4px 14px rgba(20,30,50,.22); font-size: 11.5px; line-height: 1.4; color: var(--ink); }
+  .pop[hidden] { display: none; }
+  /* stroke color: a swatch that opens the full color picker, plus a hex box */
+  .cpick { width: 24px; height: 24px; padding: 0; border: 1px solid #c3cad5; border-radius: 3px; background: #fff; cursor: pointer; flex: none; -webkit-appearance: none; appearance: none; }
+  .cpick::-webkit-color-swatch-wrapper { padding: 2px; }
+  .cpick::-webkit-color-swatch { border: 1px solid rgba(0,0,0,.25); border-radius: 2px; }
+  .cpick::-moz-color-swatch { border: 1px solid rgba(0,0,0,.25); border-radius: 2px; }
+  input.hex { width: 76px; font-family: Consolas, monospace; text-transform: uppercase; }
+  .foot { border-top: 1px solid var(--line); padding: 5px 10px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; background: #f3f5f8; border-radius: 0 0 6px 6px; }
+
+  /* mapping table */
+  .side { flex: 1; min-width: 360px; max-width: 640px; }
+  .side h3 { margin: 0 0 6px; font-size: 15px; color: var(--navy); }
+  .side ul { margin: 0 0 10px; padding-left: 18px; }
+  .side li { margin: 3px 0; }
+  table.map { border-collapse: collapse; background: #fff; border: 1px solid var(--line); width: 100%; font-size: 13px; }
+  table.map th, table.map td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.map th { font-size: 12px; color: var(--muted); font-weight: 600; background: #fafbfc; }
+  table.map tr.grp td { background: #f1f4f8; font-weight: 600; color: var(--navy); }
+  table.map tr.cur td { background: #fbfcfe; }
+  table.map tr.cur td:first-child { box-shadow: 3px 0 0 var(--navy) inset; }
+  table.map code { font: 12px Consolas, monospace; color: #34405a; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; white-space: nowrap; }
+  .tag.easy { color: var(--ok); background: var(--ok-bg); }
+  .tag.corel { color: var(--navy); background: var(--navy-soft); }
+  .tag.new { color: var(--warn); background: var(--warn-bg); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 6px 0 10px; }
+</style>
+</head>
+<body>
+
+<h1>DeepCarve selection window (mockup)</h1>
+<p class="lead">A small floating window that shows the settings for whatever is selected. It changes when the selection changes: a granite piece, lettering, a panel, lines and shapes, or nothing selected (page size and the current order).
+It floats over the drawing, can be docked at the side like any CorelDRAW docker, and CorelDRAW remembers where it was left.
+This is a picture of the idea only. Nothing in DeepCarve has changed. Pick a sample selection below, then click the tabs.</p>
+
+<div class="switch" id="switch">
+  <span>Sample selection:</span>
+  <button data-s="none">Nothing selected</button>
+  <button data-s="piece">Granite piece</button>
+  <button data-s="text">Text / lettering</button>
+  <button data-s="panel">Panel</button>
+  <button data-s="lines">Lines and shapes</button>
+  <span style="margin-left:14px">Window:</span>
+  <button data-d="float">Floating</button>
+  <button data-d="dock">Docked</button>
+  <span class="pcs" style="margin-left:14px">Pieces selected:</span>
+  <button class="pcs" data-p="1">1</button>
+  <button class="pcs" data-p="2">2</button>
+</div>
+
+<div class="stage">
+  <div class="canvas" id="canvas">
+    <div class="page"></div>
+    <svg class="art" id="art" viewBox="0 0 640 640"></svg>
+    <div class="cap">CorelDRAW drawing window (stand-in). Drag the window by its title bar.</div>
+    <div class="win" id="win">
+      <div class="tbar" id="tbar">
+        <b>DeepCarve: Selected</b>
+        <button class="ib" title="Dock at the side / float again" id="dockBtn">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2" width="11" height="10" rx="1"/><path d="M9 2v10"/></svg>
+        </button>
+        <button class="ib" title="Close (Window &gt; Dockers brings it back)">
+          <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5"><path d="M2 2l8 8M10 2l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="tabs" id="tabs"></div>
+      <div class="body" id="body"></div>
+      <div class="foot"><span id="footL"></span><span id="footR">Units: in</span></div>
+    </div>
+  </div>
+
+  <div class="side">
+    <h3 id="sideTitle"></h3>
+    <ul id="sideNotes"></ul>
+    <div class="legend">
+      <span><span class="tag easy">Existing tool</span> calls a DeepCarve tool we already have</span>
+      <span><span class="tag corel">CorelDRAW</span> CorelDRAW already does it; we only show it here</span>
+      <span><span class="tag new">New work</span> needs new code</span>
+    </div>
+  </div>
+</div>
+
+<div class="pop" id="pop" role="tooltip" hidden></div>
+
+<h2>What each control would call</h2>
+<p class="note">Rows for the sample shown above are marked with a navy edge. Tool ids are the DeepCarve tool ids from the Tools catalogs.
+"CorelDRAW" rows read and set the same values as CorelDRAW's own Property Bar and dockers; the work there is wiring the field to the selection, not new drawing logic.</p>
+<table class="map" id="map">
+  <thead><tr><th style="width:26%">Control</th><th>What it calls</th><th style="width:110px">Work</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<h2>How it would be built (for the programmer)</h2>
+<ul class="note">
+  <li>A fifth DeepCarve docker (dockerData + wpfhost in AppUI.xslt), like the four we have. Dockers already float, dock and keep their place in the workspace, so "remembers its place" comes free. A checkButton with <code>*Docker('guid')</code> shows and hides it from Window &gt; Dockers and from the DeepCarve menu.</li>
+  <li>It listens to DocumentEvents.SelectionChanged (already relayed) and refreshes after a short pause, so a drag does not refresh it dozens of times. It also needs Document.ShapeChange relayed (today only OrderTimer hooks it) so the fields follow changes made with CorelDRAW's own controls, plus PageChange for the page size.</li>
+  <li>It never refreshes while a DeepCarve tool is running; it waits for DocumentEvents.ToolFinished.</li>
+  <li>Choosing what to show: one granite piece (piece tag) wins first, then a panel (panel kind or V-cut panel), then text (artistic or paragraph text, including lettering converted to curves that still has a role), then any other curves and shapes. A mixed selection shows the part they share (size and position) and says "Mixed: 3 shapes, 2 text".</li>
+  <li>Each tab's buttons run the same code as the menu items, through ToolCatalog, so the Ctrl/Shift behavior and undo stay the same.</li>
+  <li>Still to try in CorelDRAW: how narrow a floating docker may be (we want about 300 px), and whether typing in its boxes steals CorelDRAW's keyboard shortcuts (our dockers already use focusStyle="noThrow").</li>
+</ul>
+
+<script>
+/* ---------- sample data (made up for the picture) ---------- */
+/* granite names and color families: ui/shapebuilder/granites/index.json; group order and dots: the Granite tab (ui/tools/fills.js).
+   Swatch colors are rough stand-ins for the tile pictures. */
+const GRANITE_GROUPS = [
+  ['black', 'Black', '#1d1d1f', [['American Black', '#1f2022'], ['Flash Black', '#26272a'], ['Galaxy Black', '#18191b'], ['Impala Black (South African)', '#3a3c3f'], ['Jet Black', '#1b1c1f'], ['Zimbabwe Black', '#141517']]],
+  ['gray', 'Gray', '#8b8f94', [['Barre Grey', '#8a8c8f'], ['Dark Barre Grey', '#5f6266'], ['Georgia Grey', '#9d9fa1'], ['Import Grey (Georgia)', '#a3a4a6'], ['Import Grey (Vermont)', '#8e9093'], ['Moonlight Grey', '#b4b5b7'], ['Silver Cloud Grey', '#bfc0c2'], ['Steel Gray', '#5a5d61']]],
+  ['pink', 'Pink', '#d9a3a8', [['Chapel Rose', '#b88e86'], ['Colonial Rose', '#a77a72'], ['Coral Pink', '#c8968a'], ['Kershaw Pink', '#c79b8c'], ['North American Pink', '#b98a80'], ['Pink Pearl', '#b58d88'], ['Salisbury Pink', '#b98f82']]],
+  ['red', 'Red', '#a3342e', [['African Red', '#6f2c26'], ['Aurora Red', '#7e3a2e'], ['Carnelian', '#8b4a3a'], ['India Red', '#7b3328'], ['Missouri Red', '#8c4b3e'], ['Sunset Red', '#93483a']]],
+  ['brown', 'Brown', '#6b4a35', [['Canadian Mahogany', '#5e3428'], ["Cat's Eye Brown", '#4f3a2e'], ['Coffee Brown', '#3f2e25'], ['Indian Mahogany', '#6a3a2c'], ['Mahogany', '#5a2e26'], ['Tan Brown', '#4a3428']]],
+  ['blue', 'Blue', '#3e5c86', [['Blue Pearl', '#3d4552'], ['Marina Blue', '#3a4a5c'], ['Vega Blue', '#3b4350']]],
+  ['green', 'Green', '#3f6b4b', [['Coral Green', '#3f4a40'], ['Emerald Pearl', '#2f3a35'], ['Ocean Green', '#3a4b42'], ['Tropical Green', '#445244']]],
+  ['multi', 'Multi & other', 'conic-gradient(#a3342e, #c8a24f, #3f6b4b, #3e5c86, #8b8f94, #a3342e)', [['Bahama Blue', '#4b5566'], ['Paradiso', '#6a5560'], ['Red Multi-Color', '#7a4a42'], ['Woodland', '#6b5a48']]]
+];
+const GRANITES = GRANITE_GROUPS.flatMap(g => g[3]);
+const FAVORITES = ['Jet Black', 'Georgia Grey', 'India Red', 'Barre Grey'];   /* the shop's favorites from the Granite tab (made up) */
+const gHex = n => (GRANITES.find(g => g[0] === n) || ['', '#1b1c1f'])[1];
+/* fonts and the styles each one has (made up, but real fonts differ like this: some have one style, some many) */
+const FONTS = {
+  'Times New Roman': ['Regular', 'Bold', 'Italic', 'Bold Italic'],
+  'Optima': ['Regular', 'Medium', 'Demi Bold', 'Bold', 'Extra Black', 'Italic', 'Medium Italic', 'Demi Bold Italic', 'Bold Italic'],
+  'Copperplate Gothic': ['Light', 'Bold'],
+  'Goudy Old Style': ['Regular', 'Bold', 'Italic'],
+  'Script MT': ['Bold'],
+  'Roman Shop (shop font)': ['Regular']
+};
+/* third part: the Granite / Finishes & colors panel action finish {finish} (FillsActions.SetFinish); the fills.finish-* drop-down ids were deleted 2026-12-06 */
+const FINISHES = [
+  ['Polished', 'var(--polished)', 'finish:Polish'], ['Steeled', 'var(--steeled)', 'finish:Frost'],
+  ['Sawn', 'var(--sawn)', 'finish:Rough'], ['Rock Pitch', 'var(--rockpitch)', 'finish:Pitched'],
+  ['Starburst', 'var(--starburst)', 'finish:Starburst']
+];
+/* piece types and engraving types: the names the tools use (PieceRoles.cs, EngravingTypes.cs; first part of each list) */
+const PIECE_TYPES = ['Tablet', 'Screen', 'Cap', 'First base', 'Second base', 'Third base', 'Sub-base', 'Plinth', 'Pedestal', 'Wings', 'Post', 'Vase', 'Bench', 'Ledger', 'Slant', 'Bevel', 'Flat marker', 'Band', 'Insert', 'Column', 'Canopy', 'Buttress', 'Bench leg', 'Sundial dial'];
+const CUTS = ['Skin cut', 'U sunk', 'V sunk', 'Dusted letter in polish', 'Polish letter in panel', 'Dusted outline letter', 'Polish outline letter', 'V-tooled', 'Sandblast sunk', 'Round raised', 'Square raised', 'Double outline', 'Frost inlaid', 'Frost edge', 'Polished inlaid', 'Polished edge', 'Frosted', 'Outline frosted', 'Double sinkage'];
+const RAISED = ['Round raised', 'Square raised'];
+const PAINTS = ['No paint', 'Lithichrome black', 'Lithichrome white', 'Gold leaf', 'Silver leaf', 'Copper leaf'];
+
+/* ---------- small icons for the tabs ---------- */
+const I = {
+  page:   '<rect x="3.5" y="2" width="9" height="12" rx="1"/><path d="M6 5h4M6 8h4"/>',
+  order:  '<path d="M3 3h10v10H3z"/><path d="M5.5 6.5h5M5.5 9.5h3"/>',
+  granite:'<path d="M2.5 13.5l2-9h7l2 9z"/><path d="M6 8l1.5 2M9.5 7l1 1.5"/>',
+  size:   '<path d="M2.5 13.5h11M2.5 13.5v-11"/><path d="M5 11l6-6M8 5h3v3"/>',
+  piece:  '<path d="M4 3h8v7H4zM2.5 10h11v3.5h-11z"/>',
+  font:   '<path d="M3 13l4-10h2l4 10M5 9.5h6"/>',
+  space:  '<path d="M2 4h12M2 8h12M2 12h8"/>',
+  role:   '<path d="M3 4h10M5 8h6M4 12h8"/>',
+  cut:    '<path d="M2 5h12L8 13z"/>',
+  panel:  '<rect x="2" y="3" width="12" height="10" rx="1"/><rect x="4.5" y="5.5" width="7" height="5"/>',
+  finish: '<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11"/>',
+  outline:'<path d="M3 12c2-7 8-9 10-8"/><path d="M3 12c2-4 6-6 10-5" opacity=".5"/>',
+  contour:'<rect x="4.5" y="4.5" width="7" height="7" rx="1"/><rect x="2" y="2" width="12" height="12" rx="2.5"/>',
+  nodes:  '<path d="M3 12C5 4 11 4 13 12"/><rect x="2" y="11" width="2.5" height="2.5"/><rect x="11.5" y="11" width="2.5" height="2.5"/><rect x="6.8" y="4" width="2.5" height="2.5"/>'
+};
+const icon = k => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">${I[k]}</svg>`;
+
+/* ---------- little builders ---------- */
+const st = (cls, word) => `<span class="status ${cls}">${word}</span>`;
+const row = (label, html) => `<div class="row"><label>${label}</label><div class="grow">${html}</div></div>`;
+const num = (v, u) => `<input type="text" class="num" value="${v}"> <span class="unit">${u || ''}</span>`;
+const sel = (opts, cur) => `<select>${opts.map(o => `<option${o === cur ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
+const seg = (opts, cur) => `<span class="seg">${opts.map(o => `<button class="${o === cur ? 'on' : ''}" onclick="segPick(this)">${o}</button>`).join('')}</span>`;
+/* help: a small round "?" button; its text is kept in HELPS (refilled on every render) and opens in the popover */
+let HELPS = [];
+const help = t => { HELPS.push(t); return `<button type="button" class="qh" aria-label="Help" title="Help" onclick="showHelp(event, this, ${HELPS.length - 1})">?</button>`; };
+const sec = (h, inner, hp) => `<div class="sec"><div class="h">${h}${hp ? help(hp) : ''}</div>${inner}</div>`;
+const btns = (...b) => `<div class="btns">${b.join('')}</div>`;
+const b = (t, primary, tip) => `<button class="btn${primary ? ' primary' : ''}" title="${tip || ''}">${t}</button>`;
+const anchor = () => `<span class="anchor">${[0,1,2,3,4,5,6,7,8].map(i => `<i class="${i === 7 ? 'on' : ''}" onclick="anchorPick(this)"></i>`).join('')}</span>`;
+/* Size and position: the same block on every selection that has an object (piece, text, panel, lines).
+   Size applies as each box is edited (no Apply size button). The lock keeps proportions. */
+let KEEP = true;
+const FLIP_H = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 1.5v13" stroke-dasharray="2 1.5"/><path d="M6 4L1.5 12H6z"/><path d="M10 4l4.5 8H10z" fill="currentColor" fill-opacity=".25"/></svg>';
+const FLIP_V = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M1.5 8h13" stroke-dasharray="2 1.5"/><path d="M4 6l8-4.5V6z"/><path d="M4 10l8 4.5V10z" fill="currentColor" fill-opacity=".25"/></svg>';
+const lockBtn = () => `<button type="button" class="lock${KEEP ? '' : ' off'}" onclick="KEEP=!KEEP;render()" title="Keep proportions: ${KEEP ? 'Locked (W and H change together). Click to unlock.' : 'Unlocked (W and H change on their own). Click to lock.'}" aria-label="Keep proportions ${KEEP ? 'locked' : 'unlocked'}">${KEEP ? LOCK_ON : LOCK_OFF}</button>`;
+const sizeBlock = (w, h, x, y, fromMiddle, rot) => sec('Size and position',
+  `<div class="row"><label style="width:24px">W</label>${num(w, 'in')}<label style="width:auto;margin-left:6px">H</label>${num(h, 'in')}${lockBtn()}</div>
+   <div class="row"><label style="width:24px">X</label>${num(x, 'in')}<label style="width:auto;margin-left:6px">Y</label>${num(y, 'in')}</div>` +
+  (fromMiddle ? '' : `<div class="row"><label>From</label>${anchor()}</div>`) +
+  `<div class="row"><label>Rotate</label>${num(rot || '0.0', '°')}` +
+  `<button type="button" class="sqb" style="margin-left:8px;width:26px;height:24px;color:var(--navy)" title="Flip horizontal (left to right)">${FLIP_H}</button>` +
+  `<button type="button" class="sqb" style="margin-left:4px;width:26px;height:24px;color:var(--navy)" title="Flip vertical (upside down)">${FLIP_V}</button></div>`,
+  fromMiddle ? 'The panel grows and shrinks from its middle. X and Y are the middle of the panel.' : '');
+const finGrid = cur => `<div class="fin">${FINISHES.map(([n, c]) => `<button class="${n === cur ? 'on' : ''}" onclick="finPick(this)" title="Puts ${n} on now"><i style="background:${c}"></i>${n}</button>`).join('')}</div>`;
+/* granite list: search at the top, then Favorites, then one open/close group per color (like the Granite tab) */
+const gItem = (n, c, fav) => `<div class="gi${n === G.sel ? ' on' : ''}" onclick="gPick('${n.replace(/'/g, "\\'")}')"><span class="sw" style="background:${c}"></span>${n}${fav ? '<span class="star" title="Favorite">&#9733;</span>' : ''}</div>`;
+const gHead = (id, label, dot, count, open) => `<div class="gh" onclick="gToggle('${id}')"><span class="car">${open ? '&#9662;' : '&#9656;'}</span>${dot ? `<span class="dot" style="background:${dot}"></span>` : '<span class="star" style="margin:0">&#9733;</span>'}${label}<span class="cnt">${count}</span></div>`;
+function glistInner() {
+  const words = G.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = n => words.every(w => n.toLowerCase().includes(w));
+  const searching = words.length > 0;
+  let html = '';
+  const favs = FAVORITES.filter(hit);
+  if (favs.length) {
+    const open = searching || G.open.fav;
+    html += gHead('fav', 'Favorites', '', favs.length, open);
+    if (open) html += favs.map(n => gItem(n, gHex(n), true)).join('');
+  }
+  for (const [id, label, dot, list] of GRANITE_GROUPS) {
+    const items = list.filter(([n]) => hit(n));
+    if (!items.length) continue;
+    const open = searching || G.open[id];
+    html += gHead(id, label, dot, items.length, open);
+    if (open) html += items.map(([n, c]) => gItem(n, c, false)).join('');
+  }
+  return html || `<div class="empty">No granite matches "${G.q.trim()}".</div>`;
+}
+const glist = () =>
+  `<div class="gsearch"><input type="text" id="gq" placeholder="Find a granite…" value="${G.q}" oninput="G.q=this.value;document.getElementById('glist').innerHTML=glistInner()"></div>` +
+  `<div class="glist" id="glist">${glistInner()}</div>`;
+/* letter count rows; a count over the shop's number turns orange-yellow */
+const cntRow = (label, n, max) => `<div class="cnt-row${n > max ? ' over' : ''}" title="${n > max ? 'More than the shop\'s number (' + max + ')' : 'Shop\'s number: ' + max}"><label>${label}</label><b>${n}</b></div>`;
+
+/* ---------- the five views ---------- */
+const VIEWS = {
+  none: {
+    foot: 'Click a shape to see its settings',
+    tabs: [
+      ['page', 'Page', () =>
+        sec('Page size',
+          row('Preset', sel(['Shop proof 11 x 8.5 in', 'Letter 8.5 x 11 in', 'Tabloid 11 x 17 in', 'Fit page to artwork', 'Custom'], 'Shop proof 11 x 8.5 in')) +
+          `<div class="row"><label>W</label>${num('11.000', 'in')}<label style="width:auto;margin-left:6px">H</label>${num('8.500', 'in')}</div>` +
+          row('Orientation', seg(['Portrait', 'Landscape'], 'Landscape'))) +
+        btns(b('Set Grayscale'), b('Make proof', true))
+      ],
+      ['order', 'Order', () =>
+        sec('Current order',
+          row('Order no.', '<b>26-118</b> ' + st('ok', 'Open')) +
+          row('Family', '<b>HARRIS</b>') +
+          row('Monument', 'Upright, Jet Black, 36 x 6 x 24 in') +
+          row('Proof', st('warn', 'Not sent'))) +
+        btns(b('Open in DeepCarve docker', true), b('Size and area'))
+      ]
+    ],
+    notes: [
+      'Two tabs: Page (page size, orientation, Set Grayscale, Make proof) and Order (which order this drawing belongs to).',
+      'Fit page to artwork is now an entry in the Preset drop-down: pick it and the page fits the artwork. There is no separate button.',
+      'Set Grayscale turns the granite pictures in the drawing gray. The Page tab has no section titles under the page size and no granite status line.',
+      'Order: the details come from the DeepCarve docker. Nothing here changes the order; Open in DeepCarve docker is for that.',
+      'Easy: Fit page to artwork, Set Grayscale and Make proof are existing tools. Page width, height and orientation are CorelDRAW page settings.',
+      'New work: the shop page presets list, and reading the current order from the DeepCarve docker so it can be shown here.',
+      'Removed: Name with today\'s date, Square page, the Fit page to artwork button (now in the drop-down) and the Granite Shown status.'
+    ]
+  },
+  piece: {
+    foot: () => G.pieces === 2 ? '2 pieces selected' : '1 piece selected', tabs: [
+      ['granite', 'Granite', () =>
+        sec('Granite color', glist(), G.pieces === 2
+            ? '<b>2 pieces selected:</b> click a granite to put it on both at once. Now: ' + (G.sel === G.base ? 'both ' + G.sel : G.sel + ' (tablet), ' + G.base + ' (base)') + '.'
+            : 'Click a granite to put it on the selected piece at once. With several pieces selected it goes on all of them.') +
+        sec('Finish (face)', finGrid('Polished'))
+      ],
+      ['size', 'Size', () =>
+        sec('Piece size',
+          `<div class="row"><label>Width</label>${num('36.00', 'in')}</div>
+           <div class="row"><label>Thickness</label>${num('6.00', 'in')}</div>
+           <div class="row"><label>Height</label>${num('24.00', 'in')}</div>`) +
+        sizeBlock('36.000', '24.000', '2.000', '0.000') +
+        btns(b('Open in Shape Builder', true))
+      ],
+      ['piece', 'Piece', () =>
+        sec('Piece type', row('Type', sel(PIECE_TYPES, 'Tablet')) + row('Thickness', num('6', 'in'))) +
+        sec('Pieces',
+          row('Snap together', seg(['On', 'Off'], 'On') + ' ' + st('ok', 'On')) +
+          btns(b('Redraw joint lines'))) +
+        sec('Proof', btns(b('Isometric proof view', true)))
+      ]
+    ],
+    notes: [
+      'Three tabs: Granite (search, then the granite list grouped like the Granite tab, then face finish), Size (width, thickness, height, then the same Size and position block as every other selection: W, H, X, Y, the keep-proportions lock, 9-point anchor, rotate, flip horizontal and vertical) and Piece (piece type, snap, joints).',
+      'Size and position changes the piece as each box is edited; there is no Apply size button. The lock beside H keeps proportions (closed navy = Locked, open orange-yellow = Unlocked; click to switch).',
+      'The granite list: the search box is at the top. Under it come Favorites, then one group per color (Black, Gray, Pink, Red, Brown, Blue, Green, Multi &amp; other), the same groups and order as the Granite tab. Click a color to open or close it; typing in the search box opens every group that has a match.',
+      'No Apply button: clicking a granite in the list puts it on the selected piece. With several pieces selected it goes on every one of them. The small ? beside Granite color says this in the window. Use "Pieces selected: 1 / 2" at the top of this page to try both; the tablet and the base change color together when 2 are selected.',
+      'Finish (face) puts the finish on the selected piece, the same as the finishes in the Granite menu. Thickness comes from the piece type.',
+      'Easy: every button here is an existing tool (finishes, piece type, snap, joints, Shape Builder).',
+      'New work: the granite list inside the window, putting the clicked granite on straight away (on one piece or on every selected piece), live W x T x H that follows the selection, and the Snap toggle showing its state.',
+      'Removed: Not a piece, Swap polished and steeled, Apply granite, Granite per piece and Which granite?'
+    ]
+  },
+  text: {
+    foot: '1 text object · 6 letters', tabs: [
+      ['font', 'Font', () =>
+        sec('Font',
+          row('Font', `<select onchange="pickFont(this.value)">${Object.keys(FONTS).map(f => `<option${f === T.font ? ' selected' : ''}>${f}</option>`).join('')}</select>`) +
+          row('Style', `<select onchange="T.style=this.value"${FONTS[T.font].length === 1 ? ' disabled' : ''}>${FONTS[T.font].map(s => `<option${s === T.style ? ' selected' : ''}>${s}</option>`).join('')}</select>`)) +
+        sec('Size (real size on the stone)',
+          `<div class="row"><label>Letter Size</label>${num('3.000', 'in')}</div>
+           <div class="row"><label>Width</label>${num('100', '%')}<label style="width:auto;margin-left:6px">Slant</label>${num('0', '°')}</div>`) +
+        sec('Font set', sel(['Classic Roman', 'Modern Sans', 'Script and Roman', 'Shop default'], 'Classic Roman')) +
+        sec('Smallest size', row('Check', st('ok', 'Fits'))) +
+        btns(b('Split into lines', true))
+      ],
+      ['cut', 'Cut', () =>
+        sec('Engraving type', row('Cut', `<select onchange="T.cut=this.value;render()">${CUTS.map(c => `<option${c === T.cut ? ' selected' : ''}>${c}</option>`).join('')}</select>`),
+          RAISED.includes(T.cut)
+            ? 'Raised letters stand up from the stone, so they keep the granite of the piece (' + G.sel + ').'
+            : 'Round raised and Square raised letters stand up from the stone, so they keep the granite of the piece instead of a cut color.') +
+        sec('Paint', row('Paint', `<select onchange="T.paint=this.value">${PAINTS.map(p => `<option${p === T.paint ? ' selected' : ''}>${p}</option>`).join('')}</select>`))
+      ],
+      ['space', 'Spacing', () =>
+        sec('Letters',
+          row('Letter space', num('0', '%')) +
+          row('Kerning', num('-4', '%'))) +
+        sec('Lines',
+          row('Line spacing', num('110', '%')) +
+          row('Baseline shift', num('0.00', 'in'))) +
+        sec('Alignment', row('Align', seg(['Left', 'Center', 'Right', 'Full'], 'Center'))) +
+        sec('Panel spacing',
+          `<div class="row">${b('Horizontal').replace('class="btn"', 'class="btn" style="width:104px"')}${num('0.25', 'in')}</div>
+           <div class="row">${b('Vertical').replace('class="btn"', 'class="btn" style="width:104px"')}${num('0.50', 'in')}</div>` +
+          `<div class="btns" style="align-items:center">${b('Space between points')}${help('Click two points on the drawing. The selected lines are spaced evenly between them. While you place each point, the mouse snaps to a line or node in the drawing if one is close.')}</div>`,
+          'The box beside each button is its gap. Horizontal spaces the lines side by side; Vertical spaces them one above the other, measured from the baseline of one line to the tops of the letters below.')
+      ],
+      ['role', 'Role', () =>
+        sec('Lettering role',
+          ROLES.map(r => `<div class="chk"><input type="radio" name="r" onclick="T.role='${r}';render()"${T.role === r ? ' checked' : ''}> ${r}</div>`).join(''),
+          'Clicking a role puts it on the selected text at once. There is no Apply button.') +
+        sec('Check', row('Lettering', st('ok', 'Fine')) + row('Fonts used', st('warn', '3 families'))) +
+        sec('Letter count', cntRow('Family name:', 6, 12) + cntRow('Names and dates:', 34, 60) + cntRow('Epitaph:', 47, 40),
+          'A count turns orange-yellow when it is over the shop\'s number for that role (set in Settings). Point at a count to see the number.') +
+        btns(b('Check lettering', true))
+      ],
+      ['size', 'Size', () =>
+        sizeBlock('4.120', '0.950', '5.440', '8.300')
+      ]
+    ],
+    notes: [
+      'Five tabs: Font (font, style, Letter Size, width, slant, font set), Cut (engraving type, then paint), Spacing (letter space, kerning, line spacing, alignment, panel spacing), Role (family name, names and dates, epitaph, letter count) and Size (W, H, X, Y, the keep-proportions lock, 9-point anchor, rotate, flip horizontal and vertical).',
+      'Paint moved up: the Cut tab is now the second tab, and Paint is the second drop-down in it, right under Engraving type. It is no longer the last thing in the window.',
+      'Font set: the drop-down sits right under the Font set title, with no "Set" label beside it.',
+      'Size works like the Size tab on every other selection: it changes the text as each box is edited. The lock beside H keeps proportions: closed and navy is Locked (W and H change together), open and orange-yellow is Unlocked. Click it to switch.',
+      'Style is a drop-down that lists only the styles the font has. Try Optima (9 styles), Copperplate Gothic (2) or Script MT (1, the box is grayed).',
+      'No Apply buttons: Letter Size and the spacing boxes change the selected text as you type; the font set, the role, the engraving type and the paint go on when you pick them. When other text is selected the boxes show that text\'s settings.',
+      'Letter count shows the three roles. A count over the shop\'s number turns orange-yellow (Epitaph in this sample).',
+      'Panel spacing: Horizontal and Vertical each have their own gap box beside the button (0.25 in horizontal, 0.50 in vertical to start). For lettering, the vertical gap is from the baseline to the tops of the letters on the next line. These are the same gaps as the Space across gap and Space down gap in Settings.',
+      'Space between points: click two points on the drawing and the selected lines are spaced evenly between them. While you place each point, the mouse snaps to a line or node in the drawing if one is close, so the points can sit right on a panel line or a guide shape. Its ? says this in the window.',
+      'Pick Round raised or Square raised in the Cut tab: the letters in the drawing take the granite of the piece. The ? beside Engraving type explains it.',
+      'Help in the window: the small round ? buttons (Panel spacing, Space between points, Lettering role, Letter count, Engraving type) open a short explanation; Esc or a click outside closes it. Everything else has no hint lines.',
+      'Letter Size is the capital height. Kerning works between the 2 letters picked with the Shape tool. Picking a font set or a paint puts it on; No paint takes the paint off. The smallest size for this cut is 0.75 in.',
+      'Easy: Letter Size, roles, font sets, engraving types, cut presets, paint and the checks are existing tools. Font, style, spacing, alignment, size, position, rotate and flip are CorelDRAW settings.',
+      'New work: showing Letter Size live in inches (today it is only set through a question), the style list read from the font, the letter count by role, the granite look for raised letters, and snapping to nearby lines and nodes while placing the points for Space between points.',
+      'Renamed: Space across is now Horizontal, Space down is now Vertical, and Space evenly between 2 clicks is now Space between points.',
+      'Removed: Set cap height, Apply font set, Apply spacing, Apply role, Count letters, the shop limit text, Set cut, the cut advisor, the outline band, Take the paint off, the "Set" label under Font set, and Chisel bevel (we will find it a place later).'
+    ]
+  },
+  panel: {
+    foot: '1 panel · lettering inside: 2 lines', tabs: [
+      ['panel', 'Panel', () =>
+        sec('Panel kind', row('Kind', seg(['Family', 'Names', 'Epitaph'], 'Names'))) +
+        sec('Proportions', row('Check', st('warn', 'Crowded')),
+          'Checked by itself each time you click the panel. Now: the lettering fills 82% of the width.') +
+        btns(b('Fit panel to names', true))
+      ],
+      ['size', 'Size', () =>
+        sec('Margin',
+          `<div class="row"><label>Ends</label>${num('1.00', 'in')}</div>
+           <div class="row"><label>Top and bottom</label>${num('0.75', 'in')}</div>`,
+          'Same numbers as in Settings. Changing them here changes them for every names and dates panel.') +
+        sizeBlock('22.000', '6.500', '7.000', '9.250', true) +
+        sec('Panel lines', row('Style', sel(['Steeled panel only', 'Single line', 'Single line and steeled band', 'Double line'], 'Single line')) +
+          row('Line Width', num('0.090', 'in')) +
+          row('Corners', `<span class="seg">${['Square', 'Scalloped'].map(o => `<button class="${o === P.corners ? 'on' : ''}" onclick="P.corners='${o}';render()">${o}</button>`).join('')}</span>`) +
+          (P.corners === 'Scalloped' ? row('Scallop', num('0.75', 'in')) : '')) +
+        btns(b('Rebuild panel', true))
+      ],
+      ['finish', 'Finish', () =>
+        sec('Panel finish', finGrid('Steeled') +
+          `<div class="row" style="margin-top:6px"><button class="lockbtn ${P.locked ? 'locked' : 'unlocked'}" onclick="P.locked=!P.locked;render()" title="Click to ${P.locked ? 'unlock' : 'lock'}">${P.locked ? LOCK_ON : LOCK_OFF}${P.locked ? 'Locked' : 'Unlocked'}</button>` +
+          help(P.locked
+            ? '<b>Locked:</b> the whole panel changes finish together. Click the lock to unlock it.'
+            : '<b>Unlocked:</b> only the selected section changes (for a double outline panel). Click the lock to lock it.') + `</div>`)
+      ]
+    ],
+    notes: [
+      'Three tabs: Panel (what kind of panel, proportion check), Size (margin, size, panel lines and corners) and Finish.',
+      'The proportion check runs by itself each time the panel is clicked and shows a status word; there is no Check panel button. Its ? says how full the panel is (82% of the width here).',
+      'Panel kind changes what the panel is used for; Fit panel and the check use the margin for that kind. Line Width is the solid black V-cut line around the panel.',
+      'Help in the window: ? buttons beside Proportions, Margin, Size and position and the lock. No other hint lines.',
+      'Panels grow and shrink from their middle, so the Size tab has no 9-point grid. Otherwise Size and position is the same block as on every other selection: W, H, X, Y, the keep-proportions lock, rotate, flip horizontal and vertical. It changes the panel as each box is edited (no Apply size button). The Scallop box shows only when Corners is Scalloped.',
+      'Finish: click a finish to put it on. The lock button beside it: Locked, the whole panel changes finish together; Unlocked, only the selected section changes (for a double outline panel). Click it to try both.',
+      'Easy: Set panel kind, Fit panel to names, Check panel proportions and the finishes are existing tools. Fit panel already reads the margins from Settings.',
+      'New work: editing the margin from here, the panel line and corner boxes (today they live in the panel options in the docker), the automatic check with its status word, and the lock (finishing one section of a double outline panel).',
+      'Removed: Check panel, the 9-point grid, Apply finish, This piece only and Piece and all inside.'
+    ]
+  },
+  lines: {
+    foot: '3 curves · 148 nodes', tabs: [
+      ['outline', 'Stroke', () =>
+        sec('Stroke',
+          row('Stroke', num('0.010', 'in')) +
+          row('Color', `<span style="display:flex;align-items:center;gap:6px">` +
+            `<input type="color" class="cpick" id="scol" value="${L.color}" title="Stroke color: click to pick any color" oninput="strokeColor(this.value)">` +
+            `<input type="text" class="hex" id="shex" value="${L.color.toUpperCase()}" maxlength="7" spellcheck="false" title="Stroke color as a hex number (#RRGGBB)" onchange="strokeColor(this.value)"></span>`)) +
+        sec('Clean up', `<div class="row">${st('warn', '2 open')}${b('Select open lines')}</div>` + btns(b('Stroke to Shape'), b('Remove stacked duplicates'))) +
+        btns(b('Set stroke width', true))
+      ],
+      ['contour', 'Contour', () =>
+        sec('Contour',
+          `<div class="row" title="${CONTOUR_TIP}"><label>Contour</label><div class="grow"><input type="text" class="num" value="${L.size}" title="${CONTOUR_TIP}" onchange="contourSize(this)"> <span class="unit">in</span>${cornerBtn()}</div></div>` +
+          `<div class="chk"><label class="chk" style="margin:0" title="${holesTip()}"><input type="checkbox"${L.holes ? ' checked' : ''} title="${holesTip()}" onclick="L.holes=this.checked;render()"> Include holes</label>${help(holesTip(true))}</div>` +
+          `<div class="cprev" title="${holesTip()}">${contourPreview(L.holes)}</div>` +
+          `<div class="chk"><input type="checkbox"> Keep the original</div>`) +
+        btns(b('Apply contour', true))
+      ],
+      ['nodes', 'Nodes', () =>
+        sec('Node type (selected nodes)',
+          `<div class="pgrid">${NODE_TYPES.map(([n, tip]) => `<button type="button" class="pbtn${n === L.ntype ? ' on' : ''}" title="${tip}" onclick="L.ntype='${n}';render()">${nodeSvg(n)}${n}</button>`).join('')}</div>`) +
+        sec('Edit nodes',
+          `<div class="pgrid">${NODE_EDITS.map(([n, tip]) => `<button type="button" class="pbtn" title="${tip}">${nodeSvg(n)}${n === 'Make straight' ? 'Straight' : n === 'Make curved' ? 'Curved' : n}</button>`).join('')}</div>`) +
+        sec('Whole shape', row('Nodes', '148') + row('Tolerance', num('0.005', 'in')) + btns(b('Remove extra nodes', true)))
+      ],
+      ['size', 'Size', () =>
+        sizeBlock('8.250', '4.100', '3.500', '6.000') +
+        btns(b('Mirror copy'))
+      ]
+    ],
+    notes: [
+      'Four tabs: Stroke (stroke width, stroke color, clean up), Contour (one Contour box with its corner button, Include holes, Keep the original, Apply contour), Nodes (node type pictures, join, break, straight, curved, remove extra nodes) and Size (W, H, X, Y, the keep-proportions lock, 9-point anchor, rotate, flip horizontal and vertical, Mirror copy).',
+      'Contour box starts on the last contour size used. The first time (nothing used yet) it starts on the shop\'s Contour size setting in Settings (0.015 in to start). Type a new size and it is remembered for next time. Its tooltip says this.',
+      'Nodes: the node types are pictures instead of words. Cusp: a sharp corner, the two handles point any way and have their own lengths. Smooth: the handles sit in one straight line but can be different lengths. Symmetric: one straight line, both handles the same length. Click one to put it on the nodes picked with the Shape tool; the one the nodes have now is navy.',
+      'Edit nodes are pictures too. Join: two open ends become one node. Break: one node splits into two open ends. Straight: the curve between two nodes becomes a straight line. Curved: a straight line between two nodes becomes a curve (gray dashes = before, navy = after). Point at any picture for its name.',
+      'Size and position is the same block as on every other selection, and it changes the shapes as each box is edited; the Apply size button is gone. The lock beside H keeps proportions: closed and navy is Locked, open and orange-yellow is Unlocked. Flip horizontal and Flip vertical are the two small picture buttons beside Rotate.',
+      'Stroke is the width of the line (shop width 0.010 in). It is set with Set stroke width.',
+      'Stroke color can be any color: click the swatch to open the full color picker, or type a hex number (#RRGGBB) in the box beside it. The two stay in step.',
+      'Contour is one box: a plain number grows the shape outward, a minus sign (-0.015) shrinks it inward. It takes the place of Bolder, Thinner and their amount box. In the window this is a tooltip: point at the Contour box.',
+      'Include holes: On, the contour follows every outline of the shape, outer and inner (a P gets a line around the outside and around the hole in the middle). Off, only the outermost outline. In the window: point at the box for the tooltip, or click its ?. Click the box to see the little P change.',
+      'Corners: the small square button beside the Contour box shows the corner the contour will get: Square (sharp), Round (a wide curve) or Bevel (a long 45-degree cut). Click it to see the other two; pick one and it becomes the button. Esc or a click anywhere else closes it. It starts on the last one used (Square the first time). The little P shows the chosen corners.',
+      'Easy: Set stroke width, the Contour box (Bolder and Thinner today), open lines, Stroke to Shape, Remove extra nodes and Mirror copy are existing tools. Size, position, rotate, flip, node types and the stroke color are CorelDRAW.',
+      'New work: Include holes, Keep the original for the contour, the Contour box and the corner button remembering the last one used, node buttons from the window, and the open-line count shown as a status word.',
+      'Renamed: Outline is now Stroke (the tab, the section, the width box and the button). Flip left to right is now Flip horizontal, Flip upside down is now Flip vertical.',
+      'Removed: Bolder, Thinner and their amount box (now the one Contour box), the Outside/Inside choice (the minus sign does that), Cancel, the old Keep the holes box (now Include holes), the short color list (Black, Red, None; now any color), the Apply size button and the separate Rotate and mirror section (now part of Size and position).',
+      'Clean up: the open-line count and Select open lines sit on one line, with no "Open lines" title.'
+    ]
+  }
+};
+
+/* ---------- mapping table rows: [sample, control, calls, work] ---------- */
+const E = 'easy', C = 'corel', N = 'new';
+const MAP = [
+  ['none', 'Page preset drop-down (shop page sizes, plus Fit page to artwork)', 'Shop list of page sizes (to be kept in Settings) is new. Its Fit page to artwork entry runs <code>macros.page-fit</code>', N],
+  ['none', 'Page W / H, orientation', 'CorelDRAW page size and orientation of the active page (Page.SetSize, Page.Orientation)', C],
+  ['none', 'Set Grayscale', '<code>fills.to-grey</code> (granite pictures to gray; <code>fills.restore</code> puts them back)', E],
+  ['none', 'Make proof (primary)', '<code>plot.proof</code>', E],
+  ['none', 'Order no., family, proof status', 'Current order from the DeepCarve docker (orders already tracked there and by OrderTimer); showing it here is new', N],
+  ['none', 'Open in DeepCarve docker, Size and area', 'FrameWork.ShowDocker (DeepCarve docker); <code>plot.area</code>', E],
+
+  ['piece', 'Granite color list: search at the top, Favorites, then color groups', 'Granite library with the Granite tab\'s favorites and color groups (same state as ui/tools/fills.js, same list <code>fills.apply</code> and <code>fills.per-piece</code> use); a picker inside the window is new', N],
+  ['piece', 'Finish buttons', 'The finish action of the Granite or Finishes &amp; colors panel (<code>FillsActions.SetFinish</code>: Polish, Frost, Rough, Pitched, Starburst)', E],
+  ['piece', 'Click a granite in the list: it goes on the selected piece, or on every selected piece when several are selected', 'The same granite fill <code>fills.apply</code> puts on, run on each selected piece with the granite just clicked. Today Apply uses the last granite and Granite per piece asks one piece at a time; putting the clicked granite on straight from the list is new', N],
+  ['piece', 'Width / thickness / height', 'Width and height from the shape; thickness from the piece-type tag set by <code>shapes.piece-type</code>. Live fields are new', N],
+  ['piece', 'Piece type, thickness', '<code>shapes.piece-type</code> (PieceRoles list: Tablet, Cap, First base…)', E],
+  ['piece', 'Snap together On/Off', '<code>shapes.pieces-snap</code>, shown as a switch with its state', E],
+  ['piece', 'Redraw joint lines', '<code>shapes.pieces-joints</code>', E],
+  ['piece', 'Open in Shape Builder, Isometric proof view', '<code>shapes.builder</code>, <code>shapes.iso-view</code>', E],
+
+  ['text', 'Font', 'CorelDRAW text font of the selected text (Text.Story)', C],
+  ['text', 'Style drop-down (only the styles the font has)', 'CorelDRAW font style; the list is read from the styles installed for that font family, so it is as long or short as the font. Reading the list is new', N],
+  ['text', 'Letter Size (in), changes as you type', '<code>text.cap-height</code> logic run when the box changes; reading the current Letter Size live is new', N],
+  ['text', 'Width %, slant', 'CorelDRAW character width and skew of the text object (to confirm in the API which one gives true width %)', C],
+  ['text', 'Letter space, kerning, line spacing, baseline shift, alignment (change as you type)', 'CorelDRAW text spacing and alignment (Story character and paragraph settings), set on the selection when each box changes', C],
+  ['text', 'Font set drop-down, right under the Font set title with no row label (goes on when picked)', '<code>lettering.font-set</code> run when the drop-down changes', E],
+  ['text', 'Split into lines (primary)', '<code>panels.split-lines</code>', E],
+  ['text', 'Smallest size status', 'Same rule as <code>lettering.check</code> / <code>lettering.font-min</code>, shown as a word', N],
+  ['text', 'Lettering role (goes on when a role is clicked)', '<code>lettering.role-family</code>, <code>lettering.role-names</code>, <code>lettering.role-epitaph</code>', E],
+  ['text', 'Check lettering (primary), fonts used', '<code>lettering.check</code>', E],
+  ['text', 'Letter count: Family name, Names and dates, Epitaph (orange-yellow when over the shop\'s number)', 'Counting from <code>lettering.count</code>, split by role tag; shown live by role with the shop\'s numbers from Settings is new', N],
+  ['text', 'Engraving type (goes on when picked; shows the selected text\'s type)', '<code>lettering.engrave-set</code>, cut presets (<code>lettering.preset-*</code>); list from EngravingTypes.BuiltIn', E],
+  ['text', 'Round raised / Square raised: letters take the granite fill of the piece', 'The raised types exist as tags (EngravingTypes.RoundRaised, SquareRaised) but have no look yet; filling the letters with the stone\'s granite is new', N],
+  ['text', 'Paint, the second drop-down of the Cut tab (now the second tab), with No paint (takes the paint off)', '<code>fills.paint</code> and leaf items; No paint runs <code>fills.unpaint</code>', E],
+  ['text', 'Horizontal with its gap box (0.25 in), Vertical with its gap box (0.50 in, baseline to letter tops), Space between points', '<code>panels.space-across</code> (Horizontal), <code>panels.space-down</code> (Vertical), <code>panels.spread</code> (Space between points); the boxes show and change the Space across gap and Space down gap settings', E],
+  ['text', 'Space between points: the mouse snaps to a nearby line or node while each point is placed', 'Snapping the two clicks of <code>panels.spread</code> to the nearest vector line or node within a small distance is new (today the clicks land where the mouse is)', N],
+
+  ['panel', 'Panel kind', '<code>panels.kind</code>', E],
+  ['panel', 'Proportions status (checked when the panel is clicked)', '<code>panels.check</code> run on selection, shown as a word; running it by itself is new', N],
+  ['panel', 'Fit panel to names (primary)', '<code>panels.fit</code>', E],
+  ['panel', 'Margin', 'The Fit panel margins in Settings (PanelsFit); editing them here is new', N],
+  ['panel', 'Panel size W H X Y, from the middle', 'CorelDRAW shape size and position with the reference point fixed at the middle', C],
+  ['panel', 'Panel lines style, Line Width (the solid black V-cut line), corners (Scallop box only when Scalloped), Rebuild panel', '<code>panels.build</code> with its saved options (PanelsOptions: style, hard line, scallop and radius; today in the docker, Ctrl+click)', N],
+  ['panel', 'Panel finish (goes on when clicked)', 'The panel finish action (<code>FillsActions.SetFinish</code>)', E],
+  ['panel', 'Lock: Locked = whole panel, Unlocked = selected section only', 'Locked runs the finish on every section of the panel; Unlocked only on the picked section of a double outline panel. Finding the sections is new', N],
+
+  ['lines', 'Stroke (the line width), Set stroke width (primary)', '<code>lines.width</code>; the live width is the CorelDRAW outline width', E],
+  ['lines', 'Stroke color: swatch with the full color picker, plus a hex box', 'CorelDRAW outline color, any color (Outline.Color set from the picked RGB)', C],
+  ['lines', 'Contour box (plus grows outward, minus shrinks inward; explained in its tooltip), Apply contour (primary)', '<code>lines.contour</code> (Contour: a plain number grows, a minus sign shrinks)', E],
+  ['lines', 'Contour box starts on the last size used; the first time, on the shop Contour size (setting lines.bolder, 0.015 in to start)', 'Contour already remembers the last size, holes and corners used (2026-12-06). The shop default is the Contour size setting in Settings', N],
+  ['lines', 'Corners: one square button showing the corner (Square, Round, Bevel); click it for the other two; starts on the last one used', 'The corner type the contour is drawn with (Square = mitered, Round, Bevel). The one-button picker and remembering the last one used (kept in Settings) are new', N],
+  ['lines', 'Include holes: On = every outline, outer and inner (P: outside and the hole); Off = outermost outline only', 'Choosing which outlines get the contour is new. Today Bolder and Thinner grow or shrink the whole shape', N],
+  ['lines', 'Keep the original (contour)', 'Today Bolder and Thinner change the shape itself; keeping a copy is new', N],
+  ['lines', 'Open count with Select open lines on one line, Stroke to Shape, duplicates', '<code>lines.open-select</code>, <code>lines.outline-to-shape</code> (Stroke to Shape), <code>lines.duplicates</code>', E],
+  ['lines', 'Node type picture buttons (Cusp, Smooth, Symmetric); Join, Break, Straight, Curved picture buttons', 'CorelDRAW node editing on the nodes picked with the Shape tool; the picture buttons and reading the current node type are new', N],
+  ['lines', 'Remove extra nodes', '<code>lines.reduce</code>', E],
+  ['all', 'Size and position on every selection with an object (granite piece, text, panel, lines): W H X Y, 9-point anchor (not on panels), applied as each box is edited (no Apply size)', 'CorelDRAW shape size and position with a reference point (same as the Property Bar), set when a box changes', C],
+  ['all', 'Keep proportions lock (closed navy = Locked, open orange-yellow = Unlocked; click to switch)', 'CorelDRAW proportional sizing (the Property Bar lock)', C],
+  ['all', 'Rotate, Flip horizontal, Flip vertical (in the same Size and position block everywhere)', 'CorelDRAW rotate and flip', C],
+  ['lines', 'Mirror copy', '<code>arrange.mirror</code>', E],
+  ['all', 'Small round ? help buttons (only where a control needs explaining)', 'A popover with a short explanation; Esc or a click outside closes it. Plain window code, no tool', N]
+];
+const TAGS = { easy: '<span class="tag easy">Existing tool</span>', corel: '<span class="tag corel">CorelDRAW</span>', new: '<span class="tag new">New work</span>' };
+const GROUPS = { none: 'Nothing selected', piece: 'Granite piece', text: 'Text / lettering', panel: 'Panel', lines: 'Lines and shapes', all: 'Every selection with an object (piece, text, panel, lines)' };
+
+/* ---------- canvas art per sample ---------- */
+/* the stone's granite as a speckled pattern (the color of the granite picked on the Granite tab) */
+const granitePattern = () => {
+  let dots = '', s = 7;
+  for (let i = 0; i < 40; i++) { s = (s * 9301 + 49297) % 233280; const x = (s / 233280) * 24; s = (s * 9301 + 49297) % 233280; const y = (s / 233280) * 24;
+    dots += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i % 3 ? 0.5 : 0.9}" fill="${i % 2 ? '#ffffff' : '#000000'}" opacity="${i % 2 ? 0.22 : 0.3}"/>`; }
+  const pat = (id, n) => `<pattern id="${id}" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="${gHex(n)}"/>${dots}</pattern>`;
+  /* gran = the tablet (and raised letters), granB = the base */
+  return `<defs>${pat('gran', G.sel)}${pat('granB', cur === 'piece' ? G.base : G.sel)}
+    <filter id="lift" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="1.2" dy="1.6" stdDeviation="0.8" flood-color="#000" flood-opacity=".85"/></filter></defs>`;
+};
+/* lettering on the tablet: cut letters show light (cut into the stone); raised letters keep the granite and stand up */
+const letters = (x, y) => (cur === 'text' && RAISED.includes(T.cut))
+  ? `<text x="${x}" y="${y}" fill="url(#gran)" stroke="#c9d1dc" stroke-width="0.8" stroke-linejoin="${T.cut === 'Square raised' ? 'miter' : 'round'}" filter="url(#lift)" font-size="30" text-anchor="middle" font-family="Times New Roman" font-weight="bold">HARRIS</text>`
+  : `<text x="${x}" y="${y}" fill="#a1aec2" font-size="30" text-anchor="middle" font-family="Times New Roman" font-weight="bold">HARRIS</text>`;
+const ART = {
+  none: () => '',
+  piece: () => `${granitePattern()}<rect x="70" y="330" width="260" height="170" fill="url(#gran)" stroke="#173C79" stroke-width="2" stroke-dasharray="5 3"/>
+          <rect x="40" y="500" width="320" height="50" fill="url(#granB)"${G.pieces === 2 ? ' stroke="#173C79" stroke-width="2" stroke-dasharray="5 3"' : ''}/>${letters(200, 420)}
+          <text x="200" y="572" fill="#5b6575" font-size="11" text-anchor="middle">Tablet: ${G.sel} · Base: ${G.base}${G.pieces === 2 ? ' (both selected)' : ' (tablet selected)'}</text>`,
+  text: () => `${granitePattern()}<rect x="70" y="330" width="260" height="170" fill="url(#gran)"/>${letters(200, 420)}
+         <rect x="138" y="394" width="124" height="32" fill="none" stroke="#5aa0ff" stroke-dasharray="4 3"/>` +
+         (RAISED.includes(T.cut) ? `<text x="200" y="488" fill="#c9d1dc" font-size="11" text-anchor="middle">${T.cut}: letters in ${G.sel}</text>` : ''),
+  panel: () => `${granitePattern()}<rect x="70" y="330" width="260" height="170" fill="url(#gran)"/>
+          <rect x="95" y="430" width="210" height="52" fill="#dde4eb" stroke="#5aa0ff" stroke-width="2" stroke-dasharray="4 3"/>
+          <text x="200" y="452" font-size="13" text-anchor="middle" font-family="Times New Roman">JOHN 1940 – 2024</text>
+          <text x="200" y="472" font-size="13" text-anchor="middle" font-family="Times New Roman">MARY 1943 – 2025</text>`,
+  lines: () => `<path d="M110 470c20-90 90-120 160-70s60 110-10 120" fill="none" stroke="#111" stroke-width="2"/>
+          <path d="M150 360c40-20 80 0 90 30" fill="none" stroke="#111" stroke-width="2"/>
+          <path d="M120 520c40 10 120 10 170-10" fill="none" stroke="#111" stroke-width="2"/>
+          <rect x="105" y="352" width="200" height="182" fill="none" stroke="#5aa0ff" stroke-dasharray="4 3"/>`
+};
+
+/* ---------- state + render ---------- */
+let cur = 'piece', tab = 0, docked = false;
+const ROLES = ['Family name', 'Names and dates', 'Epitaph'];
+const G = { q: '', sel: 'Jet Black', base: 'Barre Grey', pieces: 1, open: { fav: true, black: true } };   /* granite list; sel = tablet, base = base; pieces = how many selected */
+const T = { font: 'Times New Roman', style: 'Bold', role: 'Family name', cut: 'V sunk', paint: 'No paint' };   /* text */
+const P = { corners: 'Square', locked: true };                                         /* panel */
+const CORNERS = ['Square', 'Round', 'Bevel'];
+/* lines: contour Include holes, corner type (starts on the last one used, Square if none), corner flyout open */
+/* contour size: the last one used; if none, the shop's Contour size (setting lines.bolder, 0.015 in to start) */
+const SHOP_LINE_WIDTH = '0.015';
+const L = { ntype: 'Smooth', size: (() => { try { const v = localStorage.getItem('sw.contourSize'); return v && isFinite(parseFloat(v)) ? v : SHOP_LINE_WIDTH; } catch (e) { return SHOP_LINE_WIDTH; } })(), holes: true, color: '#000000', corner: (() => { try { const c = localStorage.getItem('sw.contourCorner'); return CORNERS.includes(c) ? c : 'Square'; } catch (e) { return 'Square'; } })(), fly: false };
+/* contour help, shown as tooltips (title) on the Contour box and on Include holes; no hint lines in the window */
+const CONTOUR_TIP = 'Contour: a plain number grows the shape outward. Put a minus sign in front (-0.015) to shrink it inward. It starts on the last size used (the first time, the shop line width from Settings).';
+function contourSize(el) {
+  const v = String(el.value).trim();
+  if (!isFinite(parseFloat(v))) { el.value = L.size; return; }
+  L.size = v;
+  try { localStorage.setItem('sw.contourSize', v); } catch (e) {}
+}
+/* node pictures: gray = the line, navy = handles, square = the node. Edits: gray dashes = before, navy = after */
+const NODE_TYPES = [
+  ['Cusp', 'Cusp: a sharp corner. The two handles point any way and have their own lengths.'],
+  ['Smooth', 'Smooth: the handles sit in one straight line but can be different lengths.'],
+  ['Symmetric', 'Symmetric: the handles sit in one straight line and are the same length.']
+];
+const NODE_EDITS = [
+  ['Join', 'Join: two open ends become one node'],
+  ['Break', 'Break: one node splits into two open ends'],
+  ['Make straight', 'Make straight: the curve between two nodes becomes a straight line'],
+  ['Make curved', 'Make curved: a straight line between two nodes becomes a curve']
+];
+const nd = (x, y, fill) => `<rect x="${x - 2}" y="${y - 2}" width="4" height="4" fill="${fill ? '#173C79' : '#fff'}" stroke="#173C79" stroke-width="1.2"/>`;
+const hd = (x1, y1, x2, y2) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#173C79" stroke-width="1.2"/><circle cx="${x2}" cy="${y2}" r="1.9" fill="#173C79"/>`;
+const ln = (d, dash) => `<path d="${d}" fill="none" stroke="${dash ? '#9aa4b3' : '#5b6575'}" stroke-width="1.4"${dash ? ' stroke-dasharray="2.5 2"' : ''} stroke-linecap="round"/>`;
+const NODE_SVG = {
+  Cusp: ln('M3 4C4 12 12 12 18 21C24 19 29 15 33 7') + hd(18, 21, 12, 12) + hd(18, 21, 29, 18.2) + nd(18, 21, true),
+  Smooth: ln('M3 23C3 12 11 9 18 9C25 9 33 12 33 23') + hd(18, 9, 13, 9) + hd(18, 9, 33, 9) + nd(18, 9, true),
+  Symmetric: ln('M3 23C3 12 11 9 18 9C25 9 33 12 33 23') + hd(18, 9, 8, 9) + hd(18, 9, 28, 9) + nd(18, 9, true),
+  Join: ln('M3 23Q4 13 10 13') + ln('M33 23Q32 13 26 13') + nd(10, 13) + nd(26, 13) +
+    '<path d="M14 10.5l2.5 2.5-2.5 2.5M22 10.5l-2.5 2.5 2.5 2.5" fill="none" stroke="#173C79" stroke-width="1.4"/>',
+  Break: ln('M3 22Q6 8 16 7') + ln('M33 22Q30 8 20 7') + nd(16, 7) + nd(20, 7) +
+    '<path d="M13 15l-3 2.5 3 2.5M23 15l3 2.5-3 2.5" fill="none" stroke="#173C79" stroke-width="1.3"/>',
+  'Make straight': ln('M5 20Q18 -4 31 20', true) + '<path d="M5 20H31" stroke="#173C79" stroke-width="1.8"/>' + nd(5, 20) + nd(31, 20),
+  'Make curved': ln('M5 20H31', true) + '<path d="M5 20Q18 -4 31 20" fill="none" stroke="#173C79" stroke-width="1.8"/>' + nd(5, 20) + nd(31, 20)
+};
+const nodeSvg = n => `<svg viewBox="0 0 36 26" aria-hidden="true">${NODE_SVG[n]}</svg>`;
+const holesTip = rich => L.holes
+  ? (rich ? '<b>Include holes on:</b> ' : 'Include holes on: ') + 'a line around every outline, outer and inner. On a P: all the way around the outside and around the hole in the middle.'
+  : (rich ? '<b>Include holes off:</b> ' : 'Include holes off: ') + 'only the outermost outline. On a P: around the outside only; the hole is left alone.';
+/* stroke color: any color; the swatch (full color picker) and the hex box stay in step */
+function strokeColor(v) {
+  v = String(v).trim(); if (!v.startsWith('#')) v = '#' + v;
+  const s = document.getElementById('scol'), h = document.getElementById('shex');
+  if (!/^#[0-9a-fA-F]{6}$/.test(v)) { if (h) h.value = L.color.toUpperCase(); return; }
+  L.color = v.toLowerCase();
+  if (s) s.value = L.color; if (h) h.value = L.color.toUpperCase();
+}
+/* corner diagram: gray L = the original edge, navy = the contour around it.
+   Drawn bigger than true size so the three tell apart at 22 px: Round has a wide radius, Bevel a long 45-degree cut. */
+const CORNER_PATH = { Square: 'M3 20V3h17', Round: 'M3 20V13a10 10 0 0 1 10-10H20', Bevel: 'M3 20V12.5L12.5 3H20' };
+const cornerSvg = c => `<svg width="20" height="20" viewBox="0 0 22 22" fill="none" aria-hidden="true">
+  <path d="M10 20V10H20" stroke="#9aa4b3" stroke-width="2"/>
+  <path d="${CORNER_PATH[c]}" stroke="#173C79" stroke-width="1.8" stroke-linejoin="miter" stroke-miterlimit="10"/></svg>`;
+const CORNER_TIP = { Square: 'Square: sharp corner', Round: 'Round: rounded corner', Bevel: 'Bevel: corner cut off' };
+const cornerBtn = () => `<span class="cornerwrap" id="cornerwrap">` +
+  `<button class="sqb${L.fly ? ' open' : ''}" title="Corners: ${L.corner}. Click for the others." onclick="L.fly=!L.fly;render()">${cornerSvg(L.corner)}</button>` +
+  (L.fly ? `<span class="fly">${CORNERS.filter(c => c !== L.corner).map(c =>
+    `<span class="fopt"><button class="sqb" title="${CORNER_TIP[c]}" onclick="cornerPick('${c}')">${cornerSvg(c)}</button>${c}</span>`).join('')}</span>` : '') +
+  `</span>`;
+function cornerPick(c) {
+  L.corner = c; L.fly = false;
+  try { localStorage.setItem('sw.contourCorner', c); } catch (e) {}
+  render();
+}
+const LINEJOIN = { Square: 'miter', Round: 'round', Bevel: 'bevel' };
+/* little P for the contour preview: the navy line sits outside the letter; with holes on it also runs inside the hole */
+const P_OUTER = 'M12 6h17a12 12 0 0 1 0 24h-7v16H12z', P_HOLE = 'M21 12h7a6 6 0 0 1 0 12h-7z';
+function contourPreview(holes) {
+  const ring = holes ? P_OUTER + P_HOLE : P_OUTER;
+  return `<svg width="64" height="64" viewBox="0 0 56 56" aria-label="Contour preview">
+    <rect width="56" height="56" fill="#fff"/>
+    <path d="${ring}" fill="none" stroke="#173C79" stroke-width="7" stroke-linejoin="${LINEJOIN[L.corner]}" stroke-miterlimit="10"/>
+    <path d="${ring}" fill="none" stroke="#fff" stroke-width="4.6" stroke-linejoin="${LINEJOIN[L.corner]}" stroke-miterlimit="10"/>
+    <path d="${P_OUTER + P_HOLE}" fill="#a1aec2" fill-rule="evenodd" stroke="#1d2430" stroke-width="1"/></svg>`;
+}
+const LOCK_ON = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="5.5" width="8" height="5.5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>';
+const LOCK_OFF = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="5.5" width="8" height="5.5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 3.9-.6"/></svg>';
+function pickFont(f) {
+  T.font = f;
+  const styles = FONTS[f];
+  if (!styles.includes(T.style)) T.style = styles.includes('Regular') ? 'Regular' : styles[0];
+  render();
+}
+/* page-only: #s=text&t=3&font=Optima&cut=Round%20raised&corners=Scalloped&lock=0&holes=0&g=India%20Red&q=pink&dock=1&n=2&corner=Bevel&fly=1 opens a sample state */
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('s') && VIEWS[h.get('s')]) cur = h.get('s');
+  if (h.get('t')) tab = Math.min(+h.get('t') || 0, VIEWS[cur].tabs.length - 1);
+  if (h.get('font') && FONTS[h.get('font')]) pickFont(h.get('font'));
+  if (h.get('cut') && CUTS.includes(h.get('cut'))) T.cut = h.get('cut');
+  if (['Square', 'Scalloped'].includes(h.get('corners'))) P.corners = h.get('corners');
+  if (h.get('lock') === '0') P.locked = false;
+  if (h.get('holes') === '0') L.holes = false;
+  if (h.get('g') && GRANITES.some(g => g[0] === h.get('g'))) G.sel = h.get('g');
+  if (h.get('q')) G.q = h.get('q');
+  if (h.get('dock') === '1') docked = true;
+  if (h.get('n') === '2') { G.pieces = 2; if (h.get('g')) G.base = G.sel; }   /* 2 selected: a picked granite is on both */
+  if (CORNERS.includes(h.get('corner'))) L.corner = h.get('corner');
+  if (h.get('fly') === '1') L.fly = true;
+  if (/^[0-9a-fA-F]{6}$/.test(h.get('color') || '')) L.color = '#' + h.get('color').toLowerCase();
+}
+/* help popover: one shared box, placed under the ? that was clicked; Esc or a click outside closes it */
+let helpOpen = null;
+function closeHelp() {
+  const p = document.getElementById('pop'); if (p) p.hidden = true;
+  if (helpOpen) helpOpen.classList.remove('open');
+  helpOpen = null;
+}
+function showHelp(e, btn, i) {
+  if (e) e.stopPropagation();
+  if (helpOpen === btn) { closeHelp(); return; }
+  closeHelp();
+  const p = document.getElementById('pop');
+  p.innerHTML = HELPS[i]; p.hidden = false;
+  btn.classList.add('open'); helpOpen = btn;
+  placeHelp();
+}
+function placeHelp() {
+  if (!helpOpen) return;
+  const p = document.getElementById('pop'), r = helpOpen.getBoundingClientRect(), w = p.offsetWidth;
+  p.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - 18)) + 'px';
+  p.style.top = (r.bottom + 6) + 'px';
+}
+function render() {
+  const V = VIEWS[cur];
+  document.querySelectorAll('#switch button[data-s]').forEach(x => x.classList.toggle('on', x.dataset.s === cur));
+  document.querySelectorAll('#switch button[data-d]').forEach(x => x.classList.toggle('on', (x.dataset.d === 'dock') === docked));
+  document.querySelectorAll('#switch .pcs').forEach(x => x.style.display = cur === 'piece' ? '' : 'none');
+  document.querySelectorAll('#switch button[data-p]').forEach(x => x.classList.toggle('on', +x.dataset.p === G.pieces));
+  if (cur !== 'lines') L.fly = false;
+  document.getElementById('footL').textContent = typeof V.foot === 'function' ? V.foot() : V.foot;
+  document.getElementById('tabs').innerHTML = V.tabs.map((t, i) =>
+    `<button class="${i === tab ? 'on' : ''}" onclick="tab=${i};render()" title="${t[1]}">${icon(t[0])}${t[1]}</button>`).join('');
+  closeHelp(); HELPS = [];
+  document.getElementById('body').innerHTML = V.tabs[tab][2]();
+  document.getElementById('art').innerHTML = ART[cur]();
+  const win = document.getElementById('win');
+  win.classList.toggle('docked', docked);
+  if (docked) { win.style.left = ''; win.style.top = ''; }
+  document.getElementById('sideTitle').textContent = 'Sample: ' + GROUPS[cur];
+  document.getElementById('sideNotes').innerHTML = V.notes.map(n => `<li>${n}</li>`).join('');
+  let html = '', last = '';
+  for (const g of ['none', 'piece', 'text', 'panel', 'lines', 'all']) {
+    html += `<tr class="grp"><td colspan="3">${GROUPS[g]}</td></tr>`;
+    for (const [s, c, calls, w] of MAP.filter(m => m[0] === g))
+      html += `<tr class="${(s === cur || (s === 'all' && cur !== 'none')) ? 'cur' : ''}"><td>${c}</td><td>${calls}</td><td>${TAGS[w]}</td></tr>`;
+  }
+  document.querySelector('#map tbody').innerHTML = html;
+}
+function segPick(el) { el.parentNode.querySelectorAll('button').forEach(x => x.classList.remove('on')); el.classList.add('on'); }
+function finPick(el) { el.parentNode.querySelectorAll('button').forEach(x => x.classList.remove('on')); el.classList.add('on'); }
+/* clicking a granite puts it on the selected piece; with 2 selected it goes on both (the tablet and the base) */
+function gPick(n) { G.sel = n; if (G.pieces === 2) G.base = n; render(); }
+function gToggle(id) { G.open[id] = !G.open[id]; document.getElementById('glist').innerHTML = glistInner(); }
+function anchorPick(el) { el.parentNode.querySelectorAll('i').forEach(x => x.classList.remove('on')); el.classList.add('on'); }
+
+document.querySelectorAll('#switch button[data-s]').forEach(x => x.onclick = () => { cur = x.dataset.s; tab = 0; render(); });
+document.querySelectorAll('#switch button[data-d]').forEach(x => x.onclick = () => { docked = x.dataset.d === 'dock'; render(); });
+document.querySelectorAll('#switch button[data-p]').forEach(x => x.onclick = () => { G.pieces = +x.dataset.p; render(); });
+/* corner flyout: Esc or a click outside closes it */
+/* closes without a full redraw, so the click outside still reaches whatever was clicked */
+function closeFly() {
+  L.fly = false;
+  const w = document.getElementById('cornerwrap'); if (!w) return;
+  const f = w.querySelector('.fly'); if (f) f.remove();
+  w.querySelector('.sqb').classList.remove('open');
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (L.fly) closeFly(); closeHelp(); } });
+document.addEventListener('mousedown', e => {
+  if (L.fly && !e.target.closest('#cornerwrap')) closeFly();
+  if (helpOpen && !e.target.closest('#pop') && !e.target.closest('.qh')) closeHelp();
+});
+document.getElementById('body').addEventListener('scroll', closeHelp);
+window.addEventListener('resize', placeHelp);
+window.addEventListener('scroll', placeHelp);
+document.getElementById('dockBtn').onclick = () => { docked = !docked; render(); };
+
+/* drag the floating window by its title bar */
+(() => {
+  const win = document.getElementById('win'), bar = document.getElementById('tbar'), cv = document.getElementById('canvas');
+  let sx, sy, ox, oy, on = false;
+  bar.addEventListener('mousedown', e => {
+    if (docked || e.target.closest('button')) return;
+    on = true; sx = e.clientX; sy = e.clientY; ox = win.offsetLeft; oy = win.offsetTop; e.preventDefault();
+  });
+  window.addEventListener('mousemove', e => {
+    if (!on) return;
+    const x = Math.max(0, Math.min(cv.clientWidth - win.offsetWidth, ox + e.clientX - sx));
+    const y = Math.max(0, Math.min(cv.clientHeight - 40, oy + e.clientY - sy));
+    win.style.left = x + 'px'; win.style.top = y + 'px'; win.style.right = 'auto';
+  });
+  window.addEventListener('mouseup', () => on = false);
+})();
+
+readHash();
+render();
+/* page-only: &help=N opens the Nth ? of the tab (for screenshots) */
+setTimeout(() => { const n = new URLSearchParams(location.hash.slice(1)).get('help'); const q = n !== null && document.querySelectorAll('#body .qh')[+n]; if (q) q.click(); }, 400);
+</script>
+</body>
+</html>

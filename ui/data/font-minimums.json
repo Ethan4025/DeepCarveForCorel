@@ -1,0 +1,5 @@
+{
+  "version": 2,
+  "about": "Smallest letter height (cap height, inches) for single fonts that differ from their font group. Font groups (font-groups.json, sizes in Settings > Lettering) cover most fonts; list a font here only when it needs its own value. Order: a font listed here, then the size range in the font's name (e.g. '... .75in-1in' uses .75 and warns only below it), then its group. A design name without the size (e.g. 'MLC Old English SR') covers its versions, except a version whose name gives a size range: that range comes first, so list the version's exact name to change it. The shop's own copy is Documents\\DeepCarve\\Lettering\\font-minimums.json (Lettering > Smallest size per font).",
+  "fonts": {}
+}

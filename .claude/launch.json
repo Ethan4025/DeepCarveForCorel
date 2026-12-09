@@ -1,0 +1,22 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "deepcarve-docker-ui",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Ethan/Desktop/DC Desktop/DeepCarveForCorel/tools/preview-server.js"
+      ],
+      "port": 4173
+    },
+    {
+      "name": "split-preview",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "C:/Users/Ethan/AppData/Local/Temp/claude/s/774834200905/scratchpad/r4serve.js",
+        "C:/Users/Ethan/AppData/Local/Temp/claude/s/774834200905/scratchpad/splitpreview"
+      ],
+      "port": 8765
+    }
+  ]
+}

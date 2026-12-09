@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://deepcarve.local https://dclib.local; img-src 'self' data: blob: https://deepcarve.local https://dclib.local; style-src 'self' 'unsafe-inline' https://deepcarve.local; script-src 'self' https://deepcarve.local; connect-src 'self' https://deepcarve.local; font-src 'self' https://deepcarve.local" />
+<title>3D Proof</title>
+<link rel="stylesheet" href="proof3d/p3.css" />
+</head>
+<body>
+<!-- the 3D Proof docker (Proof3D\Proof3DDocker.cs, docs\Proof3D.md): a viewer only, no settings -->
+<header class="p3top">
+  <strong class="p3title">3D Proof</strong>
+  <span class="p3status wait" id="p3Status" role="status"><i class="p3dot" aria-hidden="true"></i>Starting</span>
+  <span class="p3what" id="p3What"></span>
+  <button type="button" class="p3icon" id="p3Help" aria-label="Help" title="Help: the 3D Proof. Drag to turn, scroll or pinch to zoom.">?</button>
+</header>
+<main class="p3stage" id="p3Stage">
+  <div class="p3msg" id="p3Msg" role="status" aria-live="polite" hidden></div>
+</main>
+<div class="p3notes" id="p3Notes" role="status" aria-live="polite" hidden></div>
+<div class="p3said" id="p3Said" role="status" aria-live="polite" hidden></div>
+<footer class="p3bar">
+  <span class="p3views" role="group" aria-label="View">
+    <button type="button" class="link" data-view="front" title="Look at the front">Front</button>
+    <button type="button" class="link" data-view="back" title="Look at the back">Back</button>
+    <button type="button" class="link" data-view="left" title="Look at the left end">Left End</button>
+    <button type="button" class="link" data-view="right" title="Look at the right end">Right End</button>
+    <button type="button" class="link" data-view="top" title="Look down at the top">Top</button>
+    <button type="button" class="link" data-view="reset" title="Back to the first view, from the front corner">Reset View</button>
+  </span>
+  <span class="grow"></span>
+  <button type="button" class="sec" id="p3Load" title="Read the stones in the drawing again, with each face page's design on its side">Load Again</button>
+  <button type="button" class="sec" id="p3Ar" disabled title="Save an iPhone and iPad file (.usdz) and an Android file (.glb) of the stones at real size in the order's proofs\3D folder, then open that folder">Make AR file</button>
+  <button type="button" class="primary" id="p3Save" disabled title="Save the view as turned now as a new proof version of the order and upload it to DeepCarve">Save Picture</button>
+</footer>
+<script src="common/call-bridge.js"></script>
+<script src="common/page-kit.js"></script>
+<script src="proof3d/p3-host.js"></script>
+<script src="proof3d/p3-relay.js"></script>
+<script src="proof3d/p3-stack.js"></script>
+<script src="proof3d/p3-map.js"></script>
+<script src="proof3d/p3-engine.js"></script>
+<script src="proof3d/p3-view.js"></script>
+<script src="proof3d/p3-glb.js"></script>
+<script src="proof3d/p3-usdz.js"></script>
+<script src="proof3d/p3-export.js"></script>
+<script src="proof3d/p3-app.js"></script>
+</body>
+</html>

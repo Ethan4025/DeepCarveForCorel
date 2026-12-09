@@ -1,0 +1,416 @@
+/* DeepCarve Shape Builder: the DeepCarve look, laid over the web page's own styles (sb.css).
+   Navy #173C79, Geist (the copy in ui/fonts that comes with the add-on, system fonts until it loads), a white top bar
+   with the DeepCarve lockup, one navy button per view (Put in CorelDRAW), and a layout that works from a large floating
+   docker down to about 420 px. */
+/* Geist and Geist Mono from ui/fonts (vercel/geist-font v1.9.2, SIL Open Font License in ui/fonts/OFL.txt): nothing from the internet. */
+@font-face{font-family:"Geist";src:url("../fonts/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url("../fonts/GeistMono-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+:root{
+  --mb-700:#173C79; --mb-800:#173C79; --mb-900:#0f2a57; --mb-600:#1f4c94;
+  --heading:#173C79; --brand:#173C79; --pen:#173C79;
+  --primary:#173C79; --primary-hover:#1f4c94;
+  --header-grad:#ffffff;
+  --ring:rgba(23,60,121,.30);
+  --font:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:"Geist Mono",ui-monospace,Consolas,Menlo,monospace;
+}
+body::before{background:#fff}
+[hidden]{display:none!important}
+
+/* ---- top bar: white, the lockup, then the builder's own menus ---- */
+.topbar{background:#fff;border-bottom:1px solid var(--hairline);gap:12px;padding:0 16px}
+.lockup{display:flex;align-items:center;gap:8px;flex:none}
+.lockup-mark{width:26px;height:26px}
+.lockup-word{height:16px}
+.lockup .sb-word{font:600 16px/1 var(--font);color:var(--primary);letter-spacing:-.01em;white-space:nowrap}
+.topbar .summary{color:var(--muted);font:400 13px/1.2 var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.adminsw{color:var(--ink);font:500 13px/1 var(--font)}
+.topnav button,.topnav a{color:var(--ink)}
+.sb-right{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
+.sb-chip{display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:9999px;background:var(--mb-50);color:var(--primary);font:500 12px/1 var(--font);white-space:nowrap}
+.icon-btn{width:32px;height:32px;padding:0;border:0;border-radius:6px;background:none;color:var(--primary);display:inline-flex;align-items:center;justify-content:center}
+.icon-btn:hover:not(:disabled){background:var(--hairline);color:var(--primary);transform:none}
+.icon-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+button#sbInsert{background:var(--primary);border-color:var(--primary);color:#fff;white-space:nowrap}
+button#sbInsert:hover:not(:disabled){background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+button#sbInsert:disabled{opacity:.5}
+
+.sbchanged button.link,.sbnote button.link,#sbEditing button.link{height:auto;padding:0;border:0;background:none;color:var(--primary);text-decoration:underline;font:500 13px/1.3 var(--font)}
+#sbEditing{display:inline-flex;gap:8px;align-items:center}
+#sbEditSel{height:28px;font-size:13px}
+
+/* The stone being edited vs the drawing: "Up to date", "Changed" or "Not updated". The bar is there the whole time a
+   stone is being edited and is always exactly one line (40 px) high, so the work area never moves when the design
+   changes; a long sentence is cut short (the whole of it is in its tooltip). While "Changed" shows, its Update button is
+   the one navy button: Update in CorelDRAW in the top bar is outlined. */
+.sbchanged{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;height:40px;padding:0 16px;background:#fff;border-bottom:1px solid var(--hairline);font:400 13px/1.4 var(--font);color:var(--ink);overflow:hidden}
+.sbchanged.changed{background:#fff8e6;border-bottom-color:#f1d58c}
+.sbchanged[hidden]{display:none!important}
+.sbchanged .sbstatus{flex:none;white-space:nowrap}
+.sbchanged .sbchtext{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--body)}
+.sbchanged.changed .sbchtext{color:var(--ink)}
+.sbchanged button{flex:none}
+.sbchanged button.sbupd{height:30px;padding:0 14px;background:var(--primary);border:1px solid var(--primary);border-radius:6px;color:#fff;font:500 13px/1 var(--font);white-space:nowrap}
+.sbchanged button.sbupd:hover:not(:disabled){background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+.sbchanged button.sbupd:disabled{opacity:.5}
+body.sb-changed button#sbInsert{background:#fff;color:var(--primary);border-color:var(--primary)}
+body.sb-changed button#sbInsert:hover:not(:disabled){background:var(--mb-50);color:var(--primary);border-color:var(--primary)}
+/* "Prices failed" (red) and Try again, in the top bar */
+.sbpricefail{display:inline-flex;align-items:center;gap:8px;margin-left:12px}
+
+/* status: a word and a colored dot */
+.sbstatus{display:inline-flex;align-items:center;gap:6px;font:500 13px/1.2 var(--font);color:var(--ink)}
+.sbdot{width:8px;height:8px;border-radius:9999px;background:#9aa3ad;display:inline-block}
+.sbstatus.green .sbdot{background:#1f9d55}.sbstatus.red .sbdot{background:#c62828}.sbstatus.amber .sbdot{background:#d08700}.sbstatus.blue .sbdot{background:var(--primary)}
+.sbsizes{display:flex;gap:6px;flex-wrap:wrap}
+.sbsizes select{flex:1 1 140px;min-width:0}
+
+/* one navy button per view: inside the panels the builder's own "primary" buttons become outlined */
+.winbody button.primary,.page button.primary{background:var(--field);color:var(--primary);border-color:var(--primary)}
+.winbody button.primary:hover:not(:disabled),.page button.primary:hover:not(:disabled){background:var(--mb-50);color:var(--primary);border-color:var(--primary)}
+/* a dialog and the point editor are views of their own (Update in CorelDRAW is dimmed or covered): their primary button stays navy */
+/* the page's own yes/no question (replaces the browser's confirm box) */
+dialog.sbask p{margin:0;color:var(--ink);font:400 14px/1.45 var(--font)}
+/* Request Quote's Keep them / Replace them question: the rows added in DeepCarve (round 6, batch q2) */
+dialog.sbask ul.sbrows{margin:8px 0;padding-left:18px;max-height:180px;overflow:auto;color:var(--ink);font:400 13px/1.45 var(--font)}
+/* Request Quote's customer window: the funeral home or retailer (searchable list) and its contact (round 7, batch cp) */
+dialog.sbcust{width:min(460px,94vw)}
+dialog.sbcust .sbcustlab{display:block;margin:12px 0 6px;color:var(--ink);font:500 13px/1.2 var(--font)}
+dialog.sbcust input[type=search],dialog.sbcust select{width:100%;box-sizing:border-box}
+dialog.sbcust ul.sbcustlist{list-style:none;margin:6px 0 0;padding:0;max-height:220px;overflow:auto;border:1px solid var(--hairline);border-radius:6px}
+dialog.sbcust ul.sbcustlist li{display:flex;justify-content:space-between;gap:10px;padding:7px 10px;cursor:pointer;color:var(--ink);font:400 13px/1.35 var(--font);border-bottom:1px solid var(--hairline)}
+dialog.sbcust ul.sbcustlist li:last-child{border-bottom:0}
+dialog.sbcust ul.sbcustlist li:hover{background:var(--mb-50)}
+dialog.sbcust ul.sbcustlist li:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+dialog.sbcust ul.sbcustlist li.on{background:var(--mb-50);color:var(--primary);font-weight:500}
+dialog.sbcust ul.sbcustlist li .p{color:#6b7280;white-space:nowrap}
+dialog.sbcust ul.sbcustlist li.none{cursor:default;color:#6b7280}
+dialog.sbcust p.sbcustwhy{margin-top:10px;color:#c62828;font:400 13px/1.4 var(--font)}
+/* the 2,000-contact note is a warning, not the reason Use is off: gray, not red */
+dialog.sbcust p.sbcustcap{margin-top:10px;color:#6b7280;font:400 13px/1.4 var(--font)}
+dialog button.danger{background:var(--field);color:#c62828;border-color:#c62828}
+dialog button.danger:hover:not(:disabled){background:#fdecec;color:#c62828;border-color:#c62828}
+
+.seg button.on,.seg button.on:hover:not(:disabled){background:var(--primary);color:#fff}
+/* a long choice ("Top, sides and corners") may wrap in a narrow docker: let the button grow instead of cutting the second line off
+   (!important: the general ".panel button:not(...)" 32 px rule in sb.css is far more specific) */
+.panel .seg{height:auto;min-height:36px}
+.panel .seg button{height:auto!important;min-height:30px;white-space:normal;line-height:1.2}
+
+/* (?) icons and tooltips */
+.viewbar .viewqm{margin-left:auto}
+.qm{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:4px;border-radius:9999px;border:1px solid var(--subtle);color:var(--muted);font:600 10px/1 var(--font);cursor:help;vertical-align:middle}
+
+/* a short note at the bottom */
+.sbnote{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));padding:10px 14px;border-radius:8px;background:#fff;border:1px solid var(--hairline);border-left:4px solid #1f9d55;box-shadow:0 4px 16px rgba(0,0,0,.12);color:var(--ink);font:400 13px/1.4 var(--font);z-index:60}
+.sbnote.error{border-left-color:#c62828}
+.sbnote[hidden]{display:none}
+
+
+/* ---- narrow docker (about 420 px) ---- */
+@media (max-width:900px){
+  .topbar{height:auto;min-height:52px;flex-wrap:wrap;padding:8px 12px;row-gap:6px}
+  .topnav{order:5;flex-basis:100%;margin-left:0;overflow-x:auto}
+  .topnav button{height:40px}
+  .topbar .summary{display:none}
+  .lockup-word{display:none}
+}
+@media (max-width:480px){
+  .sb-right{gap:4px}
+  button#sbInsert{padding:0 10px;font-size:13px}
+  .sb-chip{display:none}
+  .viewbar{flex-wrap:wrap;row-gap:4px}
+  .viewbar .hint{display:none}
+  .sbchanged{padding:0 12px;gap:8px}
+}
+/* the 3D hint: over the bottom of the 3D view, at every docker width (the view bar's own hints are hidden in a narrow
+   docker, and a hint in the view bar would make it taller and push the face popup over it) */
+/* owner, 2026-12-08: why a design is not shown on the 3D view, above the hint */
+.stage>.art3dnote{position:absolute;left:12px;bottom:40px;max-width:calc(100% - 24px);padding:6px 10px;border-radius:6px;background:#fff7e6;border:1px solid #f0c36d;color:#7a4b00;font:400 12px/1.4 var(--font);z-index:3;max-height:30%;overflow:auto}
+.stage>.hint3d{position:absolute;left:12px;bottom:10px;max-width:calc(100% - 24px);padding:4px 8px;border-radius:6px;background:rgba(255,255,255,.88);color:var(--muted);font:400 12px/1.33 var(--font);pointer-events:none;z-index:2}
+/* the Engraving tab's split button: Import Engravable Faces | arrow, which opens Import All Faces */
+.sbsplit{position:relative;display:inline-flex;flex:none}
+.sbsplit>button.sbsplit-main{border-top-right-radius:0;border-bottom-right-radius:0}
+.sbsplit>button.sbsplit-arrow{border-top-left-radius:0;border-bottom-left-radius:0;border-left-width:0;width:36px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.sbsplit>button.sbsplit-arrow svg{transition:transform .15s var(--ease)}
+.sbsplit>button.sbsplit-arrow[aria-expanded="true"] svg{transform:rotate(180deg)}
+.sbsplit-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:40;min-width:100%;padding:4px;background:#fff;border:1px solid var(--hairline);border-radius:6px;box-shadow:var(--shadow-md)}
+.sbsplit-menu[hidden]{display:none}
+.sbsplit-menu button.sbsplit-item{display:block;width:100%;height:32px;padding:0 10px;border:0;border-radius:4px;background:none;color:var(--ink);font:400 14px/1 var(--font);text-align:left;white-space:nowrap}
+.sbsplit-menu button.sbsplit-item:hover:not(:disabled),.sbsplit-menu button.sbsplit-item:focus-visible{background:var(--mb-50);color:var(--mb-800);transform:none;box-shadow:none}
+/* the Changed bar's "Also update the face pages" */
+.sbchanged .sbchfaces{flex:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--ink);font:400 13px/1.3 var(--font);cursor:pointer}
+.sbchanged .sbchfaces input{margin:0;accent-color:var(--primary)}
+
+/* ================= mockup B (docs\previews\shape-builder-b.html), 2026-12-06 =================
+   A white top bar; under it the step bar (1 Shape, 2 Granite, 3 Finishing, 4 Engraving, small rounded-square numbers),
+   the price and the one navy button; then the viewer and a 470 px panel for the chosen step, with Back and Next.
+   Only the box around the 3D view changed: #view3d keeps flex:1 inside .stage and "#view3d canvas" in sb.css is
+   untouched, so the renderer still sizes itself from its container (ResizeObserver in sb-3d.js). */
+:root{
+  --navy-50:#eef2f9; --navy-100:#dbe3f1; --line:#dde2ea; --soft:#f5f7fa;
+  /* finish shades: muted navy-family blue-grays (docs\previews\finish-shades-preview.html) */
+  --f-steeled:#DCE4EB; --f-rock:#C1C9D6; --f-polished:#A1AEC2; --f-sawn:#8496B0; --f-starburst:#B3BFD0;
+  --topbar-h:56px; --steps-h:64px; --changed-h:0px; --pieces-h:0px;
+}
+/* the piece bar of an assembly (round 14, owner, 2026-12-08): one chip per piece, + Add piece; one row above the steps */
+body.sb-pieces{--pieces-h:41px}
+.pieces{display:flex;align-items:center;gap:8px;height:var(--pieces-h);padding:0 16px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;white-space:nowrap}
+.pieces::-webkit-scrollbar{display:none}
+.pieces[hidden]{display:none!important}
+.pieces .pchip{display:inline-flex;align-items:center;flex:none;border:1px solid var(--line);border-radius:999px;background:#fff;overflow:hidden}
+.pieces .pchip.on{border-color:var(--primary);background:var(--soft)}
+.pieces .pcb{height:28px;padding:0 12px;border:0;background:none;font:500 13px/1 var(--font);color:var(--ink);cursor:pointer}
+.pieces .pchip.on .pcb{color:var(--primary)}
+.pieces .pcx{height:28px;width:26px;padding:0;border:0;border-left:1px solid var(--line);background:none;color:var(--body);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.pieces .pcx:hover:not(:disabled){color:#b42318}
+.pieces .padd{flex:none;width:auto!important;min-width:0;height:28px;border:1px dashed var(--line);border-radius:999px;padding:0 10px;background:#fff;font:500 13px/1 var(--font);color:var(--primary)}
+.sub.warn{color:var(--warn-ink,#b54708)}
+body.sb-editing{--changed-h:40px}
+.vsep{display:inline-block;width:1px;height:22px;background:var(--line);flex:none}
+button.sbsm{height:28px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font:500 12px/1 var(--font);white-space:nowrap}
+button.sbsm:hover:not(:disabled){border-color:#b8c1cf;background:#fff;color:var(--ink);transform:none}
+#sbEditSel{border-color:var(--primary);color:var(--primary)}
+#sbEditing{display:inline-flex;gap:8px;align-items:center;font:400 13px/1.2 var(--font);color:var(--body);white-space:nowrap}
+.tb-sep{margin:0 2px}
+.topnav button{height:var(--topbar-h)}
+button.link.red{color:#b42318}
+
+/* the step bar */
+.steps{position:relative;z-index:6;height:var(--steps-h);display:flex;align-items:stretch;background:var(--soft);border-bottom:1px solid var(--line);padding:0 8px}
+.stepnav{display:flex;align-items:stretch;min-width:0;flex:1 1 auto;overflow-x:auto;scrollbar-width:none}
+.stepnav::-webkit-scrollbar{display:none}
+.steps.paged .stepnav{display:none}
+button.step{display:flex;align-items:center;gap:10px;height:auto;padding:0 18px;border:0;border-radius:0;background:none;text-align:left;box-shadow:inset 0 -3px 0 transparent;min-width:0;flex:none;color:var(--ink)}
+button.step:hover:not(:disabled){background:#fff;transform:none;color:var(--ink)}
+button.step .n{width:24px;height:24px;border-radius:6px;border:1.5px solid #98a2b3;background:#fff;color:var(--body);display:inline-flex;align-items:center;justify-content:center;font:600 12px/1 var(--font);flex:none}
+button.step .t{display:flex;flex-direction:column;min-width:0}
+button.step .t b{font:600 14px/1.25 var(--font);color:var(--ink)}
+button.step .t .ss{font:400 12px/1.3 var(--font);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+button.step.on{background:#fff;box-shadow:inset 0 -3px 0 var(--primary)}
+button.step.on .n{background:var(--primary);border-color:var(--primary);color:#fff}
+button.step.on .t b{color:var(--primary)}
+.stepsright{display:flex;align-items:center;gap:14px;padding:0 8px;margin-left:auto;flex:none}
+button.total{height:auto;border:0;background:none;text-align:right;padding:4px 8px;border-radius:6px;display:flex;flex-direction:column;align-items:flex-end;max-width:280px;box-shadow:none}
+button.total:hover:not(:disabled){background:#fff;transform:none}
+button.total b{font:600 16px/1.2 var(--mono);color:var(--ink)}
+/* "Request for quote" is words, not a number: plain font, amber like the price lines */
+button.total b.rfq,.dock .dk-price.rfq{font-family:var(--font);font-size:14px;color:#9a6200}
+/* Request Quote (2026-12-07, round 6): the other price words, plain font; Checking in blue, the rest gray */
+button.total b.wait,.dock .dk-price.wait{font-family:var(--font);font-size:14px;color:var(--primary)}
+button.total b.muted,.dock .dk-price.muted{font-family:var(--font);font-size:14px;color:var(--muted)}
+.pill.wait{background:var(--navy-50);color:var(--primary)}
+/* Add in DeepCarve (batch q2 fix): a finishing line not on the quote, in red so it is not taken for the amber Request Quote */
+button.total b.add,.dock .dk-price.add{font-family:var(--font);font-size:14px;color:#b42318}
+.pill.add{background:#fdecec;color:#b42318}
+.pill.muted{background:var(--soft);color:var(--muted)}
+/* one navy button per view: when Request Quote can make the quote it is the navy one, and Put in CorelDRAW is an outline */
+body.sb-quote-ready button#sbInsert{background:#fff;color:var(--primary);border-color:var(--primary)}
+body.sb-quote-ready button#sbInsert:hover:not(:disabled){background:var(--navy-50);color:var(--primary);border-color:var(--primary)}
+button.total span{font:400 11px/1.3 var(--font);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+button#sbInsert{height:40px;padding:0 18px;font:500 14px/1 var(--font);border-radius:6px}
+button#sbInsert.dim{opacity:.5}
+
+/* the viewer and the panel */
+.app{display:grid;grid-template-columns:minmax(0,1fr) 470px;grid-template-rows:minmax(0,1fr);height:calc(100vh - var(--topbar-h) - var(--pieces-h) - var(--steps-h) - var(--changed-h));min-height:420px}
+.app.paged{display:block;height:auto;min-height:0}
+.stage{grid-column:1;grid-row:1;position:relative;top:auto;height:auto;min-height:0;min-width:0;background:#fafbfc;border-right:1px solid var(--line)}
+.wins{grid-column:2;grid-row:1;position:relative;left:auto;top:auto;width:auto;min-height:0;display:flex;flex-direction:column;background:#fff;overflow:hidden;opacity:1;pointer-events:auto;z-index:4}
+.wins.gone{display:none}
+.app:has(.wins.gone){grid-template-columns:minmax(0,1fr)}
+.page{grid-column:1/-1}
+.viewbar{background:#fff;border-bottom:1px solid var(--line);flex-wrap:nowrap;min-height:46px}
+.viewtip{margin-left:auto;min-width:0;flex:1 1 0;text-align:right;font:400 12px/1.3 var(--font);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (min-width:1101px){.stage>.hint3d{display:none}}
+@media (max-width:1100px){.viewtip{display:none}}
+.facepick{order:3;flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line);background:#fff}
+.facepick.gone{display:none}
+.facepick .lab{font:400 12px/1 var(--font);color:var(--muted);margin-right:4px}
+.facepick button{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink);font:400 12px/1 var(--font);box-shadow:none}
+.facepick button:hover:not(:disabled){border-color:#98a2b3;background:#fff;color:var(--ink);transform:none}
+.facepick button.on{border-color:var(--primary);color:var(--primary);background:var(--navy-50)}
+.stage.editing .facepick{display:none}
+
+section.pstep{display:flex;flex-direction:column;min-height:0;height:100%;padding:0;border:0}
+.phead{flex:none;padding:16px 20px 0;border-bottom:1px solid var(--line)}
+.phead h3{margin:0;font:600 17px/1.3 var(--font);color:var(--primary)}
+.phead p{margin:3px 0 0;font:400 12px/1.4 var(--font);color:var(--muted)}
+.phead .subtabs{display:flex;gap:0;margin:10px -4px 0;overflow-x:auto;scrollbar-width:none}
+.phead .subtabs.gone{display:none}
+.phead .subtabs button{height:36px;padding:0 10px;border:0;border-radius:0;background:none;color:var(--body);font:500 13px/1 var(--font);white-space:nowrap;box-shadow:inset 0 -2px 0 transparent}
+.phead .subtabs button:hover:not(:disabled){background:none;color:var(--ink);transform:none}
+.phead .subtabs button.on{color:var(--primary);box-shadow:inset 0 -2px 0 var(--primary)}
+.phead .subtabs .cnt{font:400 11px/1 var(--font);color:var(--muted);margin-left:4px}
+.phead:not(:has(.subtabs:not(.gone))){padding-bottom:12px}
+.pbody{flex:1;min-height:0;overflow:auto;border-left:0;max-height:none}
+.pbody>section,.pbody>.partseg{padding:14px 20px}
+.pbody>section+section{border-top:1px solid var(--line)}
+.pbody>section{border-bottom:0}
+.pfoot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 20px;border-top:1px solid var(--line);background:#fff}
+.pfoot button.nextbtn{height:34px;padding:0 14px;border:1px solid var(--primary);border-radius:6px;background:#fff;color:var(--primary);font:500 13px/1 var(--font)}
+.pfoot button.nextbtn:hover:not(:disabled){background:var(--navy-50);color:var(--primary);transform:none}
+/* Request Quote at the end of the steps: an outline until it can make the quote, then navy (sb-corel.js quoteButton) */
+.pfoot .quotewrap{display:inline-flex;align-items:center;gap:6px}
+.pfoot button.quotebtn{height:34px;padding:0 16px;border:1px solid var(--primary);border-radius:6px;background:#fff;color:var(--primary);font:500 13px/1 var(--font);white-space:nowrap}
+.pfoot button.quotebtn:hover:not(:disabled){background:var(--navy-50);color:var(--primary);transform:none}
+.pfoot button.quotebtn.ready{background:var(--primary);border-color:var(--primary);color:#fff}
+.pfoot button.quotebtn.ready:hover:not(:disabled){background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+.pfoot button.quotebtn:disabled{opacity:.5}
+.partseg{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.partseg .lab{font:500 12px/1 var(--font);color:var(--ink)}
+
+/* step 1: shape tiles */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fld>.lab{font:500 12px/1.33 var(--font);color:var(--ink)}
+.shaperow{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+label.swl{display:inline-flex;align-items:center;gap:8px;font:400 13px/1 var(--font);color:var(--ink);cursor:pointer;margin:0 0 6px}
+.tilehead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 6px}
+.tilehead .lab{font:500 12px/1.33 var(--font);color:var(--ink)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px}
+.panel button.tile{height:auto;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:500 11px/1.2 var(--font);text-align:center;box-shadow:none}
+.panel button.tile svg{width:58px;height:36px;fill:#e8edf4;stroke:var(--primary);stroke-width:1.6}
+.panel button.tile:hover:not(:disabled){border-color:#98a2b3;background:#fff;color:var(--ink);transform:none}
+.panel button.tile.on{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary);background:var(--navy-50)}
+.tile .tn{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile .tl{font:400 10px/1 var(--font);color:var(--muted)}
+
+/* step 2: granite tiles */
+.gsec input.search{width:100%;height:34px}
+.filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0 12px}
+.filters .fgap{width:8px}
+.panel button.chk{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid #c9d0db;border-radius:5px;background:#fff;color:var(--ink);font:400 12px/1 var(--font);white-space:nowrap;box-shadow:none}
+.panel button.chk::before{content:"";width:12px;height:12px;border:1.5px solid #98a2b3;border-radius:3px;flex:none}
+.panel button.chk:hover:not(:disabled){border-color:#98a2b3;background:#fff;color:var(--ink);transform:none}
+.panel button.chk.on{border-color:var(--primary);background:var(--navy-50);color:var(--primary)}
+.panel button.chk.on::before{background:var(--primary);border-color:var(--primary);box-shadow:inset 0 0 0 2px #fff}
+.gtiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+.panel button.gtile{height:auto;display:block;padding:6px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);text-align:left;box-shadow:none}
+.panel button.gtile:hover:not(:disabled){border-color:#98a2b3;background:#fff;color:var(--ink);transform:none}
+.panel button.gtile.on{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.gtile .gs,.gdetail .gs{height:62px;border-radius:5px;border:1px solid rgba(0,0,0,.12);background-repeat:repeat;background-color:#e8edf4}
+.gtile .gs.none{background:repeating-linear-gradient(135deg,#f2f4f7 0 6px,#e4e8ee 6px 12px)}
+.gtile b{display:block;margin-top:5px;font:600 12px/1.2 var(--font)}
+.gtile span{display:block;font:400 10.5px/1.25 var(--font);color:var(--muted)}
+.gtile.on b::after{content:" · Chosen";color:var(--primary);font-weight:500}
+.gtile.gone{display:none}
+.gdetail .gd{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:start}
+.gdetail .gs{height:72px}
+
+/* step 3: one row per face, square finish buttons in the finish shades */
+.f-polished{background:var(--f-polished)}.f-steeled{background:var(--f-steeled)}.f-sawn{background:var(--f-sawn)}
+.f-rock{background:repeating-linear-gradient(135deg,var(--f-rock) 0 3px,#aab4c4 3px 5px)}
+.f-starburst{background:repeating-conic-gradient(from 0deg at 50% 50%,var(--f-starburst) 0 15deg,#dfe5ee 15deg 30deg)}
+.fdot{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(23,60,121,.25);flex:none}
+.frows{display:flex;flex-direction:column}
+.frow2{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 6px;border-bottom:1px solid var(--line);border-radius:4px;cursor:pointer}
+.frow2:hover{background:var(--soft)}
+.frow2.on{background:var(--navy-50)}
+.frow2.off{opacity:.6}
+.frow2 .fn{min-width:0}
+.frow2 .fn b{display:block;font:600 13px/1.3 var(--font);color:var(--ink)}
+.frow2 .fn small{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font:400 11px/1.3 var(--font);color:var(--muted)}
+.frow2 .fn .amt{font:500 11px/1.3 var(--mono);color:var(--ink)}
+.fseg{display:inline-flex;align-items:center;gap:3px;height:auto;padding:0;border:0;background:none;overflow:visible}
+.panel .fseg button.fsb{position:relative;width:auto;min-width:46px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;height:28px;padding:0 6px;border:1px solid rgba(23,60,121,.25);border-radius:5px;color:#1d2430;font:500 11px/1 var(--font);box-shadow:none}
+.panel .fseg button.fsb:hover:not(:disabled){filter:brightness(1.05);color:#1d2430;border-color:var(--primary);transform:none}
+.panel .fseg button.fsb.on{border-color:var(--primary);box-shadow:0 0 0 1.5px var(--primary);color:#0f2a57;font-weight:700}
+.panel .fseg button.fsb.std::after{content:"";position:absolute;left:50%;top:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#173C79}
+.panel .fseg button.fsb:disabled{opacity:.5}
+.panel .fseg select.fmore{width:70px;height:28px;padding:0 4px;font-size:11px}
+
+/* step 4: engraving */
+.ecount{display:flex;flex-direction:column;gap:2px;margin:10px 0 8px}
+.ecount b{font:600 13px/1.3 var(--font);color:var(--ink)}
+.ecount span{font:400 12px/1.3 var(--font);color:var(--muted)}
+.eacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 6px}
+.tbl{width:100%;border-collapse:collapse;font:400 13px/1.35 var(--font);color:var(--ink)}
+.tbl th{text-align:left;font:600 11px/1.2 var(--font);color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:6px 8px;border-bottom:1px solid var(--line)}
+.tbl td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl td:first-child{width:22px;padding-right:0}
+.tbl td small{display:block;font:400 11px/1.3 var(--font);color:var(--muted)}
+.tbl tr.off td b{color:var(--body);font-weight:500}
+.tbl .sbstatus{font-size:12px}
+.tbl .sbstatus.ok::before,.tbl .sbstatus.off::before{content:"";width:8px;height:8px;border-radius:50%;background:#1f9d55;display:inline-block}
+.tbl .sbstatus.off::before{background:#9aa3ad}
+.tbl .sbstatus.ok{color:#1f7a4d}.tbl .sbstatus.off{color:#667085}
+/* owner, 2026-12-08: an assembly's faces under a row naming their piece; the Engravable switch column */
+.tbl tr.epiece td{background:var(--panel2,#f3f5f7);padding:6px 8px;width:auto}
+.tbl tr.epiece td b{font:600 12px/1.2 var(--font);color:var(--ink)}
+.tbl td input[type=checkbox]{margin:0;cursor:pointer}
+.tbl td input[type=checkbox]:disabled{cursor:not-allowed}
+ol.erules{margin:4px 0 0;padding-left:20px;font:400 13px/1.5 var(--font);color:var(--body)}
+
+/* the price lines, from the total */
+.pricepop{position:fixed;right:16px;z-index:40;width:400px;max-width:calc(100vw - 32px);max-height:calc(100vh - 140px);overflow:auto;background:#fff;border:1px solid #c9d0db;border-radius:8px;box-shadow:0 12px 28px rgba(16,24,40,.18);padding:12px 14px;font:400 13px/1.4 var(--font);color:var(--ink)}
+.pricepop .pph{display:flex;align-items:center;gap:8px;margin:0 0 4px}
+.pricepop .pph b{flex:1;font:600 14px/1.3 var(--font);color:var(--primary)}
+.pricepop .pl{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.pricepop .pl>b{font:500 12.5px/1.3 var(--mono);white-space:nowrap}
+.pricepop .pl>b.rfq{font-family:var(--font);color:#9a6200}
+.pricepop .pl>b.wait{font-family:var(--font);color:var(--primary)}
+.pricepop .pl>b.muted{font-family:var(--font);color:var(--muted)}
+.pricepop .pl>b.add{font-family:var(--font);color:#b42318}
+.pricepop .pl .tag{display:inline-flex;margin-left:6px;height:18px;align-items:center;padding:0 6px;border-radius:4px;background:var(--soft);border:1px solid var(--line);font-size:11px;color:var(--body)}
+.pricepop .pl.tot{border-bottom:0;font-weight:600}
+.pricepop .pl.tot>b{font-weight:700}
+/* Request Quote in the price lines (2026-12-07): an outline button (the navy one ends the steps), its status word and its message */
+.pricepop .sbquote{display:flex;flex-direction:column;gap:6px;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--line)}
+.pricepop .sbquote-row{display:flex;align-items:center;gap:6px}
+.pricepop .sbquote-msg{font-size:12.5px;color:var(--body)}
+.pricepop .sbquote-msg.red{color:#c62828}
+.pricepop .sbquote button.sbquote-btn{align-self:flex-end;height:32px;padding:0 14px;border:1px solid var(--primary);border-radius:6px;background:#fff;color:var(--primary);font:500 13px/1 var(--font);white-space:nowrap}
+.pricepop .sbquote button.sbquote-btn:hover:not(:disabled){background:var(--soft);border-color:var(--primary);color:var(--primary)}
+.pricepop .sbquote button.sbquote-btn:disabled{opacity:.5}
+
+/* put away: the small dock view between stones */
+body.sb-away .steps,body.sb-away .pieces,body.sb-away #sbChanged,body.sb-away .app,body.sb-away #sbPutAway,body.sb-away .topnav,body.sb-away .tb-sep,body.sb-away #sbEditing,body.sb-away #sbEditSel{display:none!important}
+.dock{padding:14px;display:flex;flex-direction:column;gap:12px;max-width:520px;font:400 13px/1.4 var(--font);color:var(--ink)}
+.dock .dk-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dock .dk-row{display:flex;align-items:center;gap:8px}
+.dock .dk-card{border:1px solid var(--line);border-radius:8px;padding:12px;background:#fff;display:flex;flex-direction:column;gap:8px}
+.dock .dk-card.amber{background:#fff8e6;border-color:#f1d58c}
+.dock .dk-lab{font:600 11px/1.2 var(--font);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.dock .dk-stone{display:flex;gap:12px;align-items:center}
+.dock .dk-sw{width:56px;height:56px;border-radius:6px;border:1px solid rgba(0,0,0,.12);background:#e8edf4 center/120px repeat;flex:none}
+.dock .dk-price{font:600 15px/1.3 var(--mono);color:var(--ink);margin-top:2px}
+.dock .dk-acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.dock button{height:34px}
+.dock button.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.dock button.primary:hover:not(:disabled){background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+.dock label.check{display:flex;align-items:center;gap:6px;margin:0}
+.sbnote button.link{margin-left:8px}
+
+/* a narrow docker: the panel goes under the viewer, the step bar scrolls sideways */
+@media (max-width:900px){
+  .steps{height:auto;flex-wrap:wrap;padding:0}
+  .stepnav{flex-basis:100%;order:2;border-top:1px solid var(--line);background:var(--soft)}
+  button.step{padding:8px 12px;gap:8px}
+  button.step .t .ss{max-width:140px}
+  .stepsright{flex:1;justify-content:flex-end;padding:8px 12px;background:#fff}
+  .app{display:block;height:auto;min-height:0}
+  .stage{height:min(60vh,520px);min-height:300px;border-right:0;border-bottom:1px solid var(--line)}
+  .stage.editing{height:72vh}
+  .wins{overflow:visible}
+  section.pstep{height:auto}
+  .pbody{overflow:visible}
+  .pbody>section,.pbody>.partseg{padding:12px 16px}
+  .phead,.pfoot{padding-left:16px;padding-right:16px}
+  .two{grid-template-columns:1fr}
+  .tb-sep{display:none}
+  .viewbar{flex-wrap:wrap}
+  .pricepop{right:8px;left:8px;width:auto}
+}
+@media (max-width:640px){
+  .frow2{grid-template-columns:18px minmax(0,1fr)}
+  .frow2 .fseg{grid-column:1/-1;flex-wrap:wrap}
+}
+@media (max-width:480px){
+  button#sbInsert{height:36px;padding:0 12px;font-size:13px}
+  button.total b{font-size:14px}
+  button.total span{display:none}
+  #sbPutAway{padding:0 8px}
+  /* the Changed bar wraps to two lines instead of cutting off Not now (the work area is not a fixed height here) */
+  .sbchanged{height:auto;min-height:40px;flex-wrap:wrap;padding:6px 12px;row-gap:4px}
+  .sbchanged .sbchtext{flex-basis:100%}
+}

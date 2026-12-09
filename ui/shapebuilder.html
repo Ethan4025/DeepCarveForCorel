@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://deepcarve.local https://dclib.local; img-src 'self' data: blob: https://deepcarve.local https://dclib.local; style-src 'self' 'unsafe-inline' https://deepcarve.local; script-src 'self' https://deepcarve.local; connect-src 'self' https://deepcarve.local; font-src 'self' https://deepcarve.local" />
+<title>DeepCarve Shape Builder</title>
+<link rel="stylesheet" href="shapebuilder/sb.css" />
+<link rel="stylesheet" href="shapebuilder/sb-theme.css" />
+</head>
+<body>
+<!-- mockup B (docs\previews\shape-builder-b.html): the top bar holds the menu, the stone being edited, status and Put away -->
+<header class="topbar">
+  <span class="lockup">
+    <img class="lockup-mark" src="assets/mark-blue.svg" alt="" />
+    <img class="lockup-word" src="assets/wordmark-accent.svg" alt="DeepCarve" />
+    <span class="sb-word">Shape Builder</span>
+  </span>
+  <nav class="topnav" id="topnav" aria-label="Main"></nav>
+  <span class="vsep tb-sep" aria-hidden="true"></span>
+  <span id="sbEditing" hidden></span>
+  <button type="button" id="sbEditSel" class="sbsm" hidden title="Open the selected stone here to change it. Update in CorelDRAW then replaces it."></button>
+  <span class="sb-right">
+    <span id="sbConn" role="status"></span>
+    <span class="sb-chip" id="sbOrder" hidden></span>
+    <label class="adminsw" id="adminWrap" hidden title="Admin: shapes, lists and finishing types for the whole shop"><input type="checkbox" class="switch" id="adminSw" role="switch" aria-label="Admin">Admin</label>
+    <button id="sbHelp" class="icon-btn" type="button" aria-label="Help" title="Help: how the Shape Builder works">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
+    </button>
+    <button id="sbCog" class="icon-btn" type="button" aria-label="Settings" title="Settings: the shared Shape Builder folder, units, default granite (opens in the DeepCarve Settings docker)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+    <button id="sbPutAway" type="button" class="sbsm" title="Shrink the Shape Builder back to its small view">Put away</button>
+  </span>
+</header>
+<!-- the piece bar of an assembly (round 14, owner, 2026-12-08): Die, Die 2, Base, Sub-base and + Add piece (sb-app.js renderPieces) -->
+<nav class="pieces" id="pieces" aria-label="Pieces of this stone" hidden></nav>
+<!-- the step bar: 1 Shape, 2 Granite, 3 Finishing, 4 Engraving, then the price and the one navy button -->
+<div class="steps" id="steps">
+  <nav class="stepnav" id="stepnav" aria-label="Steps"></nav>
+  <div class="stepsright">
+    <button type="button" class="total" id="summary" aria-haspopup="dialog" aria-expanded="false" title="See the price lines"></button>
+    <button id="sbInsert" type="button" title="Draw this piece on the page in front, as granite pieces (one undo step).">Put in CorelDRAW</button>
+  </div>
+</div>
+<div class="sbchanged" id="sbChanged" role="status" aria-live="polite" hidden></div>
+<div class="app" id="app">
+  <div class="stage" id="stage">
+    <div class="viewbar" id="viewbar">
+      <div class="seg" id="viewSeg" role="group" aria-label="View">
+        <button type="button" data-view="2d" class="on" title="Flat drawing of one face: reshape it, change sizes and edges">2D</button>
+        <button type="button" data-view="3d" title="The whole stone in its granite: click a face to set its finish">3D</button>
+      </div>
+      <label class="inl" id="faceWrap" title="The face of the piece you are looking at">Face <select id="faceSel" aria-label="Face to look at"><option value="front">Front</option><option value="back">Back</option><option value="left">Left End</option><option value="right">Right End</option><option value="top">Top</option><option value="bottom">Bottom</option></select></label>
+      <span class="vsep" aria-hidden="true"></span>
+      <button type="button" class="link" id="undoBtn" disabled title="Undo the last change (Ctrl+Z)">Undo</button>
+      <button type="button" class="link" id="redoBtn" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <span class="vsep" aria-hidden="true"></span>
+      <label class="check" id="ptWrap" style="margin:0" title="Drag the corners and curves of the outline"><input type="checkbox" class="switch" id="ptSw" role="switch">Edit Points</label>
+      <button type="button" class="link gone" id="ptCurve" disabled>Make Curve</button>
+      <button type="button" class="link red gone" id="ptDel" disabled>Delete Point</button>
+      <!-- owner, 2026-12-08: the whole project with its engraving and artwork as AR files (GLB and USDZ), from the 3D view -->
+      <button type="button" class="link gone" id="exp3d" title="Save the whole project, with its engraving and artwork, as 3D files for AR: a GLB (Android, the web) and a USDZ (iPhone, iPad)">Export 3D</button>
+      <span class="viewtip" id="viewHint"></span>
+    </div>
+    <div class="view gone" id="view3d" role="application" aria-label="3D view of the stone: click a face to set its finish, drag to turn, scroll to zoom"></div>
+    <span class="hint3d gone" id="hint3d" aria-hidden="true">Click a face to set its finish. Drag to turn, scroll to zoom.</span>
+    <!-- owner, 2026-12-08: why a face page's design is not shown on the 3D view (sb-corel.js artNote) -->
+    <div class="art3dnote gone" id="art3dNote" role="status" aria-live="polite"></div>
+    <svg class="view" id="drawing" role="img" aria-label="Front view"></svg>
+    <svg class="view gone" id="endview" role="img" aria-label="End view"></svg>
+    <div class="facepick" id="facepick" role="group" aria-label="Pick a face"></div>
+    <div class="pop gone" id="pop"></div>
+
+    <div class="editor" id="editor" hidden>
+      <div class="ed-top">
+        <strong id="edTitle">Editing</strong>
+        <span class="vsep" aria-hidden="true"></span>
+        <button id="edSmooth" type="button" class="link" disabled>Make Curve</button>
+        <button id="edDelete" type="button" class="link red" disabled>Delete Point</button>
+        <span class="vsep" aria-hidden="true"></span>
+        <label class="check" id="edSymWrap" style="margin:0"><input type="checkbox" id="edSym">Symmetric</label>
+        <label class="inl" id="edSizingWrap">Sized by <select id="edSizing"><option value="wd">width and depth</option><option value="radius">radius</option></select></label>
+        <label class="inl" id="edGroupWrap" title="The DeepCarve price group this shape is priced under">Price group <select id="edGroup"></select></label>
+        <span class="qm" tabindex="0" role="img" aria-label="Help: click the line to add a point. Drag points and their handles to shape it. The view below updates as you edit." title="Click the line to add a point. Drag points and their handles to shape it. The view below updates as you edit.">?</span>
+      </div>
+      <svg id="edsvg" role="application" aria-label="Point editor"></svg>
+      <div class="ed-bar">
+        <input type="text" id="edName" placeholder="Name for a new type" aria-label="Type name">
+        <span class="grow"></span>
+        <button type="button" id="edCancel">Cancel</button>
+        <button type="button" id="edUpdate" title="Admin: saves the change to this library shape for every PC">Update</button>
+        <button type="button" id="edSaveNew">Save as New Type</button>
+        <button type="button" id="edUse" class="primary">Use on This Piece</button>
+      </div>
+    </div>
+  </div>
+
+  <aside class="wins" id="wins" aria-label="Choices for this step"></aside>
+  <main class="page gone" id="page"></main>
+</div>
+<!-- put away: the small docked view between stones (after Put in CorelDRAW, or Put away) -->
+<div class="dock" id="dock" hidden></div>
+<div class="pricepop" id="pricePop" role="dialog" aria-label="Price lines" hidden></div>
+<dialog id="dlg"></dialog>
+<div class="sbnote" id="sbnote" role="status" aria-live="polite" hidden></div>
+<script src="common/call-bridge.js"></script>
+<script src="common/length.js"></script>
+<script src="common/change-request.js"></script>
+<script src="shapebuilder/sb-host.js"></script>
+<script src="shapebuilder/sb-corel.js"></script>
+<!-- three.js r128 (MIT, Copyright 2010-2021 Three.js Authors), shipped with the add-on: shapebuilder/vendor/three.LICENSE.txt -->
+<script src="shapebuilder/vendor/three.min.js"></script>
+<!-- owner, 2026-12-08: the face pages' designs on the builder's own 3D view (the 3D Proof's mapping, sb-corel.js art3D) -->
+<script src="proof3d/p3-map.js"></script>
+<!-- owner, 2026-12-08: Export 3D writes the 3D Proof's AR files (GLB and USDZ) of the whole project from the builder's 3D view -->
+<script src="proof3d/p3-export.js"></script>
+<script src="proof3d/p3-glb.js"></script>
+<script src="proof3d/p3-usdz.js"></script>
+<script src="shapebuilder/sb-rules.js"></script>
+<!-- the builder in parts (tech debt F20): each sets one SB.<name> that sb-app.js calls, so these load first -->
+<script src="shapebuilder/sb-data.js"></script>
+<script src="shapebuilder/sb-3d.js"></script>
+<script src="shapebuilder/sb-admin.js"></script>
+<script src="shapebuilder/sb-import.js"></script>
+<script src="shapebuilder/sb-flatten.js"></script>
+<script src="shapebuilder/sb-pen.js"></script>
+<!-- where each piece of an assembly sits (round 14): pure, used by sb-app.js, so it loads first -->
+<script src="shapebuilder/sb-place.js"></script>
+<script src="shapebuilder/sb-app.js"></script>
+</body>
+</html>

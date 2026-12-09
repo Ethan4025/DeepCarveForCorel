@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DeepCarve</title>
+  <link rel="stylesheet" href="window.css" />
+</head>
+<body>
+  <!-- The DeepCarve window: a floating window titled "DeepCarve" that never docks (C#: Docker/WindowFloat.cs, WindowDocker.cs, WindowBridge.cs).
+       What it shows follows the selection in CorelDRAW. Look and wording: docs/previews/selection-window.html (round 5).
+       Browser preview without CorelDRAW: node tools/preview-server.js, then http://localhost:4173/window/window.html?preview -->
+  <div class="wnote" id="noteLocked" role="status" hidden>
+    <span class="grow"></span>
+    <button type="button" class="btn" id="signIn">Sign in</button>
+  </div>
+  <div class="wnote busy" id="noteBusy" role="status" hidden></div>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="DeepCarve window tabs"></nav>
+  <main class="body" id="body"></main>
+  <footer class="foot"><span id="footL"></span><span class="r" id="footR" role="status" aria-live="polite">Units: in</span></footer>
+  <div class="pop" id="pop" role="tooltip" hidden></div>
+
+  <script src="../common/page-kit.js"></script>
+  <script src="../common/call-bridge.js"></script>
+  <script src="../common/length.js"></script>
+  <script src="bridge.js"></script>
+  <script src="status.js"></script>
+  <script src="help.js"></script>
+  <script src="fields.js"></script>
+  <script src="ui.js"></script>
+  <script src="window.js"></script>
+  <script src="views/size.js"></script>
+  <script src="views/page.js"></script>
+  <script src="views/piece.js"></script>
+  <script src="views/text.js"></script>
+  <script src="views/panel.js"></script>
+  <script src="views/lines.js"></script>
+  <script src="mock.js"></script>
+  <script>WIN.start();</script>
+</body>
+</html>

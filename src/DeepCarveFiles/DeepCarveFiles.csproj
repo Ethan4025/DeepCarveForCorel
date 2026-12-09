@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- DeepCarveFiles.exe: the DeepCarve order screens in a window of their own that stays on top of
+       other programs. Files come from Windows folders (drag, or Choose file) instead of the CorelDRAW
+       selection. It is built into the add-on folder (dist\DeepCarve) and shares DeepCarve.dll and ui\
+       with the docker; the folder also runs on a PC that has no CorelDRAW.
+       Build:  dotnet build src\DeepCarveFiles -c Release -o dist\DeepCarve   (tools\make-setup.ps1 does it) -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>DeepCarveFiles</AssemblyName>
+    <RootNamespace>DeepCarve.Files</RootNamespace>
+    <Company>G3 Innovations (Gemstone Memorials)</Company>
+    <Product>DeepCarve Files</Product>
+    <!-- Version, LangVersion and the package versions: ..\Directory.Build.props -->
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- the DeepCarve wave mark (ui\assets\mark-blue.svg), 16 to 256 px: tools\make-app-icon.ps1 writes it.
+         The same file is the window's icon (MainWindow.cs), so the taskbar, Alt+Tab and the shortcuts match. -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <StartupObject>DeepCarve.Files.Program</StartupObject>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="$(DcWebView2Version)" />
+    <PackageReference Include="Newtonsoft.Json" Version="$(DcNewtonsoftJsonVersion)" />
+    <ProjectReference Include="..\DeepCarveForCorel\DeepCarveForCorel.csproj" />
+    <!-- the Windows folder dialog of Settings > Local documents folder (part of .NET Framework: adds no files) -->
+    <Reference Include="System.Windows.Forms" />
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- More > Check order layout: the redaction of the order layout (its self-test runs in tools\check-build.ps1) -->
+    <Compile Include="..\Shared\OrderLayout.cs" Link="Shared\OrderLayout.cs" />
+    <!-- HttpRequestMessage / HttpMethod.Get of OrderLayoutProbe.cs (part of .NET Framework: adds no files) -->
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+</Project>

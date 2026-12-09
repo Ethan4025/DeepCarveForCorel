@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- CorelDRAW loads the docker type from Addons\DeepCarve\DeepCarve.dll (see Addon\AppUI.xslt) -->
+    <AssemblyName>DeepCarve</AssemblyName>
+    <RootNamespace>DeepCarve.Corel</RootNamespace>
+    <Company>G3 Innovations (Gemstone Memorials)</Company>
+    <Product>DeepCarve for CorelDRAW</Product>
+    <!-- Version, LangVersion and the package versions: ..\Directory.Build.props -->
+    <PlatformTarget>x64</PlatformTarget>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!-- DeepCarveFiles.exe (src\DeepCarveFiles) sits beside this DLL and shares its services. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>DeepCarveFiles</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="$(DcWebView2Version)" />
+    <PackageReference Include="Newtonsoft.Json" Version="$(DcNewtonsoftJsonVersion)" />
+    <!-- part of .NET Framework 4.8: the calls to DeepCarve (Connection\DeepCarveSession.cs) -->
+    <Reference Include="System.Net.Http" />
+    <!-- CorelDRAW's object model hands some values back as "dynamic" (e.g. Properties[name, id]) -->
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
+
+  <!-- The shop setup file (*.dcsetup): five source files (ShopSetupFile.cs and the four ShopSetup*.cs below) shared with DeepCarveSetup.exe, so Settings > Load shop setup and
+       setup read, back up and apply it the same way. -->
+  <ItemGroup>
+    <Compile Include="..\Shared\ShopSetupFile.cs" Link="Shared\ShopSetupFile.cs" />
+    <Compile Include="..\Shared\ShopSetupTypes.cs" Link="Shared\ShopSetupTypes.cs" />
+    <Compile Include="..\Shared\ShopSetupFileStore.cs" Link="Shared\ShopSetupFileStore.cs" />
+    <Compile Include="..\Shared\ShopSetupApply.cs" Link="Shared\ShopSetupApply.cs" />
+    <Compile Include="..\Shared\ShopSetupSelfTest.cs" Link="Shared\ShopSetupSelfTest.cs" />
+    <!-- the subscription check and the shop setup check at sign-in (switched off: Subscription.Enforced) -->
+    <Compile Include="..\Shared\Subscription.cs" Link="Shared\Subscription.cs" />
+    <Compile Include="..\Shared\SetupSync.cs" Link="Shared\SetupSync.cs" />
+    <Compile Include="..\Shared\SubscriptionSelfTest.cs" Link="Shared\SubscriptionSelfTest.cs" />
+  </ItemGroup>
+
+  <!-- CorelDRAW object model (installed with the suite; lives in the GAC at runtime). -->
+  <ItemGroup>
+    <Reference Include="Corel.Interop.VGCore">
+      <HintPath>C:\Program Files\Corel\CorelDRAW Graphics Suite\27\Programs64\Assemblies\Corel.Interop.VGCore.dll</HintPath>
+      <Private>false</Private>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+    </Reference>
+  </ItemGroup>
+
+  <!-- The add-on folder layout: DLLs + ui\ + the Corel registration files, all side by side. -->
+  <ItemGroup>
+    <Content Include="..\..\ui\**\*.*" Link="ui\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Addon\**\*.*" Link="%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,22 @@
+# Built output
+dist/
+bin/
+obj/
+.vs/
+*.user
+*.suo
+src/DeepCarveSetup/payload.zip
+
+# Customer and order data never goes to GitHub
+docs/proofs-folder-mapping.csv
+docs/screenshots/
+proofs.json
+plots.json
+files.json
+tools.json
+
+# Secrets and local settings
+.env
+*.pfx
+*.snk
+.claude/settings.local.json

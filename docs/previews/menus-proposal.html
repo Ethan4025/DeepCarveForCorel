@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DeepCarve toolbars: today and proposed (menu review 2026-12-06)</title>
+<style>
+  :root {
+    --navy: #173C79; --ink: #1F2937; --muted: #6B7280; --rule: #D1D5DB;
+    --bar: #F3F3F3; --barline: #D4D4D4; --hover: #E3ECF8; --hoverline: #A9C1E6; --pressed: #CCDAF0;
+    --menu: #FFFFFF; --menuline: #C8C8C8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 32px 64px; background: #E5E7EB; color: var(--ink); font: 14px/1.5 Geist, "Segoe UI", Arial, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: var(--navy); }
+  h2 { font-size: 16px; margin: 36px 0 6px; color: var(--navy); }
+  h3 { font-size: 13px; margin: 0 0 6px; color: var(--navy); }
+  p.lead, p.note { max-width: 980px; margin: 0 0 10px; color: #374151; }
+  p.note { font-size: 12px; color: var(--muted); }
+  code { font: 12px "Geist Mono", Consolas, monospace; }
+
+  /* ---- CorelDRAW window mock ---- */
+  .win { background: #fff; border: 1px solid #BDBDBD; box-shadow: 0 2px 8px rgba(0,0,0,.12); width: max-content; min-width: 980px; overflow: visible; }
+  .titlebar { height: 28px; background: #FAFAFA; border-bottom: 1px solid var(--barline); display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: #444; gap: 8px; }
+  .titlebar .dot { width: 14px; height: 14px; border-radius: 3px; background: #5A8F3A; }
+  .menubar { display: flex; gap: 2px; padding: 2px 6px; background: var(--bar); border-bottom: 1px solid var(--barline); font-size: 12.5px; }
+  .menubar span { padding: 2px 8px; border-radius: 2px; color: #222; }
+  .menubar span.dc { font-weight: 600; color: var(--navy); }
+  .stdbar { height: 32px; background: var(--bar); border-bottom: 1px solid var(--barline); display: flex; align-items: center; padding: 0 8px; gap: 4px; }
+  .stdbar i { display: inline-block; width: 18px; height: 18px; border-radius: 2px; background: #D9D9D9; }
+  .barrow { display: flex; flex-wrap: wrap; gap: 0; background: var(--bar); border-bottom: 1px solid var(--barline); }
+  .tb { display: flex; align-items: center; height: 34px; padding: 0 4px 0 2px; position: relative; }
+  .tb + .tb { border-left: 1px solid var(--barline); }
+  #winNew .barrow { flex-direction: column; }
+  #winNew .tb + .tb { border-left: 0; border-top: 1px solid var(--barline); }
+  .grip { width: 6px; height: 22px; margin: 0 4px 0 2px; background-image: radial-gradient(#9A9A9A 1px, transparent 1.2px); background-size: 3px 3px; }
+  .tbname { position: absolute; top: -1px; left: 14px; font-size: 9px; color: #9A9A9A; letter-spacing: .02em; }
+  .sep { width: 1px; height: 22px; background: var(--barline); margin: 0 4px; }
+  .canvas { height: 90px; background: #E9E9E9; position: relative; display: flex; align-items: flex-end; justify-content: flex-end; padding: 8px 12px; }
+  .status { font-size: 12px; color: #444; background: #fff; border: 1px solid var(--rule); padding: 3px 8px; border-radius: 3px; }
+  .pill { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 600; margin-left: 4px; }
+  .pill.on { background: #E3ECF8; color: var(--navy); }
+  .pill.off { background: #EEEEEE; color: #555; }
+
+  /* buttons */
+  .btn { position: relative; display: inline-flex; align-items: center; height: 26px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: #222; font: inherit; font-size: 12.5px; padding: 0 6px; cursor: default; gap: 4px; }
+  .btn:hover, .btn.open { background: var(--hover); border-color: var(--hoverline); }
+  .btn.pressed { background: var(--pressed); border-color: var(--hoverline); }
+  .btn .caret { font-size: 9px; color: #555; }
+  .btn.icon { width: 28px; padding: 0; justify-content: center; }
+  .btn svg { width: 20px; height: 20px; display: block; }
+  .split { display: inline-flex; height: 26px; border: 1px solid transparent; border-radius: 2px; }
+  .split:hover, .split.open { border-color: var(--hoverline); }
+  .split .main { height: 24px; border: 0; border-radius: 2px 0 0 2px; }
+  .split .arrow { width: 13px; height: 24px; border: 0; border-left: 1px solid transparent; background: transparent; font-size: 8px; color: #444; padding: 0; border-radius: 0 2px 2px 0; }
+  .split:hover .main, .split:hover .arrow { background: var(--hover); }
+  .split:hover .arrow { border-left-color: var(--hoverline); }
+  .split .main:hover, .split .arrow:hover { background: #D5E2F4 !important; }
+  .split.text .main { padding: 0 6px; width: auto; font-size: 12.5px; }
+  .tag-new { position: absolute; top: -6px; right: -4px; background: var(--navy); color: #fff; font-size: 8px; line-height: 11px; padding: 0 3px; border-radius: 2px; pointer-events: none; }
+  .wrap { position: relative; display: inline-flex; }
+
+  /* menus (our drawn WPF menus and native flyouts) */
+  .menu { background: var(--menu); border: 1px solid var(--menuline); box-shadow: 2px 3px 8px rgba(0,0,0,.18); padding: 2px 0; min-width: 230px; font-size: 12.5px; color: #1A1A1A; }
+  .pop { position: absolute; top: 30px; left: 0; z-index: 50; }
+  .menu .h { font-size: 10px; color: #8A8A8A; padding: 5px 12px 1px 28px; letter-spacing: .03em; }
+  .menu .top { font-size: 10px; color: #8A8A8A; padding: 4px 12px 1px 8px; }
+  .menu hr { border: 0; border-top: 1px solid #E2E2E2; margin: 2px 0; }
+  .menu .i { position: relative; padding: 3px 26px 3px 28px; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+  .menu .i:hover { background: var(--hover); outline: 1px solid var(--hoverline); outline-offset: -1px; }
+  .menu .i .from { margin-left: auto; font-size: 10px; color: #7A6A2E; background: #FBF5DF; border-radius: 2px; padding: 0 4px; }
+  .menu .i .ck { position: absolute; left: 10px; color: var(--navy); font-weight: 700; }
+  .menu .i .sw { position: absolute; left: 8px; top: 6px; width: 12px; height: 12px; border: 1px solid #8592A6; }
+  .menu .i .subarrow { position: absolute; right: 8px; font-size: 9px; color: #555; }
+  .menu .i > .menu { display: none; position: absolute; left: 100%; top: -3px; z-index: 60; }
+  .menu .i:hover > .menu { display: block; }
+  .menu.flat .i > .menu { display: block; position: static; box-shadow: none; border: 0; border-left: 2px solid #E0E6F0; margin: 2px 0 2px 6px; min-width: 0; }
+  .menu.flat .i.has-sub { flex-direction: column; align-items: stretch; }
+  .menu.flat .i.has-sub .subarrow { top: 3px; }
+
+  /* layout helpers */
+  .row { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; }
+  .card { background: #fff; padding: 14px 16px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  .count { font-size: 11px; color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .gallery { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+  .gallery .menu { box-shadow: 1px 2px 5px rgba(0,0,0,.12); }
+  .legend { display: grid; grid-template-columns: 110px 1fr; gap: 8px 14px; align-items: center; max-width: 900px; font-size: 13px; }
+  .bars { display: grid; grid-template-columns: 90px 1fr 70px; gap: 4px 10px; align-items: center; max-width: 760px; font-size: 12.5px; }
+  .bar { height: 12px; border-radius: 2px; }
+  .bar.b { background: #B7BEC9; }
+  .bar.a { background: var(--navy); }
+  .bars .lbl { color: var(--muted); font-size: 11px; }
+  .keylist { font-size: 12px; color: var(--muted); }
+  .keylist b { color: var(--ink); }
+</style>
+</head>
+<body>
+
+<h1>DeepCarve toolbars: today and the proposal</h1>
+<p class="lead" style="border:1px solid #173C79;border-left-width:4px;padding:8px 12px;background:#f3f6fb"><strong>Out of date (2026-12-06):</strong>
+your toolbar notes on this page were carried out in the real DeepCarve Tools toolbar. This page itself was not changed: it still shows the earlier proposal
+(with the Cut menu, the More shapes submenu and the &ldquo;from&rdquo; tags), so it still lists the old items.
+The real toolbar now has: <strong>Granite, Paint, Panels, Lettering, Shapes, Design, Library, Lines, Plot, Arrange</strong>.
+Granite has no finishes, swap items, Which granite? or Granite per piece…; Paint holds Paint or gold leaf…, the Leaf colors, Take the paint off and Save paint palette;
+Sandblast sunk is now V sunk; Column, Canopy, Buttress and Acanthus are gone; vases and benches sit straight in Shapes;
+Design holds Band section box and Build band…; Library says &ldquo;Nothing here yet&rdquo;; Bolder and Thinner became Contour….
+The list of what changed is in Dev notes (change log) in the DeepCarve docker.</p>
+<p class="lead">This is a mockup for judging the idea. Nothing here is built yet. The details and the open questions are in
+<code>docs\MenuReview-2026-12-06.md</code>. Click any group button to open its menu, and click any small arrow ▾ to open a split button.
+Toggle buttons look pressed while On, and the status box says the state in words. The yellow tags in the proposed menus show where an item came from.
+The icons are placeholders drawn for this page.</p>
+
+<h2>1. Today: one toolbar, 7 group menus (136 entries; the longest, Lettering, has 33)</h2>
+<div class="win" id="winToday">
+  <div class="titlebar"><span class="dot"></span>CorelDRAW 2026 – Smith 10452.cdr</div>
+  <div class="menubar"><span>File</span><span>Edit</span><span>View</span><span>Layout</span><span>Object</span><span>Effects</span><span>Bitmaps</span><span>Text</span><span>Table</span><span>Tools</span><span>Window</span><span class="dc">DeepCarve</span><span>Help</span></div>
+  <div class="stdbar"><i></i><i></i><i></i><span class="sep"></span><i></i><i></i><i></i><i></i><span class="sep"></span><i></i><i></i></div>
+  <div class="barrow"><div class="tb" id="tbToday"><span class="tbname">DeepCarve Tools</span><span class="grip"></span></div></div>
+  <div class="canvas"><div class="status" id="stToday">Click a group to open its menu.</div></div>
+</div>
+<p class="note">CorelDRAW sees this whole toolbar as one item. The shop cannot rearrange single tools, and no tool can have a keyboard shortcut.</p>
+
+<h2>2. Proposed: the DeepCarve groups toolbar (shorter menus) plus a new DeepCarve Daily toolbar (native buttons)</h2>
+<div class="win" id="winNew">
+  <div class="titlebar"><span class="dot"></span>CorelDRAW 2026 – Smith 10452.cdr</div>
+  <div class="menubar"><span>File</span><span>Edit</span><span>View</span><span>Layout</span><span>Object</span><span>Effects</span><span>Bitmaps</span><span>Text</span><span>Table</span><span>Tools</span><span>Window</span><span class="dc">DeepCarve</span><span>Help</span></div>
+  <div class="stdbar"><i></i><i></i><i></i><span class="sep"></span><i></i><i></i><i></i><i></i><span class="sep"></span><i></i><i></i></div>
+  <div class="barrow">
+    <div class="tb" id="tbGroups"><span class="tbname">DeepCarve</span><span class="grip"></span></div>
+    <div class="tb" id="tbDaily"><span class="tbname">DeepCarve Daily</span><span class="grip"></span></div>
+  </div>
+  <div class="canvas"><div class="status" id="stNew">Point at a button to see its name; click to try it.</div></div>
+</div>
+<p class="note">The two toolbars are drawn on two rows here so they fit the page. On a wide screen they fit side by side in one row (about 1,250 px). The shop can also drag the Daily toolbar off to float. Each Daily button can be removed, moved or given
+a keyboard shortcut in Tools &gt; Customization. Every tool on the Daily bar is also in a group menu.</p>
+
+<h2>3. The longest menu, side by side</h2>
+<div class="row">
+  <div class="card"><h3>Today: Lettering <span class="count">33 entries, 10 sections</span></h3><div id="sideToday"></div></div>
+  <div class="card"><h3>Proposed: Lettering <span class="count">9 entries, 2 sections</span></h3><div id="sideLet"></div>
+    <h3 style="margin-top:16px">Proposed: Cut (new) <span class="count">21 tools, 19 lines</span></h3><div id="sideCut"></div></div>
+  <div class="card"><h3>Proposed: Check (new split button) <span class="count">9</span></h3><div id="sideCheck"></div>
+    <h3 style="margin-top:16px">Proposed: Setup (arrow on the cog) <span class="count">6</span></h3><div id="sideSetup"></div></div>
+</div>
+
+<h2>4. Every proposed menu, opened</h2>
+<p class="note">Submenus (▸) are shown unfolded here. In CorelDRAW they open to the side.</p>
+<div class="gallery" id="gallery"></div>
+
+<h2>5. The Daily toolbar's split and "last used" buttons, opened</h2>
+<div class="gallery" id="galleryDaily"></div>
+
+<h2>6. Entries per menu, before and after</h2>
+<div class="bars" id="bars"></div>
+<p class="note">Gray is today and navy is proposed. For Shapes and Cut, the number after the slash is the lines you scan at the top level, because some tools are in a submenu. Total: 136 before, 134 after.
+Two lines are merged (the duplicate Paint color… and Make plot page with die marks), and nothing is removed.</p>
+
+<h2>7. Button kinds in this mockup</h2>
+<div class="card legend" id="legend"></div>
+
+<script>
+(function () {
+  "use strict";
+  var NAVY = "#173C79";
+  // muted navy-family blue-grays for the finish shades
+  // the same values as FinishShades (Blue table) in Tools\Fills\FillsLibrary.cs
+  var SHADE = { Steeled: "#DDE4EB", "Rock Pitch": "#C1C9D6", Polished: "#A1AEC2", Sawn: "#8496B0", Starburst: "#62799C" };
+
+  // ---------- menu data ----------
+  // "# HEADING", "Caption", "Caption ~ from X", "✓Caption" (check mark), {t, sub:[...]}
+  var TODAY = {
+    Granite: ["# GRANITE", "Apply last granite", "Which granite?", "Granite per piece…",
+      "# GRANITE FINISH", "Finishes & colors tab…", "Polished", "Steeled", "Sawn", "Rock Pitch", "Starburst",
+      "# PAINT COLORS", "Paint color…", "Gold leaf", "Silver leaf", "Copper leaf", "Take the paint off",
+      "# THIS DRAWING", "Granite to grayscale", "Bring back granite", "Forget granite",
+      "# MORE", "Make black-and-white page", "Tile sample into shape", "Add a granite…", "Add Gemstone granites",
+      "# FINISHES", "Finish swatch…"],
+    Panels: ["# BUILD", "Build panel", "Fit panel to names", "Swap polished and steeled: piece and all inside", "Swap polished and steeled: this piece only",
+      "# CHECK", "Check panel proportions", "Set panel kind…",
+      "# SPACING", "Space across", "Space down", "Space evenly between 2 clicks",
+      "# LETTERING", "Split text into lines",
+      "# SPECIAL PANELS", "Bas-relief look", "Etched portrait panel…"],
+    Lettering: ["# SIZE", "Set cap height…",
+      "# EFFECTS", "Steeled outline", "Shadow lettering", "Chisel bevel (V-cut look)", "Remove bevels",
+      "# SELECT", "Deselect text",
+      "# REPAIR", "Fix letters with loose holes",
+      "# ENGRAVING", "Set engraving type…", "Dusted outline letter", "Polish outline letter", "Edit outline letter words", "Show engraving types", "Clear engraving type", "Engraving by fill color",
+      "# PAINT", "Paint or gold leaf…", "Save paint palette",
+      "# ADD LETTERING", "Family name", "Names and dates", "Epitaph",
+      "# FONTS", "Apply font set…", "Edit font sets", "Edit font groups", "Smallest size per font…",
+      "# CHECK", "Check lettering", "Cut-type advisor", "Count letters per piece",
+      "# CUT PRESETS", "V sunk", "Sandblast sunk", "Double outline (polished letter)", "Double outline (steeled letter)", "Polished edge", "Outline that fits the spot",
+      "# LOT NUMBER", "Lot number…"],
+    Shapes: ["# EFFECTS", "3-D look", "Reflection", "Arc through 3 clicks", "Arc through 3 circles",
+      "# GRANITE PIECES", "Snap pieces together: On", "Mark as granite piece", "Not a piece", "Redraw joint lines", "Set piece type…", "Isometric proof view…", "Insert in another granite…",
+      "# BANDS AND BORDERS", "Band section box", "Build band…", "Border or molding…",
+      "# COLUMNS AND ORNAMENTS", "Column or pilaster…", "Canopy…", "Buttress…", "Acanthus leaf",
+      "# VASES AND BENCHES", "Vase or urn…", "Bench…", "Cremation bench…", "Sundial…",
+      "# STONE", "Open Shape Builder"],
+    Lines: ["# WIDTH", "Set outline width", "Match stencil stroke width", "Bolder", "Thinner",
+      "# GRAY DESIGN", "Gray design from outlines",
+      "# MAKE CUTTABLE", "Make cuttable", "Outline to shape", "Remove extra nodes", "Break up brush strokes",
+      "# CHECK", "Check for blastable lines", "Mark open shapes", "Select open lines", "Remove stacked duplicates",
+      "# CLEAN UP", "Remove effects", "Delete small pieces…", "Repair DXF import", "Knock out lettering"],
+    Plot: ["# PLOT PAGE", "Make plot page", "Make plot page with die marks",
+      "# MARKS", "Alignment marks", "Box around lettering line", "Weed border", "Corner brackets", "Cutting outline",
+      "# EXPORT", "Export PDF", "Export for Illustrator (AI)", "Export plotter file (PLT)", "Export picture (JPEG)", "Open exports folder", "Quick print…",
+      "# DEEPCARVE", "Make proof", "Size and area",
+      "# PROOF", "Preview proof info bar"],
+    Arrange: ["# COPY AND FLIP", "Mirror copy", "Reverse layout",
+      "# SELECT", "Invert selection",
+      "# SIZE", "True size from a line…", "Scale to stroke line",
+      "# PAGES", "Revision page", "Name page with today's date", "Fit page to artwork", "Square page (whole inches)",
+      "# LAYERS", "Each object on own layer", "Merge layers into one", "Delete empty layers",
+      "# CHECK", "Check the layout"]
+  };
+
+  var NEW = {
+    Granite: ["# GRANITE", "Apply last granite", "Which granite?", "Granite per piece…", "Tile sample into shape",
+      "# FINISH", "Polished", "Steeled", "Sawn", "Rock Pitch", "Starburst",
+      "Swap polished and steeled: piece and all inside ~ Panels", "Swap polished and steeled: this piece only ~ Panels",
+      "Finishes & colors tab…", "Finish swatch…",
+      "# THIS DRAWING", "Granite to grayscale", "Bring back granite", "Forget granite"],
+    Panels: ["# BUILD", "Build panel", "Fit panel to names", "Set panel kind…", "Knock out lettering ~ Lines",
+      "# SPACING", "Space across", "Space down", "Space evenly between 2 clicks",
+      "# SPECIAL PANELS", "Bas-relief look", "Etched portrait panel…"],
+    Lettering: ["# ADD LETTERING", "Family name", "Names and dates", "Epitaph", "Apply font set…", "Lot number…",
+      "# ADJUST", "Set cap height…", "Split text into lines ~ Panels", "Box around lettering line ~ Plot", "Fix letters with loose holes"],
+    Cut: ["# CUT TYPE", "Set engraving type… ~ Lettering", "Clear engraving type ~ Lettering", "Engraving by fill color ~ Lettering", "V sunk ~ Lettering", "Sandblast sunk ~ Lettering",
+      "# OUTLINE LETTERS", "Double outline (polished letter) ~ Lettering", "Double outline (steeled letter) ~ Lettering", "Polished edge ~ Lettering", "Outline that fits the spot ~ Lettering",
+      "Dusted outline letter ~ Lettering", "Polish outline letter ~ Lettering", "Edit outline letter words ~ Lettering",
+      "# PROOF LOOK", "Steeled outline ~ Lettering", "Shadow lettering ~ Lettering", "Chisel bevel (V-cut look) ~ Lettering", "Remove bevels ~ Lettering",
+      "# PAINT", "Paint or gold leaf… ~ Lettering", { t: "Leaf", from: "Granite", sub: ["Gold leaf", "Silver leaf", "Copper leaf"] }, "Take the paint off ~ Granite"],
+    Shapes: ["# GRANITE PIECES", "Open Shape Builder", "Set piece type…", "Mark as granite piece", "Not a piece", "✓Snap pieces together", "Redraw joint lines", "Isometric proof view…", "Insert in another granite…",
+      "# EFFECTS", "3-D look", "Reflection",
+      { t: "More shapes", sub: ["# BANDS AND BORDERS", "Band section box", "Build band…", "Border or molding…",
+        "# COLUMNS AND ORNAMENTS", "Column or pilaster…", "Canopy…", "Buttress…", "Acanthus leaf",
+        "# VASES AND BENCHES", "Vase or urn…", "Bench…", "Cremation bench…", "Sundial…"] }],
+    Lines: ["# WIDTH", "Set outline width", "Match stencil stroke width", "Bolder", "Thinner",
+      "# DRAW", "Arc through 3 clicks ~ Shapes", "Arc through 3 circles ~ Shapes",
+      "# MAKE CUTTABLE", "Gray design from outlines", "Make cuttable", "Outline to shape", "Remove extra nodes", "Break up brush strokes",
+      "# FIX", "Select open lines", "Remove stacked duplicates", "Remove effects", "Delete small pieces…", "Repair DXF import"],
+    Plot: ["# PLOT PAGE AND MARKS", "Make plot page   (Ctrl: with die marks)", "Alignment marks", "Weed border", "Corner brackets", "Cutting outline",
+      "# EXPORT", "Export PDF", "Export plotter file (PLT)", "Export picture (JPEG)", "Export for Illustrator (AI)", "Make black-and-white page ~ Granite", "Quick print…", "Open exports folder",
+      "# PROOF", "Make proof", "✓Preview proof info bar"],
+    Arrange: ["# COPY AND FLIP", "Mirror copy", "Reverse layout",
+      "# SELECT", "Invert selection", "Deselect text ~ Lettering",
+      "# SIZE", "True size from a line…", "Scale to stroke line",
+      "# PAGES", "Revision page", "Name page with today's date", "Fit page to artwork", "Square page (whole inches)",
+      "# LAYERS", "Each object on own layer", "Merge layers into one", "Delete empty layers"],
+    Check: ["# LETTERING", "Check lettering ~ Lettering", "Cut-type advisor ~ Lettering", "Count letters per piece ~ Lettering", "Show engraving types ~ Lettering",
+      "# LAYOUT", "Check panel proportions ~ Panels", "Check the layout ~ Arrange", "Size and area ~ Plot",
+      "# LINES", "Check for blastable lines ~ Lines", "Mark open shapes ~ Lines"],
+    Setup: ["Add a granite… ~ Granite", "Add Gemstone granites ~ Granite", "Save paint palette ~ Lettering", "Edit font sets ~ Lettering", "Edit font groups ~ Lettering", "Smallest size per font… ~ Lettering"]
+  };
+
+  // ---------- icons (placeholders drawn for this page) ----------
+  var S = 'fill="none" stroke="#2B2B2B" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"';
+  function svg(inner) { return '<svg viewBox="0 0 20 20">' + inner + '</svg>'; }
+  var ICON = {
+    apply: svg('<rect x="3" y="4" width="11" height="12" rx="1" fill="#5B6E8C"/><circle cx="6" cy="8" r=".8" fill="#fff"/><circle cx="10" cy="11" r=".8" fill="#fff"/><circle cx="7" cy="13" r=".6" fill="#fff"/><path d="M15 7l3 3-3 3" ' + S + '/>'),
+    finish: svg('<rect x="3" y="3" width="6.5" height="6.5" fill="#A1AEC2"/><rect x="10.5" y="3" width="6.5" height="6.5" fill="#DDE4EB"/><rect x="3" y="10.5" width="6.5" height="6.5" fill="#8496B0"/><rect x="10.5" y="10.5" width="6.5" height="6.5" fill="#62799C"/><rect x="3" y="3" width="14" height="14" fill="none" stroke="#6B7A90" stroke-width=".6"/>'),
+    gray: svg('<circle cx="10" cy="10" r="7" ' + S + '/><path d="M10 3a7 7 0 0 1 0 14z" fill="#8C8C8C"/><path d="M10 3a7 7 0 0 0 0 14z" fill="#5B6E8C"/>'),
+    build: svg('<rect x="2.5" y="4" width="15" height="12" rx="1" ' + S + '/><rect x="5" y="6.5" width="10" height="7" ' + S + '/><path d="M2.5 4L5 6.5M17.5 4L15 6.5M2.5 16L5 13.5M17.5 16L15 13.5" ' + S + '/>'),
+    fit: svg('<rect x="2.5" y="3.5" width="15" height="13" rx="1" ' + S + ' stroke-dasharray="2 1.5"/><path d="M6 8h8M7 11h6" ' + S + '/><path d="M10 1.5v2.5M10 18.5V16" ' + S + '/>'),
+    across: svg('<path d="M3 4v12M17 4v12" ' + S + '/><path d="M5.5 10h9M7.5 8l-2 2 2 2M12.5 8l2 2-2 2" ' + S + '/>'),
+    down: svg('<path d="M4 3h12M4 17h12" ' + S + '/><path d="M10 5.5v9M8 7.5l2-2 2 2M8 12.5l2 2 2-2" ' + S + '/>'),
+    addtext: svg('<text x="2" y="15.5" font-family="Georgia,serif" font-size="14" font-weight="700" fill="#2B2B2B">A</text><path d="M15 3v6M12 6h6" stroke="' + NAVY + '" stroke-width="1.6" stroke-linecap="round"/>'),
+    cap: svg('<text x="1.5" y="16" font-family="Georgia,serif" font-size="14" font-weight="700" fill="#2B2B2B">H</text><path d="M16 4v12M14.5 4h3M14.5 16h3" stroke="' + NAVY + '" stroke-width="1.3"/>'),
+    splitlines: svg('<path d="M3 5h14M5 10h10M4 15h12" ' + S + '/><path d="M1.5 7.5h17M1.5 12.5h17" stroke="#9A9A9A" stroke-width=".8" stroke-dasharray="1.5 1.5"/>'),
+    cut: svg('<path d="M2 5h16" ' + S + '/><path d="M5 5l5 10 5-10" ' + S + '/><path d="M10 15V5" stroke="#9A9A9A" stroke-width="1"/>'),
+    builder: svg('<path d="M5 13V7c0-2 2-4 5-4s5 2 5 4v6z" ' + S + '/><rect x="3" y="13" width="14" height="4" ' + S + '/>'),
+    piecetype: svg('<path d="M3 15V7c0-2 2-4 5-4s5 2 5 4v8z" ' + S + '/><path d="M12 11l4-2 2 4-4 2z" fill="#E3ECF8" stroke="' + NAVY + '" stroke-width="1.2"/>'),
+    snap: svg('<path d="M5 3v7a5 5 0 0 0 10 0V3h-3v7a2 2 0 0 1-4 0V3z" ' + S + '/><path d="M5 3h3v2.5H5zM12 3h3v2.5h-3z" fill="' + NAVY + '"/>'),
+    width: svg('<path d="M3 5h14" stroke="#2B2B2B" stroke-width="1"/><path d="M3 10h14" stroke="#2B2B2B" stroke-width="2"/><path d="M3 15.5h14" stroke="#2B2B2B" stroke-width="3.2"/>'),
+    plotpage: svg('<path d="M4 2.5h9l3 3v12H4z" ' + S + '/><path d="M7 9c1-2 5-2 6 0s-1 4-3 4-4-1-3-4z" stroke="#C0392B" stroke-width="1" fill="none"/>'),
+    marks: svg('<path d="M10 1.5v4M10 14.5v4M1.5 10h4M14.5 10h4" stroke="#C0392B" stroke-width="1.5" stroke-linecap="round"/><rect x="6.5" y="6.5" width="7" height="7" ' + S + '/>'),
+    cutoutline: svg('<path d="M4 15V8c0-3 3-5 6-5s6 2 6 5v7z" fill="none" stroke="#111" stroke-width=".9"/>'),
+    export: svg('<path d="M4 2.5h8l3 3v12H4z" ' + S + '/><text x="5.2" y="13.5" font-size="5.5" font-family="Geist,Arial" font-weight="700" fill="' + NAVY + '">PDF</text>'),
+    proof: svg('<rect x="2.5" y="3" width="15" height="14" rx="1" ' + S + '/><path d="M6 10l3 3 5-6" stroke="' + NAVY + '" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'),
+    proofbar: svg('<rect x="2.5" y="3" width="15" height="14" rx="1" ' + S + '/><rect x="3.3" y="12.5" width="13.4" height="3.7" fill="#5B6E8C"/>'),
+    mirror: svg('<path d="M10 2v16" stroke="#9A9A9A" stroke-width="1" stroke-dasharray="2 1.5"/><path d="M8 5L3 15h5z" ' + S + '/><path d="M12 5l5 10h-5z" fill="none" stroke="' + NAVY + '" stroke-width="1.3" stroke-dasharray="2 1.2"/>'),
+    selwin: svg('<rect x="2.5" y="3" width="15" height="14" rx="1.5" ' + S + '/><path d="M2.5 7h15" ' + S + '/><rect x="4" y="4.2" width="3" height="1.8" fill="' + NAVY + '"/><path d="M5 10h10M5 13h7" stroke="#9A9A9A" stroke-width="1.2"/>'),
+    check: svg('<circle cx="10" cy="10" r="7.2" ' + S + '/><path d="M6.5 10.2l2.4 2.4 4.6-5" stroke="' + NAVY + '" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'),
+    help: svg('<circle cx="10" cy="10" r="7.2" ' + S + '/><text x="6.7" y="14.3" font-size="11" font-family="Geist,Arial" font-weight="700" fill="#2B2B2B">?</text>'),
+    cog: svg('<circle cx="10" cy="10" r="2.6" ' + S + '/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" ' + S + '/><circle cx="10" cy="10" r="5.4" ' + S + '/>')
+  };
+
+  // ---------- rendering ----------
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function buildMenu(items, opts) {
+    opts = opts || {};
+    var m = document.createElement("div");
+    m.className = "menu" + (opts.flat ? " flat" : "");
+    if (opts.top) { m.insertAdjacentHTML("beforeend", '<div class="top">' + esc(opts.top) + '</div><hr>'); }
+    items.forEach(function (it, n) {
+      if (typeof it === "string" && it.charAt(0) === "#") {
+        if (n > 0) m.insertAdjacentHTML("beforeend", "<hr>");
+        m.insertAdjacentHTML("beforeend", '<div class="h">' + esc(it.slice(2)) + "</div>");
+        return;
+      }
+      var d = document.createElement("div");
+      d.className = "i";
+      if (typeof it === "string") {
+        var from = null, cap = it, ck = false;
+        if (cap.indexOf(" ~ ") > 0) { from = cap.split(" ~ ")[1]; cap = cap.split(" ~ ")[0]; }
+        if (cap.charAt(0) === "✓") { ck = true; cap = cap.slice(1); }
+        var html = "";
+        if (ck) html += '<span class="ck">✓</span>';
+        if (SHADE[cap] && !opts.noSwatch) html += '<span class="sw" style="background:' + SHADE[cap] + '"></span>';
+        html += "<span>" + esc(cap) + "</span>";
+        if (from && opts.tags !== false) html += '<span class="from">from ' + esc(from) + "</span>";
+        d.innerHTML = html;
+        d.addEventListener("click", function (e) { e.stopPropagation(); if (opts.onPick) opts.onPick(cap); });
+      } else {
+        d.className = "i has-sub";
+        d.innerHTML = "<span>" + esc(it.t) + "</span>" + (it.from && opts.tags !== false ? '<span class="from">from ' + esc(it.from) + "</span>" : "") + '<span class="subarrow">▶</span>';
+        d.appendChild(buildMenu(it.sub, { onPick: opts.onPick, tags: opts.tags, flat: opts.flat }));
+      }
+      m.appendChild(d);
+    });
+    return m;
+  }
+  function countTools(items) {
+    var c = 0;
+    items.forEach(function (it) { if (typeof it === "string") { if (it.charAt(0) !== "#") c++; } else c += countTools(it.sub); });
+    return c;
+  }
+  function countLines(items) { return items.filter(function (it) { return typeof it !== "string" || it.charAt(0) !== "#"; }).length; }
+
+  var openPop = null;
+  function closePop() { if (openPop) { openPop.pop.remove(); openPop.owner.classList.remove("open"); openPop = null; } }
+  document.addEventListener("click", closePop);
+  function showPop(owner, menuEl) {
+    var same = openPop && openPop.owner === owner;
+    closePop();
+    if (same) return;
+    menuEl.classList.add("pop");
+    owner.closest(".wrap").appendChild(menuEl);
+    owner.classList.add("open");
+    openPop = { owner: owner, pop: menuEl };
+  }
+  function say(id, html) { document.getElementById(id).innerHTML = html; }
+  function onOff(on) { return on ? '<span class="pill on">On</span>' : '<span class="pill off">Off</span>'; }
+
+  function groupButton(bar, name, items, stId, isNew) {
+    var w = document.createElement("span"); w.className = "wrap";
+    var b = document.createElement("button"); b.className = "btn"; b.type = "button";
+    b.innerHTML = esc(name) + ' <span class="caret">▼</span>' + (isNew ? '<span class="tag-new">NEW</span>' : "");
+    b.title = name + " tools (" + countTools(items) + ")";
+    b.addEventListener("click", function (e) {
+      e.stopPropagation();
+      showPop(b, buildMenu(items, { top: name.toUpperCase() + " TOOLS", onPick: function (c) { closePop(); say(stId, "Ran: <b>" + esc(c) + "</b>"); } }));
+    });
+    w.appendChild(b); bar.appendChild(w);
+  }
+  function sep(bar) { var s = document.createElement("span"); s.className = "sep"; bar.appendChild(s); }
+  function iconButton(bar, icon, tip, stId, onClick) {
+    var w = document.createElement("span"); w.className = "wrap";
+    var b = document.createElement("button"); b.className = "btn icon"; b.type = "button"; b.title = tip; b.innerHTML = ICON[icon];
+    b.addEventListener("click", function (e) { e.stopPropagation(); closePop(); if (onClick) onClick(b); else say(stId, "Ran: <b>" + esc(tip) + "</b>"); });
+    w.appendChild(b); bar.appendChild(w); return b;
+  }
+  function splitButton(bar, cfg, stId) {
+    // cfg: {icon, tip, list, last (bool: face follows last pick), text}
+    var w = document.createElement("span"); w.className = "wrap";
+    var sp = document.createElement("span"); sp.className = "split" + (cfg.text ? " text" : "");
+    var main = document.createElement("button"); main.type = "button";
+    main.className = "btn main" + (cfg.text ? "" : " icon");
+    var current = cfg.current || cfg.tip;
+    function face() {
+      main.innerHTML = cfg.text ? esc(cfg.text) : ICON[cfg.icon];
+      main.title = cfg.last ? cfg.tip + ": " + current + "  (arrow: choose another)" : cfg.tip + "  (arrow: more choices)";
+    }
+    face();
+    var arr = document.createElement("button"); arr.type = "button"; arr.className = "arrow"; arr.textContent = "▼"; arr.title = cfg.tip + ": more choices";
+    main.addEventListener("click", function (e) { e.stopPropagation(); closePop(); if (cfg.onMain) cfg.onMain(); else say(stId, "Ran: <b>" + esc(cfg.last ? current : cfg.tip) + "</b>"); });
+    arr.addEventListener("click", function (e) {
+      e.stopPropagation();
+      showPop(sp, buildMenu(cfg.list, { tags: false, onPick: function (c) {
+        closePop();
+        if (cfg.last) { current = c; face(); say(stId, "Ran: <b>" + esc(c) + "</b>. The button now runs " + esc(c) + " when clicked."); }
+        else if (cfg.onPick) cfg.onPick(c);
+        else say(stId, "Ran: <b>" + esc(c) + "</b>");
+      } }));
+    });
+    sp.appendChild(main); sp.appendChild(arr); w.appendChild(sp); bar.appendChild(w);
+    if (cfg.isNew) sp.insertAdjacentHTML("beforeend", '<span class="tag-new">NEW</span>');
+    return sp;
+  }
+  function toggleButton(bar, icon, name, stId, startOn, words) {
+    var on = !!startOn;
+    words = words || ["On", "Off"];
+    var b = iconButton(bar, icon, "", stId, function () {
+      on = !on; paint();
+      say(stId, esc(name) + ": " + (on ? '<span class="pill on">' + words[0] + "</span>" : '<span class="pill off">' + words[1] + "</span>"));
+    });
+    function paint() { b.classList.toggle("pressed", on); b.title = name + ": " + (on ? words[0] : words[1]); }
+    paint();
+  }
+
+  // ---------- today ----------
+  var tbT = document.getElementById("tbToday");
+  Object.keys(TODAY).forEach(function (g) { groupButton(tbT, g, TODAY[g], "stToday"); });
+  sep(tbT);
+  iconButton(tbT, "help", "Help", "stToday");
+  iconButton(tbT, "cog", "Settings", "stToday");
+
+  // ---------- proposed: groups ----------
+  var tbG = document.getElementById("tbGroups");
+  ["Granite", "Panels", "Lettering", "Cut", "Shapes", "Lines", "Plot", "Arrange"].forEach(function (g) { groupButton(tbG, g, NEW[g], "stNew", g === "Cut"); });
+  sep(tbG);
+  splitButton(tbG, { text: "Check", tip: "Check", last: true, current: "Check lettering", list: NEW.Check, isNew: true }, "stNew");
+  sep(tbG);
+  iconButton(tbG, "help", "Help", "stNew");
+  splitButton(tbG, { icon: "cog", tip: "Settings", list: NEW.Setup, isNew: true }, "stNew");
+
+  // ---------- proposed: daily ----------
+  var tbD = document.getElementById("tbDaily");
+  var FINISH_LIST = ["Polished", "Steeled", "Sawn", "Rock Pitch", "Starburst", "# SWAP", "Swap polished and steeled: piece and all inside", "Swap polished and steeled: this piece only"];
+  var ROLE_LIST = ["Family name", "Names and dates", "Epitaph"];
+  var CUT_LIST = ["# PRESETS", "V sunk", "Sandblast sunk", "Double outline (polished letter)", "Double outline (steeled letter)", "Polished edge", "Outline that fits the spot", "# OTHER", "Set engraving type…"];
+  var EXPORT_LIST = ["Export PDF", "Export plotter file (PLT)", "Export picture (JPEG)", "Export for Illustrator (AI)", "Make black-and-white page", "Quick print…", "Open exports folder"];
+  var PLOT_LIST = ["Make plot page", "Make plot page with die marks"];
+  var BUILD_LIST = ["Build panel", "Panel options…", "Set panel kind…"];
+
+  iconButton(tbD, "apply", "Apply last granite", "stNew");
+  splitButton(tbD, { icon: "finish", tip: "Finish", last: true, current: "Polished", list: FINISH_LIST }, "stNew");
+  toggleButton(tbD, "gray", "Granite to grayscale", "stNew", false, ["On (finish shades)", "Off (granite showing)"]);
+  sep(tbD);
+  splitButton(tbD, { icon: "build", tip: "Build panel", list: BUILD_LIST }, "stNew");
+  iconButton(tbD, "fit", "Fit panel to names", "stNew");
+  splitButton(tbD, { icon: "across", tip: "Space across", list: ["Space across", "Type a new gap…"] }, "stNew");
+  splitButton(tbD, { icon: "down", tip: "Space down", list: ["Space down", "Type a new gap…"] }, "stNew");
+  sep(tbD);
+  splitButton(tbD, { icon: "addtext", tip: "Add lettering", last: true, current: "Family name", list: ROLE_LIST }, "stNew");
+  iconButton(tbD, "cap", "Set cap height…", "stNew");
+  iconButton(tbD, "splitlines", "Split text into lines", "stNew");
+  splitButton(tbD, { icon: "cut", tip: "Cut type", last: true, current: "V sunk", list: CUT_LIST }, "stNew");
+  sep(tbD);
+  iconButton(tbD, "builder", "Open Shape Builder", "stNew");
+  iconButton(tbD, "piecetype", "Set piece type…", "stNew");
+  toggleButton(tbD, "snap", "Snap pieces together", "stNew", true);
+  sep(tbD);
+  splitButton(tbD, { icon: "width", tip: "Set outline width", list: ["Set outline width", "Type a width…"] }, "stNew");
+  sep(tbD);
+  splitButton(tbD, { icon: "plotpage", tip: "Make plot page", list: PLOT_LIST }, "stNew");
+  iconButton(tbD, "marks", "Alignment marks", "stNew");
+  iconButton(tbD, "cutoutline", "Cutting outline", "stNew");
+  splitButton(tbD, { icon: "export", tip: "Export PDF", list: EXPORT_LIST }, "stNew");
+  iconButton(tbD, "proof", "Make proof", "stNew");
+  toggleButton(tbD, "proofbar", "Preview proof info bar", "stNew", false, ["Shown", "Hidden"]);
+  sep(tbD);
+  iconButton(tbD, "mirror", "Mirror copy", "stNew");
+  sep(tbD);
+  toggleButton(tbD, "selwin", "Selection window", "stNew", true, ["Shown", "Hidden"]);
+
+  // ---------- side by side ----------
+  document.getElementById("sideToday").appendChild(buildMenu(TODAY.Lettering, { top: "LETTERING TOOLS", tags: false }));
+  document.getElementById("sideLet").appendChild(buildMenu(NEW.Lettering, { top: "LETTERING TOOLS" }));
+  document.getElementById("sideCut").appendChild(buildMenu(NEW.Cut, { top: "CUT TOOLS" }));
+  document.getElementById("sideCheck").appendChild(buildMenu(NEW.Check, { top: "CHECK" }));
+  document.getElementById("sideSetup").appendChild(buildMenu(NEW.Setup, { top: "SETUP (cog arrow)" }));
+
+  // ---------- gallery ----------
+  var gal = document.getElementById("gallery");
+  ["Granite", "Panels", "Lettering", "Cut", "Shapes", "Lines", "Plot", "Arrange", "Check", "Setup"].forEach(function (g) {
+    var box = document.createElement("div");
+    var t = countTools(NEW[g]), l = countLines(NEW[g]);
+    box.innerHTML = "<h3>" + g + '<span class="count">' + t + (t !== l ? " tools, " + l + " lines" : "") + "</span></h3>";
+    box.appendChild(buildMenu(NEW[g], { flat: true }));
+    gal.appendChild(box);
+  });
+  var galD = document.getElementById("galleryDaily");
+  [["Finish (last used: Polished)", FINISH_LIST], ["Add lettering (last used)", ROLE_LIST], ["Cut type (last used)", CUT_LIST],
+   ["Build panel", BUILD_LIST], ["Make plot page", PLOT_LIST], ["Export PDF", EXPORT_LIST]].forEach(function (p) {
+    var box = document.createElement("div");
+    box.innerHTML = "<h3>" + esc(p[0]) + "</h3>";
+    box.appendChild(buildMenu(p[1], { tags: false }));
+    galD.appendChild(box);
+  });
+
+  // ---------- counts ----------
+  var rows = [["Granite", 22, "Granite"], ["Panels", 12, "Panels"], ["Lettering", 33, "Lettering"], ["Cut", 0, "Cut"], ["Shapes", 23, "Shapes"],
+    ["Lines", 17, "Lines"], ["Plot", 16, "Plot"], ["Arrange", 13, "Arrange"], ["Check", 0, "Check"], ["Setup", 0, "Setup"]];
+  var bars = document.getElementById("bars"), MAX = 33, PX = 18;
+  rows.forEach(function (r) {
+    var after = countTools(NEW[r[2]]), lines = countLines(NEW[r[2]]);
+    bars.insertAdjacentHTML("beforeend",
+      "<div>" + r[0] + "</div>" +
+      '<div><div class="bar b" style="width:' + (r[1] * PX) + 'px" title="today ' + r[1] + '"></div>' +
+      '<div class="bar a" style="width:' + (lines * PX) + 'px;margin-top:3px" title="proposed ' + after + '"></div></div>' +
+      '<div class="lbl">' + (r[1] || "–") + " → " + after + (after !== lines ? " / " + lines : "") + "</div>");
+  });
+
+  // ---------- legend ----------
+  var lg = document.getElementById("legend");
+  function legendRow(sample, text) {
+    var cell = document.createElement("div"); cell.className = "tb"; cell.style.height = "30px";
+    sample(cell);
+    lg.appendChild(cell);
+    lg.insertAdjacentHTML("beforeend", "<div>" + text + "</div>");
+  }
+  legendRow(function (c) { groupButton(c, "Lettering", NEW.Lettering, "stNew"); },
+    "<b>Group menu</b> (today's kind, kept). Our own drawn menu with section headings. Best for long lists. CorelDRAW cannot customize or give shortcuts to the items inside.");
+  legendRow(function (c) { iconButton(c, "fit", "Fit panel to names", "stNew"); },
+    "<b>Plain button</b> (native). One click runs one tool. The shop can move it, remove it or give it a keyboard shortcut.");
+  legendRow(function (c) { toggleButton(c, "snap", "Snap pieces together", "stNew", true); },
+    "<b>Toggle button</b> (native). Looks pressed while On, and the tooltip says On or Off in words.");
+  legendRow(function (c) { splitButton(c, { icon: "export", tip: "Export PDF", list: EXPORT_LIST }, "stNew"); },
+    "<b>Split button</b> (native). Clicking the left part runs the main tool. The arrow lists the variants.");
+  legendRow(function (c) { splitButton(c, { icon: "finish", tip: "Finish", last: true, current: "Polished", list: FINISH_LIST }, "stNew"); },
+    "<b>\"Last used\" button</b> (native). Like a split button, but clicking it repeats the last choice picked from the arrow.");
+  lg.insertAdjacentHTML("beforeend", '<div></div><div class="keylist">The Ctrl and Shift click options keep working everywhere. The Check and cog split buttons on the DeepCarve groups toolbar are drawn by our own hosted control, like today\'s group menus, so they need no new CorelDRAW item type. The split, "last used" and toggle buttons on the Daily toolbar are native CorelDRAW buttons. <b>Untested from our add-on:</b> split, "last used" and our own toggles. A short CorelDRAW test comes first (see the review, section C).</div>');
+})();
+</script>
+</body>
+</html>

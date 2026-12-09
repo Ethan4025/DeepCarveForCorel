@@ -1,0 +1,674 @@
+/* DeepCarve Shape Builder: the 3D view (three.js), rock pitch and the real cuts in 3D.
+ * Moved out of sb-app.js on 2026-12-07 with no change to the code (tech debt F20). Each SB.<name> below is called by sb-app.js
+ * where the code used to be, with the names it uses from the builder; it gives back the names the rest of the builder uses.
+ * Values of the builder that are changed after the start (the piece P, the page, the selection) are read and set through
+ * LIVE, so they are always the current ones.
+ * Loaded before sb-app.js (shapebuilder.html). */
+(function(){
+'use strict';
+const SB=window.SB=window.SB||{};
+
+SB.make3D=function({$,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,
+  insetRing,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE}){
+/* ---------- 3D view ----------
+   Back in the CorelDRAW add-on on 2026-12-05 at the owner's request, as in the web page: the granite-textured model of every part,
+   click a face to set its finish, drag to turn, scroll to zoom. The granite pictures are the same files the 2D views use (tileOf). */
+const T3={ok:false,theta:0.62,phi:1.2,zoom:1,meshes:[],tex:{},lib:{},hover:null,fit:60,tgt:null};
+function tex(g){
+  if(T3.tex[g]){const t0=T3.tex[g];if(t0._tile!==tileIn(g)){t0._tile=tileIn(g);t0.repeat.set(1/tileIn(g),1/tileIn(g));}return t0;}
+  const img=new Image(), t=new THREE.Texture(img); t._tile=tileIn(g);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(1/tileIn(g),1/tileIn(g)); t.encoding=THREE.sRGBEncoding;
+  try{t.anisotropy=T3.r.capabilities.getMaxAnisotropy();}catch(err){}
+  img.onload=()=>{t.needsUpdate=true;render3D();}; img.src=tileOf(g);
+  return T3.tex[g]=t;
+}
+/* DeepCarve for CorelDRAW (2026-12-05, the owner's request): a face shows the granite library picture CorelDRAW fills it with
+   when the piece is put on the page (SBX.libFill, sb-corel.js, Bridge 3.12): the same granite, the same finish file (Rock Pitch
+   Horizontal.fil on a face wider than tall, else Vertical.fil) and the same size: Polished, Steeled and Sawn repeat in tiles of
+   the granite's size in inches, laid out from the middle of each face; Rock Pitch and Starburst are one picture over the face's
+   box. A face CorelDRAW gives no picture shows its finish's plain gray (SBX.libInfo { gray, k }). Outside CorelDRAW and until the
+   picture is in, the face keeps the builder's own look. */
+/* the shop gray of a finish (CMYK K 0-100) on screen */
+// a finish's flat shade: the color CorelDRAW uses (SBX.shadeHex: blue grays since 2026-12-06, or gray), else a gray from k
+const libGray=k=>{const s=window.SBX&&window.SBX.shadeHex&&window.SBX.shadeHex(+k);if(s)return s;const v=Math.round(255*(100-Math.max(0,Math.min(100,+k||0)))/100).toString(16).padStart(2,'0');return '#'+v+v+v;};
+/* the finish of a surface; a surface drawn in a look of its own (the inside of a through cut-out is sawn) takes that look's finish */
+function libFin(e,key,look){
+  const f=key?sbFinishOfKey(e,key):null;
+  if(f&&lookOf(f)===look) return f;
+  const o=finishes().find(x=>(x.look||'polished')===look); return o?o.id:(f||look);
+}
+/* how a stretched picture lies on a surface: its box across and up (the uv direction that climbs most in the model is up) */
+function fitUV(geo){
+  const P=geo.attributes.position&&geo.attributes.position.array, U=geo.attributes.uv&&geo.attributes.uv.array; if(!P||!U||U.length<6) return null;
+  let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
+  for(let i=0;i<U.length;i+=2){u0=Math.min(u0,U[i]);u1=Math.max(u1,U[i]);v0=Math.min(v0,U[i+1]);v1=Math.max(v1,U[i+1]);}
+  if(!(u1-u0>1e-6&&v1-v0>1e-6)) return null;
+  const ix=geo.index?geo.index.array:null, nt=Math.floor((ix?ix.length:U.length/2)/3), stp=Math.max(1,Math.floor(nt/400));
+  let su=0,sv=0,au=0,av=0,ny=0,na=0;
+  for(let t=0;t<nt;t+=stp){
+    const a=ix?ix[t*3]:t*3, b=ix?ix[t*3+1]:t*3+1, c=ix?ix[t*3+2]:t*3+2;
+    const e1x=P[b*3]-P[a*3], e1y=P[b*3+1]-P[a*3+1], e1z=P[b*3+2]-P[a*3+2], e2x=P[c*3]-P[a*3], e2y=P[c*3+1]-P[a*3+1], e2z=P[c*3+2]-P[a*3+2];
+    /* how much the triangle faces up or down (its area seen from above), against its own area */
+    const cx=e1y*e2z-e1z*e2y, cy=e1z*e2x-e1x*e2z, cz=e1x*e2y-e1y*e2x; ny+=Math.abs(cy); na+=Math.hypot(cx,cy,cz);
+    const a1u=U[b*2]-U[a*2], a1v=U[b*2+1]-U[a*2+1], a2u=U[c*2]-U[a*2], a2v=U[c*2+1]-U[a*2+1];
+    const det=a1u*a2v-a2u*a1v; if(Math.abs(det)<1e-9) continue;
+    const yu=(e1y*a2v-e2y*a1v)/det, yv=(e2y*a1u-e1y*a2u)/det, w=Math.abs(det);
+    su+=yu*w; sv+=yv*w; au+=Math.abs(yu)*w; av+=Math.abs(yv)*w;
+  }
+  /* a face that lies mostly flat (a top) is measured along the outline and across the depth, as its uv already runs: the chips of
+     a rock pitch top or a curved top must not tip it into "tall" (the 2D top view and CorelDRAW's wider-than-tall rule agree) */
+  if(na>0&&ny/na>0.5) return {W:u1-u0,H:v1-v0,map:(u,v)=>[(u-u0)/(u1-u0),(v-v0)/(v1-v0)]};
+  const rot=au>av*1.2, W=rot?v1-v0:u1-u0, H=rot?u1-u0:v1-v0;
+  return {W,H,map:rot?(u,v)=>[(v-v0)/W,su>=0?(u-u0)/H:(u1-u)/H]:(u,v)=>[(u-u0)/W,sv>=0?(v-v0)/H:(v1-v)/H]};
+}
+function libTex(pic){
+  const k=pic.url+(pic.stretch?'|fit':'|tile'); (T3.libUsed||(T3.libUsed=new Set())).add(k); let t=T3.lib[k]; if(t) return t;
+  t=new THREE.Texture(pic.img); t.encoding=THREE.sRGBEncoding;
+  try{t.anisotropy=T3.r.capabilities.getMaxAnisotropy();}catch(err){}
+  if(pic.stretch){t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;}
+  else{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/pic.tileIn,1/pic.tileH);}
+  t.needsUpdate=true; return T3.lib[k]=t;
+}
+/* free the library textures the model no longer uses (each is a full-size picture on the graphics card) */
+function libSweep(){
+  const used=T3.libUsed||new Set();
+  Object.keys(T3.lib).forEach(k=>{if(!used.has(k)){try{T3.lib[k].dispose();}catch(err){}delete T3.lib[k];}});
+}
+/* repeated tiles start from the middle of the face's box (uv in inches): a tile is centered on the face */
+function centerUV(geo,pic){
+  const U=geo.attributes.uv&&geo.attributes.uv.array; if(!U||!U.length) return;
+  let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9; for(let i=0;i<U.length;i+=2){u0=Math.min(u0,U[i]);u1=Math.max(u1,U[i]);v0=Math.min(v0,U[i+1]);v1=Math.max(v1,U[i+1]);}
+  const du=pic.tileIn/2-(u0+u1)/2, dv=pic.tileH/2-(v0+v1)/2; for(let i=0;i<U.length;i+=2){U[i]+=du;U[i+1]+=dv;}
+  geo.attributes.uv.needsUpdate=true;
+}
+/* what CorelDRAW fills a surface of granite g in finish fin with: { map } (the library texture), { gray: k } (no picture: the
+   finish's plain gray) or null (the builder's own look); a stretched picture gets the surface's own uv (0..1 over its box) */
+function libFace(g,fin,geo){
+  if(!SBX.libInfo) return null;
+  const gid=graniteId(g), info=SBX.libInfo(gid,fin); if(!info) return null;
+  if(info.gray) return {gray:info.k};
+  if(!info.stretch){const pic=SBX.libFill(gid,fin,1,1); if(!pic) return null; if(pic.gray) return {gray:pic.k}; centerUV(geo,pic); return {map:libTex(pic)};}
+  const fit=fitUV(geo); if(!fit) return null;
+  const pic=SBX.libFill(gid,fin,fit.W,fit.H); if(!pic) return null; if(pic.gray) return {gray:pic.k};
+  const U=geo.attributes.uv.array; for(let i=0;i<U.length;i+=2){const q=fit.map(U[i],U[i+1]);U[i]=q[0];U[i+1]=q[1];}
+  geo.attributes.uv.needsUpdate=true;
+  return {map:libTex(pic)};
+}
+/* a mesh's face key with a hole wall's '~hole' taken off (review, owner 2026-12-08) */
+function faceKey3(k){return k?String(k).replace(/~hole$/,''):k;}
+function setMat(mesh){
+  /* review, owner 2026-12-08: a hole's walls ('<part>.front~hole') light up with their face, as they did before they had their own key */
+  const m=mesh.material, look=mesh.userData.look, key=faceKey3(mesh.userData.key);
+  m.flatShading=look==='rock';
+  /* a polished face shows the stone as it is in its swatch; the other finishes are lighter and duller, as broken or frosted stone is */
+  if(look==='polished'){m.roughness=0.3;m.color.set(0xffffff);m.emissive.set(0x000000);m.emissiveIntensity=0;}
+  else if(look==='steeled'){m.roughness=0.95;m.color.set(0xffffff);m.emissive.set(0x9aa0a6);m.emissiveIntensity=0.5;}
+  else if(look==='sawn'){m.roughness=1;m.color.set(0xffffff);m.emissive.set(0xbfc2c4);m.emissiveIntensity=0.78;}
+  else if(look==='starburst'){m.roughness=0.8;m.color.set(0xffffff);m.emissive.set(0xb8b3a8);m.emissiveIntensity=0.55;}
+  else{m.roughness=1;m.color.set(0xffffff);m.emissive.set(0x8f8d88);m.emissiveIntensity=0.3;}
+  /* the library picture already shows the finish: no tint over it */
+  if(mesh.userData.lib){m.color.set(mesh.userData.gray!=null?libGray(mesh.userData.gray):0xffffff);m.emissive.set(0x000000);m.emissiveIntensity=0;}
+  /* the chips' own shading would darken the library picture: off on a picture, on for the builder's own look and, since
+     2026-12-07 (owner Q17), on a Rock Pitch face with no picture (the plain gray), so its chips still show */
+  m.vertexColors=look==='rock'&&!!mesh.geometry.attributes.color&&(!mesh.userData.lib||mesh.userData.gray!=null);
+  if(mesh.userData.dim){m.color.set(0x8c8c8c);m.emissiveIntensity*=0.3;}
+  if(key&&key===LIVE.SEL){m.emissive.set(0x0b85ec);m.emissiveIntensity=0.42;}
+  else if(key&&key===T3.hover){m.emissive.set(0x36a1fa);m.emissiveIntensity=0.26;}
+  m.needsUpdate=true;
+}
+function geoFrom(pos,uv,idx){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function capGeo(poly,holes,map3){
+  const c=poly.map(p=>new THREE.Vector2(p.x,p.y)), hs=(holes||[]).map(hh=>hh.map(p=>new THREE.Vector2(p.x,p.y)));
+  const tris=THREE.ShapeUtils.triangulateShape(c,hs), all=poly.concat(...(holes||[])), pos=[],uv=[],idx=[];
+  all.forEach(p=>{const q=map3(p);pos.push(q[0],q[1],q[2]);uv.push(p.x,p.y);});
+  tris.forEach(t=>idx.push(t[0],t[1],t[2]));
+  const g=geoFrom(pos,uv,idx); g.userData.cap=true; return g;
+}
+/* ---------- rock pitch ----------
+   A pitched face is broken back from a straight line at each edge, so it stays tight along its edges and
+   bulges out between them in large chips with sharp ridges. The surface is built from flat facets.          */
+function rockNoise(seed){
+  const hsh=(x,y)=>{let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(seed|0,1274126177);h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;};
+  return (x,y)=>{const xi=Math.floor(x),yi=Math.floor(y),fx=x-xi,fy=y-yi,sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy);
+    const a=hsh(xi,yi),b=hsh(xi+1,yi),c=hsh(xi,yi+1),d=hsh(xi+1,yi+1);return a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy;};
+}
+/* how far the stone stands out at a point: u, v in inches on the face; edge is 0 on a pitch line and 1 well inside */
+function rockDisp(nz,u,v,edge){
+  const big=nz(u/3.6,v/3.6), mid=nz(u/1.5+31.7,v/1.5+11.3), fine=nz(u/0.55+7.1,v/0.55+53.9);
+  const ridge=1-Math.abs(2*big-1), chip=1-Math.abs(2*mid-1);
+  return Math.max(0,Math.pow(edge,0.6)*(0.25+0.9*ridge+0.4*chip)+Math.pow(edge,0.3)*0.18*(fine-0.35));
+}
+/* unshare the corners so every facet is flat and carries its own tone */
+function rockGeo(pos,uv,idx,rnd){
+  const P=[],U=[],C=[];
+  for(let i=0;i<idx.length;i+=3){
+    const sh=0.8+rnd()*0.34, warm=0.985+rnd()*0.03;
+    for(let k=0;k<3;k++){const j=idx[i+k];P.push(pos[j*3],pos[j*3+1],pos[j*3+2]);U.push(uv[j*2],uv[j*2+1]);C.push(sh*warm,sh,sh*(2-warm));}
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));
+  g.computeVertexNormals(); g.userData.rock=true; return g;
+}
+/* add points along a line or outline without losing its corners */
+function densify(pl,step,closed){
+  const out=[], n=pl.length, m=closed?n:n-1;
+  for(let i=0;i<m;i++){const a=pl[i],b=pl[(i+1)%n],k=Math.max(1,Math.ceil(dist(a,b)/step));for(let j=0;j<k;j++)out.push(lerp(a,b,j/k));}
+  if(!closed) out.push(pl[n-1]);
+  return out;
+}
+const pip=(p,poly)=>{let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/((b.y-a.y)||1e-12)+a.x)c=!c;}return c;};
+const segDist=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/l)):0;return Math.hypot(p.x-a.x-dx*t,p.y-a.y-dy*t);};
+const loopDist=(p,loops)=>{let d=1e9;loops.forEach(lp=>{for(let i=0;i<lp.length;i++)d=Math.min(d,segDist(p,lp[i],lp[(i+1)%lp.length]));});return d;};
+/* triangles over a scatter of points (Bowyer-Watson) */
+function delaunay(P){
+  const n=P.length; if(n<3) return [];
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; P.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
+  const d=Math.max(x1-x0,y1-y0,1)*12, cx=(x0+x1)/2, cy=(y0+y1)/2, pts=P.concat([V(cx-d,cy-d),V(cx+d,cy-d),V(cx,cy+d)]);
+  const tri=(a,b,c)=>{const A=pts[a],B=pts[b],C=pts[c],D=2*(A.x*(B.y-C.y)+B.x*(C.y-A.y)+C.x*(A.y-B.y));
+    if(Math.abs(D)<1e-12) return {a,b,c,x:0,y:0,r:Infinity};
+    const a2=A.x*A.x+A.y*A.y,b2=B.x*B.x+B.y*B.y,c2=C.x*C.x+C.y*C.y,ux=(a2*(B.y-C.y)+b2*(C.y-A.y)+c2*(A.y-B.y))/D,uy=(a2*(C.x-B.x)+b2*(A.x-C.x)+c2*(B.x-A.x))/D;
+    return {a,b,c,x:ux,y:uy,r:(A.x-ux)*(A.x-ux)+(A.y-uy)*(A.y-uy)};};
+  let tris=[tri(n,n+1,n+2)];
+  for(let i=0;i<n;i++){
+    const p=pts[i], edges=new Map(), keep=[];
+    for(const t of tris){
+      if((p.x-t.x)*(p.x-t.x)+(p.y-t.y)*(p.y-t.y)<t.r-1e-9){[[t.a,t.b],[t.b,t.c],[t.c,t.a]].forEach(([u,v])=>{const k=u<v?u*100000+v:v*100000+u;edges.set(k,edges.has(k)?null:[u,v]);});}
+      else keep.push(t);
+    }
+    edges.forEach(ed=>{if(ed)keep.push(tri(ed[0],ed[1],i));});
+    tris=keep;
+  }
+  return tris.filter(t=>t.a<n&&t.b<n&&t.c<n).map(t=>[t.a,t.b,t.c]);
+}
+/* a flat end or face in rock pitch: tight to its outline, broken in the middle */
+function rockCap(poly,holes,map3,nrm,seed){
+  holes=holes||[]; const loops=[poly].concat(holes), rnd=rng(seed*7919+13), nz=rockNoise(seed*131+7);
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9, area=0; poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length];area+=p.x*q.y-q.x*p.y;x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
+  const hstep=Math.max(1.05,Math.sqrt(Math.abs(area)/2/620)), pts=[], edge=[];
+  loops.forEach(lp=>densify(lp,hstep*0.9,true).forEach(p=>{pts.push(p);edge.push(0);}));
+  for(let r=0,y=y0+hstep*0.5;y<y1;y+=hstep*0.87,r++) for(let x=x0+(r%2?hstep*0.5:0);x<x1;x+=hstep){
+    const p=V(x+(rnd()-0.5)*hstep*0.55,y+(rnd()-0.5)*hstep*0.55);
+    if(!pip(p,poly)||holes.some(hh=>pip(p,hh))) continue;
+    const dB=loopDist(p,loops); if(dB<hstep*0.55) continue;
+    pts.push(p); edge.push(Math.min(1,dB/2.2));
+  }
+  const pos=[],uv=[],idx=[];
+  pts.forEach((p,i)=>{const b=map3(p),dsp=edge[i]?rockDisp(nz,p.x,p.y,edge[i]):0;pos.push(b[0]+nrm[0]*dsp,b[1]+nrm[1]*dsp,b[2]+nrm[2]*dsp);uv.push(p.x,p.y);});
+  delaunay(pts).forEach(t=>{const c=V((pts[t[0]].x+pts[t[1]].x+pts[t[2]].x)/3,(pts[t[0]].y+pts[t[1]].y+pts[t[2]].y)/3);if(pip(c,poly)&&!holes.some(hh=>pip(c,hh)))idx.push(t[0],t[1],t[2]);});
+  return rockGeo(pos,uv,idx,rnd);
+}
+const faceGeo=(look,poly,holes,map3,nrm,seed)=>look==='rock'&&poly.length>2?rockCap(poly,holes,map3,nrm,seed):capGeo(poly,holes,map3);
+const tv=(t,i)=>Array.isArray(t)?t[i]:t;
+function wallGeo(pl,across,outv,t0,t1,rock,seed,span){
+  if(!rock){
+    const nr=normals(pl).map(n=>mul(n,-1)), pos=[],uv=[],idx=[]; let s=0;
+    pl.forEach((p,i)=>{if(i)s+=dist(pl[i-1],p);[tv(t0,i),tv(t1,i)].forEach(t=>{const b=across(p,t);pos.push(b[0],b[1],b[2]);uv.push(s,t*span);});});
+    for(let i=0;i<pl.length-1;i++){const a=i*2;idx.push(a,a+2,a+1,a+1,a+2,a+3);}
+    return geoFrom(pos,uv,idx);
+  }
+  /* scatter points over the face (u along the outline, v across it) so the chips fall at random, not in rows */
+  const S0=[0]; for(let i=1;i<pl.length;i++) S0.push(S0[i-1]+dist(pl[i-1],pl[i]));
+  const tu=(t,u)=>{if(!Array.isArray(t))return t;let i=1;while(i<pl.length-1&&S0[i]<u)i++;const k=(S0[i]-S0[i-1])?(u-S0[i-1])/(S0[i]-S0[i-1]):0;return t[i-1]+(t[i]-t[i-1])*Math.max(0,Math.min(1,k));};
+  const len=plen(pl), depth=Math.max(...pl.map((_,i)=>Math.abs(tv(t1,i)-tv(t0,i))))*span, rnd=rng(seed*977+5), nz=rockNoise(seed*53+11);
+  const h=Math.max(1.0,Math.sqrt(len*depth/700)), line=densify(pl,h*0.9,false), nrl=normals(line).map(n=>mul(n,-1)), S=[0];
+  for(let i=1;i<line.length;i++) S.push(S[i-1]+dist(line[i-1],line[i]));
+  const at=u=>{let i=1;while(i<line.length-1&&S[i]<u)i++;const k=(S[i]-S[i-1])?(u-S[i-1])/(S[i]-S[i-1]):0;return {p:lerp(line[i-1],line[i],k),n:norm(lerp(nrl[i-1],nrl[i],k))};};
+  const pts=[], nv=Math.max(2,Math.ceil(depth/(h*0.9)));
+  S.forEach(u=>{pts.push(V(u,0));pts.push(V(u,depth));});
+  for(let j=1;j<nv;j++){pts.push(V(0,depth*j/nv));pts.push(V(len,depth*j/nv));}
+  for(let r=0,v=h*0.5;v<depth;v+=h*0.87,r++) for(let u=(r%2?h*0.5:0)+h*0.25;u<len;u+=h){
+    const q=V(u+(rnd()-0.5)*h*0.6,v+(rnd()-0.5)*h*0.6);
+    if(Math.min(q.x,len-q.x,q.y,depth-q.y)<h*0.5) continue;
+    pts.push(q);
+  }
+  const pos=[],uv=[],idx=[], thin=Math.min(1,depth/3);
+  pts.forEach(q=>{
+    const w=at(q.x), ta=tu(t0,q.x), tb=tu(t1,q.x), t=ta+(tb-ta)*(depth?q.y/depth:0), b=across(w.p,t), o=outv(w.n), dB=Math.min(q.x,len-q.x,q.y,depth-q.y);
+    const dsp=dB>1e-6?rockDisp(nz,q.x,q.y,Math.min(1,dB/2.2)*thin):0;
+    pos.push(b[0]+o[0]*dsp,b[1]+o[1]*dsp,b[2]+o[2]*dsp); uv.push(q.x,t*span);
+  });
+  delaunay(pts).forEach(t=>idx.push(t[0],t[1],t[2]));
+  return rockGeo(pos,uv,idx,rnd);
+}
+/* an edge surface between the outline (outer) and its inset (inner), in the edge's own cross-section */
+function loftEdge(outer,inner,ed,cap,dep,place,m){
+  const capPrim=ed.p1===cap, rows=sampleNodes(ed.t.nodes,p=>p).map(p=>capPrim?[p.x,p.y]:[p.y,p.x]), R=rows.length, pos=[],uv=[],idx=[]; let sl=0;
+  outer.forEach((o,i)=>{if(i)sl+=dist(outer[i-1],o);rows.forEach((r,j)=>{const v=place(lerp(o,inner[i],Math.max(0,Math.min(1,r[0]))),Math.max(0,Math.min(1,r[1]))*dep*(m?m[i]:1));pos.push(v[0],v[1],v[2]);uv.push(sl,(j/(R-1))*Math.hypot(dist(o,inner[i]),dep*(m?m[i]:1)));});});
+  for(let i=0;i<outer.length-1;i++)for(let j=0;j<R-1;j++){const a=i*R+j,b=a+1,c=a+R,d=c+1;idx.push(a,c,b,b,c,d);}
+  return geoFrom(pos,uv,idx);
+}
+function flatLoft(outer,inner,dep,place){
+  const pos=[],uv=[],idx=[]; let sl=0;
+  outer.forEach((o,i)=>{if(i)sl+=dist(outer[i-1],o);const a=place(o,dep),b=place(inner[i],0);pos.push(a[0],a[1],a[2],b[0],b[1],b[2]);uv.push(sl,0,sl,Math.hypot(dist(o,inner[i]),dep));});
+  for(let i=0;i<outer.length-1;i++){const k=i*2;idx.push(k,k+2,k+1,k+1,k+2,k+3);}
+  return geoFrom(pos,uv,idx);
+}
+/* add a point part-way along a line, unless one is already close by */
+function addPointAt(p,s){
+  const len=plen(p); if(!(s>0.08&&s<len-0.08)) return p; let acc=0;
+  for(let i=0;i<p.length-1;i++){const d=dist(p[i],p[i+1]);if(s<=acc+d){if(s-acc<0.12||acc+d-s<0.12)return p;return p.slice(0,i+1).concat([lerp(p[i],p[i+1],(s-acc)/d)],p.slice(i+1));}acc+=d;}
+  return p;
+}
+/* Everything needed to build the edges round one flat end of a piece (cap). For each piece of the outline:
+   p     its points, with one added a short way in from a corner where the neighbouring edge is a different size
+   inner where the edge ends on the flat end
+   D     how deep the edge is at each point. At a corner both pieces use the deeper of the two, so they meet cleanly. */
+function capRing(e,pt,cap,pieces,maxDep,noInsert){
+  const isJoin=t=>t.startsWith('c_')||t.startsWith('e_');
+  const base=pieces.map(pc=>{const tag=pc.tag||'', ed=capEdge(e,pt,cap,tag), j=isJoin(tag);return {tag,p:pc.p,ed,join:j,w0:ed&&!j?Math.max(ed.on[cap],0.02):0,d0:ed&&!j?Math.min(maxDep,ed.on[ed.p1===cap?ed.p2:ed.p1]):0};});
+  const n=base.length, conn=(a,b)=>dist(a.p[a.p.length-1],b.p[0])<1e-4;
+  if(!noInsert&&n>1) base.forEach((r,k)=>{
+    if(r.join) return;
+    const pv=base[(k-1+n)%n], nx=base[(k+1)%n], len=plen(r.p), dif=o=>!o.join&&(Math.abs(o.d0-r.d0)>1e-6||Math.abs(o.w0-r.w0)>1e-6), zone=o=>Math.min(len*0.45,Math.max(0.4,1.6*Math.max(r.d0,o.d0,r.w0,o.w0)));
+    let q=r.p; if(conn(r,nx)&&dif(nx)) q=addPointAt(q,len-zone(nx)); if(conn(pv,r)&&dif(pv)) q=addPointAt(q,zone(pv)); r.p=q;
+  });
+  const rows=ringWidths(base,r=>r.ed,false); rows.forEach((r,k)=>{r.w=base[k].w0;});
+  insetRing(rows);
+  const endD=(k,atEnd)=>base[k].join?0:base[k].d0*(rows[k].m?rows[k].m[atEnd?rows[k].p.length-1:0]:1);
+  rows.forEach((r,k)=>{
+    const last=r.p.length-1, pk=(k-1+n)%n, nk=(k+1)%n; r.o=r.p;
+    if(r.join&&r.mix){
+      /* a corner piece goes from the depth of the side before it to the depth of the side after it */
+      const dA=endD(pk,true), dB=endD(nk,false), sd=r.mix.map(t=>dA+(dB-dA)*t);
+      r.D=r.p.map((_,i)=>i===0?dA:i===last?dB:(sd[i-1]+sd[i])/2);
+    } else {
+      r.D=r.p.map((_,i)=>base[k].d0*(r.m?r.m[i]:1));
+      if(n>1&&conn(rows[pk],r)) r.D[0]=Math.max(r.D[0],endD(pk,true));
+      if(n>1&&conn(r,rows[nk])) r.D[last]=Math.max(r.D[last],endD(nk,false));
+    }
+    r.has=r.D.some(v=>v>1e-6)||r.p.some((q,i)=>dist(q,r.inner[i])>1e-6);
+  });
+  return rows;
+}
+/* the cross-section an edge is cut to, from the flat end (inner) out to the side (outer): pairs of [how far across, how deep] */
+function ringSection(r,cap){
+  if(!r.ed) return [[1,0],[0,1]];
+  const prim=r.ed.p1===cap, sec=sampleNodes(r.ed.t.nodes,p=>p).map(p=>prim?[p.x,p.y]:[p.y,p.x]); if(!prim) sec.reverse();
+  return sec.map(q=>[Math.max(0,Math.min(1,q[0])),Math.max(0,Math.min(1,q[1]))]);
+}
+const ringCurve=(r,cap,place,i)=>ringSection(r,cap).map(q=>place(lerp(r.o[i],r.inner[i],q[0]),q[1]*r.D[i]));
+/* the surface of the edge on one piece (or the trimmed corner of a plain side), with the stone grain at its true size */
+function ringLoft(r,cap,place){
+  const sec=ringSection(r,cap), cols=r.p.map((o,i)=>sec.map(q=>place(lerp(r.o[i],r.inner[i],q[0]),q[1]*r.D[i])));
+  const g=gridGeo(cols); g.userData.nolines=true; return g;
+}
+/* where two different edges meet at a corner, their cross-sections differ: this closes the small face between them */
+function cornerPatch(a,b,cap,place){
+  const A=ringCurve(a,cap,place,a.p.length-1), B=ringCurve(b,cap,place,0), d3=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);
+  if(A.length===B.length&&A.every((q,i)=>d3(q,B[i])<1e-4)) return null;
+  const poly=A.concat(B.slice(1,-1).reverse()); if(poly.length<3) return null;
+  const pos=[],uv=[],idx=[], o=poly[0], ex=A[A.length-1], ux=d3(ex,o)||1, X=[(ex[0]-o[0])/ux,(ex[1]-o[1])/ux,(ex[2]-o[2])/ux];
+  poly.forEach(q=>{const r=[q[0]-o[0],q[1]-o[1],q[2]-o[2]],t=r[0]*X[0]+r[1]*X[1]+r[2]*X[2],w=Math.hypot(r[0]-t*X[0],r[1]-t*X[1],r[2]-t*X[2]);pos.push(q[0],q[1],q[2]);uv.push(t,w);});
+  for(let i=1;i<poly.length-1;i++) idx.push(0,i,i+1);
+  const g=geoFrom(pos,uv,idx); g.userData.nolines=true; return g;
+}
+/* a surface through rows of points (one row per station), with the stone grain at its true size */
+function gridGeo(rows){
+  const n=rows.length, m=rows[0].length, pos=[],uv=[],idx=[], d3=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]), U=[0];
+  for(let i=1;i<n;i++){let t=0;for(let j=0;j<m;j++)t+=d3(rows[i][j],rows[i-1][j]);U.push(U[i-1]+t/m);}
+  rows.forEach((row,i)=>{let v=0;row.forEach((q,j)=>{if(j)v+=d3(q,row[j-1]);pos.push(q[0],q[1],q[2]);uv.push(U[i],v);});});
+  for(let i=0;i<n-1;i++)for(let j=0;j<m-1;j++){const a=i*m+j,b=a+1,c=a+m,d=c+1;idx.push(a,c,b,b,c,d);}
+  return geoFrom(pos,uv,idx);
+}
+/* the same surface in rock pitch (a face along the length of a shaped-top slant or bevel): points are scattered over it as on
+   a wall (u along the length, v across the rows), tight on its four edges and pushed out away from ctr in between */
+function rockGrid(rows,seed,ctr){
+  const n=rows.length, m=rows[0].length; if(n<2||m<2) return gridGeo(rows);
+  const d3=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]), L3=(a,b,k)=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k], U=[0];
+  for(let i=1;i<n;i++){let t=0;for(let j=0;j<m;j++)t+=d3(rows[i][j],rows[i-1][j]);U.push(U[i-1]+t/m);}
+  const C=rows.map(row=>{const c=[0];for(let j=1;j<m;j++)c.push(c[j-1]+d3(row[j],row[j-1]));const T=c[m-1];return {c:c.map(x=>T>1e-9?x/T:0),T};});
+  const len=U[n-1], depth=C.reduce((s,r)=>s+r.T,0)/n; if(len<1e-6||depth<1e-6) return gridGeo(rows);
+  const seg=(A,x)=>{let i=1;while(i<A.length-1&&A[i]<x)i++;return [i,(A[i]-A[i-1])>1e-12?Math.max(0,Math.min(1,(x-A[i-1])/(A[i]-A[i-1]))):0];};
+  const onRow=(i,t)=>{const [j,k]=seg(C[i].c,t);return L3(rows[i][j-1],rows[i][j],k);};
+  const at=(u,v)=>{const [i,k]=seg(U,u), t=Math.max(0,Math.min(1,v/depth));return L3(onRow(i-1,t),onRow(i,t),k);};
+  const h=Math.max(1.0,Math.sqrt(len*depth/700)), rnd=rng(seed*977+5), nz=rockNoise(seed*53+11), pts=[], put=(u,v)=>{const l=pts[pts.length-1];if(!l||Math.abs(l.x-u)>1e-6||Math.abs(l.y-v)>1e-6)pts.push(V(u,v));};
+  /* the edges: every station and every row point, with more points between them */
+  const along=(A,sc)=>{const o=[A[0]*sc];for(let i=1;i<A.length;i++){const k=Math.max(1,Math.ceil((A[i]-A[i-1])*sc/(h*0.9)));for(let s=1;s<=k;s++){const x=(A[i-1]+(A[i]-A[i-1])*s/k)*sc;if(x>o[o.length-1]+1e-6)o.push(x);}}return o;};
+  const us=along(U,1); us.forEach(u=>put(u,0)); us.forEach(u=>put(u,depth));
+  along(C[0].c,depth).slice(1,-1).forEach(v=>put(0,v)); along(C[n-1].c,depth).slice(1,-1).forEach(v=>put(len,v));
+  for(let r=0,v=h*0.5;v<depth;v+=h*0.87,r++) for(let u=(r%2?h*0.5:0)+h*0.25;u<len;u+=h){
+    const q=V(u+(rnd()-0.5)*h*0.6,v+(rnd()-0.5)*h*0.6);
+    if(Math.min(q.x,len-q.x,q.y,depth-q.y)<h*0.5) continue;
+    pts.push(q);
+  }
+  /* which way is out: the surface's own normal, turned to face away from ctr */
+  const e=Math.min(0.05,len/4,depth/4), nrm=q=>{const a=at(Math.min(len,q.x+e),q.y),b=at(Math.max(0,q.x-e),q.y),c=at(q.x,Math.min(depth,q.y+e)),d=at(q.x,Math.max(0,q.y-e));
+    const du=[a[0]-b[0],a[1]-b[1],a[2]-b[2]], dv=[c[0]-d[0],c[1]-d[1],c[2]-d[2]], x=[du[1]*dv[2]-du[2]*dv[1],du[2]*dv[0]-du[0]*dv[2],du[0]*dv[1]-du[1]*dv[0]], l=Math.hypot(x[0],x[1],x[2])||1;return [x[0]/l,x[1]/l,x[2]/l];};
+  const B=pts.map(q=>at(q.x,q.y)), N=pts.map(nrm); let side=0; B.forEach((b,i)=>{side+=N[i][0]*(b[0]-ctr[0])+N[i][1]*(b[1]-ctr[1])+N[i][2]*(b[2]-ctr[2]);});
+  const sg=side<0?-1:1, pos=[],uv=[],idx=[], thin=Math.min(1,depth/3);
+  pts.forEach((q,i)=>{
+    const b=B[i], dB=Math.min(q.x,len-q.x,q.y,depth-q.y), dsp=dB>1e-6?sg*rockDisp(nz,q.x,q.y,Math.min(1,dB/2.2)*thin):0;
+    pos.push(b[0]+N[i][0]*dsp,b[1]+N[i][1]*dsp,b[2]+N[i][2]*dsp); uv.push(q.x,q.y);
+  });
+  delaunay(pts).forEach(t=>idx.push(t[0],t[1],t[2]));
+  return rockGeo(pos,uv,idx,rnd);
+}
+const edgeDepth=(ed,cap,max)=>ed?Math.min(max,ed.on[ed.p1===cap?ed.p2:ed.p1]):0;
+function init3D(){
+  const host=$('#view3d');
+  try{
+    if(!window.THREE) throw new Error('no three');
+    const r=new THREE.WebGLRenderer({antialias:true});
+    r.setPixelRatio(Math.min(window.devicePixelRatio||1,2)); r.outputEncoding=THREE.sRGBEncoding;
+    host.append(r.domElement);
+    T3.r=r; T3.scene=new THREE.Scene(); T3.scene.background=new THREE.Color(0xf0f0f0);
+    T3.cam=new THREE.PerspectiveCamera(32,1,1,6000);
+    T3.scene.add(new THREE.HemisphereLight(0xffffff,0x9aa0a8,0.78));
+    T3.sun=new THREE.DirectionalLight(0xffffff,0.62); T3.scene.add(T3.sun);
+    T3.group=new THREE.Group(); T3.scene.add(T3.group);
+    T3.tgt=new THREE.Vector3(); T3.ray=new THREE.Raycaster(); T3.ok=true;
+  }catch(err){
+    host.append(h('div',{class:'nogl',text:'The 3D view is not available on this device. Use the 2D view.'}));
+    return;
+  }
+  const el=T3.r.domElement, ptrs=new Map(); let down=null, pinch=0;
+  /* the add-on: the graphics card can drop the 3D view (the PC slept, the driver restarted, a remote desktop switched).
+     Say so while it is gone; three.js uploads the model and the granite pictures again when it comes back. */
+  const lost=h('div',{class:'nogl gone',text:'The 3D view stopped. It comes back by itself in a moment; if it does not, use the 2D view or close and open the Shape Builder.'});
+  host.append(lost);
+  el.addEventListener('webglcontextlost',ev=>{ev.preventDefault();T3.ok=false;lost.classList.remove('gone');refresh();});
+  el.addEventListener('webglcontextrestored',()=>{T3.ok=true;lost.classList.add('gone');refresh();});
+  const pick=ev=>{
+    const b=el.getBoundingClientRect(), v=new THREE.Vector2((ev.clientX-b.left)/b.width*2-1,-((ev.clientY-b.top)/b.height*2-1));
+    T3.ray.setFromCamera(v,T3.cam); const hit=T3.ray.intersectObjects(T3.meshes,false)[0];
+    /* review, owner 2026-12-08: clicking a hole's wall picks the face it goes through, not a face key the panel does not know */
+    return hit?faceKey3(hit.object.userData.key):null;
+  };
+  el.addEventListener('pointerdown',ev=>{ptrs.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});el.setPointerCapture(ev.pointerId);down={x:ev.clientX,y:ev.clientY,moved:0};
+    if(ptrs.size===2){const a=[...ptrs.values()];pinch=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);}});
+  el.addEventListener('pointermove',ev=>{
+    if(ptrs.has(ev.pointerId)){
+      const prev=ptrs.get(ev.pointerId), dx=ev.clientX-prev.x, dy=ev.clientY-prev.y; ptrs.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
+      if(ptrs.size===2){const a=[...ptrs.values()],dd=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);if(pinch){T3.zoom=Math.min(3,Math.max(0.35,T3.zoom*pinch/dd));}pinch=dd;if(down)down.moved=99;render3D();return;}
+      if(down){down.moved+=Math.abs(dx)+Math.abs(dy);T3.theta-=dx*0.008;T3.phi=Math.min(Math.PI-0.12,Math.max(0.12,T3.phi-dy*0.008));render3D();}
+    } else {
+      const k=pick(ev); if(k!==T3.hover){T3.hover=k;T3.meshes.forEach(setMat);el.style.cursor=k?'pointer':'grab';render3D();}
+    }
+  });
+  /* leaving the view clears the hover tint */
+  el.addEventListener('pointerleave',()=>{if(T3.hover&&!down){T3.hover=null;T3.meshes.forEach(setMat);el.style.cursor='grab';render3D();}});
+  const up=ev=>{const was=down;ptrs.delete(ev.pointerId);if(ptrs.size<2)pinch=0;if(ptrs.size===0)down=null;if(was&&was.moved<6&&ev.type==='pointerup'){select(pick(ev));}};
+  el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up);
+  el.addEventListener('wheel',ev=>{ev.preventDefault();T3.zoom=Math.min(3,Math.max(0.35,T3.zoom*Math.exp(ev.deltaY*0.0012)));render3D();},{passive:false});
+  new ResizeObserver(()=>render3D()).observe(host);
+}
+function render3D(){
+  if(!T3.ok||LIVE.VIEW!=='3d'||ED.open&&false) return;
+  const host=$('#view3d'), w=host.clientWidth, hh=host.clientHeight; if(!w||!hh) return;
+  const cv=T3.r.domElement;
+  if(cv.width!==Math.floor(w*T3.r.getPixelRatio())||cv.height!==Math.floor(hh*T3.r.getPixelRatio())) T3.r.setSize(w,hh,false);
+  T3.cam.aspect=w/hh;
+  const R=T3.fit*T3.zoom*(w/hh<1?1/Math.max(0.55,w/hh):1), sp=Math.sin(T3.phi);
+  T3.cam.position.set(T3.tgt.x+R*sp*Math.sin(T3.theta),T3.tgt.y+R*Math.cos(T3.phi),T3.tgt.z+R*sp*Math.cos(T3.theta));
+  T3.cam.near=Math.max(0.5,R/200); T3.cam.far=R*10; T3.cam.lookAt(T3.tgt); T3.cam.updateProjectionMatrix();
+  T3.sun.position.copy(T3.cam.position).add(new THREE.Vector3(R*0.3,R*0.6,0));
+  T3.r.render(T3.scene,T3.cam);
+}
+/* rebuild3D(e, parts) builds one piece, as before. Assemblies (round 14, owner, 2026-12-08): rebuild3D([{e, parts, off, pre}])
+   builds every piece of the stone, each in a group of its own moved to off (x, y, z in inches: where sb-place.js puts it), so
+   the 3D Proof's copy of T3.group has the typed places baked in. pre: '' for the piece being worked on (its keys are as
+   before, so picking and finishes work as they always have); for the others their uid, and their surfaces' keys read
+   '<uid>|<key>' (picking one makes that piece the one being worked on, sb-app.js select). T3.pg is the group of the piece
+   being worked on: its additions are cut there (marks3D). */
+function rebuild3D(e,parts){
+  if(!T3.ok) return;
+  const list=Array.isArray(e)?e:[{e,parts,off:[0,0,0],pre:''}];
+  const drop=o=>{while(o.children.length){const c=o.children.pop();drop(c);if(c.geometry)c.geometry.dispose();if(c.material)c.material.dispose();}};
+  drop(T3.group);
+  T3.meshes=[]; T3.libUsed=new Set(); T3.pg=null;
+  list.forEach(item=>{
+  const e=item.e, parts=item.parts, off=item.off||[0,0,0], pre=item.pre||'', G=new THREE.Group();
+  G.position.set(+off[0]||0,+off[1]||0,+off[2]||0); G.userData={piece:pre||'active'}; T3.group.add(G); if(!pre) T3.pg=G;
+  let map=tex(e.granite), gid=e.granite;
+  const addMesh=(key,geo,look,pickable)=>{
+    const lib=libFace(gid,libFin(e,key,look),geo);
+    const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:lib?(lib.map||null):map,side:THREE.DoubleSide,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
+    mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null}; setMat(mesh); G.add(mesh); if(pickable!==false) T3.meshes.push(mesh);
+    if(!geo.userData.rock&&!geo.userData.nolines){const ln=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),new THREE.LineBasicMaterial({color:0x4c5257,transparent:true,opacity:0.45}));ln.userData={};G.add(ln);mesh.userData.line=ln;}
+  };
+  parts.forEach((pt,pi)=>{
+    const d=pt.dims, L=d.length, W=d.width, px=pt.pos[0], py=pt.pos[1], pz=pt.pos[2];
+    gid=gOf(e,pt.id); map=tex(gid);
+    if(pt.kind==='upright'){
+      const wg=pt.front.wings, fr=wg&&wg.faces!=='back', bkR=wg&&wg.faces!=='front', F=p=>[p.x-L/2+px,p.y+py,W/2+pz], B=p=>[p.x-L/2+px,p.y+py,-W/2+pz];
+      /* the same points are used for the front and the back edge of each side, so the side between them is one clean surface */
+      let rF,rB;
+      if(wg){const flat=()=>insetRing(ringWidths(pt.front.pieces,pc=>capEdge(e,pt,'front',pc.tag),false).map(r=>Object.assign(r,{w:0})));rF=flat();rB=flat();}
+      else{const pass1=capRing(e,pt,'front',pt.front.pieces,0.4*W);rB=capRing(e,pt,'back',pass1.map(r=>({tag:r.tag,p:r.p})),0.4*W);rF=capRing(e,pt,'front',rB.map(r=>({tag:r.tag,p:r.p})),0.4*W);}
+      const pF=(q,dp)=>[q.x-L/2+px,q.y+py,W/2-dp+pz], pB=(q,dp)=>[q.x-L/2+px,q.y+py,-W/2+dp+pz];
+      if(wg&&fr){addMesh(pt.id+'.front',faceGeo(lookForKey(e,pt.id+'.front'),wg.main,pt.holes,F,[0,0,1],pi*11+1),lookForKey(e,pt.id+'.front'));wg.polys.forEach((w,wi)=>addMesh(pt.id+'.'+w.key,faceGeo(lookForKey(e,pt.id+'.'+w.key),w.poly,[],p=>[p.x-L/2+px,p.y+py,W/2-w.rd+pz],[0,0,1],pi*11+5+wi),lookForKey(e,pt.id+'.'+w.key)));}
+      else addMesh(pt.id+'.front',faceGeo(lookForKey(e,pt.id+'.front'),wg?pt.front.poly:joinPts(...rF.map(x=>x.inner)),pt.holes,F,[0,0,1],pi*11+1),lookForKey(e,pt.id+'.front'));
+      if(wg&&bkR){addMesh(pt.id+'.back',faceGeo(lookForKey(e,pt.id+'.back'),wg.main,pt.holes,B,[0,0,-1],pi*11+2),lookForKey(e,pt.id+'.back'));wg.polys.forEach((w,wi)=>addMesh(pt.id+'.back',faceGeo(lookForKey(e,pt.id+'.back'),w.poly,[],p=>[p.x-L/2+px,p.y+py,-W/2+w.rd+pz],[0,0,-1],pi*11+7+wi),lookForKey(e,pt.id+'.back')));}
+      else addMesh(pt.id+'.back',faceGeo(lookForKey(e,pt.id+'.back'),wg?pt.front.poly:joinPts(...rB.map(x=>x.inner)),pt.holes,B,[0,0,-1],pi*11+2),lookForKey(e,pt.id+'.back'));
+      const across=(p,t)=>[p.x-L/2+px,p.y+py,W/2-t*W+pz], outv=n=>[n.x,n.y,0];
+      if(!wg){
+        const cF=rF, cB=rB, np=cF.length;
+        cF.forEach((r,i)=>{
+          const key=pt.id+'.'+r.tag, look=lookForKey(e,key), rb=cB[i], nx=(i+1)%np;
+          if(r.has) addMesh(r.ed?r.ed.key:key,ringLoft(r,'front',pF),r.ed?r.ed.look:look);
+          if(rb.has) addMesh(rb.ed?rb.ed.key:key,ringLoft(rb,'back',pB),rb.ed?rb.ed.look:look);
+          if(np>1&&(r.has||cF[nx].has)){const g=cornerPatch(r,cF[nx],'front',pF), own=r.ed||cF[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
+          if(np>1&&(rb.has||cB[nx].has)){const g=cornerPatch(rb,cB[nx],'back',pB), own=rb.ed||cB[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
+          addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
+        });
+      } else
+      pt.front.pieces.forEach((pc,i)=>{
+        const key=pt.id+'.'+pc.tag, look=lookForKey(e,key), rock=look==='rock', rd=pc.wing&&wg?wg.rd[pc.wing]/W:0, t0=fr?rd:0, t1=1-(bkR?rd:0);
+        const ed=rF[i].ed, eb=rB[i].ed, np=pt.front.pieces.length, last=pc.p.length-1;
+        /* a side with no edge of its own is still trimmed where its neighbours are cut */
+        const nb=(r,cap)=>{if(wg)return 0;if(dist(r[i].inner[0],pc.p[0])<1e-6&&dist(r[i].inner[last],pc.p[last])<1e-6)return 0;return Math.max(edgeDepth(r[(i-1+np)%np].ed,cap,0.4*W),edgeDepth(r[(i+1)%np].ed,cap,0.4*W));};
+        const dF=ed?edgeDepth(ed,'front',0.4*W):nb(rF,'front'), dB=eb?edgeDepth(eb,'back',0.4*W):nb(rB,'back'), m=dF/W, mb=dB/W;
+        const mF=ed?rF[i].m:null, mB=eb?rB[i].m:null, TF=mF?pc.p.map((_,k)=>t0+m*mF[k]):t0+m, TB=mB?pc.p.map((_,k)=>t1-mb*mB[k]):t1-mb;
+        if(dF>0) addMesh(ed?ed.key:key,wg?wallGeo(pc.p,across,outv,t0,TF,false,1,W):(ed?loftEdge(pc.p,rF[i].inner,ed,'front',dF,pF,mF):flatLoft(pc.p,rF[i].inner,dF,pF)),ed?ed.look:look);
+        if(dB>0) addMesh(eb?eb.key:key,wg?wallGeo(pc.p,across,outv,TB,t1,false,1,W):(eb?loftEdge(pc.p,rB[i].inner,eb,'back',dB,pB,mB):flatLoft(pc.p,rB[i].inner,dB,pB)),eb?eb.look:look);
+        addMesh(key,wallGeo(pc.p,across,outv,TF,TB,rock,i*7+3,W),look);
+      });
+      if(wg) wg.steps.forEach((st,si)=>{const r=wg.rd[st.w]/W;if(r<=0)return;const lk=lookForKey(e,pt.id+'.'+st.side), rk=lk==='rock';if(fr)addMesh(pt.id+'.'+st.side,wallGeo(st.p,across,outv,0,r,rk,pi*31+si*7+90,W),lk);if(bkR)addMesh(pt.id+'.'+st.side,wallGeo(st.p,across,outv,1-r,1,rk,pi*31+si*7+91,W),lk);});
+      (pt.extras||[]).filter(x=>x.t.depth!=='through').forEach(x=>{
+        const g=capGeo(x.poly,[],p=>[p.x-L/2+px,p.y+py,W/2+0.05+pz]);
+        const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x14171a,side:THREE.DoubleSide,transparent:true,opacity:x.t.depth==='recess'?0.45:0.16}));
+        mesh.userData={}; G.add(mesh);
+      });
+      /* owner, 2026-12-08: a hole's walls are keyed '<part>.front~hole' (not the front): they run the stone's whole depth, and under
+         the front's key they made its box that deep, so a design on a holed front never lined up (P3Map.keyInfo skips them) */
+      (pt.holes||[]).forEach(hh=>addMesh(pt.id+'.front~hole',wallGeo(hh.concat([hh[0]]),across,n=>[-n.x,-n.y,0],0,1,false,1,W),'sawn',false));
+      (pt.flutes||[]).forEach(f=>{
+        const back=f.face.endsWith('.back'), z=(back?-1:1)*(W/2+0.04)+pz, x0=f.x-f.w/2-L/2+px, x1=x0+f.w;
+        const g=geoFrom([x0,f.y0+py,z,x1,f.y0+py,z,x1,f.y1+py,z,x0,f.y1+py,z],[0,0,1,0,1,1,0,1],[0,1,2,0,2,3]);
+        const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x14171a,side:THREE.DoubleSide,transparent:true,opacity:0.8}));
+        mesh.userData={}; G.add(mesh);
+      });
+    } else if(pt.lift){
+      /* shaped-top slant or bevel: every surface is lofted along the top profile, one cross-section per point of the top.
+         Edges that run the length are already cut into each cross-section; edges round the two ends are cut here. */
+      const lf=pt.lift, X=x=>x-L/2+px, Z=z=>W/2-z+pz, K=k=>pt.id+'.'+k, lk=k=>lookForKey(e,K(k)), P3=(x,p)=>[X(x),p.y+py,Z(p.x)];
+      const cache=new Map(), secAt=x=>{const k=Math.round(x*1000);if(!cache.has(k))cache.set(k,lf.section(lf.hAt(x)));return cache.get(k);};
+      const strip=(A,B)=>{const pos=[],uv=[],idx=[];let sl=0;A.forEach((a,i)=>{if(i)sl+=Math.hypot(a[0]-A[i-1][0],a[1]-A[i-1][1]);pos.push(a[0],a[1],a[2],B[i][0],B[i][1],B[i][2]);uv.push(sl,0,sl,Math.hypot(a[1]-B[i][1],a[2]-B[i][2]));});
+        for(let i=0;i<A.length-1;i++){const k=i*2;idx.push(k,k+2,k+1,k+1,k+2,k+3);}return geoFrom(pos,uv,idx);};
+      const endL=secAt(0), endR=secAt(L), np=endL.pieces.length;
+      /* the middle of the cross-section half way along: rock pitch faces along the length are pushed out away from it */
+      const midP=[].concat(...secAt(L/2).pieces.map(s=>s.p)), ctr=P3(L/2,V(midP.reduce((s,q)=>s+q.x,0)/Math.max(1,midP.length),midP.reduce((s,q)=>s+q.y,0)/Math.max(1,midP.length)));
+      const cL=capRing(e,pt,'left',endL.pieces,0.4*L,true), cR=capRing(e,pt,'right',endR.pieces,0.4*L,true), pL=(q,dp)=>[X(dp),q.y+py,Z(q.x)], pR=(q,dp)=>[X(L-dp),q.y+py,Z(q.x)];
+      /* the top is at a different height a little way in from each end, so the outer line of an end edge is taken there */
+      cL.forEach((r,k)=>{r.o=r.p.map((q,j)=>{const sc=secAt(r.D[j]).pieces[k];return sc&&sc.p[j]?sc.p[j]:q;});});
+      cR.forEach((r,k)=>{r.o=r.p.map((q,j)=>{const sc=secAt(L-r.D[j]).pieces[k];return sc&&sc.p[j]?sc.p[j]:q;});});
+      addMesh(K('left'),faceGeo(lk('left'),joinPts(...cL.map(x=>x.inner)),[],p=>[X(0),p.y+py,Z(p.x)],[-1,0,0],pi*11+3),lk('left'));
+      addMesh(K('right'),faceGeo(lk('right'),joinPts(...cR.map(x=>x.inner)),[],p=>[X(L),p.y+py,Z(p.x)],[1,0,0],pi*11+4),lk('right'));
+      endL.pieces.forEach((pc,k)=>{
+        const key=K(pc.tag), look=lookForKey(e,key), rl=cL[k], rr=cR[k], nx=(k+1)%np, m=pc.p.length;
+        const lo=Math.max(...rl.D), hi=L-Math.max(...rr.D), mids=lf.top.map(q=>q.x).filter(x=>x>lo+1e-6&&x<hi-1e-6), ok=x=>{const sc=secAt(x).pieces[k];return sc&&sc.tag===pc.tag&&sc.p.length===m;};
+        if(![0,L].concat(mids).every(ok)) return;
+        /* one surface per face: a row of points at each station along the length */
+        const rows=[rl.o.map((q,j)=>P3(rl.D[j],q))].concat(mids.map(x=>secAt(x).pieces[k].p.map(q=>P3(x,q))),[rr.o.map((q,j)=>P3(L-rr.D[j],q))]);
+        addMesh(key,look==='rock'&&!pc.tag.startsWith('e_')?rockGrid(rows,pi*31+k*7+3,ctr):gridGeo(rows),look);
+        if(rl.has) addMesh(rl.ed?rl.ed.key:key,ringLoft(rl,'left',pL),rl.ed?rl.ed.look:look);
+        if(rr.has) addMesh(rr.ed?rr.ed.key:key,ringLoft(rr,'right',pR),rr.ed?rr.ed.look:look);
+        if(rl.has||cL[nx].has){const g=cornerPatch(rl,cL[nx],'left',pL), own=rl.ed||cL[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
+        if(rr.has||cR[nx].has){const g=cornerPatch(rr,cR[nx],'right',pR), own=rr.ed||cR[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
+      });
+    } else {
+      const X0=-L/2+px, X1=L/2+px, Zp=p=>W/2-p.x+pz, pL=(q,dp)=>[X0+dp,q.y+py,Zp(q)], pR=(q,dp)=>[X1-dp,q.y+py,Zp(q)];
+      const pass1=capRing(e,pt,'left',pt.prof.pieces,0.4*L), cR=capRing(e,pt,'right',pass1.map(r=>({tag:r.tag,p:r.p})),0.4*L), cL=capRing(e,pt,'left',cR.map(r=>({tag:r.tag,p:r.p})),0.4*L), np=cL.length;
+      addMesh(pt.id+'.left',faceGeo(lookForKey(e,pt.id+'.left'),joinPts(...cL.map(x=>x.inner)),[],p=>[X0,p.y+py,Zp(p)],[-1,0,0],pi*11+3),lookForKey(e,pt.id+'.left'));
+      addMesh(pt.id+'.right',faceGeo(lookForKey(e,pt.id+'.right'),joinPts(...cR.map(x=>x.inner)),[],p=>[X1,p.y+py,Zp(p)],[1,0,0],pi*11+4),lookForKey(e,pt.id+'.right'));
+      const across=(p,t)=>[X0+t*L,p.y+py,Zp(p)], outv=n=>[0,n.y,-n.x];
+      cL.forEach((r,i)=>{
+        const key=pt.id+'.'+r.tag, look=lookForKey(e,key), isEdge=r.tag.startsWith('e_'), rr=cR[i], nx=(i+1)%np;
+        if(r.has) addMesh(r.ed?r.ed.key:key,ringLoft(r,'left',pL),r.ed?r.ed.look:look);
+        if(rr.has) addMesh(rr.ed?rr.ed.key:key,ringLoft(rr,'right',pR),rr.ed?rr.ed.look:look);
+        if(np>1&&(r.has||cL[nx].has)){const g=cornerPatch(r,cL[nx],'left',pL), own=r.ed||cL[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
+        if(np>1&&(rr.has||cR[nx].has)){const g=cornerPatch(rr,cR[nx],'right',pR), own=rr.ed||cR[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
+        addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/L),r.p.map((_,k)=>1-rr.D[k]/L),look==='rock'&&!isEdge,pi*31+i*7+3,L),look);
+      });
+    }
+  });
+  });
+  if(!T3.pg) T3.pg=T3.group.children[0]||null;
+  /* the camera takes in every piece */
+  T3.group.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(T3.group), size=new THREE.Vector3(); box.getSize(size); box.getCenter(T3.tgt);
+  T3.fit=Math.max(12,size.length()*0.5/Math.sin(THREE.MathUtils.degToRad(16))*1.08);
+  render3D();
+}
+return {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D};
+};
+
+SB.make3DCuts=function({lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE}){
+/* ---- real cuts in 3D ----
+   Each cut is a solid shape (or a few) with flat sides. Every triangle of the stone that falls inside it is trimmed away, so the
+   stone's own surfaces really have the hole, and the new surfaces of the cut (floor, walls, the chamfer face) are added as
+   surfaces of their own that can be picked and finished like any face. */
+const v3={sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],mul:(a,k)=>[a[0]*k,a[1]*k,a[2]*k],dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+  cross:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],len:a=>Math.hypot(a[0],a[1],a[2]),norm:a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];},
+  mean:ps=>ps.reduce((s,p)=>[s[0]+p[0]/ps.length,s[1]+p[1]/ps.length,s[2]+p[2]/ps.length],[0,0,0])};
+/* a flat side of a cutting shape: everything on the side of `inside` is cut away */
+function cutPlane(p0,n,inside,rec){n=v3.norm(n);if(v3.dot(n,v3.sub(inside,p0))>0)n=v3.mul(n,-1);return {n,d:v3.dot(n,p0),rec:rec!==false};}
+function cutterBox(pts,planes){const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];pts.forEach(p=>{for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],p[k]);hi[k]=Math.max(hi[k],p[k]);}});return {planes,lo:lo.map(x=>x-0.05),hi:hi.map(x=>x+0.05)};}
+/* trim one mesh by the cutters; returns the new open rims that lie on a cutter's side, for closing up proud Rock Pitch */
+function trimMesh(mesh,cutters){
+  const g=mesh.geometry, pos=g.attributes.position, uv=g.attributes.uv, col=g.attributes.color, nor=g.attributes.normal, idx=g.index, nT=(idx?idx.count:pos.count)/3, EPS=1e-5;
+  const vert=i=>({p:[pos.getX(i),pos.getY(i),pos.getZ(i)],u:uv?[uv.getX(i),uv.getY(i)]:null,c:col?[col.getX(i),col.getY(i),col.getZ(i)]:null,n:nor?[nor.getX(i),nor.getY(i),nor.getZ(i)]:null});
+  const mix=(a,b,t)=>{const l=(x,y)=>x&&y?x.map((v,k)=>v+(y[k]-v)*t):null;return {p:l(a.p,b.p),u:l(a.u,b.u),c:l(a.c,b.c),n:l(a.n,b.n)};};
+  let polys=[]; for(let t=0;t<nT;t++){const i=t*3;polys.push([vert(idx?idx.getX(i):i),vert(idx?idx.getX(i+1):i+1),vert(idx?idx.getX(i+2):i+2)]);}
+  const rims=[]; let changed=false;
+  cutters.forEach((ct,ci)=>{
+    const out=[];
+    polys.forEach(pl=>{
+      let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];pl.forEach(v=>{for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],v.p[k]);hi[k]=Math.max(hi[k],v.p[k]);}});
+      if(lo[0]>ct.hi[0]||hi[0]<ct.lo[0]||lo[1]>ct.hi[1]||hi[1]<ct.lo[1]||lo[2]>ct.hi[2]||hi[2]<ct.lo[2]){out.push(pl);return;}
+      let rest=pl; const kept=[];
+      for(const pn of ct.planes){
+        if(!rest||rest.length<3) break;
+        const ds=rest.map(v=>v3.dot(pn.n,v.p)-pn.d);
+        if(ds.every(x=>x>=-EPS)){kept.push(rest);rest=null;break;}
+        if(ds.every(x=>x<=EPS)) continue;
+        const fr=[],bk=[];
+        rest.forEach((v,i)=>{const w=rest[(i+1)%rest.length],dv=ds[i],dw=ds[(i+1)%rest.length];
+          if(dv>=-EPS)fr.push(v); if(dv<=EPS)bk.push(v);
+          if((dv>EPS&&dw<-EPS)||(dv<-EPS&&dw>EPS)){const m=mix(v,w,dv/(dv-dw));fr.push(m);bk.push(m);}});
+        if(fr.length>=3) kept.push(fr); rest=bk.length>=3?bk:null;
+      }
+      if(rest&&rest.length>=3){
+        /* what is left lies inside the cutter and goes; its sides that lie on the cutter become open rims */
+        changed=true; kept.forEach(k=>out.push(k));
+        /* one rim per side, even where several flat sides of the cutter lie in the same plane */
+        rest.forEach((v,i)=>{const w=rest[(i+1)%rest.length];if(v3.len(v3.sub(v.p,w.p))<=1e-4)return;const pn=ct.planes.find(q=>Math.abs(v3.dot(q.n,v.p)-q.d)<1e-4&&Math.abs(v3.dot(q.n,w.p)-q.d)<1e-4);if(pn&&pn.rec)rims.push({n:pn.n,p:v.p,q:w.p});});
+      } else out.push(pl);
+    });
+    polys=out;
+  });
+  if(!changed) return rims;
+  const P=[],U=[],C=[],N=[]; polys.forEach(pl=>{for(let i=1;i<pl.length-1;i++)[pl[0],pl[i],pl[i+1]].forEach(v=>{P.push(...v.p);if(uv)U.push(...v.u);if(col)C.push(...v.c);if(nor)N.push(...v.n);});});
+  const ng=new THREE.BufferGeometry(); ng.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); if(uv)ng.setAttribute('uv',new THREE.Float32BufferAttribute(U,2)); if(col)ng.setAttribute('color',new THREE.Float32BufferAttribute(C,3));
+  if(nor)ng.setAttribute('normal',new THREE.Float32BufferAttribute(N,3)); else ng.computeVertexNormals();
+  ng.userData=g.userData; g.dispose(); mesh.geometry=ng;
+  if(mesh.userData.line){mesh.userData.line.geometry.dispose();mesh.userData.line.geometry=new THREE.EdgesGeometry(ng,35);}
+  return rims;
+}
+function marks3D(){
+  if(!T3.ok||!LIVE.LAST||!LIVE.LAST.marks) return;
+  const e=LIVE.LAST.e;
+  /* the additions of the piece being worked on, cut in its own group (an assembly's pieces each have one, rebuild3D) */
+  const PG=T3.pg||T3.group;
+  const geo=(pts,tris)=>{const g=new THREE.BufferGeometry(), P=[], U=[];
+    tris.forEach(t=>{const a=pts[t[0]],b=pts[t[1]],c=pts[t[2]],n=v3.cross(v3.sub(b,a),v3.sub(c,a)),ax=Math.abs(n[0]),ay=Math.abs(n[1]),az=Math.abs(n[2]);
+      [a,b,c].forEach(p=>{P.push(...p);if(ay>=ax&&ay>=az)U.push(p[0],p[2]);else if(ax>=az)U.push(p[2],p[1]);else U.push(p[0],p[1]);});});
+    g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.computeVertexNormals();return g;};
+  const strip=(n,o1,o2)=>{const t=[];for(let i=0;i<n-1;i++){t.push([o1+i,o2+i,o2+i+1],[o1+i,o2+i+1,o1+i+1]);}return t;};
+  const surface=(m,pts,tris,dim)=>{
+    if(!tris.length) return; const look=lookOf(addFinish(m.a)), g=geo(pts,tris), lib=libFace(gOf(e,m.f.partId),addFinish(m.a),g);
+    const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({map:lib?(lib.map||null):tex(gOf(e,m.f.partId)),side:THREE.DoubleSide,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
+    mesh.userData={key:addKey(m),look,dim:!!dim,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null}; setMat(mesh); PG.add(mesh); T3.meshes.push(mesh);
+    const ln=new THREE.LineSegments(new THREE.EdgesGeometry(g,35),new THREE.LineBasicMaterial({color:0x4c5257,transparent:true,opacity:0.45}));ln.userData={};PG.add(ln);
+  };
+  const skin=(m,pl,wp)=>{let tris;try{tris=THREE.ShapeUtils.triangulateShape(pl.map(p=>new THREE.Vector2(p.x,p.y)),[]);}catch(err){return;} surface(m,wp.map(w=>[w.p[0]+w.n[0]*0.02,w.p[1]+w.n[1]*0.02,w.p[2]+w.n[2]*0.02]),tris);};
+  /* trim every surface of that part of the stone, then close the gap where proud Rock Pitch meets the true face */
+  const carve=(m,cutters,planeOf)=>{
+    const extra=[], tri=[];
+    PG.children.filter(o=>o.isMesh&&o.userData.key&&o.userData.key.split('.')[0]===m.f.partId&&!o.userData.key.includes('.a_')).forEach(mesh=>{
+      const rims=trimMesh(mesh,cutters), pl=planeOf(mesh.userData.key); if(!pl||!rims.length) return;
+      rims.forEach(r=>{
+        const h1=v3.dot(v3.sub(r.p,pl.o),pl.n), h2=v3.dot(v3.sub(r.q,pl.o),pl.n); if(Math.max(h1,h2)<0.03) return;
+        /* come down to the true face along the cut's own direction where it has one, so neighbouring pieces land on the same point */
+        let u=pl.dir&&Math.abs(v3.dot(pl.dir,r.n))<1e-3?pl.dir:v3.add(v3.mul(pl.n,-1),v3.mul(r.n,v3.dot(pl.n,r.n))); const ul=v3.len(u); if(ul<1e-4) return; u=v3.mul(u,1/ul); const k=v3.dot(u,pl.n); if(Math.abs(k)<1e-4) return;
+        const p0=v3.add(r.p,v3.mul(u,-Math.max(0,h1)/k)), q0=v3.add(r.q,v3.mul(u,-Math.max(0,h2)/k)), o=extra.length; extra.push(r.p,r.q,q0,p0); tri.push([o,o+1,o+2],[o,o+2,o+3]);
+      });
+    });
+    if(tri.length) surface(m,extra,tri);
+  };
+  LIVE.LAST.marks.forEach(m=>{
+    if(isEdgeCut(m.d)){
+      if(!m.edge||[m.edge.A,m.edge.Fi,m.edge.Ga,m.edge.Gi].some(l=>l.some(x=>!x))){m.dense.forEach((pl,k)=>skin(m,pl,m.world[k]));return;}
+      const {A,Fi,Ga,Gi,sq}=m.edge, n=A.length, a=A.map(w=>w.p), f=Fi.map(w=>w.p), g=Gi.map(w=>w.p), mid=Math.floor(n/2), nF=A[mid].n, nG=Ga[mid].n, t=v3.norm(v3.sub(a[n-1],a[0]));
+      const down=m.d.draw==='chamfer'?v3.mul(v3.norm(v3.add(nF,nG)),-1):null;
+      const planeOf=key=>key===m.f.key?{o:a[mid],n:nF,dir:down}:key===m.near[0].f.key?{o:a[mid],n:nG,dir:down}:null, cutters=[];
+      if(m.d.draw==='notch'){
+        const c=a.map((p,i)=>v3.sub(v3.add(f[i],g[i]),p)), out=v3.add(a[mid],v3.mul(v3.add(nF,nG),3));
+        cutters.push(cutterBox([].concat(a,f,g,c,[out]),[cutPlane(f[0],v3.cross(v3.sub(f[n-1],f[0]),v3.sub(c[0],f[0])),a[mid]),cutPlane(g[0],v3.cross(v3.sub(g[n-1],g[0]),v3.sub(c[0],g[0])),a[mid]),cutPlane(a[0],t,a[mid]),cutPlane(a[n-1],t,a[mid])]));
+        carve(m,cutters,planeOf);
+        const pts=[].concat(f,g,c,a); surface(m,pts,[].concat(strip(n,0,2*n),strip(n,n,2*n),[[3*n,0,2*n],[3*n,2*n,n],[4*n-1,n-1,3*n-1],[4*n-1,3*n-1,2*n-1]]));
+      } else {
+        const dOut=v3.norm(v3.add(nF,nG)), prism=(A,B,C,recs)=>{
+          const nc=v3.cross(v3.sub(B,A),v3.sub(C,A)); if(v3.len(nc)<1e-6) return;
+          const cen=v3.mean([A,B,C]), ins=v3.add(cen,v3.mul(dOut,0.05));
+          cutters.push(cutterBox([A,B,C].concat([A,B,C].map(q=>v3.add(q,v3.mul(dOut,8)))),[cutPlane(A,nc,ins,true)].concat([[A,B],[B,C],[C,A]].map((ed,k)=>cutPlane(ed[0],v3.cross(v3.sub(ed[1],ed[0]),dOut),ins,recs[k])))));
+        };
+        for(let i=0;i<n-1;i++){
+          /* each strip of the chamfer is two triangles; only its outer sides (along each face, and a square end) are real edges of the cut */
+          const t1=v3.len(v3.cross(v3.sub(f[i+1],f[i]),v3.sub(g[i],f[i])))>1e-6, t2=v3.len(v3.cross(v3.sub(g[i+1],f[i+1]),v3.sub(g[i],f[i+1])))>1e-6;
+          prism(f[i],f[i+1],g[i],[true,!t2,sq&&i===0]);
+          prism(f[i+1],g[i+1],g[i],[sq&&i===n-2,true,!t1]);
+        }
+        carve(m,cutters,planeOf);
+        const tri2=[];for(let i=0;i<n-1;i++){tri2.push([i,i+1,n+i],[i+1,n+i+1,n+i]);}
+        const pts=[].concat(f,g,a); surface(m,pts,sq?tri2.concat([[2*n,0,n],[3*n-1,2*n-1,n-1]]):tri2);
+      }
+      return;
+    }
+    const rock=m.look==='rock', depth=m.d.draw==='hole'?holeDepth(m.a,m.d):m.d.draw==='spot'?(rock?0:0.03):m.d.id==='stipple'?0.03:(m.a.depth>0?m.a.depth:0.5);
+    m.dense.forEach((pl,k)=>{
+      const wp=m.world[k]; if(!wp||wp.some(w=>!w)) return;
+      let tris;try{tris=THREE.ShapeUtils.triangulateShape(pl.map(p=>new THREE.Vector2(p.x,p.y)),[]);}catch(err){return;} if(!tris.length)return;
+      const n=wp.length, mouth=wp.map(w=>w.p), nA=v3.norm(wp.reduce((s,w)=>v3.add(s,w.n),[0,0,0])), c0=v3.mean(mouth), floor=wp.map(w=>v3.add(w.p,v3.mul(w.n,-depth))), inPt=v3.add(c0,v3.mul(nA,-depth/2-0.001));
+      /* a shape with no dents is cut in one piece; a dented pen shape is cut triangle by triangle */
+      const area=polyArea(pl), convex=pl.every((p,i)=>{const q=pl[(i+1)%n],r=pl[(i+2)%n];return ((q.x-p.x)*(r.y-q.y)-(q.y-p.y)*(r.x-q.x))*area>=-1e-9;});
+      const midPt=v3.add(c0,v3.mul(nA,(2.6-depth)/2)), lid=[cutPlane(v3.add(c0,v3.mul(nA,-depth)),nA,midPt,false),cutPlane(v3.add(c0,v3.mul(nA,2.6)),nA,midPt,false)], side=(i,j,rec)=>cutPlane(mouth[i],v3.cross(v3.sub(mouth[j],mouth[i]),nA),inPt,rec);
+      const cutters=convex?[cutterBox(mouth.concat(floor,[v3.add(c0,v3.mul(nA,2.6))]),mouth.map((p,i)=>side(i,(i+1)%n,true)).concat(lid))]
+        :tris.map(t=>{const cen=v3.add(v3.mean(t.map(i=>mouth[i])),v3.mul(nA,-depth/2-0.001));return cutterBox(t.map(i=>mouth[i]).concat(t.map(i=>floor[i]),t.map(i=>v3.add(mouth[i],v3.mul(nA,2.6)))),[0,1,2].map(q=>{const i=t[q],j=t[(q+1)%3],edge=Math.abs(i-j)===1||Math.abs(i-j)===n-1;return cutPlane(mouth[i],v3.cross(v3.sub(mouth[j],mouth[i]),nA),cen,edge);}).concat(lid));});
+      carve(m,cutters,key=>key===m.f.key?{o:c0,n:nA}:null);
+      const walls=[]; if(depth>0.001) for(let i=0;i<n;i++){const j=(i+1)%n;walls.push([i,n+i,n+j],[i,n+j,j]);}
+      surface(m,mouth.concat(floor),walls.concat(tris.map(t=>[n+t[0],n+t[1],n+t[2]])),m.d.draw==='hole');
+    });
+  });
+  render3D();
+}
+return {v3,marks3D};
+};
+})();
