@@ -12,8 +12,10 @@ namespace DeepCarve.Corel.Tools
     /// Compound puts two or more touching emblems (marked shapes and panels built with the Panels tools, owner Q2) into
     /// ONE group that moves as one piece:
     ///   Group "Compounded emblems"          DeepCarveEmblem = set (+ set id, order, parts, version; "not a piece")
-    ///     ├─ the made parts, bottom to top  DeepCarveEmblem = part, role detail. In round 2 they are plain copies of the
-    ///     │                                 emblems; round 3 cuts away the lines under a higher emblem.
+    ///     ├─ the made parts, back to front  DeepCarveEmblem = part. Round 3 (2026-12-09, EmblemClip): cut copies of the
+    ///     │                                 emblems (role detail; the higher one wins, owner 2026-12-08), each emblem's
+    ///     │                                 pieces in its own drawing order, lowest emblem first, then in front the ONE
+    ///     │                                 joined outer line (role outer, the top emblem's line, owner Q5).
     ///     └─ Group "Emblem originals"       DeepCarveEmblem = original, hidden, DeepCarvePlot = omit. The user's own shapes,
     ///                                       untouched (their own tags too), so Uncompound gives them back exactly.
     /// Before the originals are grouped, the layer each came from and the shape just in front of it on that layer (its
@@ -95,6 +97,8 @@ namespace DeepCarve.Corel.Tools
             public Page Page;
             public List<Member> Members = new List<Member>();   // bottom to top, only the ones that touch
             public List<string> LeftOut = new List<string>();
+            /// <summary>Plain sentences for what could not be cut or joined (round 3), said after Compound.</summary>
+            public List<string> Warnings = new List<string>();
         }
 
         /// <summary>The first reason this shape can't be part of a compounded piece, or null (section 3 step 3).</summary>
@@ -183,8 +187,8 @@ namespace DeepCarve.Corel.Tools
             var order = EmblemRules.Sort(plan.Members.Select(x => (x.Layer, x.Z, x.Pick)).ToList());
             plan.Members = order.Select(i => plan.Members[i]).ToList();
 
-            // which touch (owner Q4, 2026-12-08: compound the ones that touch, leave the rest out and say so). Round 2 tests
-            // the boxes of the emblems' parts; round 3 adds the true outline test (Emblems.Silhouette) after the box test.
+            // which touch (owner Q4, 2026-12-08: compound the ones that touch, leave the rest out and say so). Here the boxes
+            // of the emblems' parts (read only, quick); Build then checks the true outlines (Cut, round 3) of these.
             var links = new List<(int, int)>();
             for (int i = 0; i < plan.Members.Count; i++)
                 for (int j = i + 1; j < plan.Members.Count; j++)
@@ -229,7 +233,13 @@ namespace DeepCarve.Corel.Tools
             var sel = ToolKit.Selection(2, "Select two or more emblems that touch (marked with Mark as emblem, or panels built with the Panels tools).");
             var plan = ToolKit.Look(d => Gather(sel));
             Pieces.RunQuiet(CompoundTitle, d => Build(plan));
-            return EmblemRules.LeftOutWords(plan.LeftOut);
+            // round 3 (2026-12-09): the emblems left out because they don't touch, then anything that could not be cut or joined
+            var words = new List<string>();
+            var left = EmblemRules.LeftOutWords(plan.LeftOut);
+            if (left != null) words.Add(left);
+            var warn = EmblemRules.Warnings(plan.Warnings);
+            if (warn != null) words.Add(warn);
+            return words.Count == 0 ? null : string.Join("\n\n", words);
         }
 
         /// <summary>What Build did so far, so a failure can put it all back.</summary>
@@ -240,6 +250,8 @@ namespace DeepCarve.Corel.Tools
             public List<Layer> FromLayer = new List<Layer>();
             public List<Shape> Anchors = new List<Shape>();            // the neighbour in front of each original (or null)
             public List<Shape> Parts = new List<Shape>();
+            public List<Shape> Temps = new List<Shape>();              // every shape the cutting made (round 3), deleted on failure
+            public Shape Outer;                                        // the joined outer line, or null (round 3)
             public HashSet<int> Hidden = new HashSet<int>();           // positions of the originals that were hidden
             public Shape OriginalsGroup, Set;
         }
@@ -247,12 +259,19 @@ namespace DeepCarve.Corel.Tools
         private static void Build(Plan plan)
         {
             var w = new Work { SetId = Guid.NewGuid().ToString("N") };
-            foreach (var m in plan.Members) w.Originals.AddRange(m.Shapes);
             try
             {
+                // 0. the cut copies first (round 3, 2026-12-09): the emblems' outlines, which really touch, and the made
+                //    parts. Only copies are made here; the user's shapes are only read, so a failure just deletes the copies.
+                Cut(plan, w);
+                foreach (var m in plan.Members) w.Originals.AddRange(m.Shapes);
+
                 // 1. where each original is: its layer and the shape just in front of it that is not an original (plan 3 step 15)
                 var ids = new HashSet<int>();
                 foreach (var s in w.Originals) { try { ids.Add(s.StaticID); } catch { } }
+                // the made parts already sit in front of the originals (step 0): never a neighbour, as Uncompound deletes them
+                var made = new HashSet<int>();
+                foreach (var s in w.Parts) { try { made.Add(s.StaticID); } catch { } }
                 var inFront = new Dictionary<int, Shape>();
                 foreach (var l in w.Originals.Select(s => { try { return s.Layer; } catch { return null; } }).Where(l => l != null)
                                              .GroupBy(l => l.Name).Select(g => g.First()))
@@ -262,6 +281,7 @@ namespace DeepCarve.Corel.Tools
                     {
                         int id;
                         try { id = s.StaticID; } catch { continue; }
+                        if (made.Contains(id)) continue;
                         if (ids.Contains(id)) inFront[id] = last;
                         else last = s;
                     }
@@ -284,19 +304,18 @@ namespace DeepCarve.Corel.Tools
                     entries.Add(new EmblemRules.OrderEntry(LayerName(s) ?? "", anchor != null));
                 }
 
-                // 2. the made parts: in round 2 a plain copy of each original (round 3 cuts them), without the tags that
-                //    would make the copy a second emblem, panel or granite piece
-                foreach (var s in w.Originals)
+                // 2. the made parts (cut in step 0) are marked: "part", role "outer" for the joined outer line, "detail" for
+                //    every other piece
+                foreach (var c in w.Parts)
                 {
-                    var c = s.Duplicate();
-                    w.Parts.Add(c);
-                    Untag(c);
+                    bool outer = ReferenceEquals(c, w.Outer);
                     ToolKit.SetTag(c, Emblems.Tag, Emblems.PartValue);
-                    ToolKit.SetTag(c, Emblems.RoleTag, "detail");
+                    ToolKit.SetTag(c, Emblems.RoleTag, outer ? "outer" : "detail");
                     // the piece id on each part too, so parts left loose by a hand Ungroup can be told apart (Uncompound)
                     ToolKit.SetTag(c, Emblems.SetIdTag, w.SetId);
-                    try { c.Name = "Emblem detail"; } catch { }
+                    try { c.Name = outer ? "Emblem outline" : "Emblem detail"; } catch { }
                 }
+                if (w.Parts.Count == 0) throw new ToolStop("Could not compound these emblems: nothing was left to draw after cutting. Nothing was changed.");
 
                 // 3. everything onto the top emblem's layer (plan 3 step 15), the originals stacked bottom to top just behind
                 //    the top one, then grouped, hidden and left off plot pages
@@ -347,6 +366,48 @@ namespace DeepCarve.Corel.Tools
             }
         }
 
+        /// <summary>
+        /// Round 3 (plan 3 steps 5-14 and 11.4, 2026-12-09): each emblem's outline (silhouette), the true touch test after
+        /// the box test of Gather (owner Q4, 2026-12-08: the ones that touch are compounded, the rest left out and said),
+        /// then the cut copies and the joined outer line (EmblemClip). Fills w.Parts (back to front), w.Outer and w.Temps;
+        /// plan.Members and plan.LeftOut are narrowed to the emblems that really touch. Changes none of the user's shapes.
+        /// </summary>
+        private static void Cut(Plan plan, Work w)
+        {
+            var problems = new List<string>();
+            var sils = new List<Curve>();
+            foreach (var m in plan.Members)
+            {
+                var sil = Emblems.Silhouette(m.Shapes, problems);
+                // owner Q8, 2026-12-08: no closed outer line, nothing to cut along
+                if (sil == null)
+                    throw new ToolStop((m.Name.Length == 0 ? "One emblem" : "\"" + m.Name + "\"") +
+                                       " has no closed outer line, so DeepCarve can't tell where it covers the others. Close its outline first.");
+                sils.Add(sil);
+            }
+
+            // which really touch: the boxes (Touch) first, then the outlines themselves (plan 3 step 5)
+            var links = new List<(int, int)>();
+            for (int i = 0; i < plan.Members.Count; i++)
+                for (int j = i + 1; j < plan.Members.Count; j++)
+                    if (Touch(plan.Members[i], plan.Members[j]) && EmblemClip.Meet(sils[i], sils[j])) links.Add((i, j));
+            var keep = EmblemRules.Clusters(plan.Members.Count, links);
+            if (keep.Count < 2) throw new ToolStop("Select two or more emblems that touch.");
+            for (int i = 0; i < plan.Members.Count; i++) if (!keep.Contains(i)) plan.LeftOut.Add(plan.Members[i].Name);
+            plan.Members = keep.Select(i => plan.Members[i]).ToList();
+            sils = keep.Select(i => sils[i]).ToList();
+            plan.Warnings.AddRange(problems);
+
+            var made = EmblemClip.Make(plan.Members.Select(m => m.Shapes).ToList(), plan.Members.Select(m => m.Name).ToList(), sils, w.Temps);
+            plan.Warnings.AddRange(made.Warnings);
+            w.Parts = made.BackToFront().ToList();
+            w.Outer = made.Outer;
+            // anything the cutting made that is not a part (none is expected) goes now, so no stray copy is left behind
+            var parts = new HashSet<Shape>(w.Parts);
+            foreach (var t in w.Temps) { try { if (!parts.Contains(t) && LinesGeometry.Alive(t)) t.Delete(); } catch { } }
+            Log.Write("tools: emblem compound: " + w.Parts.Count + " made parts" + (w.Outer == null ? ", no joined outer line" : ""));
+        }
+
         private static string Reason(Exception ex)
         {
             var m = (ex.Message ?? "").Trim().TrimEnd('.');
@@ -356,7 +417,7 @@ namespace DeepCarve.Corel.Tools
         /// <summary>Takes off a copy (and everything inside it) the tags that would make it a second emblem, a panel the
         /// Panels tools rebuild, a granite piece or an anchor. Paint, granite, finish and cut-type tags stay (round 5 and
         /// the plot read them from the made parts).</summary>
-        private static void Untag(Shape c)
+        internal static void Untag(Shape c)
         {
             var all = new List<Shape> { c };
             if (ToolKit.IsGroup(c)) Walk(c, all);
@@ -412,7 +473,7 @@ namespace DeepCarve.Corel.Tools
         /// back on their layers and in their place, anchor tags off. Never throws.</summary>
         private static void Rollback(Work w)
         {
-            foreach (var p in w.Parts) { try { if (LinesGeometry.Alive(p)) p.Delete(); } catch { } }
+            foreach (var p in w.Parts.Concat(w.Temps)) { try { if (LinesGeometry.Alive(p)) p.Delete(); } catch { } }
             try { if (w.Set != null && LinesGeometry.Alive(w.Set) && ToolKit.IsGroup(w.Set)) w.Set.Ungroup(); } catch { }
             try { if (w.OriginalsGroup != null && LinesGeometry.Alive(w.OriginalsGroup) && ToolKit.IsGroup(w.OriginalsGroup)) w.OriginalsGroup.Ungroup(); } catch { }
             for (int n = 0; n < w.Originals.Count; n++)

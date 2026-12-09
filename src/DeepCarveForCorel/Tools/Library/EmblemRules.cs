@@ -265,6 +265,162 @@ namespace DeepCarve.Corel.Tools
             return w;
         }
 
+        // ------------------------------------------------------------------ cutting (round 3, 2-D twin of EmblemClip)
+
+        /// <summary>Pieces shorter than this (inches) left over from cutting are dropped (plan section 7, seam accuracy).</summary>
+        internal const double MinPiece = 0.01;
+
+        /// <summary>
+        /// What happens to a piece of an emblem's own outer edge (plan 3 step 12; round 3, 2026-12-09):
+        /// Drop = under a higher emblem; Seam = it runs across a lower emblem, kept as a line of the piece (the seam the
+        /// owner wants); Outer = outside every other emblem, so the joined outer line draws it once (owner, 2026-12-08:
+        /// no gap and no line drawn twice).
+        /// </summary>
+        internal enum Edge { Drop, Seam, Outer }
+
+        /// <summary>How close (inches, in x and in y) two crossings must be to count as the same place on a line.</summary>
+        internal const double SamePlace = 1e-5;
+
+        /// <summary>
+        /// True when (x, y) is already in <paramref name="used"/> (within <see cref="SamePlace"/> in x and y). A line is split
+        /// once at a place it crosses twice (where two edges meet). Review fix, 2026-12-09: crossings are told apart by
+        /// their point, never by CorelDRAW's offset, which counts only within one segment of the line.
+        /// </summary>
+        internal static bool SamePoint(IEnumerable<(double X, double Y)> used, double x, double y) =>
+            used != null && used.Any(p => Math.Abs(p.X - x) <= SamePlace && Math.Abs(p.Y - y) <= SamePlace);
+
+        /// <summary>The edge rule on its two facts: under a higher emblem wins, then across a lower one, else outer.</summary>
+        internal static Edge SortEdge(bool underHigher, bool acrossLower) =>
+            underHigher ? Edge.Drop : acrossLower ? Edge.Seam : Edge.Outer;
+
+        /// <summary>
+        /// <see cref="SortEdge(bool, bool)"/> on plain polygons: the piece's midpoint (half way along it) inside any
+        /// <paramref name="cover"/> polygon (the higher emblems) is Drop, else inside any <paramref name="below"/> polygon
+        /// (the lower emblems) is Seam, else Outer. Null lists count as empty.
+        /// </summary>
+        internal static Edge SortEdge(IList<(double X, double Y)> piece, IList<IList<(double X, double Y)>> cover, IList<IList<(double X, double Y)>> below)
+        {
+            var m = PointAlong(piece, Length(piece) / 2);
+            bool In(IList<IList<(double X, double Y)>> polys) => polys != null && polys.Any(p => Inside(p, m.X, m.Y));
+            return SortEdge(In(cover), In(below));
+        }
+
+        /// <summary>
+        /// Line cutting on plain numbers, the same rule the CorelDRAW side uses (plan 3 step 9): the polyline
+        /// <paramref name="points"/> is split at every place it crosses the edge of <paramref name="polygon"/>, and the
+        /// pieces whose midpoint (half way along the piece) is outside the polygon are kept. Pieces shorter than
+        /// <paramref name="minLength"/> are dropped. A line that never crosses is kept whole when it is outside. Never
+        /// throws; null or too-short input gives an empty list.
+        /// </summary>
+        internal static List<List<(double X, double Y)>> ClipPolyline(IList<(double X, double Y)> points, IList<(double X, double Y)> polygon, double minLength = MinPiece)
+        {
+            var result = new List<List<(double X, double Y)>>();
+            if (points == null || points.Count < 2) return result;
+            var poly = polygon ?? new List<(double X, double Y)>();
+            // every vertex plus every crossing, in order along the line; a crossing starts a new piece
+            var pieces = new List<List<(double X, double Y)>>();
+            var cur = new List<(double X, double Y)> { points[0] };
+            for (int i = 0; i + 1 < points.Count; i++)
+            {
+                var a = points[i];
+                var b = points[i + 1];
+                var hits = new List<double>();
+                for (int k = 0; k < poly.Count && poly.Count >= 3; k++)
+                {
+                    var t = Cross(a, b, poly[k], poly[(k + 1) % poly.Count]);
+                    if (t != null && t.Value > 1e-12 && t.Value < 1 - 1e-12) hits.Add(t.Value);
+                }
+                hits.Sort();
+                double last = -1;
+                foreach (var t in hits)
+                {
+                    if (t - last < 1e-12) continue;   // a crossing through a polygon corner is counted once
+                    last = t;
+                    var p = (a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
+                    cur.Add(p);
+                    pieces.Add(cur);
+                    cur = new List<(double X, double Y)> { p };
+                }
+                cur.Add(b);
+            }
+            pieces.Add(cur);
+            foreach (var piece in pieces)
+            {
+                double len = Length(piece);
+                if (len < minLength && pieces.Count > 1) continue;
+                var m = PointAlong(piece, len / 2);
+                if (poly.Count >= 3 && Inside(poly, m.X, m.Y)) continue;
+                result.Add(piece);
+            }
+            return result;
+        }
+
+        /// <summary>The length of a polyline (0 for null or one point).</summary>
+        internal static double Length(IList<(double X, double Y)> pts)
+        {
+            double n = 0;
+            if (pts == null) return 0;
+            for (int i = 0; i + 1 < pts.Count; i++) n += Dist(pts[i], pts[i + 1]);
+            return n;
+        }
+
+        private static double Dist((double X, double Y) a, (double X, double Y) b) =>
+            Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+        /// <summary>The point <paramref name="at"/> inches along a polyline (clamped to its ends).</summary>
+        internal static (double X, double Y) PointAlong(IList<(double X, double Y)> pts, double at)
+        {
+            if (pts == null || pts.Count == 0) return (0, 0);
+            for (int i = 0; i + 1 < pts.Count; i++)
+            {
+                double d = Dist(pts[i], pts[i + 1]);
+                if (at <= d && d > 0)
+                {
+                    double t = at / d;
+                    return (pts[i].X + (pts[i + 1].X - pts[i].X) * t, pts[i].Y + (pts[i + 1].Y - pts[i].Y) * t);
+                }
+                at -= d;
+            }
+            return pts[pts.Count - 1];
+        }
+
+        /// <summary>Even-odd point in polygon (the polygon's last point joins its first).</summary>
+        internal static bool Inside(IList<(double X, double Y)> poly, double x, double y)
+        {
+            if (poly == null || poly.Count < 3) return false;
+            bool inside = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            {
+                var a = poly[i];
+                var b = poly[j];
+                if ((a.Y > y) != (b.Y > y) && x < (b.X - a.X) * (y - a.Y) / (b.Y - a.Y) + a.X) inside = !inside;
+            }
+            return inside;
+        }
+
+        /// <summary>Where segment a-b crosses segment c-d, as the fraction along a-b; null when they don't cross
+        /// (parallel lines are taken as not crossing).</summary>
+        private static double? Cross((double X, double Y) a, (double X, double Y) b, (double X, double Y) c, (double X, double Y) d)
+        {
+            double rx = b.X - a.X, ry = b.Y - a.Y, sx = d.X - c.X, sy = d.Y - c.Y;
+            double den = rx * sy - ry * sx;
+            if (Math.Abs(den) < 1e-15) return null;
+            double t = ((c.X - a.X) * sy - (c.Y - a.Y) * sx) / den;
+            double u = ((c.X - a.X) * ry - (c.Y - a.Y) * rx) / den;
+            if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+            return t;
+        }
+
+        /// <summary>
+        /// The warning for emblems whose lines could not be cut or joined (round 3; task 2026-12-09: say what could not be
+        /// joined), or null. Each entry is one plain sentence; repeats are said once.
+        /// </summary>
+        internal static string Warnings(IEnumerable<string> lines)
+        {
+            var list = (lines ?? Enumerable.Empty<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
+            return list.Count == 0 ? null : string.Join("\n", list);
+        }
+
         // ------------------------------------------------------------------ words
 
         internal static string Count(int n, string one, string many = null) =>

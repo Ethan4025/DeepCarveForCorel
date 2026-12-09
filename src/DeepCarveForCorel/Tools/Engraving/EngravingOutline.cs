@@ -60,7 +60,7 @@ namespace DeepCarve.Corel.Tools
         }
 
         /// <summary>The letters of a text object as one curve (from a copy converted to curves, then removed).</summary>
-        private static Curve TextAsCurve(Shape text)
+        internal static Curve TextAsCurve(Shape text)
         {
             Shape copy = null;
             try

@@ -234,6 +234,50 @@ namespace DeepCarve.Corel.Tools
         /// <summary>True when the shape (or a part of the group) has a closed outline (owner Q8). Stops at the first one.</summary>
         internal static bool HasClosedOutline(Shape s) => HasClosedOutline(ToolKit.Leaves(s).Select(LineOf));
 
+        // ------------------------------------------------------------------ the area an emblem covers (round 3)
+
+        /// <summary>
+        /// The area one emblem covers, as one curve with no holes (plan 3 step 6 and 11.4; round 3, 2026-12-09): from every
+        /// part, its closed outlines only (open lines can't hold an area), then only their outsides
+        /// (<see cref="LinesGeometry.OuterOutline"/>, so an emblem's holes do not let lower lines show through), joined with
+        /// a WeldEx union, and the outside of that again. Lettering is read through a copy in curves, which is deleted
+        /// (EngravingOutline.TextAsCurve). A part CorelDRAW can't join is left out and named in <paramref name="problems"/>
+        /// when given. Null when nothing closed is left: the caller refuses (owner Q8, 2026-12-08). Reads only.
+        /// </summary>
+        internal static Curve Silhouette(IEnumerable<Shape> member, List<string> problems = null)
+        {
+            Curve all = null;
+            foreach (var s in member ?? Enumerable.Empty<Shape>())
+                foreach (var leaf in ToolKit.Leaves(s))
+                {
+                    Curve c = null;
+                    try { c = ToolKit.IsText(leaf) ? EngravingOutline.TextAsCurve(leaf) : LinesGeometry.PathOf(leaf); }
+                    catch { }
+                    if (c == null) continue;
+                    Curve outside;
+                    try { outside = LinesGeometry.OuterOutline(c); }
+                    catch (Exception ex) { Log.Write("tools: emblem outline: a part not read: " + ex.Message); continue; }
+                    if (EmblemClip.Empty(outside)) continue;
+                    if (all == null) { all = outside; continue; }
+                    var joined = EmblemClip.Weld(all, outside, cdrWeldMethod.cdrWeldMethodUnion);
+                    if (joined == null)
+                    {
+                        problems?.Add(NameOrThis(s) + ": a part could not be joined into its outline, so the lines under that part may not be cut. Check the piece there.");
+                        continue;
+                    }
+                    all = joined;
+                }
+            if (EmblemClip.Empty(all)) return null;
+            try { return LinesGeometry.OuterOutline(all); } catch { return all; }
+        }
+
+        private static string NameOrThis(Shape s)
+        {
+            string n = "";
+            try { n = s.Name; } catch { }
+            return string.IsNullOrWhiteSpace(n) ? "One emblem" : "\"" + n.Trim() + "\"";
+        }
+
         /// <summary>What <see cref="Mark"/> did, for the message.</summary>
         internal sealed class MarkResult
         {

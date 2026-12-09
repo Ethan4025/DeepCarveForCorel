@@ -26,6 +26,9 @@ namespace DeepCarve.Corel.Tools
             try { OrderTag(Check); } catch (Exception ex) { bad.Add("order tag: " + ex.Message); }
             try { Anchors(Check); } catch (Exception ex) { bad.Add("anchors: " + ex.Message); }
             try { WindowBlock(Check); } catch (Exception ex) { bad.Add("window block: " + ex.Message); }
+            // round 3 (2026-12-09): line cutting and edge sorting on plain numbers (build spec 11.4)
+            try { Clipping(Check); } catch (Exception ex) { bad.Add("clipping: " + ex.Message); }
+            try { EdgeSorting(Check); } catch (Exception ex) { bad.Add("edge sorting: " + ex.Message); }
             return bad;
         }
 
@@ -228,6 +231,101 @@ namespace DeepCarve.Corel.Tools
             check(EmblemRules.Window(g.Count, 0).canCompound, "window: a panel (two pieces) and an emblem compound");
             g = Emblems.Group(new[] { new Emblems.Row(0, null, "p1"), new Emblems.Row(1, null, "p1") });
             check(!EmblemRules.Window(g.Count, 0).canCompound, "window: one panel's pieces alone are one emblem");
+        }
+
+        // ------------------------------------------------------------------ round 3 (2026-12-09): cutting, plan 11.4
+
+        private static List<(double X, double Y)> P(params double[] xy)
+        {
+            var list = new List<(double X, double Y)>();
+            for (int i = 0; i + 1 < xy.Length; i += 2) list.Add((xy[i], xy[i + 1]));
+            return list;
+        }
+
+        private static bool Near(double a, double b, double tol = 0.001) => Math.Abs(a - b) <= tol;
+
+        private static void Clipping(Action<bool, string> check)
+        {
+            // a 2 in square (as a closed line from 0,0) cut by a 32-gon circle of radius 1 centred on its corner 2,2, turned
+            // half a step so the square's sides cross the middle of a polygon side: each side loses d = cos(pi/32) inches
+            var circle = new List<(double X, double Y)>();
+            for (int k = 0; k < 32; k++)
+            {
+                double a = (k + 0.5) * 2 * Math.PI / 32;
+                circle.Add((2 + Math.Cos(a), 2 + Math.Sin(a)));
+            }
+            double d = Math.Cos(Math.PI / 32);
+            var square = P(0, 0, 2, 0, 2, 2, 0, 2, 0, 0);
+            var kept = EmblemRules.ClipPolyline(square, circle);
+            check(kept.Count == 2, "square cut by a circle: 2 pieces kept, got " + kept.Count);
+            if (kept.Count == 2)
+            {
+                check(Near(EmblemRules.Length(kept[0]), 4 - d) && Near(EmblemRules.Length(kept[1]), 4 - d),
+                      "square cut by a circle: each piece " + (4 - d).ToString("0.0000") + " in, got " +
+                      EmblemRules.Length(kept[0]).ToString("0.0000") + " and " + EmblemRules.Length(kept[1]).ToString("0.0000"));
+                check(Near(kept[0][kept[0].Count - 1].X, 2) && Near(kept[0][kept[0].Count - 1].Y, 2 - d), "square cut by a circle: first cut on the right side");
+                check(Near(kept[1][0].X, 2 - d) && Near(kept[1][0].Y, 2), "square cut by a circle: second piece starts on the top side");
+            }
+            check(Near(kept.Sum(EmblemRules.Length), 8 - 2 * d), "square cut by a circle: total kept length");
+
+            // a line that crosses the cover three times: out, in, out, in. Kept: 1 in, then 1 + 5/9 of the slanted side
+            var cover = P(0, 0, 1, 0, 1, 1, 0, 1);
+            var zig = P(-1, 0.5, 0.5, 0.5, 0.5, 2, 0.8, 0.2);
+            kept = EmblemRules.ClipPolyline(zig, cover);
+            double slant = Math.Sqrt(0.3 * 0.3 + 1.8 * 1.8);
+            check(kept.Count == 2, "line crossing three times: 2 pieces kept, got " + kept.Count);
+            if (kept.Count == 2)
+            {
+                check(Near(EmblemRules.Length(kept[0]), 1), "line crossing three times: first piece 1 in, got " + EmblemRules.Length(kept[0]).ToString("0.0000"));
+                check(Near(EmblemRules.Length(kept[1]), 1 + slant * 5 / 9), "line crossing three times: second piece, got " + EmblemRules.Length(kept[1]).ToString("0.0000"));
+                check(Near(kept[1][kept[1].Count - 1].X, 0.5 + 0.3 * 5 / 9) && Near(kept[1][kept[1].Count - 1].Y, 1), "line crossing three times: cut on the cover's top edge");
+            }
+
+            // a line wholly outside is kept whole; wholly inside is dropped; nothing and one point give nothing
+            kept = EmblemRules.ClipPolyline(P(2, 2, 3, 3), cover);
+            check(kept.Count == 1 && kept[0].Count == 2, "line outside the cover kept whole");
+            check(EmblemRules.ClipPolyline(P(0.2, 0.2, 0.8, 0.8), cover).Count == 0, "line inside the cover dropped");
+            check(EmblemRules.ClipPolyline(null, cover).Count == 0 && EmblemRules.ClipPolyline(P(1, 1), cover).Count == 0, "no line: nothing");
+            check(EmblemRules.ClipPolyline(P(2, 2, 3, 3), null).Count == 1, "no cover: the line is kept");
+
+            // a sliver shorter than 0.01 in left between the cover and the line's end is dropped
+            kept = EmblemRules.ClipPolyline(P(0.5, 0.5, 1.005, 0.5), cover);
+            check(kept.Count == 0, "a 0.005 in leftover is dropped");
+            kept = EmblemRules.ClipPolyline(P(0.5, 0.5, 1.02, 0.5), cover);
+            check(kept.Count == 1 && Near(EmblemRules.Length(kept[0]), 0.02), "a 0.02 in leftover is kept");
+        }
+
+        private static void EdgeSorting(Action<bool, string> check)
+        {
+            // bottom A (0,0)-(4,4), middle B (3,1)-(6,3), top C (5,0)-(7,2)
+            IList<(double X, double Y)> A = P(0, 0, 4, 0, 4, 4, 0, 4), B = P(3, 1, 6, 1, 6, 3, 3, 3), C = P(5, 0, 7, 0, 7, 2, 5, 2);
+            IList<IList<(double X, double Y)>> L(params IList<(double X, double Y)>[] p) => p.ToList();
+            var none = L();
+            var D = EmblemRules.Edge.Drop; var S = EmblemRules.Edge.Seam; var O = EmblemRules.Edge.Outer;
+
+            // the top one (nothing above it): its edge across B is a seam, its bottom edge is outer
+            check(EmblemRules.SortEdge(P(5, 1, 5, 2), none, L(A, B)) == S, "top: edge across a lower emblem is a seam");
+            check(EmblemRules.SortEdge(P(5, 0, 7, 0), none, L(A, B)) == O, "top: edge outside every other is outer");
+            // the middle one: across A a seam, under C dropped, outside both outer
+            check(EmblemRules.SortEdge(P(3, 1, 3, 3), L(C), L(A)) == S, "middle: edge across the bottom one is a seam");
+            check(EmblemRules.SortEdge(P(5.2, 1, 6, 1), L(C), L(A)) == D, "middle: edge under the top one is dropped");
+            check(EmblemRules.SortEdge(P(4, 3, 6, 3), L(C), L(A)) == O, "middle: edge outside the others is outer");
+            // the bottom one: under B dropped, its far side outer
+            check(EmblemRules.SortEdge(P(4, 1, 4, 3), L(B, C), none) == D, "bottom: edge under a higher one is dropped");
+            check(EmblemRules.SortEdge(P(0, 0, 0, 4), L(B, C), none) == O, "bottom: edge outside the others is outer");
+            // under a higher one wins over across a lower one
+            check(EmblemRules.SortEdge(true, true) == D && EmblemRules.SortEdge(false, true) == S && EmblemRules.SortEdge(false, false) == O, "edge rule order");
+
+            // crossings told apart by their point (review fix, 2026-12-09): the same place twice is one split, two places
+            // with the same offset inside their own segments are two
+            var used = new List<(double X, double Y)> { (1, 0.5) };
+            check(EmblemRules.SamePoint(used, 1 + 5e-6, 0.5 - 5e-6), "a crossing met twice is split once");
+            check(!EmblemRules.SamePoint(used, 1, 2.5) && !EmblemRules.SamePoint(used, 1.001, 0.5), "two crossings apart are both split");
+            check(!EmblemRules.SamePoint(null, 1, 0.5) && !EmblemRules.SamePoint(new List<(double X, double Y)>(), 1, 0.5), "no crossing yet: split");
+
+            // the warnings: repeats said once, empty is null
+            check(EmblemRules.Warnings(null) == null && EmblemRules.Warnings(new[] { "", " " }) == null, "no warnings: nothing said");
+            check(EmblemRules.Warnings(new[] { "A.", "B.", "A." }) == "A.\nB.", "warnings said once each");
         }
     }
 }
