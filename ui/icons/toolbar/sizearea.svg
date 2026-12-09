@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Size and area - a square with size lines on two sides. Original drawing (owner, 2026-12-09). -->
+  <rect x="3.5" y="3.5" width="13" height="13" stroke="#173C79"/>
+  <path d="M6.5 13.5 L13.5 6.5 M6.5 9.5 L9.5 6.5 M10.5 13.5 L13.5 10.5" stroke="#173C79" stroke-width="1.25"/>
+  <path d="M3.5 20.5 H16.5 M3.5 19 V22 M16.5 19 V22 M20.5 3.5 V16.5 M19 3.5 H22 M19 16.5 H22" stroke="#C2185B"/>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Orders - a list with dots (from the old orders icon). Original drawing (owner, 2026-12-09). -->
+  <path d="M9 6 H21 M9 12 H21 M9 18 H21" stroke="#173C79"/>
+  <circle cx="4.5" cy="6" r="1.6" fill="#0F8B8D" stroke="none"/>
+  <circle cx="4.5" cy="12" r="1.6" fill="#0F8B8D" stroke="none"/>
+  <circle cx="4.5" cy="18" r="1.6" fill="#0F8B8D" stroke="none"/>
+</svg>

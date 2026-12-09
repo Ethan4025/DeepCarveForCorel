@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Plot page - a page with corner marks for lining up the stencil. Original drawing (owner, 2026-12-09). -->
+  <rect x="4.5" y="2.5" width="15" height="19" rx="1" stroke="#173C79"/>
+  <path d="M7.5 9 V5.5 H11 M16.5 9 V5.5 H13 M7.5 15 V18.5 H11 M16.5 15 V18.5 H13" stroke="#D35400"/>
+</svg>

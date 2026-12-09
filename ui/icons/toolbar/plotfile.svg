@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Plot file - a cut path with its nodes and an arrow going out to the cutter. Original drawing (owner, 2026-12-09). -->
+  <path d="M4 19 C4 10 11 15 11 6" stroke="#173C79"/>
+  <rect x="2.75" y="17.75" width="2.5" height="2.5" fill="#173C79" stroke="none"/>
+  <rect x="9.75" y="4.75" width="2.5" height="2.5" fill="#173C79" stroke="none"/>
+  <path d="M13 13 H21 M17.5 9.5 L21 13 L17.5 16.5" stroke="#D35400"/>
+</svg>

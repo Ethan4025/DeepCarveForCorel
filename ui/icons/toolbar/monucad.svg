@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Monu-Cad library - books on a shelf with a small stone beside them. Original drawing (owner, 2026-12-09). -->
+  <rect x="3" y="5" width="3.5" height="15" rx="0.5" stroke="#173C79"/>
+  <rect x="8" y="8" width="3.5" height="12" rx="0.5" stroke="#173C79"/>
+  <path d="M14 20 V15.5 A3.5 3.5 0 0 1 21 15.5 V20" stroke="#0F8B8D"/>
+  <path d="M2 20.5 H22" stroke="#173C79"/>
+</svg>
