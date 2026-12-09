@@ -223,6 +223,46 @@ namespace DeepCarve.Corel.Tools
             return list.OrderBy(i => i.Folder, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Number, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
+        /// <summary>
+        /// The details of one listed design asked for by the Library tab (kind, folder, number), or null. Only a folder the
+        /// library lists and a number that is already a safe file name are taken, so the page can never point outside the
+        /// library (no "..", no slashes, never Old versions or Deleted).
+        /// </summary>
+        internal static LibraryItem Find(string root, string kind, string folder, string number)
+        {
+            kind = kind == LibraryItem.Emblem ? LibraryItem.Emblem : LibraryItem.Monument;
+            number = number ?? "";
+            if (number.Length == 0 || SafeName(number) != number || number.IndexOfAny(new[] { '\\', '/' }) >= 0 || number.StartsWith(".", StringComparison.Ordinal)) return null;
+            var f = Folders(root, kind).FirstOrDefault(x => x.Equals(folder ?? "", StringComparison.OrdinalIgnoreCase));
+            if (f == null) return null;
+            var probe = new LibraryItem { Kind = kind, Folder = f, Number = number };
+            var it = Read(FileOf(root, probe, ".json"));
+            if (it == null)
+            {
+                if (!File.Exists(FileOf(root, probe, ".cdr"))) return null;
+                it = probe;
+            }
+            it.Kind = kind;
+            it.Folder = f;
+            it.Number = number;
+            return it;
+        }
+
+        /// <summary>A design's thumbnail as a "data:image/png;base64,..." text, or null when it has none (kept small: a
+        /// thumbnail over 2 MB is not sent).</summary>
+        internal static string ThumbData(string root, LibraryItem it)
+        {
+            if (it == null) return null;
+            var png = FileOf(root, it, ".png");
+            try
+            {
+                var fi = new FileInfo(png);
+                if (!fi.Exists || fi.Length == 0 || fi.Length > 2 * 1024 * 1024) return null;
+                return "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(png));
+            }
+            catch (Exception ex) { Log.Write("library: thumbnail not read (" + png + "): " + ex.Message); return null; }
+        }
+
         // ------------------------------------------------------------------ saving, old versions, deleting
 
         /// <summary>Where a file of a save is written first, beside its final name: "&lt;number&gt;.saving&lt;ext&gt;".</summary>

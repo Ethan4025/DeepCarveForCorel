@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace DeepCarve.Corel.Tools
 {
@@ -15,6 +17,42 @@ namespace DeepCarve.Corel.Tools
         internal const string ImportMonuCadId = "library.import-monucad";
         internal const string PlaceId = "library.place", SaveTemplateId = "library.save-template", SaveEmblemId = "library.save-emblem";
         internal const string ReplaceEmblemId = "library.replace-emblem", ResizeId = "library.resize-template";
+
+        // ------------------------------------------------------------------ run from the Library tab (round 3)
+
+        /// <summary>
+        /// The words of the last library tool run from the Library tab (<see cref="ToolArgs.Values"/> given): the note a
+        /// drop-down run shows in a box. Null when it was cancelled. Set and read on CorelDRAW's thread only.
+        /// </summary>
+        internal static string LastNote;
+
+        /// <summary>A question the Library tab asks before trying again (Save over a design already there), else null.</summary>
+        internal static string LastAsk;
+
+        /// <summary>Clears <see cref="LastNote"/> and <see cref="LastAsk"/> before a run from the Library tab.</summary>
+        internal static void ClearLast() { LastNote = null; LastAsk = null; }
+
+        /// <summary>True when the Library tab started the tool with its own values (no form is shown then).</summary>
+        internal static bool FromPage(ToolArgs a) => a?.Values != null;
+
+        internal static string Text(ToolArgs a, string key) =>
+            a?.Values != null && a.Values.TryGetValue(key, out var v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : null;
+
+        internal static double? Number(ToolArgs a, string key)
+        {
+            if (a?.Values == null || !a.Values.TryGetValue(key, out var v) || v == null) return null;
+            try { return Convert.ToDouble(v, CultureInfo.InvariantCulture); } catch { return null; }
+        }
+
+        internal static bool Flag(ToolArgs a, string key) =>
+            a?.Values != null && a.Values.TryGetValue(key, out var v) && v is bool b && b;
+
+        /// <summary>The tool's closing note: in a box from the drop-down, kept for the Library tab otherwise.</summary>
+        internal static void Done(ToolArgs a, string title, string note)
+        {
+            if (FromPage(a)) LastNote = note;
+            else ToolDialogs.Info(title, note);
+        }
 
         internal static IEnumerable<ToolDef> Tools()
         {

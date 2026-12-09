@@ -21,8 +21,29 @@ namespace DeepCarve.Corel.Tools
         /// <summary>The longest side of the thumbnail (pixels).</summary>
         internal const int ThumbPixels = 256;
 
-        internal static void Template(ToolArgs a) => Run(LibraryItem.Monument);
-        internal static void Emblem(ToolArgs a) => Run(LibraryItem.Emblem);
+        internal static void Template(ToolArgs a) => Run(LibraryItem.Monument, a);
+        internal static void Emblem(ToolArgs a) => Run(LibraryItem.Emblem, a);
+
+        /// <summary>
+        /// What the Library tab's save form starts with for the selection (round 3): the design number (the placed design's
+        /// number, else the Monu-Cad file name, else the drawing's name; owner, 2026-12-09), the folder to pick (Monu-Cad for a
+        /// shop-only item), and whether it is shop only. Reads only; nothing selected gives an empty number.
+        /// </summary>
+        internal static object Suggest(string kind)
+        {
+            Document doc = null;
+            try { doc = ToolKit.Doc; } catch (ToolStop) { }
+            if (doc == null) return new { number = "", folder = (string)null, shopOnly = false, selected = 0 };
+            ShapeRange sel = null;
+            try { sel = doc.SelectionRange; } catch { }
+            if (sel == null || sel.Count == 0)
+                return new { number = LibraryStore.SuggestNumber(null, SafeDocName(doc)), folder = (string)null, shopOnly = false, selected = 0 };
+            var tops = FillsActions.List(sel);
+            var facts = ToolKit.Look(d => Read(sel, tops));
+            string number = facts.Placed;
+            if (string.IsNullOrEmpty(number)) number = LibraryStore.SuggestNumber(facts.MonuCad, SafeDocName(doc));
+            return new { number = number ?? "", folder = facts.ShopOnly ? "Monu-Cad" : null, shopOnly = facts.ShopOnly, selected = tops.Count };
+        }
 
         /// <summary>The Shape Builder's refusal words, about the shop library.</summary>
         internal static string NotAdminText
@@ -54,8 +75,9 @@ namespace DeepCarve.Corel.Tools
             public List<LibraryItem.Lettering> Letters = new List<LibraryItem.Lettering>();
         }
 
-        private static void Run(string kind)
+        private static void Run(string kind, ToolArgs a)
         {
+            bool page = LibraryTools.FromPage(a);
             bool emblem = kind == LibraryItem.Emblem;
             var title = emblem ? EmblemTitle : TemplateTitle;
             MustBeAdmin();
@@ -77,15 +99,31 @@ namespace DeepCarve.Corel.Tools
             if (facts.ShopOnly) { int mc = folders.FindIndex(f => f.Equals("Monu-Cad", StringComparison.OrdinalIgnoreCase)); if (mc >= 0) pick = mc; }
             string suggested = facts.Placed;
             if (string.IsNullOrEmpty(suggested)) suggested = LibraryStore.SuggestNumber(facts.MonuCad, SafeDocName(doc));
-            var r = ToolDialogs.Form(title,
-                (emblem ? "Saves the selection as an emblem" : "Saves the selection as a monument template") + " in the shop library ("
-                + LibraryStore.KindDir(root, kind) + "). Your drawing is not changed.",
-                new FormField { Key = "number", Label = "Design number", Kind = "text", Value = suggested ?? "",
-                    Help = "The file name in the library. Filled in from the file the design came from: type over it if needed." },
-                new FormField { Key = "name", Label = "Name", Kind = "text", Value = "" },
-                new FormField { Key = "folder", Label = "Folder", Kind = "choice", Options = folders.ToArray(), Value = pick },
-                new FormField { Key = "tags", Label = "Tags", Kind = "text", Value = "", Help = "Words to search by, with commas between them." });
-            if (r == null) return;
+            Dictionary<string, object> r;
+            if (page)
+            {
+                // the Library tab's own form (round 3): its values, the folder by name
+                var asked = (LibraryTools.Text(a, "folder") ?? "").Trim();
+                int at = folders.FindIndex(f => f.Equals(asked, StringComparison.OrdinalIgnoreCase));
+                if (at < 0) throw new ToolStop("There is no folder \"" + asked + "\" in " + LibraryStore.KindDir(root, kind) + ". Pick one from the list.");
+                r = new Dictionary<string, object>
+                {
+                    ["number"] = LibraryTools.Text(a, "number"), ["name"] = LibraryTools.Text(a, "name"),
+                    ["folder"] = at, ["tags"] = LibraryTools.Text(a, "tags")
+                };
+            }
+            else
+            {
+                r = ToolDialogs.Form(title,
+                    (emblem ? "Saves the selection as an emblem" : "Saves the selection as a monument template") + " in the shop library ("
+                    + LibraryStore.KindDir(root, kind) + "). Your drawing is not changed.",
+                    new FormField { Key = "number", Label = "Design number", Kind = "text", Value = suggested ?? "",
+                        Help = "The file name in the library. Filled in from the file the design came from: type over it if needed." },
+                    new FormField { Key = "name", Label = "Name", Kind = "text", Value = "" },
+                    new FormField { Key = "folder", Label = "Folder", Kind = "choice", Options = folders.ToArray(), Value = pick },
+                    new FormField { Key = "tags", Label = "Tags", Kind = "text", Value = "", Help = "Words to search by, with commas between them." });
+                if (r == null) return;
+            }
 
             var number = LibraryStore.SafeName(r["number"] as string);
             if (number.Length == 0) throw new ToolStop("Type a design number. It becomes the file name in the shop library.");
@@ -109,7 +147,9 @@ namespace DeepCarve.Corel.Tools
 
             var old = LibraryStore.Read(LibraryStore.FileOf(root, item, ".json"));
             bool there = old != null || File.Exists(LibraryStore.FileOf(root, item, ".cdr"));
-            if (there && !ToolDialogs.Confirm(title, "Design " + number + " is already there. Replace it? The old one is kept in Old versions.", "Replace", "Cancel"))
+            var replaceWords = "Design " + number + " is already there. Replace it? The old one is kept in Old versions.";
+            if (there && page && !LibraryTools.Flag(a, "replace")) { LibraryTools.LastAsk = replaceWords; return; }   // the tab asks, then tries again
+            if (there && !page && !ToolDialogs.Confirm(title, replaceWords, "Replace", "Cancel"))
                 return;
             LibraryStore.Merge(item, old);
             if (there && old == null) item.Version = 2;
@@ -132,7 +172,7 @@ namespace DeepCarve.Corel.Tools
                 + (item.Version > 1 ? " The old one is in Old versions." : "")
                 + " The library copy is gray until a granite is picked.";
             if (item.ShopOnly) note += "\n\nIt came from Monu-Cad, so it is marked Shop only: it stays in this shop and is never synced.";
-            ToolDialogs.Info(title, note);
+            LibraryTools.Done(a, title, note);
         }
 
         // ------------------------------------------------------------------ reading the selection (no changes)

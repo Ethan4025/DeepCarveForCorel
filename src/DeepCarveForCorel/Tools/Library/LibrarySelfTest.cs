@@ -173,6 +173,15 @@ namespace DeepCarve.Corel.Tools
             var list = LibraryStore.List(root, LibraryItem.Monument);
             Check(list.Count == 1 && list[0].Number == "U-101" && list[0].Folder == "Uprights" && list[0].Version == 1, "the list reads the details");
 
+            // the Library tab asks for a design by kind, folder and number: never outside the library (round 3)
+            Check(LibraryStore.Find(root, LibraryItem.Monument, "uprights", "U-101")?.Name == "Serp top", "find: a listed design (folder case ignored)");
+            Check(LibraryStore.Find(root, LibraryItem.Monument, "Uprights", "..\\U-101") == null, "find: no path in the number");
+            Check(LibraryStore.Find(root, LibraryItem.Monument, "..", "U-101") == null, "find: no .. folder");
+            Check(LibraryStore.Find(root, LibraryItem.Monument, "Nowhere", "U-101") == null, "find: only a listed folder");
+            Check(LibraryStore.Find(root, LibraryItem.Emblem, "Uprights", "U-101") == null, "find: only the kind asked for");
+            Check(LibraryStore.Find(root, LibraryItem.Monument, "Uprights", "U-999") == null, "find: a missing design");
+            Check(LibraryStore.ThumbData(root, list[0])?.StartsWith("data:image/png;base64,") == true, "thumbnail as a data text");
+
             var again = new LibraryItem { Kind = LibraryItem.Monument, Number = "U-101", Name = "Serp top 2", Folder = "Uprights" };
             var old = LibraryStore.Read(LibraryStore.FileOf(root, again, ".json"));
             LibraryStore.Merge(again, old);

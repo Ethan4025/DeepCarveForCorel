@@ -11,8 +11,8 @@ namespace DeepCarve.Corel.Tools
     /// centered, all of it selected, as one undo step. Every top shape gets the library tag (<see cref="LibraryPlacedTag"/>)
     /// and the stone parts come in gray with the granite pending (owner, 2026-12-09: a template comes in gray until a
     /// granite is picked), so a granite click puts the granite on. An emblem asks for its height first and is scaled evenly
-    /// to it (owner, 2026-12-09). Replace emblem uses the same placing (<see cref="Bring"/>). Open to everyone. A file picker for now; the Library tab
-    /// takes its place in round 3.
+    /// to it (owner, 2026-12-09). Replace emblem uses the same placing (<see cref="Bring"/>). Open to everyone. The drop-down picks a file; the Library tab
+    /// gives the design it picked (round 3).
     /// </summary>
     internal static class LibraryPlace
     {
@@ -23,18 +23,29 @@ namespace DeepCarve.Corel.Tools
             var root = LibraryStore.Root;
             LibraryStore.MustReach(root);
             try { LibraryStore.EnsureStarting(root); } catch (Exception ex) { Log.Write("library: starting folders not made: " + ex.Message); }
-            var path = Pick(root, Title);
+            bool page = LibraryTools.FromPage(a);
+            // the Library tab gives the design it picked (round 3); the drop-down asks with a file picker
+            var path = page ? LibraryTools.Text(a, "path") : Pick(root, Title);
             if (string.IsNullOrWhiteSpace(path)) return;
             var item = Checked(root, path);
             double? height = null;
             if (item.Kind == LibraryItem.Emblem)
             {
-                // owner, 2026-12-09: placing an emblem asks for its height
-                height = AskHeight(item);
-                if (height == null) return;
+                // owner, 2026-12-09: placing an emblem asks for its height (the tab asks on the page: 0 keeps the drawn size)
+                if (page)
+                {
+                    var h = LibraryTools.Number(a, "height");
+                    if (h != null && (h < 0 || h > 400)) throw new ToolStop("Type a height from 0 to 400 in.");
+                    height = h > 0.01 ? h : 0;
+                }
+                else
+                {
+                    height = AskHeight(item);
+                    if (height == null) return;
+                }
             }
             var note = Place(path, item, height);
-            ToolDialogs.Info(Title, note);
+            LibraryTools.Done(a, Title, note);
         }
 
         /// <summary>The picked file checked (there, a .cdr) and its details.</summary>

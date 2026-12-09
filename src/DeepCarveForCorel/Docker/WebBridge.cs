@@ -94,7 +94,8 @@ namespace DeepCarve.Corel
                 case "library.importMonuCad": // a Monu-Cad drawing or emblem into the drawing, like the Library tool
                     return true;
                 default:
-                    return PictureActions.Locked(action);      // ceramic and etching pictures brought in, saved, uploaded
+                    return PictureActions.Locked(action)       // ceramic and etching pictures brought in, saved, uploaded
+                        || LibraryBridge.Locked(action);     // the Library tab: save, place, replace emblem, resize, delete (round 3, owner 2026-12-09)
             }
         }
 
@@ -191,7 +192,8 @@ namespace DeepCarve.Corel
                                action == "getInscription" || action == "placeInscription" ||   // Place inscription holds only around its CorelDRAW work
                                action == "orderSeen" ||                // "Changed in DeepCarve": this PC's settings file only
                                action == "changeRequest.draft" || action == "changeRequest.send" || action == "changeRequest.cancel" || action == "changeRequest.open" ||   // DeepCarve and the clipboard only
-                               PictureActions.Handles(action));        // pictures: files and DeepCarve only, never CorelDRAW
+                               PictureActions.Handles(action) ||        // pictures: files and DeepCarve only, never CorelDRAW
+                               LibraryBridge.FilesOnly(action));       // the Library tab's list, pictures and Delete: the library folder only
             var hold = usesCorel ? _artboards.Hold() : null;
             try
             {
@@ -375,6 +377,17 @@ namespace DeepCarve.Corel
                         }
                         break;
                     }
+                    // ---- the Library tab's shop library (Docker\LibraryBridge.cs; round 3, owner 2026-12-09)
+                    case LibraryBridge.List:
+                    case LibraryBridge.Thumb:
+                    case LibraryBridge.Suggest:
+                    case LibraryBridge.Save:
+                    case LibraryBridge.Place:
+                    case LibraryBridge.ReplaceEmblem:
+                    case LibraryBridge.Resize:
+                    case LibraryBridge.Delete:
+                        result = await LibraryBridge.RunAsync(action, payload);
+                        break;
                     case "printProof":            // the page has put the proof sheet in its print layout
                         _showPrintDialog();
                         result = new { ok = true };

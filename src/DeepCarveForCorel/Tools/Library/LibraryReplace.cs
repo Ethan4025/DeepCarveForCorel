@@ -23,11 +23,16 @@ namespace DeepCarve.Corel.Tools
             var root = LibraryStore.Root;
             LibraryStore.MustReach(root);
             try { LibraryStore.EnsureStarting(root); } catch (Exception ex) { Log.Write("library: starting folders not made: " + ex.Message); }
-            var start = LibraryStore.KindDir(root, LibraryItem.Emblem);
-            var path = LibraryPlace.Pick(System.IO.Directory.Exists(start) ? start : root, Title);
+            string path;
+            if (LibraryTools.FromPage(a)) path = LibraryTools.Text(a, "path");   // the emblem picked on the Library tab (round 3)
+            else
+            {
+                var start = LibraryStore.KindDir(root, LibraryItem.Emblem);
+                path = LibraryPlace.Pick(System.IO.Directory.Exists(start) ? start : root, Title);
+            }
             if (string.IsNullOrWhiteSpace(path)) return;
             var item = LibraryPlace.Checked(root, path);
-            ToolDialogs.Info(Title, Replace(old, path, item));
+            LibraryTools.Done(a, Title, Replace(old, path, item));
         }
 
         /// <summary>

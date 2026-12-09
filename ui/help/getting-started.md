@@ -9,11 +9,12 @@ DeepCarve for CorelDRAW is the shop's link between CorelDRAW and **DeepCarve**. 
 - **Orders**: find an order and open its drawing. See [Orders and order drawings](#orders).
 - **Proofs**: the proofs you have saved. See [Proofs](#proofs).
 - **Plot**: the plot files you have saved. See [Plot files](#plot-files).
-- **Library** and **Tools**: **Import Monu-Cad** (one Monu-Cad drawing or emblem at a time, see [Import Monu-Cad](#monu-cad)) and a shortcut to the design tools.
+- **Library**: the shop library of monument templates and emblems (find, place, save, replace an emblem, resize a template; see [Shop library](#library)) and **Import Monu-Cad** (one Monu-Cad drawing or emblem at a time, see [Import Monu-Cad](#monu-cad)).
+- **Tools**: a shortcut to the design tools.
 - The **cog** at the top opens its Settings page: your account, order drawing autosave and the workspace, and the plot file rules. The design tool settings are in the DeepCarve Settings docker. See [Settings](#settings).
 - The **Design time** card on an order shows the [time tracker](#time-tracker).
 
-**The DeepCarve Tools toolbar** (under the standard toolbars) starts with the DeepCarve logo, then has one drop-down per tool group: **Granite, Paint, Panels, Lettering, Shapes, Effects, Design, Library, Lines, Plot, Arrange** (the Library has **Import Monu-Cad**). Click a drop-down, then a tool. After the drop-downs come your own buttons (Family name text, Names and dates text and Epitaph text to start) and the My buttons button that chooses them (see [My buttons and dates](#my-buttons)). At its end, the (?) opens Help, the cog opens Settings, and the window button shows or hides the DeepCarve window.
+**The DeepCarve Tools toolbar** (under the standard toolbars) starts with the DeepCarve logo, then has one drop-down per tool group: **Granite, Paint, Panels, Lettering, Shapes, Effects, Design, Library, Lines, Plot, Arrange** (the Library has the shop library tools and **Import Monu-Cad**). Click a drop-down, then a tool. After the drop-downs come your own buttons (Family name text, Names and dates text and Epitaph text to start) and the My buttons button that chooses them (see [My buttons and dates](#my-buttons)). At its end, the (?) opens Help, the cog opens Settings, and the window button shows or hides the DeepCarve window.
 
 **The DeepCarve window** shows and changes whatever is selected: a granite piece, lettering, a panel, lines and shapes, or the page and the order when nothing is selected. Show it with the window button on the toolbar, **Window > Dockers > DeepCarve**, **DeepCarve > Show DeepCarve window** or **Arrange > Edit artboard**. It floats above CorelDRAW and never docks. See [The DeepCarve window](#deepcarve-window).
 

@@ -36,6 +36,15 @@ namespace DeepCarve.Corel.Tools
         {
             var plan = Gather();
             var m = plan.MainBox;
+            if (LibraryTools.FromPage(a))
+            {
+                // the Library tab's width and height (round 3)
+                double pw = LibraryTools.Number(a, "w") ?? 0, ph = LibraryTools.Number(a, "h") ?? 0;
+                if (pw < 0.5 || pw > 400 || ph < 0.5 || ph > 400)
+                    throw new ToolStop("Type a width and height from 0.5 to 400 in. The main piece is now " + Inches(m.W) + " x " + Inches(m.H) + ".");
+                LibraryTools.Done(a, Title, Apply(plan, pw, ph));
+                return;
+            }
             var r = ToolDialogs.Form(Title,
                 "The new size of the main piece (now " + Inches(m.W) + " x " + Inches(m.H) + "). Other pieces take the new width and keep " +
                 "their height. Lettering and panels keep their size. Emblems keep their size on a smaller stone and grow on a larger one.",

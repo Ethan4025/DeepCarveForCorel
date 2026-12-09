@@ -16,6 +16,8 @@ The file goes on the drawing in front, its granite pieces centered on the page. 
 
 The emblem comes in as one shape (a group when it has more than one outline), named *Emblem* and the file name, with no granite piece. With one granite piece selected, it goes on the middle of that piece; otherwise on the middle of the page.
 
+To keep it for next time, select it and use **Save selection as emblem** on the Library tab: the design number is filled in from the Monu-Cad file's name, and it is marked **Shop only** (used in this shop, never synced). See [Shop library](#library). A Monu-Cad drawing can be saved the same way with **Save selection as template**.
+
 ## Always check the lettering before cutting
 
 Monu-Cad's letter spacing may shift in the import. After every drawing, the message says so first: check the spacing of every line against the Monu-Cad drawing before cutting. The message then lists what Monu-Cad's file itself was missing (a font, a letter in a font, an emblem), the outlines that were closed or stay open, and what came in. The same words stay on the Library tab.
