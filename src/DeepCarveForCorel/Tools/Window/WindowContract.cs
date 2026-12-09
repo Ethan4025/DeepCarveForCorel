@@ -45,7 +45,7 @@ namespace DeepCarve.Corel.Tools
             "panel.lines.scallop", "panel.lines.radius", "panel.sectionFinish",
             "stroke.width", "stroke.color", "contour.size", "contour.holes", "contour.keep", "contour.corner",
             "nodes.type", "nodes.edit", "reduce.tolerance",
-            "emblem.uncompound",
+            "emblem.uncompound", "emblem.paint", "emblem.finish", "emblem.refit", "emblem.match",
         };
 
         /// <summary>The host field for a page field ("size.flip" with "h"/"v" becomes size.flipH / size.flipV).</summary>

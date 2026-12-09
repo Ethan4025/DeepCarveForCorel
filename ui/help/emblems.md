@@ -43,6 +43,19 @@ Select the compounded piece and click **Uncompound emblems**. The emblems come b
 - If the piece was taken apart with CorelDRAW's own Ungroup, select what is left of it (or the hidden emblems in the Object Manager) and click **Uncompound emblems** to bring them back.
 - If the emblems' own layer is gone from this page (or is locked), they stay on the piece's layer and DeepCarve says so.
 
+## Paint and finish inside
+
+*Added 2026-12-09 (round 5).* Select an emblem or a compounded piece and open the **Emblem** tab of the DeepCarve window.
+
+- **Paint** is the emblem's line colour, and it goes on the **whole** emblem: every line, the rings of a panel, and its lettering. Pick **No paint** to take it off; the lines get back the colour they had. The list starts with the shop's emblem paints (Settings > Colors > *Emblem paints*); **Show every paint** adds the rest. **Paint > Paint or gold leaf** on the toolbar paints a selected emblem the same way.
+- **Gold leaf**, **Silver leaf** and **Copper leaf** show as a metallic gradient over the lines. The gradient is for the proof only: plot pages leave it out.
+- A **compounded piece** has one paint. Changing it paints the piece's own lines; the emblems hidden inside keep theirs until you uncompound.
+- **Granite inside** always comes from the stone the emblem sits on: the stone it covers 50% or more of, by area. The tab says which, for example *Granite: Jet Black (from the Die)*. You only pick the **Finish inside** (Polished, Steeled, Dusted ...). **No granite inside** takes it off.
+- If the emblem is on no stone, the tab says *No stone under this emblem: put it on a granite piece first*.
+- **Refit** shows when the emblem changed shape: it makes the granite inside fit again. **Match the stone** shows when the emblem was moved onto another granite. Putting granite on a stone with the Granite tools changes the granite inside the emblems on it too.
+- The quote counts the paint on each stone piece: each paint colour with its square inches. For lines this is the line length times the line width, so it is an estimate.
+- Each change is one Ctrl+Z.
+
 ## Good to know
 
 - Moving, sizing, turning and mirroring a compounded piece is never an edit: it never makes Uncompound ask.

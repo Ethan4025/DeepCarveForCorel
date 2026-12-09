@@ -241,6 +241,15 @@ namespace DeepCarve.Corel.Tools
         //                       "DeepCarveEmblemPaint", "DeepCarveEmblemVersion". "DeepCarveEmblemRole" on a made shape
         //                       ("detail"/"outer"/"granite"/"leaf"); "DeepCarveEmblemAnchor" ("<set id>:<n>", several split by
         //                       spaces when one neighbour is in front of more than one original) on a neighbour.
+        // Added 2026-12-09 (emblems round 5, Tools\Library\EmblemColours.cs; owner: the whole emblem is painted):
+        //   "DeepCarveLinePaint" on a painted line leaf: JSON {"paint","type","was"} (was = the line colour before).
+        //                       Trusted only while the line still shows that paint. Text in an emblem takes
+        //                       "DeepCarvePaint" instead (on the text only, never the group).
+        //   "DeepCarveEmblemRole" "granite" = an "Emblem granite" shape (the stone's granite inside the emblem, plot-omit),
+        //                       "leaf" = a leaf overlay (the gradient on a gold/silver/copper leaf line, plot-omit).
+        //   "DeepCarveEmblemFor" on an "Emblem granite" shape or leaf overlay kept loose by an outline-only built panel:
+        //                       that panel's DeepCarvePanelId (so they stay one emblem; the panel's own tags are untouched).
+        //   "DeepCarvePlotKey"  on a plot page copy only, while the plot page is made: its weld key (removed again).
         // The "PlotPage" property that older drawings may carry (made before DeepCarve) is read by Plot, never written.
 
         // ------------------------------------------------------------------ shape kinds (one copy for every tool)

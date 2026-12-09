@@ -102,6 +102,8 @@ namespace DeepCarve.Corel.Tools
             /// <summary>Lines (leaf shapes) and points (nodes) of all the emblems, for the size question (round 4).</summary>
             public int Leaves;
             public long Nodes;
+            /// <summary>Round 5 (2026-12-09): "One paint for the piece: Gold (from the rose)...", said after Compound.</summary>
+            public string PaintWords;
         }
 
         /// <summary>The first reason this shape can't be part of a compounded piece, or null (section 3 step 3).</summary>
@@ -257,6 +259,7 @@ namespace DeepCarve.Corel.Tools
             var words = new List<string>();
             var left = EmblemRules.LeftOutWords(plan.LeftOut);
             if (left != null) words.Add(left);
+            if (plan.PaintWords != null) words.Add(plan.PaintWords);
             var warn = EmblemRules.Warnings(plan.Warnings);
             if (warn != null) words.Add(warn);
             return words.Count == 0 ? null : string.Join("\n\n", words);
@@ -329,11 +332,13 @@ namespace DeepCarve.Corel.Tools
                 foreach (var c in w.Parts)
                 {
                     bool outer = ReferenceEquals(c, w.Outer);
+                    // round 5 (plan 9.6, 2026-12-09): a cut copy of an emblem's granite inside stays a granite part
+                    bool granite = !outer && ToolKit.GetTag(c, Emblems.RoleTag) == EmblemColours.RoleGranite;
                     ToolKit.SetTag(c, Emblems.Tag, Emblems.PartValue);
-                    ToolKit.SetTag(c, Emblems.RoleTag, outer ? "outer" : "detail");
+                    ToolKit.SetTag(c, Emblems.RoleTag, outer ? "outer" : granite ? EmblemColours.RoleGranite : "detail");
                     // the piece id on each part too, so parts left loose by a hand Ungroup can be told apart (Uncompound)
                     ToolKit.SetTag(c, Emblems.SetIdTag, w.SetId);
-                    try { c.Name = outer ? "Emblem outline" : "Emblem detail"; } catch { }
+                    try { c.Name = outer ? "Emblem outline" : granite ? EmblemColours.GraniteName : "Emblem detail"; } catch { }
                 }
                 if (w.Parts.Count == 0) throw new ToolStop("Could not compound these emblems: nothing was left to draw after cutting. Nothing was changed.");
 
@@ -367,6 +372,43 @@ namespace DeepCarve.Corel.Tools
                 ToolKit.SetTag(set, Emblems.SetIdTag, w.SetId);
                 ToolKit.SetTag(set, Emblems.OrderTag, EmblemRules.WriteOrder(entries));
                 ToolKit.SetTag(set, Emblems.VersionTag, EmblemRules.Version);
+
+                // 5b. round 5 (plan 9.6 and 11.6, 2026-12-09): one paint for the piece (owner Q9-4 and revision 4): the made
+                //     parts take the TOP emblem's paint; the hidden originals keep their own (owner Q10-1). The granite
+                //     parts take the granite of the stone under the piece again, each keeping its own finish, and go
+                //     behind every line part, just in front of the hidden originals.
+                var top = plan.Members[plan.Members.Count - 1];
+                var paint = EmblemColours.TopPaint(top.Shapes);
+                if (paint != null)
+                {
+                    EmblemColours.PaintSet(set, paint);
+                    plan.PaintWords = "One paint for the piece: " + paint.Name + (top.Name.Length > 0 ? " (from " + top.Name + ")" : " (from the top emblem)") +
+                                      ". Change it in the DeepCarve window.";
+                }
+                else
+                {
+                    // review, 2026-12-09: the top emblem has no paint (or a mix), so the piece has none either: parts made
+                    // from a lower painted emblem lose its paint (and a leaf tag whose overlay EmblemClip left out)
+                    if (EmblemColours.PaintSet(set, null) > 0)
+                        plan.PaintWords = "The top emblem has no paint, so the piece has none. Paint it in the DeepCarve window.";
+                }
+                var granites = w.Parts.Where(p => LinesGeometry.Alive(p) && ToolKit.GetTag(p, Emblems.RoleTag) == EmblemColours.RoleGranite).ToList();
+                if (granites.Count > 0)
+                {
+                    var stone = EmblemColours.StoneGranite(EmblemStone.Under(Emblems.Silhouette(new[] { set }), EmblemStone.Stones(plan.Page)));
+                    for (int i = granites.Count - 1; i >= 0; i--)
+                    {
+                        var gp = granites[i];
+                        try { gp.Outline.SetNoOutline(); } catch { }
+                        ToolKit.SetTag(gp, EmblemColours.LinePaintTag, null);
+                        if (stone != null)
+                        {
+                            var f = FillsGranite.ReadTag(gp)?.FinishValue ?? GraniteFinish.Polish;
+                            if (!EmblemColours.PutGranite(gp, stone, f)) plan.Warnings.Add("The granite inside could not be put on in " + FillsFinish.Words(f) + ": " + stone.Name + " has no picture for it.");
+                        }
+                        try { gp.OrderFrontOf(og); } catch { }
+                    }
+                }
                 ToolKit.SetTag(set, Emblems.PartsTag, PartsCounts(set));
                 // the piece is art on a stone, never a granite piece itself (a frost panel's granite inside it would
                 // otherwise make PieceKinds count it as an inserted piece)
@@ -458,6 +500,7 @@ namespace DeepCarve.Corel.Tools
         {
             Emblems.Tag, Emblems.AnchorTag, Emblems.SetIdTag, Emblems.OrderTag, Emblems.PartsTag, Emblems.VersionTag, Emblems.HiddenTag,
             PanelsBuilder.Tag, PanelUnit.IdTag, PanelUnit.RingTag, PanelUnit.EdgesTag, PanelUnit.LineTag, PanelUnit.ShapeTag, PanelUnit.KindTag,
+            EmblemColours.ForTag,
             Pieces.PieceTag, "DeepCarvePieceRole", "DeepCarveInscription",
         };
 
@@ -470,7 +513,7 @@ namespace DeepCarve.Corel.Tools
             {
                 foreach (Shape c in set.Shapes)
                 {
-                    if (Emblems.IsOriginal(c)) continue;
+                    if (Emblems.IsOriginal(c) || EmblemColours.IsLeafOverlay(c)) continue;   // leaf overlays come and go with the paint (round 5)
                     counts.Add(PartNodes(c).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
             }
@@ -690,7 +733,7 @@ namespace DeepCarve.Corel.Tools
             {
                 foreach (Shape k in set.Shapes)
                 {
-                    if (Emblems.IsOriginal(k)) continue;
+                    if (Emblems.IsOriginal(k) || EmblemColours.IsLeafOverlay(k)) continue;   // leaf overlays come and go with the paint (round 5)
                     counts.Add(PartNodes(k));
                     if (Emblems.IsPart(k)) parts.Add(k);
                 }
@@ -822,7 +865,28 @@ namespace DeepCarve.Corel.Tools
             // 4. paint (owner Q10-1): "Keep the compounded paint" puts the piece's one paint on each emblem. Paint on lines
             //    comes in round 5 (EmblemColours.PaintLines); until then a piece has no paint, so there is nothing to keep.
             if (keepPiecePaint && !string.IsNullOrEmpty(p.Paint))
-                Log.Write("tools: emblem uncompound: keep paint \"" + p.Paint + "\" asked (paint on lines comes in round 5)");
+            {
+                // round 5 (2026-12-09): the same undo step paints each emblem with the piece's paint
+                var paint = FillsPaints.Find(p.Paint);
+                if (paint == null) notes.Add("The piece's paint \"" + p.Paint + "\" is not in the paint list any more, so each emblem kept its own paint.");
+                else
+                {
+                    int painted = 0;
+                    for (int n = 0; n < originals.Count; n++)
+                    {
+                        try
+                        {
+                            if (!LinesGeometry.Alive(originals[n])) continue;
+                            if (EmblemColours.Paint(originals[n], paint, out var newTop) > 0) painted++;
+                            // review, 2026-12-09: leaf paint groups a single-shape emblem with its overlays, so the group
+                            // is what goes back in the list (and the selection), not the shape now inside it
+                            if (newTop != null) originals[n] = newTop;
+                        }
+                        catch (Exception ex) { Log.Write("tools: emblem uncompound: an emblem kept its own paint: " + ex.Message); }
+                    }
+                    Log.Write("tools: emblem uncompound: kept the piece's paint " + paint.Name + " on " + painted + " emblems");
+                }
+            }
 
             Log.Write("tools: emblem uncompound: " + originals.Count + " shapes back from set " + (p.SetId ?? "?"));
             return originals;

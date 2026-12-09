@@ -124,6 +124,8 @@ namespace DeepCarve.Corel
                 foreach (var p in state["paints"] as JArray ?? new JArray())
                     paints.Add(new JObject { ["key"] = p["name"], ["label"] = p["label"] ?? p["name"], ["hex"] = p["hex"], ["css"] = p["css"], ["kind"] = p["kind"] });
                 lists["paints"] = paints;
+                // emblem plan 9.2 (round 5, 2026-12-09): the shop's emblem paints first (setting emblems.paints)
+                lists["emblemPaints"] = JArray.FromObject(EmblemColours.ShopPaints().Select(p => p.Name));
             }
             catch (Exception ex) { Log.Write("window: granite list not read: " + ex.Message); }
             lists["panelStyles"] = JArray.FromObject(WindowContract.PanelStyles.Select(p => p.Label));
@@ -294,6 +296,11 @@ namespace DeepCarve.Corel
                         if (cancelled) return new { cancelled = true };
                         return new { changed = label, note };
                     }
+                case "emblem.paint":
+                case "emblem.finish":
+                case "emblem.refit":
+                case "emblem.match":
+                    return new { changed = label, note = SetEmblem(sel, field, (string)value, undo) };
                 case "lines.nodeType":
                 case "lines.segment":
                 case "lines.join":
@@ -304,6 +311,111 @@ namespace DeepCarve.Corel
             if (field.StartsWith("text.", StringComparison.Ordinal)) return SetText(sel, field, value, label, undo, args);
             if (field.StartsWith("lines.", StringComparison.Ordinal)) return SetStroke(sel, field, value, label, undo);
             throw new ToolStop("The DeepCarve window can't change this.");
+        }
+
+        /// <summary>
+        /// The Emblem tab's paint and finish fields (emblem plan 9.9 and 11.6; round 5, 2026-12-09), each ONE undo step
+        /// "DeepCarve: &lt;label&gt;". Paint: the whole emblem's lines (owner, 2026-12-08: no break-apart); a compounded
+        /// piece's made parts and its one paint. Finish inside: the stone's own granite, only the finish picked (owner,
+        /// revision 4). Returns the note for the footer, or null.
+        /// </summary>
+        private static string SetEmblem(ShapeRange sel, string field, string value, string undo)
+        {
+            var members = ToolKit.Look(d => Emblems.Members(sel));
+            var sets = new List<Shape>();
+            foreach (Shape s in sel) if (Emblems.IsTopLevel(s) && Emblems.IsSet(s)) sets.Add(s);
+            if (members.Count == 0 && sets.Count == 0) throw new ToolStop("Select an emblem or a panel.");
+            var all = members.Select(m => m).ToList();
+            foreach (var s in sets) all.Add(new List<Shape> { s });
+            var tops = new List<Shape>();
+            string note = null;
+            switch (field)
+            {
+                case "emblem.paint":
+                    {
+                        var name = (value ?? "").Trim();
+                        PaintColor p = null;
+                        if (name.Length > 0) { p = FillsPaints.Find(name); if (p == null) throw new ToolStop("\"" + name + "\" is not a paint."); }
+                        int n = 0;
+                        bool regrouped = false;
+                        ToolKit.Run(undo, d =>
+                        {
+                            foreach (var m in all)
+                                foreach (var s in m)
+                                {
+                                    if (!LinesGeometry.Alive(s)) continue;
+                                    if (ToolKit.IsLockedOrLayer(s)) { tops.Add(s); continue; }
+                                    n += EmblemColours.Paint(s, p, out var newTop);
+                                    // review, 2026-12-09: leaf paint groups a single-shape emblem with its overlays; the
+                                    // group is selected again, so the window and the next tool act on the emblem
+                                    try { if (newTop != null && newTop.StaticID != s.StaticID) regrouped = true; } catch { }
+                                    tops.Add(newTop ?? s);
+                                }
+                        });
+                        if (regrouped) { try { LinesGeometry.Range(tops).CreateSelection(); } catch { } }
+                        if (p != null) ToolSettings.SetText(EmblemColours.LastKey, p.Name);
+                        if (n == 0) throw new ToolStop(p == null ? "Nothing in the selection is painted." : "Nothing in the selection has a line to paint.");
+                        if (sets.Count > 0 && members.Count == 0)
+                            note = p == null ? "The piece has no paint now." : "One paint for the piece: " + p.Name + ". Uncompound can keep it or take back each emblem's old paint.";
+                        break;
+                    }
+                case "emblem.finish":
+                case "emblem.refit":
+                    {
+                        GraniteFinish? f = null;
+                        bool refit = field == "emblem.refit";
+                        if (!refit && !string.IsNullOrWhiteSpace(value))
+                        {
+                            f = FillsFinish.Parse(value);
+                            if (f == null || !FillsFinish.Picker.Contains(f.Value)) throw new ToolStop("Unknown finish.");
+                        }
+                        EmblemColours.FinishResult r = null;
+                        ToolKit.Run(undo, d =>
+                        {
+                            if (!refit) { r = EmblemColours.SetFinish(all, f, false, tops); return; }
+                            // Refit: each emblem keeps its own finish; its granite shape is made again from its outline
+                            r = new EmblemColours.FinishResult();
+                            foreach (var m in all)
+                            {
+                                var g = m.Select(EmblemColours.GraniteOf).FirstOrDefault(x => x != null);
+                                var keep = g == null ? null : FillsGranite.ReadTag(g)?.FinishValue;
+                                if (keep == null) continue;
+                                var one = EmblemColours.SetFinish(new List<List<Shape>> { m }, keep, true, tops);
+                                r.Done += one.Done; r.NoStone += one.NoStone; r.NoPicture += one.NoPicture; r.Locked += one.Locked;
+                                if (one.Missing != null) r.Missing = one.Missing;
+                            }
+                        });
+                        note = FinishWords(r, f == null && !refit);
+                        try { if (tops.Count > 0) LinesGeometry.Range(tops).CreateSelection(); } catch { }
+                        break;
+                    }
+                case "emblem.match":
+                    {
+                        int n = 0;
+                        ToolKit.Run(undo, d => { n = EmblemColours.MatchStone(all); });
+                        if (n == 0) throw new ToolStop("The granite inside already is the stone's.");
+                        note = "The granite inside now matches the stone.";
+                        break;
+                    }
+            }
+            return note;
+        }
+
+        private static string FinishWords(EmblemColours.FinishResult r, bool removing)
+        {
+            if (r == null) return null;
+            if (removing)
+            {
+                if (r.Removed == 0) throw new ToolStop("There is no granite inside to take off.");
+                return null;
+            }
+            var bits = new List<string>();
+            if (r.NoStone > 0) bits.Add("No stone under " + (r.NoStone == 1 ? "this emblem" : r.NoStone + " emblems") + ": put it on a granite piece first.");
+            if (r.NoPicture > 0) bits.Add("The stone's granite has no picture for " + (r.Missing ?? "that finish") + ", so nothing was put on " + (r.NoPicture == 1 ? "one emblem." : r.NoPicture + " emblems."));
+            if (r.SetNone > 0) bits.Add("A compounded piece gets its granite inside from its emblems: uncompound it, give the emblems a finish inside, and compound them again.");
+            if (r.Locked > 0) bits.Add(r.Locked + " locked, left as they were.");
+            if (r.Done == 0) throw new ToolStop(bits.Count > 0 ? string.Join(" ", bits) : "Nothing in the selection can take a finish inside.");
+            return bits.Count == 0 ? null : string.Join(" ", bits);
         }
 
         private static void SetRemembered(string field, JToken value)

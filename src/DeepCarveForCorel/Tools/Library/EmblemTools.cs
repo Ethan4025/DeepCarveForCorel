@@ -6,7 +6,7 @@ namespace DeepCarve.Corel.Tools
     /// The Emblems drop-down's catalog entries (ToolCatalog adds them as "emblems"): its own drop-down on the DeepCarve
     /// Tools toolbar and in the DeepCarve menu (owner Q1, 2026-12-08: not in the Library drop-down). Round 1 (2026-12-09)
     /// added Mark as emblem and Not an emblem; round 2 (2026-12-09) Compound emblems and Uncompound emblems (owner Q7
-    /// names). The shop's emblem paint list setting comes in round 5 (docs\Emblem-Editor-Plan.md, section 11).
+    /// names). Round 5 (2026-12-09) added the shop's emblem paint list setting (docs\Emblem-Editor-Plan.md, section 11).
     /// </summary>
     internal static class EmblemTools
     {
@@ -50,10 +50,17 @@ namespace DeepCarve.Corel.Tools
             };
         }
 
-        /// <summary>No settings yet: the shop's emblem paint list ("emblems.paints") comes in round 5.</summary>
+        /// <summary>The shop's emblem paint list (plan 9.2; round 5, 2026-12-09): the paints the DeepCarve window's Emblem
+        /// tab offers first, in order. "Show every paint" adds the rest of the paint list under them.</summary>
         internal static IEnumerable<SettingDef> Settings()
         {
-            yield break;
+            yield return new SettingDef
+            {
+                Key = EmblemColours.ShopKey, Group = G, Section = "colors", Kind = "text", Unit = "", DefaultText = EmblemColours.DefaultShop,
+                Label = "Emblem paints",
+                Help = "The paints the DeepCarve window offers first for emblems and panels, in this order, split by | (for example " +
+                       EmblemColours.DefaultShop + "). Names not in the paint list are skipped."
+            };
         }
 
         /// <summary>Mark as emblem (<paramref name="on"/>) or Not an emblem: checks first (nothing changes when a shape is

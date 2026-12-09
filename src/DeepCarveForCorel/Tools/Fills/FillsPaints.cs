@@ -13,7 +13,7 @@ namespace DeepCarve.Corel.Tools
     {
         /// <summary>The paint's name, e.g. "Blue", "SF 80 Gold", "Gold leaf".</summary>
         public string Name;
-        /// <summary>"Lithichrome", "Metallic" or "Leaf" (how the list groups them).</summary>
+        /// <summary>"Lithichrome", "Metallic", "Leaf" or "Plain" (Black and White, 2026-12-09) (how the list groups them).</summary>
         public string Kind;
         /// <summary>The engraving type the paint is listed as: Lithichrome paint, Gold leaf, Silver leaf or Copper leaf.</summary>
         public string Type;
@@ -23,7 +23,9 @@ namespace DeepCarve.Corel.Tools
         public string[] Stops;
 
         public bool IsLeaf => Stops != null;
-        public string Label => Kind == "Leaf" ? Name : Name + " (" + (Kind == "Metallic" ? "metallic paint" : "Lithichrome") + ")";
+        public string Label => Kind == "Leaf" ? Name : Name + " (" + (Kind == "Metallic" ? "metallic paint" : Kind == "Plain" ? "paint" : "Lithichrome") + ")";
+        /// <summary>Black or White (owner Q9-1, 2026-12-08): paint only through its tag, never read from a color alone.</summary>
+        public bool IsPlain => Kind == "Plain";
     }
 
     /// <summary>
@@ -52,10 +54,14 @@ namespace DeepCarve.Corel.Tools
                 Stops = new[] { "#8B9096@0", "#E4E7EA@18", "#A3A8AE@36", "#F8F9FA@52", "#8E9399@70", "#D6D9DC@86", "#91969C@100" } },
             new PaintColor { Name = "Copper leaf", Kind = "Leaf", Type = EngravingTypes.CopperLeaf, Hex = "#B87333",
                 Stops = new[] { "#7A3E1D@0", "#D98A5A@18", "#A35A30@36", "#F2B993@52", "#8C4A24@70", "#CF8050@86", "#7F4220@100" } },
+            // owner Q9-1, 2026-12-08: Black and White in the main Paint tool too. Kind "Plain", at the END of the list so no
+            // other paint changes position; ExactColor never reads them (plain black lettering is not paint; plan 9.2)
+            P("Black", "#000000"), P("White", "#FFFFFF"),
         };
 
         private static PaintColor L(string name, string hex) => new PaintColor { Name = name, Kind = "Lithichrome", Type = EngravingTypes.LithichromePaint, Hex = hex };
         private static PaintColor M(string name, string hex) => new PaintColor { Name = name, Kind = "Metallic", Type = EngravingTypes.LithichromePaint, Hex = hex };
+        private static PaintColor P(string name, string hex) => new PaintColor { Name = name, Kind = "Plain", Type = EngravingTypes.LithichromePaint, Hex = hex };
 
         public static PaintColor Find(string name) => All.FirstOrDefault(p => p.Name.Equals((name ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
 
@@ -112,6 +118,8 @@ namespace DeepCarve.Corel.Tools
                 bool Shows(Fill fill)
                 {
                     read++;
+                    // Black and White (round 5, 2026-12-09) are plain grays: painted while the fill is that exact color
+                    if (named != null && named.IsPlain) return ShowsPlain(fill, named);
                     if (!Colored(fill)) return false;
                     if (named == null) return true;
                     var shown = ExactColor(fill);
@@ -148,6 +156,21 @@ namespace DeepCarve.Corel.Tools
             PaintColor named = null;
             try { if (Marked(owner) && StillPainted(owner)) named = Find(EngravingTypes.PaintOf(owner)?.Paint); } catch { }
             return named ?? ExactColorIn(s);
+        }
+
+        // a Black or White paint still shown: a flat fill in its exact color (RGB, or CMYK black / white)
+        private static bool ShowsPlain(Fill fill, PaintColor p)
+        {
+            try
+            {
+                if (fill.Type != cdrFillType.cdrUniformFill) return false;
+                var c = fill.UniformColor;
+                var v = RgbOf(c);
+                if (v != null) return v.Value == RgbOf(p.Hex);
+                int k = FillsGranite.FillK(fill);
+                return p.Name == "Black" ? k == 100 : k == 0;
+            }
+            catch { return false; }
         }
 
         // a fill that is paint-like: a color that is not a plain gray, or any gradient, texture, hatch or PostScript fill
@@ -245,7 +268,9 @@ namespace DeepCarve.Corel.Tools
                 if (ft == cdrFillType.cdrUniformFill)
                 {
                     var v = RgbOf(fill.UniformColor);
-                    return v == null ? null : All.FirstOrDefault(p => RgbOf(p.Hex) == v.Value);
+                    // owner Q9-1 / emblem plan 9.2 (2026-12-09): Black and White are never read from a color alone, so plain
+                    // black (K100) or white (K0) lettering does not count as painted; only their paint tag says so
+                    return v == null ? null : All.FirstOrDefault(p => !p.IsPlain && RgbOf(p.Hex) == v.Value);
                 }
                 if (ft == cdrFillType.cdrFountainFill)
                 {
@@ -354,11 +379,21 @@ namespace DeepCarve.Corel.Tools
             // granite pieces (die, base...) keep their granite: only the lettering and carving on them is painted
             var pieces = new HashSet<int>(FillsPerPiece.PieceIds(ToolKit.Doc, ToolKit.Doc.ActivePage));
             int done = 0, locked = 0, skippedPieces = 0;
+            var regrouped = new Dictionary<int, Shape>();
             ToolKit.Run("Paint: " + paint.Name, d =>
             {
                 foreach (var s in top)
                 {
                     if (!FillsSpecial.Editable(s)) { locked++; continue; }
+                    // emblem plan 9.4 / 11.6 (round 5, 2026-12-09): an emblem, built panel or compounded piece takes the paint
+                    // on its LINES (the whole emblem, owner 2026-12-08), never a fill; its granite inside is left alone
+                    if (Emblems.IsEmblem(s) || Emblems.IsSet(s))
+                    {
+                        if (EmblemColours.Paint(s, paint, out var newTop) > 0) done++;
+                        // review, 2026-12-09: leaf paint groups a single-shape emblem with its overlays (selected again below)
+                        try { if (newTop != null && newTop.StaticID != s.StaticID) regrouped[s.StaticID] = newTop; } catch { }
+                        continue;
+                    }
                     int id = 0;
                     try { id = s.StaticID; } catch { }
                     if (pieces.Contains(id) || ShowsGranite(s)) { skippedPieces++; continue; }
@@ -386,6 +421,16 @@ namespace DeepCarve.Corel.Tools
                     done++;
                 }
             });
+            if (regrouped.Count > 0)
+            {
+                try
+                {
+                    var again = top.Select(x => { try { return regrouped.TryGetValue(x.StaticID, out var g) ? g : x; } catch { return x; } })
+                                   .Where(LinesGeometry.Alive).ToList();
+                    LinesGeometry.Range(again).CreateSelection();
+                }
+                catch { }
+            }
             Log.Write("tools: paint " + paint.Name + " on " + done + " objects, " + locked + " locked, " + skippedPieces + " granite left alone");
             var notes = new List<string>();
             if (skippedPieces > 0) notes.Add(FillsActions.Shapes(skippedPieces) + " left alone: granite pieces (die, base...) and granite shapes keep their granite. Select the lettering only.");
@@ -393,6 +438,18 @@ namespace DeepCarve.Corel.Tools
             if (done == 0) throw new ToolStop(notes.Count > 0 ? string.Join("\n", notes) : "Nothing in the selection can take a paint.");
             problems = notes.Count > 0;
             return paint.Name + " on " + FillsActions.Shapes(done) + "." + (notes.Count > 0 ? "\n" + string.Join("\n", notes) : "");
+        }
+
+        // true when the shape sits inside a compounded piece's hidden originals below <paramref name="top"/> (left alone)
+        private static bool InOriginals(Shape s, Shape top)
+        {
+            try
+            {
+                for (var p = s; p != null && p.StaticID != top.StaticID; p = p.ParentGroup)
+                    if (Emblems.IsOriginal(p)) return true;
+            }
+            catch { }
+            return false;
         }
 
         // a shape that shows (or remembers) a granite picture; lettering remembering a granite in its plain gray (K100, K0) does not count
@@ -422,10 +479,20 @@ namespace DeepCarve.Corel.Tools
                 foreach (var s in top)
                 {
                     if (!FillsSpecial.Editable(s)) continue;
+                    // an emblem's line paint (round 5, 2026-12-09): the lines get their old colour back
+                    // review, 2026-12-09: then the old fill paint below is still taken off it too (an older drawing, or a
+                    // Monu-Cad emblem marked on import, can carry fill paint on its curves or on the group); a compounded
+                    // piece's hidden originals keep their own paint (owner Q10-1)
+                    bool emblem = Emblems.IsEmblem(s) || Emblems.IsSet(s);
+                    bool emblemDone = emblem && EmblemColours.Paint(s, null) > 0;
+                    if (emblemDone) done++;
                     bool hadMark = false;
                     foreach (var hit in EngravingTypes.PaintTagged(s, true).ToList())
                     {
+                        if (emblem && InOriginals(hit.Key, s)) continue;
                         hadMark = true;
+                        if (emblemDone) done--;   // counted once per emblem
+                        emblemDone = false;
                         var m = EngravingTypes.PaintOf(hit.Key);
                         var type = EngravingTypes.Of(hit.Key);
                         if (!(type != null && EngravingTypes.ApplyLook(hit.Key, type)))
@@ -448,7 +515,7 @@ namespace DeepCarve.Corel.Tools
                         done++;
                     }
                     // the paint must not come back with the granite either (a grayed drawing remembers it in the granite tag)
-                    if (FillsGranite.ForgetPaint(s) && !hadMark) done++;
+                    if (FillsGranite.ForgetPaint(s) && !hadMark && !emblemDone) done++;
                 }
             });
             if (done == 0) throw new ToolStop("Nothing in the selection is painted.");
@@ -518,7 +585,7 @@ namespace DeepCarve.Corel.Tools
             {
                 var c = Bytes(p.Hex);
                 string t(int v) => (v / 255.0).ToString("0.######", CultureInfo.InvariantCulture);
-                var name = p.Kind == "Lithichrome" ? p.Name : p.Kind == "Metallic" ? p.Name + " (metallic)" : p.Name + " (flat)";
+                var name = p.Kind == "Lithichrome" || p.IsPlain ? p.Name : p.Kind == "Metallic" ? p.Name + " (metallic)" : p.Name + " (flat)";
                 sb.AppendLine("      <color cs=\"RGB\" tints=\"" + t(c[0]) + "," + t(c[1]) + "," + t(c[2]) + "\" name=\"" +
                               System.Security.SecurityElement.Escape(name) + "\"/>");
             }

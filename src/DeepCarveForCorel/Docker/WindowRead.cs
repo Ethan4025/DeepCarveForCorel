@@ -197,7 +197,14 @@ namespace DeepCarve.Corel
                 view["selKey"] = SelectionKey(sel, d);
                 view["selCount"] = sel.Count;   // review 2026-12-09: the Emblem tab of any part says "Select fewer shapes" above EmblemReadMax
                 var emblem = EmblemWords(sel);
-                if (emblem != null) view["emblem"] = JObject.FromObject(emblem);
+                if (emblem != null)
+                {
+                    var eo = JObject.FromObject(emblem);
+                    // round 5 (plan 9.9 / 11.6, 2026-12-09): paint, the stone's granite and the finish inside
+                    var look = EmblemLook(sel);
+                    if (look != null) eo["look"] = JObject.FromObject(look);
+                    view["emblem"] = eo;
+                }
                 return view;
             });
         }
@@ -231,6 +238,27 @@ namespace DeepCarve.Corel
                 rows.Add(new Emblems.Row(i, mark, Emblems.BuiltPanelId(s)));
             }
             return EmblemRules.Window(Emblems.Group(rows).Count, sets, painted);
+        }
+
+        /// <summary>Above this many selected shapes the Emblem tab shows no paint and finish (each emblem's outline is read).</summary>
+        internal const int EmblemLookMax = 12;
+
+        /// <summary>
+        /// The Emblem tab's paint and finish inside (emblem plan 9.9 and 11.6; round 5, 2026-12-09): the one paint (or Mixed),
+        /// the granite of the stone under the emblems (owner Q10-5: the stone it is 50% or more on), their finish inside,
+        /// and whether Refit or Match the stone is needed. Null for a big selection or no emblem. Reads only.
+        /// </summary>
+        internal static EmblemColours.Look EmblemLook(WindowSelection sel)
+        {
+            if (sel == null || sel.Shapes.Count == 0 || sel.Shapes.Count > EmblemLookMax) return null;
+            try
+            {
+                var members = Emblems.Members(sel.Range);
+                var sets = sel.Shapes.Where(s => Emblems.IsTopLevel(s) && Emblems.IsSet(s)).ToList();
+                if (members.Count == 0 && sets.Count == 0) return null;
+                return EmblemColours.Read(members, sets);
+            }
+            catch (Exception ex) { Log.Write("window: emblem look not read: " + ex.Message); return null; }
         }
 
         /// <summary>What is selected, as a key (WindowContract.SelectionKey): the drawing and the shapes' ids.</summary>

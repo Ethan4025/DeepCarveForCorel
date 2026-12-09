@@ -56,6 +56,9 @@ namespace DeepCarve.Corel.Tools
             ["contour.size"] = "Contour", ["contour.holes"] = "Include holes", ["contour.corner"] = "Corners", ["contour.keep"] = "Keep the original",
             // emblems (round 2, 2026-12-09): value "old" = Take back its old paint, "keep" = Keep the compounded paint (owner Q10-1)
             ["emblem.uncompound"] = "Uncompound emblems",
+            // emblems round 5 (2026-12-09; plan 9.9 / 11.6): the whole emblem painted (owner, section 10), the finish inside
+            // in the stone's own granite (owner, revision 4), Refit and Match the stone
+            ["emblem.paint"] = "Paint", ["emblem.finish"] = "Finish inside", ["emblem.refit"] = "Refit", ["emblem.match"] = "Match the stone",
         };
 
         /// <summary>Fields that only change a remembered value (no undo step, no drawing change).</summary>

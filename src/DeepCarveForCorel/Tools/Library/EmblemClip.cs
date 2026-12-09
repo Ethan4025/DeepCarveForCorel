@@ -258,6 +258,8 @@ namespace DeepCarve.Corel.Tools
                     foreach (Shape q in c.UngroupAllEx()) { temps.Add(q); parts.Add(q); }
                 }
                 else parts.Add(c);
+                // leaf overlays are not cut: the piece's own paint makes them again on the made parts (plan 9.3, round 5)
+                foreach (var lf in parts.Where(EmblemColours.IsLeafOverlay).ToList()) { try { lf.Delete(); } catch { } parts.Remove(lf); }
                 foreach (var p in parts.OrderByDescending(ZOf))
                 {
                     if (LinesGeometry.ToCurves(p)) { list.Add(p); continue; }

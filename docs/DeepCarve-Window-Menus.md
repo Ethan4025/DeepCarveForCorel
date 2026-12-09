@@ -227,16 +227,21 @@ Select plain lines or shapes, or a group.
 
 Size tab only, with the Size and position block. See the first table for when they show.
 
-## Emblem part and Emblem tab (emblem plan rounds 2 and 4, 2026-12-09)
+## Emblem part and Emblem tab (emblem plan rounds 2, 4 and 5, 2026-12-09)
 
 The **Emblem** part (tabs Emblem, Size) shows for emblems or a compounded piece, alone or with panels; the **Panel** part
 has an **Emblem** tab too. The Emblem tab starts with plain words for what is selected, then the items below. On other
 parts (for example an emblem with lettering: Mixed) the same items show as an **Emblems** block under the open tab.
 Up to 60 selected objects are read for it (more: *Too many shapes are selected to check the emblems*). Paint and Finish
-inside come in round 5.
+inside (round 5) show for up to 12 selected objects; each change is one Ctrl+Z (*DeepCarve: Paint* ...).
 
 | Item | When it shows | What it does |
 |---|---|---|
+| **Paint** | On the Emblem tab (not the Emblems block), 1 to 12 objects with an emblem or a compounded piece (round 5, 2026-12-09) | The emblem's line colour, on the **whole** emblem (owner, 2026-12-08: no break-apart): every line, the rings of a panel, and its text. **No paint** first, then the shop's emblem paints (Settings > Colors > *Emblem paints*, default Black, White, Gold, Silver, Bronze, Gold leaf). **Show every paint** adds the rest of the paint list. Shows *Mixed* when the emblems differ. On a compounded piece it paints the made parts and says *One paint for the piece: Gold.* (set field `emblem.paint` = the paint name, `""` = No paint) |
+| *Granite: Jet Black (from the Die)* | Same | The granite of the stone the emblem is 50% or more on, by area (owner Q10-5). *No stone under this emblem: put it on a granite piece first* when it is on none. |
+| **Finish inside** | Same | **No granite inside**, then the finishes the stone's granite has pictures for (Polished, Steeled, Dusted, Sawn, Rock Pitch, Starburst). Only the finish is picked: the granite is always the stone's (owner, revision 4). Grayed with no stone under it. (`emblem.finish`) |
+| **Refit** | The emblem's outline changed since its granite inside was made | Makes the granite inside fit the outline again, keeping its finish (`emblem.refit`). |
+| **Match the stone** | The granite inside is not the stone's (the emblem was moved to another stone) | Gives it the stone's granite, keeping its finish (`emblem.match`). Granite put on a stone with the Granite tools refills the emblems on it by itself. |
 | **Compound emblems** (navy) | 2 or more emblems or panels, no compounded piece (owner, revision 4) | Runs Compound emblems. Grayed with *Select two or more emblems or panels to compound them.* for one emblem. Emblems that don't touch are left out and named on the bottom line. |
 | Paint: **Take back its old paint** / **Keep the compounded paint** | A compounded piece is selected | The paint the emblems get back (owner Q10-1). Starts on *Take back its old paint* each time. |
 | **Uncompound emblems** (navy) | A compounded piece is selected | Takes it apart with the paint choice above (set field `emblem.uncompound` = `old` / `keep`). First it asks ONE question when the piece has an effect on it, was edited since it was compounded, or its layer and place record is damaged (round 4); **Cancel** changes nothing and the bottom line says *Nothing was changed*. |

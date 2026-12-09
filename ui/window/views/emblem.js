@@ -2,10 +2,15 @@
  * Round 2 (2026-12-09): the Emblems block, under the open tab whenever emblems or a compounded piece are selected.
  * Round 4 (2026-12-09): its own part. Emblems or a compounded piece, alone or with panels, show the Emblem part (tabs
  *   Emblem, Size); only panels show the Panel part, which now has an Emblem tab too (WindowKinds.Tabs). Other parts
- *   (lines, a mix with lettering) still show the block under their tabs (window.js). Paint and Finish inside come in
- *   round 5.
- * view.emblem (host: WindowRead.EmblemWords / EmblemRules.Window): { members, sets, canCompound, canUncompound, paint, why }
- *   null when the selection is too big to read (more than 60 shapes) or holds no emblem.
+ *   (lines, a mix with lettering) still show the block under their tabs (window.js).
+ * Round 5 (2026-12-09): Paint and Finish inside on the Emblem tab (owner, 2026-12-08: the whole emblem is painted, no
+ *   break-apart; the granite inside is the stone's, only its finish is picked). Fields: emblem.paint (a paint name, ""
+ *   = No paint), emblem.finish (Polish, Frost, Dusted, Rough, Pitched, Starburst; "" = No granite inside), emblem.refit,
+ *   emblem.match. Each is one undo step on the host.
+ * view.emblem (host: WindowRead.EmblemWords / EmblemRules.Window): { members, sets, canCompound, canUncompound, paint, why,
+ *   look } null when the selection is too big to read (more than 60 shapes) or holds no emblem.
+ *   look (WindowRead.EmblemLook / EmblemColours.Read; up to 12 shapes): { paint ("" none, null Mixed), granite, stone,
+ *   finish ("" none, null Mixed), finishes [enum names], refit, mismatch, shows, isSet, noStone }
  * Compound emblems: run emblems.compound (owner, revision 4, 2026-12-08: offered for 2 or more emblems or panels).
  * Uncompound emblems: set emblem.uncompound = "old" | "keep" (owner Q10-1, 2026-12-08): "Take back its old paint" (the
  *   default) or "Keep the compounded paint". The two choices show only when a selected piece has a paint of its own
@@ -59,11 +64,68 @@
     return ui().sec(inTab ? 'Compound' : 'Emblems', null, ...kids);
   }
 
+  // ---------------------------------------------------------------- paint and finish inside (round 5, 2026-12-09)
+  // owner, 2026-12-08: the paint is the emblem's line colour and goes on the WHOLE emblem (section 10: no break-apart);
+  // the granite inside is always the stone's (revision 4), only its finish is picked. The word is always "paint".
+  let everyPaint = false;
+  let lookFor = null;   // the selection "Show every paint" was pressed for
+  const DEFAULT_SHOP = ['Black', 'White', 'Gold', 'Silver', 'Bronze', 'Gold leaf'];
+  const FINISH_WORDS = { Polish: 'Polished', Frost: 'Steeled', Dusted: 'Dusted', Rough: 'Sawn', Pitched: 'Rock Pitch', Starburst: 'Starburst' };
+
+  function finishWord(key) {
+    const f = (WIN.lists().finishes || []).find(x => x.key === key);
+    return (f && f.word) || FINISH_WORDS[key] || key;
+  }
+
+  function paintOptions(current) {
+    const shop = (WIN.lists().emblemPaints && WIN.lists().emblemPaints.length) ? WIN.lists().emblemPaints : DEFAULT_SHOP;
+    const opts = [{ value: '', text: 'No paint' }].concat(shop.map(n => ({ value: n, text: n })));
+    const have = new Set(opts.map(o => o.value));
+    const rest = (WIN.lists().paints || []).filter(p => p.key && !have.has(p.key));
+    rest.forEach(p => { if (everyPaint || p.key === current) { opts.push({ value: p.key, text: p.label || p.key }); have.add(p.key); } });
+    if (current && !have.has(current)) opts.push({ value: current, text: current });
+    return opts;
+  }
+
+  // lookBlocks(view.emblem.look) -> [Paint section, Finish inside section], or [] when the host sent none
+  function lookBlocks(L) {
+    if (!L) return [];
+    const out = [];
+    const paintKids = [ui().row('Paint', ui().select('emblem.paint', paintOptions(L.paint), L.paint == null ? null : L.paint, 'Paint', { mixedText: 'Mixed' }))];
+    if (!everyPaint) paintKids.push(ui().btns(ui().btn('Show every paint', () => { everyPaint = true; WIN.render(); }, { title: 'Adds every paint of the paint list under the shop\'s emblem paints' })));
+    if (L.isSet && L.paint) paintKids.push(h('p', { class: 'hint' }, 'One paint for the piece: ' + L.paint + '.'));
+    out.push(ui().sec('Paint', null, ...paintKids));
+
+    const finKids = [];
+    if (L.noStone) finKids.push(h('p', { class: 'hint' }, 'No stone under this emblem: put it on a granite piece first'));
+    else if (L.granite) finKids.push(h('p', { class: 'hint' }, 'Granite: ' + L.granite + (L.stone ? ' (from the ' + L.stone + ')' : '')));
+    else finKids.push(h('p', { class: 'hint' }, 'The selected emblems are on stones of different granites. Select one stone\'s emblems.'));
+    const finishes = (L.finishes || []).map(f => ({ value: f, text: finishWord(f) }));
+    const can = !!L.granite && !L.noStone;
+    // review, 2026-12-09: granite inside can always be taken off, also from an emblem moved off its stone
+    const hasSome = L.finish !== '';
+    const fopts = [{ value: '', text: 'No granite inside' }].concat(finishes);
+    if (L.finish && !finishes.some(f => f.value === L.finish)) fopts.push({ value: L.finish, text: finishWord(L.finish) });
+    finKids.push(ui().row('Finish inside', ui().select('emblem.finish', fopts, L.finish == null ? null : L.finish, 'Finish inside', { disabled: !can && !hasSome, mixedText: 'Mixed' })));
+    const fix = [];
+    if (L.refit) fix.push(ui().btn('Refit', () => WIN.edit('emblem.refit', true, 'Refit'), { title: 'The emblem changed shape: makes its granite inside fit its outline again' }));
+    if (L.mismatch) {
+      finKids.push(h('p', { class: 'hint' }, 'This emblem shows ' + (L.shows || 'another granite') + '; the stone under it is ' + (L.granite || 'another granite') + '.'));
+      fix.push(ui().btn('Match the stone', () => WIN.edit('emblem.match', true, 'Match the stone'), { title: 'Gives the granite inside the stone\'s granite, keeping its finish' }));
+    }
+    if (fix.length) finKids.push(ui().btns(...fix));
+    out.push(ui().sec('Finish inside', null, ...finKids));
+    return out;
+  }
+
   // the Emblem tab (the Emblem part, and the Panel part's Emblem tab)
   function emblemTab() {
     const e = WIN.S.view.emblem;
+    // round 5: a new selection shows the shop's paints again
+    if (WIN.S.view.selKey !== lookFor) { everyPaint = false; lookFor = WIN.S.view.selKey; }
+    const look = lookBlocks(e && e.look);
     const block = emblemBlock(e, WIN.S.view.selKey, true);
-    if (block) return h('div', {}, block);
+    if (block) return h('div', {}, ...look, block);
     return h('div', {}, ui().sec('Compound', null, h('p', { class: 'hint' },
       // review 2026-12-09: the host sends selCount for every part (the Panel part's data has no count)
       e === null && (WIN.S.view.selCount || (WIN.S.view.data || {}).count || 0) > 60

@@ -8,7 +8,8 @@
  *   sub=0 subscription closed   layer=1 locked layer   busy=1 busy line   bar=0 hide the sample bar
  *   help=N open the Nth ? of the tab   fly=1 open the contour corner choices   cut=Round%20raised   font=Optima
  *   align=left|center|right|full|force|mixed   the text alignment (mixed: the selected texts differ, none shown as current)
- *   emblem=2|set|1   the Emblem tab, or the Emblems block under the tabs: two emblems (Compound), a compounded piece (Uncompound), one emblem
+ *   emblem=2|set|set0|1|none   the Emblem tab, or the Emblems block under the tabs: two emblems (Compound), a compounded piece
+ *     (Uncompound), one with no paint, one gold emblem (Refit, Match the stone), one on no stone (round 5 paint and finish)
  * Sample names and colors are made up for the picture (granite names: ui/shapebuilder/granites/index.json style).
  */
 (function () {
@@ -62,8 +63,12 @@
     cuts: ['Skin cut', 'U sunk', 'V sunk', 'Dusted letter in polish', 'Polish letter in panel', 'Dusted outline letter', 'Polish outline letter', 'V-tooled',
       'Round raised', 'Square raised', 'Double outline', 'Dusted inlaid', 'Dusted edge', 'Polished inlaid', 'Polished edge', 'Dusted', 'Outline dusted', 'Double sinkage']
       .map(name => ({ name, raised: /raised$/.test(name) })),
-    paints: [{ key: '', label: 'No paint' }, { key: 'litho-black', label: 'Lithichrome black' }, { key: 'litho-white', label: 'Lithichrome white' },
-      { key: 'gold-leaf', label: 'Gold leaf' }, { key: 'silver-leaf', label: 'Silver leaf' }, { key: 'copper-leaf', label: 'Copper leaf' }],
+    // as the host sends them (keys are the paint names; emblem plan round 5, 2026-12-09: Black and White added at the end)
+    paints: [{ key: '', label: 'No paint' }, { key: 'Blue', label: 'Blue (Lithichrome)', kind: 'Lithichrome' }, { key: 'Red', label: 'Red (Lithichrome)', kind: 'Lithichrome' },
+      { key: 'Silver', label: 'Silver (metallic paint)', kind: 'Metallic' }, { key: 'Gold', label: 'Gold (metallic paint)', kind: 'Metallic' }, { key: 'Bronze', label: 'Bronze (metallic paint)', kind: 'Metallic' },
+      { key: 'Gold leaf', label: 'Gold leaf', kind: 'Leaf' }, { key: 'Silver leaf', label: 'Silver leaf', kind: 'Leaf' }, { key: 'Copper leaf', label: 'Copper leaf', kind: 'Leaf' },
+      { key: 'Black', label: 'Black (paint)', kind: 'Plain' }, { key: 'White', label: 'White (paint)', kind: 'Plain' }],
+    emblemPaints: ['Black', 'White', 'Gold', 'Silver', 'Bronze', 'Gold leaf'],
     fontSets: ['Classic Roman', 'Modern Sans', 'Script and Roman', 'Shop default'],
     presets: [{ name: 'Shop proof 11 x 8.5 in', w: 11, h: 8.5 }, { name: 'Letter 8.5 x 11 in', w: 8.5, h: 11 }, { name: 'Tabloid 11 x 17 in', w: 11, h: 17 }, { name: 'Fit page to artwork', fit: true }],
     panelStyles: ['Steeled panel only', 'Single line', 'Single line and steeled band', 'Double line'],
@@ -129,12 +134,21 @@
   let cur = M[P.get('kind')] ? P.get('kind') : 'piece';
   let selNo = 1;
   const layer = P.get('layer') === '1';
-  // the Emblems block under the tabs (EmblemRules.Window; emblem plan round 2, 2026-12-09)
+  // the Emblems block under the tabs (EmblemRules.Window; emblem plan round 2, 2026-12-09); look = paint and finish
+  // inside (EmblemColours.Read; round 5, 2026-12-09). emblem=1 is a single gold rose on the Die; emblem=2 two emblems
+  // with different paints (Mixed); set a compounded piece with one paint; set0 one with no paint
+  const FIN = ['Polish', 'Frost', 'Dusted', 'Rough', 'Pitched', 'Starburst'];
   const EMB = {
-    '2': { members: 2, sets: 0, canCompound: true, canUncompound: false, why: null },
-    set: { members: 0, sets: 1, canCompound: false, canUncompound: true, paint: true, why: null },
-    set0: { members: 0, sets: 1, canCompound: false, canUncompound: true, paint: false, why: null },
-    '1': { members: 1, sets: 0, canCompound: false, canUncompound: false, why: 'Select two or more emblems or panels to compound them.' }
+    '2': { members: 2, sets: 0, canCompound: true, canUncompound: false, why: null,
+      look: { paint: null, granite: 'Jet Black', stone: 'Die', finish: 'Polish', finishes: FIN, refit: false, mismatch: false, isSet: false, noStone: false } },
+    set: { members: 0, sets: 1, canCompound: false, canUncompound: true, paint: true, why: null,
+      look: { paint: 'Gold', granite: 'Jet Black', stone: 'Die', finish: 'Frost', finishes: FIN, refit: false, mismatch: false, isSet: true, noStone: false } },
+    set0: { members: 0, sets: 1, canCompound: false, canUncompound: true, paint: false, why: null,
+      look: { paint: '', granite: 'Jet Black', stone: 'Die', finish: '', finishes: FIN, refit: false, mismatch: false, isSet: true, noStone: false } },
+    '1': { members: 1, sets: 0, canCompound: false, canUncompound: false, why: 'Select two or more emblems or panels to compound them.',
+      look: { paint: 'Gold', granite: 'Imperial Gray', stone: 'Die', finish: 'Polish', finishes: FIN, refit: true, mismatch: true, shows: 'Jet Black', isSet: false, noStone: false } },
+    none: { members: 1, sets: 0, canCompound: false, canUncompound: false, why: 'Select two or more emblems or panels to compound them.',
+      look: { paint: '', granite: null, stone: null, finish: '', finishes: [], refit: false, mismatch: false, isSet: false, noStone: true } }
   };
   // kind=emblem / kind=set bring their own block unless emblem= says otherwise
   const emblemFor = k => EMB[P.get('emblem')] || (k === 'emblem' ? EMB['2'] : k === 'set' ? EMB.set : null);
@@ -205,6 +219,18 @@
     switch (m.panel + '.' + m.action) {
       case 'win.set': {
         if (a.field === 'emblem.uncompound') { reply(m.id, true, { changed: 'Uncompound emblems', note: a.value === 'keep' ? 'Preview: each emblem keeps the piece paint' : '' }); return; }
+        // round 5 (2026-12-09): paint and the finish inside change the shown look (EmblemColours on the host)
+        if (/^emblem\.(paint|finish|refit|match)$/.test(a.field)) {
+          const e = emblemFor(cur), L = e && e.look;
+          if (L) {
+            if (a.field === 'emblem.paint') L.paint = a.value;
+            if (a.field === 'emblem.finish') L.finish = a.value;
+            if (a.field === 'emblem.refit') L.refit = false;
+            if (a.field === 'emblem.match') L.mismatch = false;
+          }
+          const said = { 'emblem.paint': 'Paint', 'emblem.finish': 'Finish inside', 'emblem.refit': 'Refit', 'emblem.match': 'Match the stone' };
+          reply(m.id, true, { changed: said[a.field] }); sendView(); return;
+        }
         const r = setField(a.field, a.value, a);
         if (r.error) { reply(m.id, false, null, r.error, { stop: true }); return; }
         reply(m.id, true, r); sendView(); return;

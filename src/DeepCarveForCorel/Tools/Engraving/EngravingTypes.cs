@@ -425,6 +425,20 @@ namespace DeepCarve.Corel.Tools
                     if (!names.Contains(paint, StringComparer.OrdinalIgnoreCase) && !paint.Equals(type, StringComparison.OrdinalIgnoreCase))
                         names.Add(paint);
                 }
+            // emblem plan 9.7 (round 5, 2026-12-09): paint on emblem lines (DeepCarveLinePaint, while the line still shows
+            // it) joins the same line; hidden originals and leaf overlays are not read (ToolKit.Leaves, role "leaf")
+            foreach (var s in shapes ?? Enumerable.Empty<Shape>())
+                foreach (var leaf in ToolKit.Leaves(s))
+                {
+                    if (ToolKit.IsText(leaf) || EmblemColours.IsLeafOverlay(leaf)) continue;
+                    if (string.IsNullOrEmpty(ToolKit.GetTag(leaf, EmblemColours.LinePaintTag))) continue;
+                    var p = EmblemColours.LinePaintOf(leaf);
+                    if (p == null) continue;
+                    var type = Canonical(p.Type);
+                    if (!byType.TryGetValue(type, out var names)) byType[type] = names = new List<string>();
+                    if (!names.Contains(p.Name, StringComparer.OrdinalIgnoreCase) && !p.Name.Equals(type, StringComparison.OrdinalIgnoreCase))
+                        names.Add(p.Name);
+                }
             var known = Known;
             return byType.OrderBy(p => { int i = Array.FindIndex(known, b => b.Equals(p.Key, StringComparison.OrdinalIgnoreCase)); return i < 0 ? 999 : i; })
                          .Select(p => p.Value.Count == 0 ? p.Key : p.Key + ": " + string.Join(", ", p.Value)).ToList();

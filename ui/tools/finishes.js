@@ -76,7 +76,8 @@
 
   // ------------------------------------------------------------------ paint colors (replaced the stain colors, 2026-12-05)
 
-  const PAINT_GROUPS = [['Lithichrome', 'Lithichrome'], ['Metallic', 'Metallic paint'], ['Leaf', 'Leaf']];
+  // Plain: Black and White (owner Q9-1, 2026-12-08: in the main Paint tool too; emblem plan round 5, 2026-12-09)
+  const PAINT_GROUPS = [['Lithichrome', 'Lithichrome'], ['Metallic', 'Metallic paint'], ['Leaf', 'Leaf'], ['Plain', 'Black and white']];
 
   function drawPaints() {
     paintBox.textContent = '';

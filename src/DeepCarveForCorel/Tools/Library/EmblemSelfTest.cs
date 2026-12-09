@@ -31,6 +31,9 @@ namespace DeepCarve.Corel.Tools
             try { EdgeSorting(Check); } catch (Exception ex) { bad.Add("edge sorting: " + ex.Message); }
             // round 4 (2026-12-09): the size question, the server fault retry and the Uncompound question (build spec 11.5)
             try { Polish(Check); } catch (Exception ex) { bad.Add("round 4 checks: " + ex.Message); }
+            // round 5 (2026-12-09): paint, which stone, the plot key and the paint packet (build spec 11.6)
+            try { Paint(Check); } catch (Exception ex) { bad.Add("round 5 paint: " + ex.Message); }
+            try { StoneAndPacket(Check); } catch (Exception ex) { bad.Add("round 5 stone and packet: " + ex.Message); }
             return bad;
         }
 
@@ -374,6 +377,71 @@ namespace DeepCarve.Corel.Tools
             q = EmblemRules.UncompoundQuestion(new[] { new EmblemRules.PieceCheck { Effects = { "a drop shadow", "an inner shadow" } } });
             check(q != null && q.StartsWith("This piece has a drop shadow and an inner shadow on it. The emblems come back without them: they will be lost.") && !q.Contains("changed by"),
                   "shadows: lost words: " + q);
+        }
+
+        // round 5 (2026-12-09): the shop paint list, Black and White, the line paint tag and the plot key
+        private static void Paint(Action<bool, string> check)
+        {
+            var shop = EmblemColours.ShopPaints(null);
+            check(string.Join("|", shop.Select(p => p.Name)) == "Black|White|Gold|Silver|Bronze|Gold leaf", "default shop paints: " + string.Join("|", shop.Select(p => p.Name)));
+            var unknown = new List<string>();
+            shop = EmblemColours.ShopPaints(" gold | Nonsense |Blue||Gold", unknown);
+            check(shop.Count == 2 && shop[0].Name == "Gold" && shop[1].Name == "Blue" && unknown.SequenceEqual(new[] { "Nonsense" }), "shop paints: unknown skipped, twice once");
+            check(EmblemColours.ShopPaints("   ").Count == 6, "blank shop setting -> default");
+
+            // owner Q9-1: Black and White at the end of the list, kind Plain; nothing else moved
+            var all = FillsPaints.All;
+            check(all.Length >= 2 && all[all.Length - 2].Name == "Black" && all[all.Length - 1].Name == "White", "Black and White are last");
+            check(all.Count(p => p.IsPlain) == 2 && FillsPaints.Find("black").Hex == "#000000" && FillsPaints.Find("White").Hex == "#FFFFFF", "Black and White: Plain, exact hex");
+            check(all[0].Name == "Violet" && all.Count(p => p.Kind == "Lithichrome") == 21 && FillsPaints.Find("Copper leaf") == all[all.Length - 3], "the other paints kept their places");
+            check(FillsPaints.Find("Black").Label == "Black (paint)", "Black's label: " + FillsPaints.Find("Black").Label);
+            // ExactColor skips Plain: checked on the list it searches (no CorelDRAW color here)
+            check(!all.Where(p => !p.IsPlain).Any(p => p.Hex == "#000000" || p.Hex == "#FFFFFF"), "no other paint is plain black or white, so ExactColor never reads K100/K0 as paint");
+
+            // the line paint tag
+            var lp = new LinePaint { Paint = "Gold leaf", Type = EngravingTypes.GoldLeaf, Was = "#00ff00" };
+            var back = EmblemColours.ParseLinePaint(EmblemColours.WriteLinePaint(lp));
+            check(back != null && back.Paint == "Gold leaf" && back.Type == EngravingTypes.GoldLeaf && back.Was == "#00FF00", "line paint tag round trip");
+            check(EmblemColours.ParseLinePaint(null) == null && EmblemColours.ParseLinePaint("not json") == null && EmblemColours.ParseLinePaint("{\"type\":\"x\"}") == null, "bad line paint tags");
+            back = EmblemColours.ParseLinePaint("{\"paint\":\"Blue\",\"was\":\"red\"}");
+            check(back != null && back.Type == EngravingTypes.LithichromePaint && back.Was == null, "no type -> paint; a bad was is dropped");
+            check(EmblemColours.WriteLinePaint(null) == null && EmblemColours.WriteLinePaint(new LinePaint { Paint = " " }) == null, "nothing to write");
+
+            // the plot weld key (plan 9.7)
+            check(EmblemRules.PlotKey("{\"paint\":\"Gold\",\"was\":\"#000000\"}", null, "c#82743D") == "c#000000", "line paint keys by the colour before");
+            check(EmblemRules.PlotKey(null, "{\"granite\":\"gt/JetBlack\",\"finish\":\"Frost\",\"k\":10}", "tBitmap") == "k10", "granite frost panel keys as its finish");
+            check(EmblemRules.PlotKey(null, null, "kToday") == "kToday" && EmblemRules.PlotKey("{\"paint\":\"Gold\"}", "{bad", "x") == "x", "nothing usable -> today's key");
+        }
+
+        // round 5 (2026-12-09): the 50% rule (owner Q10-5) and the paint packet (owner Q10-4)
+        private static void StoneAndPacket(Action<bool, string> check)
+        {
+            check(EmblemStone.Pick(10, new[] { ("die", 7.0, 500.0), ("base", 3.0, 300.0) }) == "die", "70/30 -> the first");
+            check(EmblemStone.Pick(10, new[] { ("die", 5.0, 500.0), ("base", 5.0, 300.0) }) == "base", "50/50 -> the smaller stone");
+            check(EmblemStone.Pick(10, new[] { ("a", 4.0, 100.0), ("b", 3.5, 50.0), ("c", 2.5, 20.0) }) == "a", "40/35/25 -> the largest overlap");
+            check(EmblemStone.Pick(10, new[] { ("a", 0.0, 100.0) }) == null && EmblemStone.Pick(10, new (string, double, double)[0]) == null && EmblemStone.Pick(0, new[] { ("a", 1.0, 1.0) }) == null, "no overlap -> null");
+
+            var totals = new Dictionary<string, ShapeBuilder.PaintUse>();
+            PaintPacket.Add(totals, "Gold", 2.04);
+            PaintPacket.Add(totals, "gold", 1.0);
+            PaintPacket.Add(totals, "Black", PaintPacket.LineArea(10, 0.02));
+            PaintPacket.Add(totals, "White", 0.01);
+            PaintPacket.Add(totals, "Blue", double.NaN);
+            PaintPacket.Add(totals, " ", 5);
+            var list = PaintPacket.Totals(totals);
+            check(list.Count == 2 && list[0].Paint == "Black" && Math.Abs(list[0].SquareInches - 0.2) < 1e-9 && list[1].Paint == "Gold" && Math.Abs(list[1].SquareInches - 3.0) < 1e-9,
+                  "packet totals: " + string.Join(", ", list.Select(u => u.Paint + " " + u.SquareInches)));
+            check(PaintPacket.LineArea(10, 0.05) == 0.5 && PaintPacket.LineArea(-1, 1) == 0 && PaintPacket.LineArea(1, double.NaN) == 0, "line area");
+            check(PaintPacket.Totals(null).Count == 0, "no totals");
+
+            var J = (Func<string, Newtonsoft.Json.Linq.JObject>)Newtonsoft.Json.Linq.JObject.Parse;
+            check(PaintPacket.PieceKeyOf(J("{\"stone\":\"s1\",\"part\":\"Die\"}")) == "s1|main", "single stone -> main");
+            check(PaintPacket.PieceKeyOf(J("{\"stone\":\"s1\",\"part\":\"Die\",\"partId\":\"p2\",\"pieceId\":\"p2\"}")) == "s1|p2", "assembly piece");
+            check(PaintPacket.PieceKeyOf(J("{\"stone\":\"s1\",\"partId\":\"p2-wingL\"}")) == "s1|p2", "a wing belongs to its piece");
+            check(PaintPacket.PieceKeyOf(J("{\"stone\":\"s1\",\"partId\":\"p2\",\"view\":\"end\"}")) == null && PaintPacket.PieceKeyOf(J("{\"stone\":\"s1\",\"preview\":true}")) == null &&
+                  PaintPacket.PieceKeyOf(J("{\"part\":\"Die\"}")) == null && PaintPacket.PieceKeyOf(null) == null, "no key for end views, previews, no stone");
+            check(PaintPacket.Matches("s1|main", "s1|p1", true) && !PaintPacket.Matches("s1|main", "s1|p1", false) && PaintPacket.Matches("s1|p2-wingL", "s1|p2", false) &&
+                  !PaintPacket.Matches("s2|p2", "s1|p2", false) && PaintPacket.Matches(ShapeBuilder.PaintCount.Key("s1", "p2"), "s1|p2", false), "quote keys match pieces");
         }
     }
 }

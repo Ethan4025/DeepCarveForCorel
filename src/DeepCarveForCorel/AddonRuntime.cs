@@ -16,6 +16,9 @@ namespace DeepCarve.Corel
         {
             lock (Gate)
             {
+                // owner, 2026-12-09: paint packet for the quote (one field per paint colour with its square inches; the
+                // emblem work counts it, Pricing reads it through PaintCount.Source)
+                ShapeBuilder.PaintCount.Source = Tools.PaintPacket.ForPiece;
                 if (Connection != null) return;
                 Log.RotateIfLarge();
                 Proofs.ProofService.DeleteOldPreviews();

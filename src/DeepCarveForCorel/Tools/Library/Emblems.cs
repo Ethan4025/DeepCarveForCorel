@@ -69,6 +69,16 @@ namespace DeepCarve.Corel.Tools
             return string.IsNullOrEmpty(id) ? null : id;
         }
 
+        /// <summary>The built panel a shape belongs to for emblems: a piece's own panel id, or the panel an "Emblem granite"
+        /// shape sits behind (EmblemColours.ForTag, round 5, 2026-12-09), so a panel and its finish inside stay one emblem.</summary>
+        internal static string PanelOf(Shape s)
+        {
+            var id = BuiltPanelId(s);
+            if (id != null || s == null) return id;
+            var f = ToolKit.GetTag(s, EmblemColours.ForTag);
+            return string.IsNullOrEmpty(f) ? null : f;
+        }
+
         /// <summary>True for a piece of a panel the Panels tools built: it counts as an emblem without a mark (owner Q2).</summary>
         public static bool IsBuiltPanel(Shape s) => BuiltPanelId(s) != null;
 
@@ -125,13 +135,13 @@ namespace DeepCarve.Corel.Tools
             var shapes = new List<Shape>();
             if (range != null) foreach (Shape s in range) shapes.Add(s);
             // the rest of each selected built panel, from the same page (top level, usable layers)
-            var ids = new HashSet<string>(shapes.Select(BuiltPanelId).Where(x => x != null), StringComparer.Ordinal);
+            var ids = new HashSet<string>(shapes.Select(PanelOf).Where(x => x != null), StringComparer.Ordinal);
             if (ids.Count > 0)
             {
                 var have = new HashSet<int>();
                 foreach (var s in shapes) { try { have.Add(s.StaticID); } catch { } }
                 Page page = null;
-                try { page = shapes.First(x => BuiltPanelId(x) != null).Page; } catch { }
+                try { page = shapes.First(x => PanelOf(x) != null).Page; } catch { }
                 if (page != null)
                 {
                     foreach (var s in PanelsModel.PageShapes(page))
@@ -139,7 +149,7 @@ namespace DeepCarve.Corel.Tools
                         // top-level pieces only (review, 2026-12-09): PageShapes also walks into groups, and a panel's
                         // pieces inside a group (later, inside a compounded piece's hidden originals) are not members
                         if (!IsTopLevel(s)) continue;
-                        var id = BuiltPanelId(s);
+                        var id = PanelOf(s);
                         if (id == null || !ids.Contains(id)) continue;
                         int sid = -1;
                         try { sid = s.StaticID; } catch { }
@@ -148,7 +158,7 @@ namespace DeepCarve.Corel.Tools
                     }
                 }
             }
-            var rows = shapes.Select((s, i) => new Row(i, Value(s), BuiltPanelId(s)));
+            var rows = shapes.Select((s, i) => new Row(i, Value(s), PanelOf(s)));
             return Group(rows).Select(m => m.Select(i => shapes[i]).ToList()).ToList();
         }
 
@@ -244,13 +254,20 @@ namespace DeepCarve.Corel.Tools
         /// (EngravingOutline.TextAsCurve). A part CorelDRAW can't join is left out and named in <paramref name="problems"/>
         /// when given. Null when nothing closed is left: the caller refuses (owner Q8, 2026-12-08). Reads only.
         /// </summary>
-        internal static Curve Silhouette(IEnumerable<Shape> member, List<string> problems = null)
+        internal static Curve Silhouette(IEnumerable<Shape> member, List<string> problems = null, bool textToo = true)
         {
             Curve all = null;
             foreach (var s in member ?? Enumerable.Empty<Shape>())
                 foreach (var leaf in ToolKit.Leaves(s))
                 {
                     Curve c = null;
+                    // textToo false (the window reads it on every click, round 5): lettering is left out, as reading it
+                    // takes a copy in curves, and reading must never change the drawing
+                    if (!textToo && ToolKit.IsText(leaf)) continue;
+                    // review, 2026-12-09: the emblem's own granite inside and its gold leaf overlays are made from this
+                    // outline, so they are never read into it (else Refit could only grow the granite, never fit it)
+                    var role = ToolKit.GetTag(leaf, RoleTag);
+                    if (role == EmblemColours.RoleGranite || role == EmblemColours.RoleLeaf) continue;
                     try { c = ToolKit.IsText(leaf) ? EngravingOutline.TextAsCurve(leaf) : LinesGeometry.PathOf(leaf); }
                     catch { }
                     if (c == null) continue;

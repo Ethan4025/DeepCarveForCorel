@@ -601,5 +601,32 @@ namespace DeepCarve.Corel.Tools
             if (words.Count == 1) return words[0];
             return string.Join(", ", words.Take(words.Count - 1)) + " and " + words[words.Count - 1];
         }
+
+        // ------------------------------------------------------------------ round 5 (2026-12-09): plot weld key
+
+        /// <summary>
+        /// The Optimise ("weld same colour") key of a shape on the plot page (plan 9.7; round 5, 2026-12-09), so paint and
+        /// the granite inside never change today's cut output. <paramref name="linePaintTag"/>: the shape's DeepCarveLinePaint
+        /// tag, given only while the line still shows its paint; its line colour before the paint keys it ("c" + was).
+        /// <paramref name="graniteTag"/>: the DeepCarveGranite tag of a granite frost panel piece (given only for those); it
+        /// keys as its finish ("k" + K), as the frost shade did. Anything else, or a tag that can't be read: <paramref name="today"/>,
+        /// the key PlotPage gives it today. Pure, never throws.
+        /// </summary>
+        internal static string PlotKey(string linePaintTag, string graniteTag, string today)
+        {
+            var lp = EmblemColours.ParseLinePaint(linePaintTag);
+            if (lp?.Was != null) return "c" + lp.Was.ToUpperInvariant();
+            if (!string.IsNullOrWhiteSpace(graniteTag))
+            {
+                try
+                {
+                    var o = Newtonsoft.Json.Linq.JObject.Parse(graniteTag);
+                    var k = (int?)o["k"];
+                    if (k != null && k.Value > 0 && k.Value < 100) return "k" + k.Value.ToString(CultureInfo.InvariantCulture);
+                }
+                catch { }
+            }
+            return today;
+        }
     }
 }

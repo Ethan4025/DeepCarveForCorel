@@ -7,7 +7,10 @@ Paint and gold leaf on lettering, finish swatches on faces, and a granite for ea
 **Paint > Paint or gold leaf** paints the selected lettering or art:
 - the 21 Lithichrome colors, in the shop's exact colors,
 - the metallic paints Silver, Gold, SF 80 Gold and Bronze,
-- Gold, Silver and Copper leaf, shown as a metallic gradient.
+- Gold, Silver and Copper leaf, shown as a metallic gradient,
+- plain **Black** and **White** (added 2026-12-09, mostly for emblems; they are only paint when picked here, so black K100 lettering stays lettering).
+
+On an emblem the paint is its line colour and goes on the whole emblem (see [Emblems](#emblems)).
 
 The cut type is kept: a V sunk letter that is painted is still V sunk. The [proof info bar](#info-bar) lists the paint next to the cut types, for example *Lithichrome paint: Blue, Gold* or *Gold leaf*. Pick **No paint** to take it off. Granite pieces are never painted: select the lettering only.
 
