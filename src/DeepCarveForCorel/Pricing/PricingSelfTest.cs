@@ -40,7 +40,7 @@ namespace DeepCarve.Corel.Tools
                     var o = JObject.Parse(PricingFixtures.Stones);
                     o["email"] = "someone@example.test";
                     ((JObject)o["entries"][0])["created_by"] = "someone";
-                    ((JObject)o["entries"][0])["meta"] = new JObject { ["Phone"] = "555", ["kept"] = 1 };
+                    ((JObject)o["entries"][0])["meta"] = new JObject { ["Phone"] = "PHONE-555-0199", ["kept"] = 1 };
                     body = o.ToString();
                 }
                 else if (path.StartsWith("/api/pricing/finish-rates/for-line-item", StringComparison.Ordinal))
@@ -106,7 +106,7 @@ namespace DeepCarve.Corel.Tools
                     var gaps = (m?["gaps"] as JArray)?.Select(x => (string)x).ToList() ?? new List<string>();
                     Check(gaps.Contains("/api/pricing/config") && gaps.Any(g => g.Contains("dimension-brackets")), "a 404 on config and dimension brackets is a gap; the copy is still complete");
                     var stonesText = File.ReadAllText(Path.Combine(copy?.Folder ?? temp, "stones.json"));
-                    Check(!stonesText.Contains("someone") && !stonesText.Contains("555") && stonesText.Contains("kept"), "emails, created_by and phone numbers are dropped before writing, at any depth");
+                    Check(!stonesText.Contains("someone") && !stonesText.Contains("PHONE-555") && stonesText.Contains("kept"), "emails, created_by and phone numbers are dropped before writing, at any depth");
                     Check(fake.Asked.Count(p => p.StartsWith("/api/pricing/finish-rates", StringComparison.Ordinal)) == 1, "finish rates: one stone per supplier and item type");
                     Check(copy?.FinishRates("5", "16") != null && copy.FinishGroupNames("16").Contains("Straight Side") && !copy.FinishGroupNames("14").Contains("2\" Margins"),
                           "finish rates kept per supplier and item type; only groups with a rate for the type are offered");
