@@ -171,12 +171,34 @@ namespace DeepCarve.Corel.Tools
 
         /// <summary>True for what is never plotted or cut, whatever its tag says: joint lines, the proof info bar and
         /// shapes on the joint-lines, proof-info, thin-lines, open-shapes or overlaps layers. These are not "left off" items the person chose,
-        /// so the plot panel does not list them and the plot page does not count them.</summary>
+        /// so the plot panel does not list them and the plot page does not count them. Also DeepCarve's own emblem and
+        /// panel helpers (<see cref="MadeOff"/>).</summary>
         public static bool AlwaysOff(Shape s)
         {
             if (s == null) return false;
             try { if (Pieces.IsJoint(s) || Proofs.ProofInfoBar.IsInfoBar(s)) return true; } catch { }
+            if (MadeOff(s)) return true;
             return OnNonArtLayer(s);
+        }
+
+        /// <summary>
+        /// Shapes DeepCarve itself made to stay off every cut (emblems final review, 2026-12-09): the hidden originals
+        /// inside a compounded emblem piece, an "Emblem granite" shape, a gold/silver/copper leaf overlay and a sunk
+        /// panel's light shadow. They carry DeepCarvePlot = "omit", but they are not something the person left off: the
+        /// Plot tab must not list them with Put back (putting them back would cut the emblem twice, or cut the granite's
+        /// edge), the plot page must not count them, and cut files (AI, PLT) must drop them too.
+        /// </summary>
+        public static bool MadeOff(Shape s)
+        {
+            if (s == null) return false;
+            try
+            {
+                if (Emblems.IsOriginal(s)) return true;
+                var role = ToolKit.GetTag(s, Emblems.RoleTag);
+                if (role == EmblemColours.RoleGranite || role == EmblemColours.RoleLeaf) return true;
+                return PanelsBuilder.IsShadow(s);
+            }
+            catch { return false; }
         }
 
         /// <summary>True when the shape sits on one of <see cref="NonArtLayers"/>.</summary>

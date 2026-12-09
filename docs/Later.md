@@ -11,6 +11,22 @@
   not by itself set the status to Design uploaded.
 - The owner's short note for the morning: docs\Morning-2026-12-08.md.
 
+## Emblem editor: open after round 4 (2026-12-09; docs\Emblem-Editor-Plan.md section 11)
+- Nothing of rounds 1-4 is tried in CorelDRAW yet. `EmblemProbe.Run(Document)` (Tools\Library\EmblemProbe.cs) runs the
+  plan 6.2 checks on a new blank drawing it closes unsaved, but no menu or Settings button starts it yet: hook it to the
+  developer checks (Settings > Shop > DeepCarve window checks) or call it by hand on a test PC.
+- Live checks still to do (plan 6.2 steps 7, 9c, 9d, 11): save and reopen a compounded piece, then Uncompound; whether
+  CorelDRAW's own DXF / PDF export, Align, snapping and the group's box see the hidden emblems; Silhouette, a Fills tool
+  and Blastable on a compounded piece; the time and the size question on 3,000+ traced lines. Note the answers in the plan.
+- Whether CorelDRAW lets the hidden emblems come back changed by an envelope, perspective or distortion on the piece: the
+  question before Uncompound says "may come back changed" for those, and "will be lost" for a drop shadow, inner shadow,
+  lens, contour, blend, extrude or bevel (review 2026-12-09). Check both in CorelDRAW.
+- The edit check before Uncompound counts nodes (a text part counts its letters), parts and, once round 5 writes the
+  paint, line colours. It can't see nodes that were only dragged or a fill colour changed; the help page says so. If the
+  owner wants those caught too, store each part's box relative to the piece and compare it.
+- The DeepCarve window has no "Mark as emblem" link yet (plan 5.2 asks for one on a hand-drawn panel); the toolbar marks.
+- Round 5 (paint, finish inside, paint packet, `PaintCount.cs`) and round 6 (panel rebuild, sunk panel) were built later the same day (code only, not yet tried in CorelDRAW).
+
 ## My buttons, text tools and dates (owner answer 4, 2026-12-08; round 11 batch btn built, code only, not yet tried)
 - Built: `Tools\MyButtons.cs` (the list of every DeepCarve menu entry that can be a button: every drop-down tool that runs
   or opens a panel, plus Shape Builder, 3D Proof, DeepCarve Orders, DeepCarve Files) and `Workspace\MyButtonsWindow.cs`
@@ -1184,3 +1200,23 @@ Built: one stone with several pieces (dies on a base, a base on a sub-base), one
   and the 3D Proof's automatic reload while editing (watch for slow pauses on face pages with traced art).
 - **Pieces on the ground** stand side by side 6 in apart (round 14 review). Ask the owner whether a die and a separate
   base on the ground should be offered at all, or whether "+ Add piece" should only offer a die once a base exists.
+
+## Panel rebuild in the DeepCarve window (emblem plan 11.7, round 6, 2026-12-09; code only, not yet tried in CorelDRAW)
+Built: the Panel tab's Rebuild block (Lines with Sunk panel, Line width, Steeled band / Bar, Corners, Make rectangle,
+Cut as, Rebuild panel, Save as shop standard), the `DeepCarvePanelBuild` tag, the sunk panel's light shadow (owner Q10-2)
+and square corners (owner Q10-3). The window no longer changes the shop's saved panel options except by Save as shop
+standard. Left for later or to check live:
+- **A panel inside a group** (grouped with its lettering) is refused with "Ungroup it first". Rebuilding inside the group
+  (as Fit panel to names does with `PanelsModel.Place`) could come later.
+- **An outline-only panel's "Emblem granite" shape** keeps its link (the panel keeps its id) but is not refitted by the
+  rebuild; the Emblem tab then offers Refit. A leaf paint on a cutting outline gets its leaf overlay again, loose in
+  front of the outline and tagged with its panel id (`EmblemColours.KeepOverlays`), so the panel is never grouped and
+  can be rebuilt again.
+- **The Panels tab of the DeepCarve Tools docker** has its own style list; it now offers Sunk panel too (Build panel on the toolbar can make one).
+- **A sunk panel's shadow** stands for its panel when it is clicked (Panel tab, Panel kind, Finish), and is cut again
+  when the panel is stretched or moved by hand (`DeepCarveShadowFor` keeps the box it was cut for; review, 2026-12-09).
+- **To try live:** stretching a sunk panel by its handle (the shadow follows), the shadow cut (`Shape.Trim`) on scalloped and arched panels, Make rectangle on an arched panel,
+  Ctrl+Z after Rebuild panel (one step), and that the shadow stays just in front of the steeled piece after Fit panel to
+  names.
+- **Owner's earlier name:** the button was "Edit Panel" on the Size tab (owner, 2026-12-07). Plan 9.5 / 11.7 call it
+  **Rebuild panel** on the Panel tab, so it is "Rebuild panel" now; ask the owner if he wants "Edit Panel" back.

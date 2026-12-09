@@ -233,6 +233,31 @@ namespace DeepCarve.Corel.Tools
         //   Shape Builder:      "DeepCarveShape" with builder "sb" (part, partId, piece, types, finishGrid, quote),
         //                       "DeepCarveFinishes" (one-line finish grid on the main part), page property
         //                       "DeepCarveEngraveFace" { key, fileName, stone }.
+        // Added 2026-12-09 (emblems; docs\Emblem-Editor-Plan.md section 11, Tools\Library\Emblems.cs):
+        //   "DeepCarveEmblem"   "1" = a marked emblem, "set" = a compounded piece, "original" = the hidden originals
+        //                       inside it (Leaves does not walk into it), "part" = a line Compound made. Panels built by
+        //                       the Panels tools count as emblems with no tag (owner Q2, 2026-12-08).
+        //   On a set:           "DeepCarveEmblemSet" (id), "DeepCarveEmblemOrder", "DeepCarveEmblemParts",
+        //                       "DeepCarveEmblemPaint", "DeepCarveEmblemVersion". "DeepCarveEmblemRole" on a made shape
+        //                       ("detail"/"outer"/"granite"/"leaf"); "DeepCarveEmblemAnchor" ("<set id>:<n>", several split by
+        //                       spaces when one neighbour is in front of more than one original) on a neighbour.
+        // Added 2026-12-09 (emblems round 5, Tools\Library\EmblemColours.cs; owner: the whole emblem is painted):
+        //   "DeepCarveLinePaint" on a painted line leaf: JSON {"paint","type","was"} (was = the line colour before).
+        //                       Trusted only while the line still shows that paint. Text in an emblem takes
+        //                       "DeepCarvePaint" instead (on the text only, never the group).
+        //   "DeepCarveEmblemRole" "granite" = an "Emblem granite" shape (the stone's granite inside the emblem, plot-omit),
+        //                       "leaf" = a leaf overlay (the gradient on a gold/silver/copper leaf line, plot-omit).
+        //   "DeepCarveEmblemFor" on an "Emblem granite" shape or leaf overlay kept loose by an outline-only built panel:
+        //                       that panel's DeepCarvePanelId (so they stay one emblem; the panel's own tags are untouched).
+        //   "DeepCarvePlotKey"  on a plot page copy only, while the plot page is made: its weld key (removed again).
+        // Added 2026-12-09 (emblems round 6, Tools\Panels\PanelsRebuild.cs; owner Q10-2 / Q10-3):
+        //   "DeepCarvePanelBuild" on a built panel's frost piece or cutting outline: JSON of its PanelsOptions (Type, Hard,
+        //                       Frost, Bar, Scallop, Radius, Inside, Filled, Recreate, Offset), so Rebuild panel in the
+        //                       DeepCarve window starts on the panel's own values. Copied when the panel is resized.
+        //   "DeepCarvePanel"    new value "shadow": the very light shadow inside a sunk panel (CMYK K 12, plot-omit, not a
+        //                       piece, the panel's DeepCarvePanelId). Never a panel, a ring or an outline to the Panels tools.
+        //   "DeepCarveShadowFor" on a sunk panel's shadow only: the panel's box ("left top right bottom", inches) it was cut
+        //                       for, so a panel stretched by hand gets its shadow made again (review, round 6, 2026-12-09).
         // The "PlotPage" property that older drawings may carry (made before DeepCarve) is read by Plot, never written.
 
         // ------------------------------------------------------------------ shape kinds (one copy for every tool)
@@ -264,14 +289,19 @@ namespace DeepCarve.Corel.Tools
         }
 
         /// <summary>A shape and, for a group, everything inside it (not the group itself). Each group's parts are read
-        /// first, so a tool may change them while it walks.</summary>
-        public static IEnumerable<Shape> Leaves(Shape s)
+        /// first, so a tool may change them while it walks. A compounded emblem's hidden originals (a group inside it
+        /// tagged DeepCarveEmblem = "original") are left out, so no tool changes them and Uncompound gets them back
+        /// exactly (owner, 2026-12-08). Passing that group in itself still lists its parts.</summary>
+        public static IEnumerable<Shape> Leaves(Shape s) => Leaves(s, true);
+
+        private static IEnumerable<Shape> Leaves(Shape s, bool root)
         {
             if (!IsGroup(s)) { yield return s; yield break; }
+            if (!root && Emblems.IsOriginal(s)) yield break;
             var kids = new List<Shape>();
             try { foreach (Shape c in s.Shapes) kids.Add(c); } catch { }
             foreach (var c in kids)
-                foreach (var l in Leaves(c)) yield return l;
+                foreach (var l in Leaves(c, false)) yield return l;
         }
 
         /// <summary>A string kept on a shape under this name, or null.</summary>

@@ -14,7 +14,7 @@ namespace DeepCarve.Corel.Workspace
     /// <summary>
     /// The DeepCarve Tools toolbar: one hosted control (Addon\AppUI.xslt) that starts with the DeepCarve wave mark and
     /// wordmark (<see cref="DeepCarveLogo"/>), then draws a drop-down button per group of design tools (Granite, Paint,
-    /// Panels, Lettering, Shapes, Effects, Design, Library, Lines, Plot, Arrange), then a (?) that opens the Help tab of
+    /// Panels, Lettering, Shapes, Effects, Design, Library, Emblems, Lines, Plot, Arrange), then a (?) that opens the Help tab of
     /// the DeepCarve Tools docker and a cog that opens the DeepCarve Settings docker.
     /// Each drop-down lists the group's tools from <see cref="ToolCatalog"/>; a click runs the tool with the Ctrl /
     /// Shift keys held at that moment. The DeepCarve menu of CorelDRAW's menu bar shows the same drop-downs
@@ -43,6 +43,8 @@ namespace DeepCarve.Corel.Workspace
                 case "Effects": return "Effects tools: chisel bevel (V-cut look), remove bevels, and hide or show the drop shadows, inner shadows, chisel bevels and plain see-through of the drawing.";
                 case "Design": return "Design tools: band section box and build band.";
                 case "Library": return "Library: the shop library of monument templates and emblems (place, save, replace an emblem, resize a template) and Import Monu-Cad.";
+                // owner Q1, 2026-12-08: emblems get their own drop-down (emblems round 1, 2026-12-09)
+                case "Emblems": return "Emblem tools: mark as emblem, not an emblem, compound emblems that touch into one piece, and uncompound it again. Panels built with the Panels tools count as emblems without a mark.";
                 case "Lines": return "Line tools: stroke widths, contour, Stroke to Shape, checks and clean-up.";
                 case "Plot": return "Plot tools: gray design from outlines and make cuttable, plot pages and marks, exports (PDF, AI, PLT, picture), quick print, proof, size and area.";
                 case "Arrange": return "Arrange tools: mirror copy, true size, scale to line, and layers.";
@@ -61,6 +63,8 @@ namespace DeepCarve.Corel.Workspace
                 case "Effects": return new[] { "M3,6 L12,18 21,6 M7.5,6 L12,12 16.5,6", "M19,13 h3 v2 h-3 Z M17.5,17 h3 v2 h-3 Z" };
                 case "Design": return new[] { "M3,12 C5,7 7,7 9,12 C11,17 13,17 15,12 C17,7 19,7 21,12 M3,5 L21,5 M3,19 L21,19", null };
                 case "Library": return new[] { "M4,4 L8,4 8,20 4,20 Z M10,4 L14,4 14,20 10,20 Z M16,5 L19.5,4 22,19 18.5,20 Z", null };
+                // Emblems: a shield with a cross on it (2026-12-09)
+                case "Emblems": return new[] { "M12,2.5 L20,5.5 C20,13 17,18.5 12,21.5 C7,18.5 4,13 4,5.5 Z M12,7 L12,17 M8.5,10.5 L15.5,10.5", null };
                 case "Panels": return new[] { "M3,5 L21,5 21,19 3,19 Z M7,9 L17,9 17,15 7,15 Z", null };
                 case "Lettering": return new[] { "M5,5 L19,5 M12,5 L12,20 M9,20 L15,20", null };
                 case "Shapes": return new[] { "M4,21 L4,10 C4,6 8,4.5 12,6.5 C16,4.5 20,6 20,10 L20,21 Z M2,21 L22,21", null };

@@ -208,6 +208,13 @@ namespace DeepCarve.Corel.Proofs
                     if (!list.Contains(f, StringComparer.OrdinalIgnoreCase)) list.Add(f);
             }
             catch (Exception ex) { Log.Write("proof info: finish swatches not read: " + ex.Message); }
+            // emblem plan 9.7 (round 5, 2026-12-09): "Emblem finish: Jet Black, polished" for the granite inside emblems
+            try
+            {
+                foreach (var f in Tools.EmblemColours.FinishLines(some))
+                    if (!list.Contains(f, StringComparer.OrdinalIgnoreCase)) list.Add(f);
+            }
+            catch (Exception ex) { Log.Write("proof info: emblem finish not read: " + ex.Message); }
             return list;
         }
 

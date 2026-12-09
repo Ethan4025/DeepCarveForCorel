@@ -263,19 +263,13 @@ namespace DeepCarve.Corel
             try { if (panel != null) finish = FillsGranite.FinishOf(panel, FillsGranite.ReadTag(panel))?.ToString(); } catch { }
             int rings = 0;
             try { rings = unit?.Rings.Count ?? 0; } catch { }
-            var o = PanelsOptions.Saved();
             return new
             {
                 panelKind = PanelUnit.IsKind(kind) ? kind : null,
                 margin = WindowPanelMargins.Read(kind),
-                // the Panels tab's line options (panels.defaults), as the page names them; Style shows its words
-                lines = new
-                {
-                    type = WindowContract.PanelStyleLabel(o.Type),
-                    hard = WindowUnits.Json(o.Hard),
-                    scallop = o.Scallop,
-                    radius = WindowUnits.Json(o.Radius),
-                },
+                // round 6, 2026-12-09 (emblem plan 9.5 / 11.7): the SELECTED panel's own line values for the Rebuild block
+                // (its build tag, or read from its pieces), not the shop's saved options; null when no panel is read
+                lines = RebuildData(sel),
                 finish,
                 sections = rings + (panel != null ? 1 : 0),
                 doubleOutline = rings > 0,
@@ -283,11 +277,51 @@ namespace DeepCarve.Corel
             };
         }
 
+        /// <summary>
+        /// The Rebuild block's values for the selected panel (round 6, 2026-12-09): { type (the style's words), hard, frost,
+        /// bar, scallop, radius, filled, shape ("rect" | "rounded" | "scallop" | "curve"), corners ("square" | "scallop" |
+        /// "drawn") }, or { blocked: "Uncompound first..." } when it can't be rebuilt here. Null when nothing is read.
+        /// </summary>
+        private static object RebuildData(WindowSelection sel)
+        {
+            try
+            {
+                var shapes = new List<Shape>();
+                for (int i = 0; i < sel.Shapes.Count; i++) shapes.Add(sel.Shapes[i]);
+                var own = PanelsRebuild.Find(shapes, out var problem);
+                if (own == null) return problem == null || problem.StartsWith("Select", StringComparison.Ordinal) ? null : new { blocked = problem };
+                var o = own.Options;
+                return new
+                {
+                    type = WindowContract.PanelStyleLabel(o.Type),
+                    hard = WindowUnits.Json(o.Hard),
+                    frost = WindowUnits.Json(o.Frost),
+                    bar = WindowUnits.Json(o.Bar),
+                    scallop = o.Scallop,
+                    radius = WindowUnits.Json(o.Radius),
+                    filled = o.Filled,
+                    shape = own.Shape,
+                    corners = o.Scallop ? "scallop" : own.Shape == "rounded" || own.Shape == "curve" ? "drawn" : "square",
+                };
+            }
+            catch (Exception ex) { Log.Write("window: panel lines not read: " + ex.Message); return null; }
+        }
+
         /// <summary>The selected panel shape (the first one), or null.</summary>
         internal static Shape PanelShape(WindowSelection sel)
         {
             for (int i = 0; i < sel.Shapes.Count; i++)
-                if (sel.Facts[i].Panel) return sel.Shapes[i];
+            {
+                if (!sel.Facts[i].Panel) continue;
+                var s = sel.Shapes[i];
+                // a sunk panel's shadow stands for its panel (review, round 6, 2026-12-09)
+                bool shadow = false;
+                try { shadow = PanelsBuilder.IsShadow(s); } catch { }
+                if (!shadow) return s;
+                Shape p = null;
+                try { p = PanelsModel.PanelOfShadow(s); } catch { }
+                if (p != null) return p;
+            }
             return null;
         }
 

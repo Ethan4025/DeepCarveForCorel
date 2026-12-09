@@ -77,9 +77,10 @@ namespace DeepCarve.Corel.Tools
         /// tabs of the DeepCarve Tools docker. (First names: Fills is Granite, Text is Lettering; the Macros drop-down
         /// was retired and its useful tools moved to Arrange. Tool ids keep their first names.) Paint, Design and Library
         /// were added 2026-12-06 (owner); the Library has Import Monu-Cad since 2026-12-08 (LibraryTools). Effects (Chisel bevel,
-        /// Remove bevels, Hide / Show effects) was added in toolbar round 2, the same day.
+        /// Remove bevels, Hide / Show effects) was added in toolbar round 2, the same day. Emblems (Mark as emblem, Not an
+        /// emblem; EmblemTools) is its own drop-down since 2026-12-09 (owner Q1, 2026-12-08: not inside the Library).
         /// </summary>
-        public static readonly string[] Groups = { "Granite", "Paint", "Panels", "Lettering", "Shapes", "Effects", "Design", "Library", "Lines", "Plot", "Arrange" };
+        public static readonly string[] Groups = { "Granite", "Paint", "Panels", "Lettering", "Shapes", "Effects", "Design", "Library", "Emblems", "Lines", "Plot", "Arrange" };
 
         /// <summary>
         /// The order of the sections in a drop-down where it is not simply the order the catalogs first name them in
@@ -192,6 +193,7 @@ namespace DeepCarve.Corel.Tools
             Add("library", LibraryTools.Tools, LibraryTools.Settings);   // Import Monu-Cad (round 10, 2026-12-08)
             Add("quote-art", ShapeBuilder.SbArt.Tools, ShapeBuilder.SbArt.Settings);   // Mark for the quote (round 11, 2026-12-08)
             Add("lettering-styles", LetteringStyleTools.Tools, LetteringStyleTools.Settings);   // Lettering styles (round 11, 2026-12-08)
+            Add("emblems", EmblemTools.Tools, EmblemTools.Settings);   // Mark as emblem / Not an emblem (owner Q1, emblems round 1, 2026-12-09)
             _settings = settings;
             // A tool added by a later catalog (e.g. Extras) joins the section it names where that section first
             // appears in its group, instead of starting a second copy of the section at the end. Stable: the group

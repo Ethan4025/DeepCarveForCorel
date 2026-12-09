@@ -109,6 +109,8 @@
     role: '<path d="M3 4h10M5 8h6M4 12h8"/>',
     cut: '<path d="M2 5h12L8 13z"/>',
     panel: '<rect x="2" y="3" width="12" height="10" rx="1"/><rect x="4.5" y="5.5" width="7" height="5"/>',
+    // an emblem (emblem plan 5.2, 2026-12-09): a small cross standing on a round rose
+    emblem: '<circle cx="8" cy="10" r="4"/><path d="M8 1.5v8M5.5 4h5"/>',
     finish: '<circle cx="8" cy="8" r="5.5"/><path d="M8 2.5v11"/>',
     stroke: '<path d="M3 12c2-7 8-9 10-8"/><path d="M3 12c2-4 6-6 10-5" opacity=".5"/>',
     contour: '<rect x="4.5" y="4.5" width="7" height="7" rx="1"/><rect x="2" y="2" width="12" height="12" rx="2.5"/>',

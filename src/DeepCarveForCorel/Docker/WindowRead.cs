@@ -79,6 +79,19 @@ namespace DeepCarve.Corel
             _factsLeft--;
             var f = new ShapeFacts { Type = TypeOf(s) };
             f.Locked = ToolKit.IsLockedOrLayer(s);
+            // emblem plan 5.2 (round 4, 2026-12-09): a selected emblem, compounded piece or loose made part shows the Emblem
+            // part. Only the selected shapes themselves (depth 0), and only when they sit straight on a layer: a shape picked
+            // inside a group with Ctrl+click is not an emblem by itself.
+            if (depth == 0)
+            {
+                var em = ToolKit.GetTag(s, Emblems.Tag);
+                if (!string.IsNullOrEmpty(em) && Emblems.IsTopLevel(s))
+                {
+                    f.EmblemPiece = Emblems.IsSetValue(em) || Emblems.IsOriginalValue(em);
+                    f.EmblemLoose = !f.EmblemPiece && Emblems.IsPartValue(em);   // review 2026-12-09: a loose part is not a piece
+                    f.Emblem = f.EmblemPiece || f.EmblemLoose || Emblems.IsEmblemValue(em);
+                }
+            }
             if (f.Type == "group")
             {
                 f.Holds = GroupHolds(s, depth);
@@ -176,13 +189,76 @@ namespace DeepCarve.Corel
                     case WindowKinds.Panel: data = PanelData(sel); break;
                     case WindowKinds.Lines: data = LinesData(sel); break;
                     case WindowKinds.Mixed: data = new { parts = WindowKinds.MixedParts(sel.Facts) }; break;
+                    case WindowKinds.Emblem: data = new { count = sel.Count }; break;   // the Emblem tab reads view.emblem
                     case WindowKinds.Many: data = new { count = sel.Count }; break;
                 }
                 var foot = WindowKinds.Foot(kind, sel.Count, sel.Facts);
                 var view = WindowMessages.View(seq, kind, foot, sel.Locked, sel.Locked ? "Locked layer" : null, size, data);
                 view["selKey"] = SelectionKey(sel, d);
+                view["selCount"] = sel.Count;   // review 2026-12-09: the Emblem tab of any part says "Select fewer shapes" above EmblemReadMax
+                var emblem = EmblemWords(sel);
+                if (emblem != null)
+                {
+                    var eo = JObject.FromObject(emblem);
+                    // round 5 (plan 9.9 / 11.6, 2026-12-09): paint, the stone's granite and the finish inside
+                    var look = EmblemLook(sel);
+                    if (look != null) eo["look"] = JObject.FromObject(look);
+                    view["emblem"] = eo;
+                }
                 return view;
             });
+        }
+
+        /// <summary>Above this many selected shapes the window shows no Emblems block (two or three tag reads a shape).</summary>
+        internal const int EmblemReadMax = 60;
+
+        /// <summary>
+        /// The Emblem tab of the window (emblem plan 5.2; round 2, 2026-12-09, a block under the tabs; round 4, 2026-12-09,
+        /// the Emblem tab of the Emblem and Panel parts, and still under the tabs of the other parts): how many emblems (a built panel counts once, owner Q2) and compounded pieces are selected. Null when none.
+        /// Reads only the selected top-level shapes' tags (no page walk, no geometry); whether they touch is Compound's check.
+        /// </summary>
+        internal static EmblemRules.WindowWords EmblemWords(WindowSelection sel)
+        {
+            if (sel == null || sel.Shapes.Count == 0 || sel.Shapes.Count > EmblemReadMax) return null;
+            var rows = new List<Emblems.Row>();
+            int sets = 0, painted = 0;
+            for (int i = 0; i < sel.Shapes.Count; i++)
+            {
+                var s = sel.Shapes[i];
+                if (!Emblems.IsTopLevel(s)) continue;
+                var mark = ToolKit.GetTag(s, Emblems.Tag);
+                // a made part left loose by CorelDRAW's own Ungroup offers Uncompound too (it finds its hidden originals)
+                if (Emblems.IsSetValue(mark) || Emblems.IsOriginalValue(mark) || Emblems.IsPartValue(mark))
+                {
+                    sets++;
+                    // the paint choice is shown only for a piece with a paint of its own (round 5; review, 2026-12-09)
+                    if (Emblems.IsSetValue(mark) && !string.IsNullOrEmpty(ToolKit.GetTag(s, Emblems.PaintTag))) painted++;
+                    continue;
+                }
+                rows.Add(new Emblems.Row(i, mark, Emblems.BuiltPanelId(s)));
+            }
+            return EmblemRules.Window(Emblems.Group(rows).Count, sets, painted);
+        }
+
+        /// <summary>Above this many selected shapes the Emblem tab shows no paint and finish (each emblem's outline is read).</summary>
+        internal const int EmblemLookMax = 12;
+
+        /// <summary>
+        /// The Emblem tab's paint and finish inside (emblem plan 9.9 and 11.6; round 5, 2026-12-09): the one paint (or Mixed),
+        /// the granite of the stone under the emblems (owner Q10-5: the stone it is 50% or more on), their finish inside,
+        /// and whether Refit or Match the stone is needed. Null for a big selection or no emblem. Reads only.
+        /// </summary>
+        internal static EmblemColours.Look EmblemLook(WindowSelection sel)
+        {
+            if (sel == null || sel.Shapes.Count == 0 || sel.Shapes.Count > EmblemLookMax) return null;
+            try
+            {
+                var members = Emblems.Members(sel.Range);
+                var sets = sel.Shapes.Where(s => Emblems.IsTopLevel(s) && Emblems.IsSet(s)).ToList();
+                if (members.Count == 0 && sets.Count == 0) return null;
+                return EmblemColours.Read(members, sets);
+            }
+            catch (Exception ex) { Log.Write("window: emblem look not read: " + ex.Message); return null; }
         }
 
         /// <summary>What is selected, as a key (WindowContract.SelectionKey): the drawing and the shapes' ids.</summary>

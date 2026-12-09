@@ -56,7 +56,9 @@ namespace DeepCarve.Corel.Tools
     /// lettering that sits in it.
     ///
     /// Tags written by the Panels group (keep in step with ToolKit's list):
-    ///   "DeepCarvePanel"      "panel" / "ring" / "outline" (PanelsBuilder).
+    ///   "DeepCarvePanel"      "panel" / "ring" / "outline" (PanelsBuilder); "shadow" = a sunk panel's light shadow
+    ///                         (round 6, 2026-12-09), never a panel, a ring or an outline.
+    ///   "DeepCarvePanelBuild" on a built frost panel or cutting outline: JSON of its PanelsOptions (round 6).
     ///   "DeepCarvePanelId"    the same short id on every piece of one built panel.
     ///   "DeepCarvePanelRing"  on a ring: "from;to;K" in inches out from the panel's edge (the line's width = to − from).
     ///   "DeepCarvePanelEdges" on a cutting outline: the offsets of its outer edges, "0.09;0.34" (inches).
@@ -140,7 +142,35 @@ namespace DeepCarve.Corel.Tools
         {
             var t = PieceOf(s);
             if (t == "panel" || t == "outline") return true;
+            // a sunk panel's shadow is never a panel, even with a kind tag on it (review, round 6, 2026-12-09)
+            if (t == PanelsBuilder.Shadow) return false;
             return PanelUnit.IsKind(ToolKit.GetTag(s, PanelUnit.KindTag));
+        }
+
+        /// <summary>The panel shape a sunk panel's shadow belongs to (through its panel id), or null. Reads only.
+        /// Review, round 6, 2026-12-09: a click on the shadow means its panel, never the shadow itself.</summary>
+        public static Shape PanelOfShadow(Shape s)
+        {
+            if (s == null || !PanelsBuilder.IsShadow(s)) return null;
+            var sid = ToolKit.GetTag(s, PanelUnit.IdTag);
+            if (string.IsNullOrEmpty(sid)) return null;
+            var units = UnitsNear(s);
+            return units?.FirstOrDefault(u => ToolKit.GetTag(u.Panel, PanelUnit.IdTag) == sid)?.Panel;
+        }
+
+        /// <summary>The shapes with every shadow swapped for its own panel (dropped when it has none), each once.</summary>
+        public static List<Shape> WithoutShadows(IEnumerable<Shape> shapes)
+        {
+            var list = new List<Shape>();
+            var seen = new HashSet<int>();
+            foreach (var s in shapes)
+            {
+                Shape one = s;
+                try { if (PanelsBuilder.IsShadow(s)) one = PanelOfShadow(s); } catch { one = null; }
+                if (one == null) continue;
+                try { if (seen.Add(one.StaticID)) list.Add(one); } catch { }
+            }
+            return list;
         }
 
         /// <summary>Any piece the Panels group keeps track of (panel, ring, cutting outline or marked panel).</summary>
@@ -185,6 +215,9 @@ namespace DeepCarve.Corel.Tools
         private static void Walk(Shape s, List<Shape> list, int depth)
         {
             if (s == null || Skip(s)) return;
+            // a compounded emblem's hidden originals are not walked into (owner, 2026-12-08: Uncompound gives them back
+            // exactly, so no Panels tool may change or rebuild a panel kept in there; emblem plan 11.8, round 2 2026-12-09)
+            if (Emblems.IsOriginal(s)) return;
             list.Add(s);
             bool group = false;
             try { group = s.Type == cdrShapeType.cdrGroupShape; } catch { }
@@ -468,7 +501,9 @@ namespace DeepCarve.Corel.Tools
         private static readonly string[] CopiedTags =
         {
             PanelsBuilder.Tag, PanelUnit.IdTag, PanelUnit.RingTag, PanelUnit.EdgesTag, PanelUnit.LineTag, PanelUnit.KindTag,
-            PanelUnit.ShapeTag, "DeepCarveGranite", "DeepCarveEngrave", "DeepCarveEngraveBy", "DeepCarvePlot"
+            PanelUnit.ShapeTag, "DeepCarveGranite", "DeepCarveEngrave", "DeepCarveEngraveBy", "DeepCarvePlot",
+            // round 6, 2026-12-09 (emblem plan 9.5 step 5): how the panel was built, and the paint on its cutting outline
+            PanelsOptions.BuildTag, EmblemColours.LinePaintTag,
         };
 
         public static void CopyTags(Shape from, Shape to)
@@ -537,6 +572,7 @@ namespace DeepCarve.Corel.Tools
                 SetBox(inner, to);
                 panel = RebuildOutline(inner, p, edges);
                 if (width.HasValue) KeepWidth(panel, width.Value);
+                PanelsBuilder.RemakeShadow(panel);   // a sunk panel: its shadow fits the new size (round 6, 2026-12-09)
                 return panel;
             }
 
@@ -550,6 +586,7 @@ namespace DeepCarve.Corel.Tools
                 try { RebuildRing(panel, ring, spec); }
                 catch (Exception ex) { Log.Write("tools: panels: line not rebuilt: " + ex.Message); }
             }
+            PanelsBuilder.RemakeShadow(panel);   // a sunk panel: its shadow fits the new size (round 6, 2026-12-09)
             return panel;
         }
 

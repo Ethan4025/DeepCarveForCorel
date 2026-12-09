@@ -231,6 +231,8 @@ namespace DeepCarve.Corel.Workspace
         public void Effects() => Later(() => DeepCarveMenu.Group("Effects"));
         public void Design() => Later(() => DeepCarveMenu.Group("Design"));
         public void Library() => Later(() => DeepCarveMenu.Group("Library"));
+        /// <summary>DeepCarve &gt; Emblems (owner Q1, 2026-12-08; emblems round 1, 2026-12-09).</summary>
+        public void Emblems() => Later(() => DeepCarveMenu.Group("Emblems"));
         public void Lines() => Later(() => DeepCarveMenu.Group("Lines"));
         public void Plot() => Later(() => DeepCarveMenu.Group("Plot"));
         public void Arrange() => Later(() => DeepCarveMenu.Group("Arrange"));

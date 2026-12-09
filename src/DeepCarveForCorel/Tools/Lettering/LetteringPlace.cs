@@ -137,7 +137,8 @@ namespace DeepCarve.Corel.Tools
                 if (InLettering(s)) continue;                                         // lettering in curves
                 var b = lf.Item2;
                 var panelTag = ToolKit.GetTag(s, PanelsBuilder.Tag);
-                bool panel = panelTag != null && panelTag != "outline";
+                // a sunk panel's shadow is never the panel (round 6, 2026-12-09)
+                bool panel = panelTag != null && panelTag != "outline" && panelTag != PanelsBuilder.Shadow;
                 if (!panel)
                 {
                     // an untagged shape counts only when it lies on a noticeably larger piece

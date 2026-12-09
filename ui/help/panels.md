@@ -10,7 +10,7 @@ The **Panels** drop-down on the DeepCarve Tools toolbar (also in the DeepCarve m
 
 | Setting | What it does |
 |---|---|
-| Type | Steeled panel only, Single line, Single line and steeled band, Double line |
+| Type | Steeled panel only, Single line, Single line and steeled band, Double line, Sunk panel (no lines and a very light shadow inside; added 2026-12-09) |
 | Line Width | Width of each black line (0.09 in) |
 | Steeled band | The outer steeled band (Single line and steeled band) |
 | Bar line | The steeled bar between the two lines (Double line) |

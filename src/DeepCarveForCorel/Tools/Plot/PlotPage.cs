@@ -61,10 +61,14 @@ namespace DeepCarve.Corel.Tools
 
             int left = StripEffects(layer);
             left += DropPictures(layer.Shapes.All());
+            // emblem plan 9.7 (round 5, 2026-12-09): paint and the granite inside must not change today's cut output, so
+            // each shape's weld key is read BEFORE the granite tag goes (EmblemRules.PlotKey), kept as a tag on the copy
+            foreach (var s in PlotDraw.Deep(layer.Shapes.All())) EmblemColours.MarkPlotKey(s);
             foreach (var s in PlotDraw.Deep(layer.Shapes.All())) PlotDraw.ClearGranite(s);
 
             var colours = new Dictionary<int, string>();
             foreach (Shape s in layer.Shapes.All()) colours[s.StaticID] = ColourOf(s);
+            foreach (var s in PlotDraw.Deep(layer.Shapes.All())) { try { ToolKit.SetTag(s, EmblemColours.PlotKeyTag, null); } catch { } }
             if (o.Convert) ConvertOutlines(layer, colours, ToolSettings.Number("plot.convert-min"));
             if (o.Optimise) WeldSameColour(layer, colours);
 
@@ -198,6 +202,9 @@ namespace DeepCarve.Corel.Tools
         // the colour a piece showed before its fill was taken off: fill, else outline
         private static string ColourOf(Shape s)
         {
+            // emblem plan 9.7 (round 5, 2026-12-09): a key read before the paint and granite were taken off wins
+            var kept = ToolKit.GetTag(s, EmblemColours.PlotKeyTag);
+            if (!string.IsNullOrEmpty(kept)) return kept;
             try { if (s.Fill.Type == cdrFillType.cdrUniformFill) return ColourKey(s.Fill.UniformColor); } catch { }
             try { if (s.Outline.Type != cdrOutlineType.cdrNoOutline) return ColourKey(s.Outline.Color); } catch { }
             try { return "t" + s.Fill.Type; } catch { return "?"; }

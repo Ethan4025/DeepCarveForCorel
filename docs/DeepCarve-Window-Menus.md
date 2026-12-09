@@ -21,7 +21,9 @@ The window looks at everything selected and shows ONE part. The first rule that 
 | A picture (bitmap), PowerClip or OLE object is among the selected objects (selected itself, not inside a group) | **Mixed** | Size only |
 | Only granite pieces (a base, tablet, cap... marked as a piece, given a piece type, or a stone part with granite or a finish shade), or a group made only of pieces | **Granite piece** | Granite, Size, Piece |
 | A granite piece together with anything that is not a piece | **Mixed** | Size only |
-| A panel (a panel shape, or a ring or cutting outline the Panels tools built), alone or with lettering (any text or outlined letters, its own or not) | **Panel** | Panel, Size, Finish |
+| Emblems (marked with Mark as emblem), a compounded piece or a loose part of one, alone or with panels (round 4, 2026-12-09) | **Emblem** | Emblem, Size |
+| An emblem together with lettering or plain lines or shapes | **Mixed** | Size only (the Emblems block shows under it) |
+| A panel (a panel shape, or a ring or cutting outline the Panels tools built), alone or with lettering (any text or outlined letters, its own or not) | **Panel** | Panel, Size, Finish, Emblem |
 | A panel together with plain lines or shapes | **Mixed** | Size only |
 | Only lettering: text objects, and/or outlined letters (letters in curves that carry a lettering role, or a lettering engraving type) | **Lettering** | Font, Cut, Spacing, Role, Size |
 | Only plain lines and shapes (curves, rectangles, ellipses, polygons), or any group that is not all granite pieces | **Lines and shapes** | Stroke, Contour, Nodes, Size |
@@ -36,6 +38,11 @@ Things to know about these rules:
   and dates, Epitaph) or a lettering engraving type. Without either, they are plain shapes and show Lines and shapes. On
   outlined letters the Font tab has no font to read, so Font, Style and the sizes show empty or *Mixed*.
 - **Granite pieces win** over everything else: one piece plus one other thing is Mixed, not a piece.
+- **Emblems come next** (emblem plan 5.2, round 4, 2026-12-09): a marked emblem group shows the Emblem part, not Lines and
+  shapes. Only the selected objects themselves are looked at: a shape picked inside a group with Ctrl+click is not an
+  emblem by itself. A panel built with the Panels tools counts as an emblem but stays a panel: panels alone show the Panel
+  part, which has an Emblem tab. A hand-drawn panel marked as an emblem stays a panel too, so sizing it keeps its line
+  width (review 2026-12-09). A loose made part left by a hand Ungroup reads "part of a compounded piece" in the footer.
 - While the **Text tool** is picked (typing), the window waits and does not change until you pick another tool or click
   into the window.
 - The window opens on the tab you used last for that part (remembered on this PC). Picking nodes with the Shape tool
@@ -162,7 +169,15 @@ Select a panel, alone or with lettering (a panel and any text or outlined letter
 |---|---|---|
 | Kind: Family / Names / Epitaph | What the panel is for | |
 | Proportions: Check word + ? | How full the panel is (the ? says the fill) | Checked by itself each time you click the panel |
-| **Fit panel to names** (navy) | Runs Fit panel to names | |
+| **Fit panel to names** | Runs Fit panel to names | |
+| **Rebuild** block (round 6, 2026-12-09) | Shows the **selected panel's own** lines (how it was built; an older panel is read from its pieces). Changes stay on the page until Rebuild panel. | A panel in a compounded piece says "Uncompound first". A panel in a group says to ungroup it first. |
+| Lines: Steeled panel only, Single line, Single line and steeled band, Double line, **Sunk panel** | Double outline to single = pick Single line. Sunk panel: no lines, and a very light shadow inside (owner Q10-2). | |
+| Line width; Steeled band or Bar | The line, the band or the bar | Only for the styles that have them |
+| Corners: **Square** / **Scalloped** (+ Scallop size) | Square takes off the rounds (owner Q10-3): a rounded or scalloped rectangle is rebuilt with square corners. A rounded rectangle also offers **Rounded** (keep them). | A drawn curve offers **As drawn** / Scalloped instead |
+| **Make rectangle** | "The arched or rounded top becomes square." The panel is rebuilt on its box. | Only on a drawn curve |
+| Cut as: **Filled (steeled and lines)** / **Cutting outline only** | | |
+| **Rebuild panel** (navy) | Builds the selected panel again with these values. One Ctrl+Z ("DeepCarve: Rebuild panel"). Its paint, its granite inside, its kind and its id stay. The lettering is not moved. | |
+| *Save as shop standard* (small link) | Makes these lines the shop's saved panel options (what Build panel on the toolbar uses) | The only window button that changes them |
 
 **Size tab**
 
@@ -170,9 +185,6 @@ Select a panel, alone or with lettering (a panel and any text or outlined letter
 |---|---|---|
 | Margin: Ends, Top and bottom + ? | Same numbers as Settings, for every panel of that kind, whole shop | Family name margins are in letter heights (*× letter*). Still change on a locked layer. |
 | Size and position block (from the middle) + ? | No From grid on a panel | |
-| Panel lines: Style (Steeled panel only, Single line, Single line and steeled band, Double line), Line Width, Corners: Square / Scalloped | | |
-| Scallop | Scallop size | Only when Corners is **Scalloped** |
-| **Edit Panel** (navy) | Builds the panel again with these lines | |
 
 **Finish tab**
 
@@ -220,6 +232,25 @@ Select plain lines or shapes, or a group.
 
 Size tab only, with the Size and position block. See the first table for when they show.
 
+## Emblem part and Emblem tab (emblem plan rounds 2, 4 and 5, 2026-12-09)
+
+The **Emblem** part (tabs Emblem, Size) shows for emblems or a compounded piece, alone or with panels; the **Panel** part
+has an **Emblem** tab too. The Emblem tab starts with plain words for what is selected, then the items below. On other
+parts (for example an emblem with lettering: Mixed) the same items show as an **Emblems** block under the open tab.
+Up to 60 selected objects are read for it (more: *Too many shapes are selected to check the emblems*). Paint and Finish
+inside (round 5) show for up to 12 selected objects; each change is one Ctrl+Z (*DeepCarve: Paint* ...).
+
+| Item | When it shows | What it does |
+|---|---|---|
+| **Paint** | On the Emblem tab (not the Emblems block), 1 to 12 objects with an emblem or a compounded piece (round 5, 2026-12-09) | The emblem's line colour, on the **whole** emblem (owner, 2026-12-08: no break-apart): every line, the rings of a panel, and its text. **No paint** first, then the shop's emblem paints (Settings > Colors > *Emblem paints*, default Black, White, Gold, Silver, Bronze, Gold leaf). **Show every paint** adds the rest of the paint list. Shows *Mixed* when the emblems differ. On a compounded piece it paints the made parts and says *One paint for the piece: Gold.* (set field `emblem.paint` = the paint name, `""` = No paint) |
+| *Granite: Jet Black (from the Die)* | Same | The granite of the stone the emblem is 50% or more on, by area (owner Q10-5). *No stone under this emblem: put it on a granite piece first* when it is on none. |
+| **Finish inside** | Same | **No granite inside**, then the finishes the stone's granite has pictures for (Polished, Steeled, Dusted, Sawn, Rock Pitch, Starburst). Only the finish is picked: the granite is always the stone's (owner, revision 4). Grayed with no stone under it. (`emblem.finish`) |
+| **Refit** | The emblem's outline changed since its granite inside was made | Makes the granite inside fit the outline again, keeping its finish (`emblem.refit`). |
+| **Match the stone** | The granite inside is not the stone's (the emblem was moved to another stone) | Gives it the stone's granite, keeping its finish (`emblem.match`). Granite put on a stone with the Granite tools refills the emblems on it by itself. |
+| **Compound emblems** (navy) | 2 or more emblems or panels, no compounded piece (owner, revision 4) | Runs Compound emblems. Grayed with *Select two or more emblems or panels to compound them.* for one emblem. Emblems that don't touch are left out and named on the bottom line. |
+| Paint: **Take back its old paint** / **Keep the compounded paint** | A compounded piece is selected | The paint the emblems get back (owner Q10-1). Starts on *Take back its old paint* each time. |
+| **Uncompound emblems** (navy) | A compounded piece is selected | Takes it apart with the paint choice above (set field `emblem.uncompound` = `old` / `keep`). First it asks ONE question when the piece has an effect on it, was edited since it was compounded, or its layer and place record is damaged (round 4); **Cancel** changes nothing and the bottom line says *Nothing was changed*. |
+
 ## Size and position (the block on every Size tab)
 
 | Item | What it does | Extra condition |
@@ -235,7 +266,7 @@ Size tab only, with the Size and position block. See the first table for when th
 |---|---|
 | Order tab button *Open in DeepCarve docker* | **Open in DeepCarve Orders docker** (the docker was renamed) |
 | Piece Size tab button *Open in Shape Builder* | **Edit Shape** (owner's name, 2026-12-07) |
-| Panel Size tab button *Rebuild panel* | **Edit Panel** (owner's name, 2026-12-07) |
+| Panel Size tab button *Rebuild panel* | **Edit Panel** (owner's name, 2026-12-07). Round 6 (2026-12-09, emblem plan 9.5): the Panel lines fields and this button moved to the Panel tab's Rebuild block as **Rebuild panel**; they no longer change the shop's saved options. |
 | Align: 4 words (Left, Center, Right, Full) | 5 picture buttons: Left, Center, Right, Full justify, **Force justify** |
 | Kerning with 2 letters picked with the Shape tool | 2 letters picked with the **Text tool** |
 | Baseline shift in inches | Baseline shift in **%** |

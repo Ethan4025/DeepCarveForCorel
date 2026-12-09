@@ -23,6 +23,13 @@ namespace DeepCarve.Corel.Tools
         public string Holds;
         /// <summary>The shape, or its layer, is locked.</summary>
         public bool Locked;
+        /// <summary>An emblem: marked "Mark as emblem", a compounded piece, or a part of one (emblem plan 5.2 and 11.6; round
+        /// 4, 2026-12-09). A panel built with the Panels tools stays a Panel (owner Q2: it counts as an emblem and stays a panel).</summary>
+        public bool Emblem;
+        /// <summary>A compounded emblem piece (or its hidden originals left loose by a hand Ungroup).</summary>
+        public bool EmblemPiece;
+        /// <summary>A made part of a compounded piece left loose by a hand Ungroup: not a piece by itself (review 2026-12-09).</summary>
+        public bool EmblemLoose;
         /// <summary>Letters in a text (the shop's count rule).</summary>
         public int Letters;
 
@@ -32,24 +39,30 @@ namespace DeepCarve.Corel.Tools
 
     /// <summary>
     /// The DeepCarve window's views and footer words. Pure: the self-test (WindowSelfTest) runs it without CorelDRAW.
-    /// Order of precedence: piece, then panel, then text, then lines. A picture, PowerClip or OLE object makes the view mixed.
+    /// Order of precedence: piece, then emblem, then panel, then text, then lines. A picture, PowerClip or OLE object makes the view mixed.
     /// </summary>
     internal static class WindowKinds
     {
         public const string NoDoc = "nodoc", None = "none", Piece = "piece", Text = "text", Panel = "panel", Lines = "lines", Mixed = "mixed", Many = "many";
+        /// <summary>Emblems, or a compounded piece, alone or with panels (emblem plan 5.2; round 4, 2026-12-09).</summary>
+        public const string Emblem = "emblem";
 
         /// <summary>More selected shapes than this: the "many" view (size and position only, no tag reads).</summary>
         public const int ManyAt = 200;
 
         /// <summary>Every kind the page knows.</summary>
-        public static readonly string[] All = { NoDoc, None, Piece, Text, Panel, Lines, Mixed, Many };
+        public static readonly string[] All = { NoDoc, None, Piece, Text, Panel, Lines, Mixed, Many, Emblem };
 
         /// <summary>What one shape counts as: "piece", "panel", "text", "lines" or "other" (picture, PowerClip, OLE).</summary>
         public static string Part(ShapeFacts f)
         {
             if (f == null) return "other";
             if (f.Piece) return Piece;   // a shape tagged both piece and panel is a piece
+            // after piece, before panel (emblem plan 5.2, 2026-12-09). A panel marked as an emblem stays a Panel (its Panel part
+            // has an Emblem tab and its size keeps the line width; review 2026-12-09); a compounded piece is always an emblem.
+            if (f.Emblem && (f.EmblemPiece || f.EmblemLoose)) return Emblem;
             if (f.Panel) return Panel;
+            if (f.Emblem) return Emblem;
             switch (f.Type)
             {
                 case "text": return Text;
@@ -73,6 +86,9 @@ namespace DeepCarve.Corel.Tools
             var parts = facts.Select(Part).ToList();
             if (parts.Contains("other")) return Mixed;
             if (parts.Contains(Piece)) return parts.All(p => p == Piece) ? Piece : Mixed;
+            // emblem plan 5.2 (owner, revision 4, 2026-12-08): emblems alone or with panels show the Emblem part; with
+            // lettering or plain lines it is a mix (Size only)
+            if (parts.Contains(Emblem)) return parts.All(p => p == Emblem || p == Panel) ? Emblem : Mixed;
             if (parts.Contains(Panel)) return parts.All(p => p == Panel || p == Text) ? Panel : Mixed;
             if (parts.All(p => p == Text)) return Text;
             if (parts.All(p => p == Lines)) return Lines;
@@ -111,6 +127,20 @@ namespace DeepCarve.Corel.Tools
                         int panels = facts.Count(f => Part(f) == Panel), texts = facts.Count - panels;
                         return Count(panels, "panel") + (texts > 0 ? " · " + Count(texts, "text object") : "");
                     }
+                case Emblem:
+                    {
+                        // emblem plan 5.2 (round 4, 2026-12-09): "2 emblems", "1 compounded piece", "1 emblem · 1 panel";
+                        // a loose made part is "part of a compounded piece" (review 2026-12-09)
+                        int pieces = facts.Count(f => Part(f) == Emblem && f.EmblemPiece);
+                        int loose = facts.Count(f => Part(f) == Emblem && !f.EmblemPiece && f.EmblemLoose);
+                        int emblems = facts.Count(f => Part(f) == Emblem) - pieces - loose, panels = facts.Count(f => Part(f) == Panel);
+                        var bits = new List<string>();
+                        if (emblems > 0) bits.Add(Count(emblems, "emblem"));
+                        if (pieces > 0) bits.Add(Count(pieces, "compounded piece"));
+                        if (loose > 0) bits.Add(Count(loose, "part of a compounded piece", "parts of a compounded piece"));
+                        if (panels > 0) bits.Add(Count(panels, "panel"));
+                        return string.Join(" · ", bits);
+                    }
                 case Lines:
                     {
                         int groups = facts.Count(f => f.Type == "group");
@@ -128,12 +158,13 @@ namespace DeepCarve.Corel.Tools
         /// <summary>"3 shapes, 2 text" for a mixed selection (pictures and PowerClips named; a single picture: "1 picture").</summary>
         public static string MixedParts(IReadOnlyList<ShapeFacts> facts)
         {
-            int shapes = 0, text = 0, pieces = 0, panels = 0, pictures = 0, clips = 0, other = 0;
+            int shapes = 0, text = 0, pieces = 0, panels = 0, emblems = 0, pictures = 0, clips = 0, other = 0;
             foreach (var f in facts)
             {
                 var p = Part(f);
                 if (p == Piece) pieces++;
                 else if (p == Panel) panels++;
+                else if (p == Emblem) emblems++;
                 else if (p == Text) text++;
                 else if (p == Lines) shapes++;
                 else if (f.Type == "bitmap") pictures++;
@@ -145,6 +176,7 @@ namespace DeepCarve.Corel.Tools
             if (text > 0) bits.Add(text.ToString(CultureInfo.InvariantCulture) + " text");
             if (pieces > 0) bits.Add(Count(pieces, "granite piece"));
             if (panels > 0) bits.Add(Count(panels, "panel"));
+            if (emblems > 0) bits.Add(Count(emblems, "emblem"));
             if (pictures > 0) bits.Add(Count(pictures, "picture"));
             if (clips > 0) bits.Add(Count(clips, "PowerClip"));
             if (other > 0) bits.Add(Count(other, "other object"));
@@ -163,7 +195,9 @@ namespace DeepCarve.Corel.Tools
                 case None: return new[] { "page", "order" };
                 case Piece: return new[] { "granite", "size", "piece" };
                 case Text: return new[] { "font", "cut", "space", "role", "size" };
-                case Panel: return new[] { "panel", "size", "finish" };
+                // emblem plan 5.2 (round 4, 2026-12-09): panels get an Emblem tab (Compound), emblems their own part
+                case Panel: return new[] { "panel", "size", "finish", "emblem" };
+                case Emblem: return new[] { "emblem", "size" };
                 case Lines: return new[] { "stroke", "contour", "nodes", "size" };
                 case Mixed: case Many: return new[] { "size" };
                 default: return new string[0];

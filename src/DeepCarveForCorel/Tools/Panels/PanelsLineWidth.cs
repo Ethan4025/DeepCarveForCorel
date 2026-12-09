@@ -204,7 +204,9 @@ namespace DeepCarve.Corel.Tools
             public readonly List<(Shape Panel, Shape Ring, PanelRingSpec Spec)> Rings = new List<(Shape, Shape, PanelRingSpec)>();
             public readonly List<(Shape Outline, List<double> Edges)> Outlines = new List<(Shape, List<double>)>();
             public readonly List<(Shape S, double Width)> Widths = new List<(Shape, double)>();
-            public bool Any => Rings.Count + Outlines.Count + Widths.Count > 0;
+            // sunk panels stretched or moved by hand: their shadow is cut again (review, round 6, 2026-12-09)
+            public readonly List<(int Id, Shape Panel)> Shadows = new List<(int, Shape)>();
+            public bool Any => Rings.Count + Outlines.Count + Widths.Count + Shadows.Count > 0;
         }
 
         private static void Process(Document d, List<Shape> changed)
@@ -239,6 +241,7 @@ namespace DeepCarve.Corel.Tools
                 {
                     bool touched = ids.Contains(u.Panel.StaticID) || u.Rings.Any(r => ids.Contains(r.StaticID));
                     if (!touched) continue;
+                    if (!PanelsModel.Locked(u.Panel) && PanelsBuilder.ShadowStale(u.Panel)) w.Shadows.Add((u.Panel.StaticID, u.Panel));
                     if (u.Type == "outline")
                     {
                         var edges = PanelsModel.Edges(u.Panel, false) ?? NoteOf(u.Panel)?.Edges;
@@ -273,13 +276,16 @@ namespace DeepCarve.Corel.Tools
                 ToolKit.Run("Keep panel line width", doc =>
                 {
                     var reselect = new List<Shape>();
+                    var remade = new Dictionary<int, Shape>();   // a cutting outline made again: old id -> new shape
                     foreach (var (s, width) in work.Widths) PanelsModel.KeepWidth(s, width);
                     foreach (var (outline, edges) in work.Outlines)
                     {
                         try
                         {
-                            bool was = selected.Contains(outline.StaticID);
+                            int oldId = outline.StaticID;
+                            bool was = selected.Contains(oldId);
                             var made = PanelsModel.RefitOutline(outline, edges);
+                            if (made != null) remade[oldId] = made;
                             if (was) reselect.Add(made);
                         }
                         catch (Exception ex) { Log.Write("panels: cutting outline not rebuilt: " + ex.Message); }
@@ -294,9 +300,15 @@ namespace DeepCarve.Corel.Tools
                         }
                         catch (Exception ex) { Log.Write("panels: line not rebuilt: " + ex.Message); }
                     }
+                    // after the outlines are made again: a cutting outline remade above is found again by its panel id
+                    foreach (var (id, panel) in work.Shadows)
+                    {
+                        var now = remade.TryGetValue(id, out var made) ? made : panel;
+                        PanelsBuilder.RemakeShadow(now);   // never throws: a shadow not made is only logged
+                    }
                     foreach (var s in reselect) { try { s.AddToSelection(); } catch { } }
                 });
-                Log.Write("panels: kept line width (" + work.Rings.Count + " lines, " + work.Outlines.Count + " cutting outlines, " + work.Widths.Count + " outline widths)");
+                Log.Write("panels: kept line width (" + work.Rings.Count + " lines, " + work.Outlines.Count + " cutting outlines, " + work.Widths.Count + " outline widths, " + work.Shadows.Count + " shadows)");
             }
             finally { _busy = false; }
         }

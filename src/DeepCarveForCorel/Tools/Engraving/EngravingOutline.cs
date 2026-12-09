@@ -60,7 +60,7 @@ namespace DeepCarve.Corel.Tools
         }
 
         /// <summary>The letters of a text object as one curve (from a copy converted to curves, then removed).</summary>
-        private static Curve TextAsCurve(Shape text)
+        internal static Curve TextAsCurve(Shape text)
         {
             Shape copy = null;
             try
@@ -311,7 +311,8 @@ namespace DeepCarve.Corel.Tools
                 if (area >= bestArea || !Holds(b, lx, ly, lw, lh)) continue;
                 if (ToolKit.IsLocked(s) || ToolKit.IsText(s) || !PanelLike(s) || IsPiece(s)) continue;
                 var panelTag = ToolKit.GetTag(s, PanelsBuilder.Tag);
-                bool panel = panelTag != null && panelTag != "outline";
+                // a sunk panel's shadow is never the panel (round 6, 2026-12-09)
+                bool panel = panelTag != null && panelTag != "outline" && panelTag != PanelsBuilder.Shadow;
                 if (!panel)
                 {
                     // an untagged shape counts only when it sits inside a noticeably larger shape (its piece)

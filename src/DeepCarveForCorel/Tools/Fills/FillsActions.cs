@@ -23,6 +23,9 @@ namespace DeepCarve.Corel.Tools
 
         public static bool On(string key) => ToolSettings.Switch(key, true);
 
+        /// <summary>Said when a granite click leaves emblems out (emblem plan 9.4; owner, revision 4, 2026-12-08).</summary>
+        internal const string EmblemWords = "Emblems take the granite of the stone they are on: change the stone, or the finish in the DeepCarve window.";
+
         /// <summary>
         /// Puts a granite on the selection (every granite click: Granite tab tile, favorites, library, Apply, the Granite
         /// drop-down): granite shapes take it in their finish as before (locked ones too, like the whole page). When the
@@ -46,7 +49,7 @@ namespace DeepCarve.Corel.Tools
                 return null;
             ToolSettings.SetText(LastKey, g.Key);
 
-            int kept = 0, notGranite = 0;
+            int kept = 0, notGranite = 0, followed = 0, emblemsLeft = 0;
             var r = ToolKit.Run("Granite: " + g.Name, d =>
             {
                 if (page)
@@ -56,13 +59,19 @@ namespace DeepCarve.Corel.Tools
                     var unlocked = FillsGranite.UnlockAll(all);
                     try
                     {
-                        var res = FillsGranite.Apply(FillsGranite.Parts(all), g);
+                        // emblem plan 9.4 (round 5, 2026-12-09): emblem granite follows its stone, never the click itself
+                        var res = FillsGranite.Apply(FillsGranite.Parts(all).Where(x => !EmblemColours.OwnGranite(x)).ToList(), g);
+                        followed = EmblemColours.FollowStones(d.ActivePage);
                         if (res.Done > 0) ToolKit.SetDocTag(d, FillsGranite.TagName, "Yes");
                         return res;
                     }
                     finally { FillsGranite.Relock(unlocked); }
                 }
                 var top = FillsSpecial.TopLevel(sel);
+                // owner, revision 4 (2026-12-08): an emblem takes the granite of the stone it is on, so a granite click
+                // leaves selected emblems and compounded pieces out (round 5, 2026-12-09)
+                emblemsLeft = top.Count(s => Emblems.IsSet(s) || (Emblems.IsEmblem(s) && !Emblems.IsBuiltPanel(s)));
+                if (emblemsLeft > 0) top = top.Where(s => !(Emblems.IsSet(s) || (Emblems.IsEmblem(s) && !Emblems.IsBuiltPanel(s)))).ToList();
                 // what a granite click may turn into granite: the unlocked fillable parts of the selection (also inside
                 // groups) that are not granite yet, read before anything is unlocked. Never: paint or leaf, finish swatches,
                 // see-through shapes (highlights, shadows), shapes with no fill (outlines, margin guides), locked shapes.
@@ -89,11 +98,12 @@ namespace DeepCarve.Corel.Tools
                     {
                         bool takes;
                         try { takes = FillsGranite.TakesGranite(s); } catch { takes = true; }
-                        if (!takes) continue;
+                        if (!takes || EmblemColours.OwnGranite(s)) continue;
                         granite.Add(s);
                         try { if (!stone && FillsGranite.IsStonePart(s)) stone = true; } catch { }
                     }
                     var done = FillsGranite.Apply(granite, g);
+                    if (stone) followed = EmblemColours.FollowStones(d.ActivePage);
                     done.Skipped += kept;
                     if (stone)
                     {
@@ -121,6 +131,8 @@ namespace DeepCarve.Corel.Tools
             });
             Log.Write("tools: granite " + g.Key + " on " + r.Done + " shapes, " + r.Converted + " turned into granite, " + r.Skipped + " skipped (" +
                       kept + " painted, finish swatch or see-through), " + r.Locked + " locked, " + r.Missing.Values.Sum() + " missing finish");
+            if (r.Done == 0 && r.Missing.Count == 0 && r.Failed == 0 && emblemsLeft > 0 && followed == 0)
+                throw new ToolStop(EmblemWords);
             if (r.Done == 0 && r.Missing.Count == 0 && r.Failed == 0)
             {
                 if (page)
@@ -135,6 +147,8 @@ namespace DeepCarve.Corel.Tools
                 line += " " + Shapes(r.Skipped) + " left alone (not granite" + (notGranite > 0 ? "; select one by itself and click a granite to turn it into granite" : "") + ").";
             var said = Join(line, r, "left as they were");
             if (r.Locked > 0) said += (said.Length > 0 ? "\n" : "") + Shapes(r.Locked) + " locked, left as they were.";
+            if (followed > 0) said += (said.Length > 0 ? " " : "") + "The granite inside " + (followed == 1 ? "1 emblem" : followed + " emblems") + " on it follows the stone.";
+            if (emblemsLeft > 0) said += (said.Length > 0 ? "\n" : "") + EmblemWords;
             return said;
         }
 

@@ -2,11 +2,15 @@
  * Loads its sample data only when there is no chrome.webview (a plain browser) or the address has ?preview.
  * Run node tools/preview-server.js, then open http://localhost:4173/window/window.html?preview
  * Address options (all optional):
- *   kind=none|piece|text|panel|lines|nodes|mixed|many|nodoc   the sample selection      tab=<tab id>   the tab to open
+ *   kind=none|piece|text|panel|lines|nodes|mixed|many|emblem|set|nodoc   the sample selection (emblem: two emblems,
+ *     set: a compounded piece; both the Emblem part, emblem plan round 4)      tab=<tab id>   the tab to open
  *   n=2 two pieces   limits=1 shop letter limits set (Epitaph over)   double=1 a double outline panel   grouped=1
+ *   shape=rounded|curve|scallop   the panel's outline for the Rebuild block (round 6)   inset=1 a panel in a compounded piece
  *   sub=0 subscription closed   layer=1 locked layer   busy=1 busy line   bar=0 hide the sample bar
  *   help=N open the Nth ? of the tab   fly=1 open the contour corner choices   cut=Round%20raised   font=Optima
  *   align=left|center|right|full|force|mixed   the text alignment (mixed: the selected texts differ, none shown as current)
+ *   emblem=2|set|set0|1|none   the Emblem tab, or the Emblems block under the tabs: two emblems (Compound), a compounded piece
+ *     (Uncompound), one with no paint, one gold emblem (Refit, Match the stone), one on no stone (round 5 paint and finish)
  * Sample names and colors are made up for the picture (granite names: ui/shapebuilder/granites/index.json style).
  */
 (function () {
@@ -60,11 +64,15 @@
     cuts: ['Skin cut', 'U sunk', 'V sunk', 'Dusted letter in polish', 'Polish letter in panel', 'Dusted outline letter', 'Polish outline letter', 'V-tooled',
       'Round raised', 'Square raised', 'Double outline', 'Dusted inlaid', 'Dusted edge', 'Polished inlaid', 'Polished edge', 'Dusted', 'Outline dusted', 'Double sinkage']
       .map(name => ({ name, raised: /raised$/.test(name) })),
-    paints: [{ key: '', label: 'No paint' }, { key: 'litho-black', label: 'Lithichrome black' }, { key: 'litho-white', label: 'Lithichrome white' },
-      { key: 'gold-leaf', label: 'Gold leaf' }, { key: 'silver-leaf', label: 'Silver leaf' }, { key: 'copper-leaf', label: 'Copper leaf' }],
+    // as the host sends them (keys are the paint names; emblem plan round 5, 2026-12-09: Black and White added at the end)
+    paints: [{ key: '', label: 'No paint' }, { key: 'Blue', label: 'Blue (Lithichrome)', kind: 'Lithichrome' }, { key: 'Red', label: 'Red (Lithichrome)', kind: 'Lithichrome' },
+      { key: 'Silver', label: 'Silver (metallic paint)', kind: 'Metallic' }, { key: 'Gold', label: 'Gold (metallic paint)', kind: 'Metallic' }, { key: 'Bronze', label: 'Bronze (metallic paint)', kind: 'Metallic' },
+      { key: 'Gold leaf', label: 'Gold leaf', kind: 'Leaf' }, { key: 'Silver leaf', label: 'Silver leaf', kind: 'Leaf' }, { key: 'Copper leaf', label: 'Copper leaf', kind: 'Leaf' },
+      { key: 'Black', label: 'Black (paint)', kind: 'Plain' }, { key: 'White', label: 'White (paint)', kind: 'Plain' }],
+    emblemPaints: ['Black', 'White', 'Gold', 'Silver', 'Bronze', 'Gold leaf'],
     fontSets: ['Classic Roman', 'Modern Sans', 'Script and Roman', 'Shop default'],
     presets: [{ name: 'Shop proof 11 x 8.5 in', w: 11, h: 8.5 }, { name: 'Letter 8.5 x 11 in', w: 8.5, h: 11 }, { name: 'Tabloid 11 x 17 in', w: 11, h: 17 }, { name: 'Fit page to artwork', fit: true }],
-    panelStyles: ['Steeled panel only', 'Single line', 'Single line and steeled band', 'Double line'],
+    panelStyles: ['Steeled panel only', 'Single line', 'Single line and steeled band', 'Double line', 'Sunk panel'],
     panelKinds: [{ key: 'family', name: 'Family' }, { key: 'names', name: 'Names' }, { key: 'epitaph', name: 'Epitaph' }],
     roles: [{ key: 'family', name: 'Family name' }, { key: 'names', name: 'Names and dates' }, { key: 'epitaph', name: 'Epitaph' }],
     // WindowStatus.Words
@@ -82,7 +90,8 @@
     'panels.space-across': 'Horizontal', 'panels.space-down': 'Vertical', 'panels.spread': 'Space between points',
     'lettering.check': 'Check lettering', 'panels.fit': 'Fit panel to names', 'lines.width': 'Set stroke width',
     'lines.open-select': 'Select open lines', 'lines.outline-to-shape': 'Stroke to Shape', 'lines.duplicates': 'Remove stacked duplicates',
-    'lines.reduce': 'Remove extra nodes', 'arrange.mirror': 'Mirror copy', 'lines.contour': 'Contour'
+    'lines.reduce': 'Remove extra nodes', 'arrange.mirror': 'Mirror copy', 'lines.contour': 'Contour',
+    'emblems.compound': 'Compound emblems', 'emblems.uncompound': 'Uncompound emblems'
   };
 
   // ---------------------------------------------------------------- sample selections
@@ -97,13 +106,20 @@
         fontSet: 'Classic Roman', cut: 'V sunk', raisedGranite: true, stoneGranite: 'Jet Black', paint: '', charSpacing: 0, kerning: null,
         lineSpacing: 110, baseline: 0, align: 'center', gaps: { across: 0.25, down: 0.5 }, role: 'family' } },
     panel: { foot: '1 panel · lettering inside: 2 lines', size: { w: 22, h: 6.5, x: 7, y: 9.25, rot: 0, fromMiddle: true },
-      data: { panelKind: 'names', margin: { ends: 1, topBottom: 0.75, unit: 'in' }, lines: { type: 'Single line', hard: 0.09, scallop: false, radius: 0.75 },
+      data: { panelKind: 'names', margin: { ends: 1, topBottom: 0.75, unit: 'in' }, // round 6 (2026-12-09): the selected panel's own line values; ?shape=rounded|curve|scallop, ?inset=1 (in a compounded piece)
+        lines: P.get('inset') === '1' ? { blocked: 'Uncompound first: this panel is part of a compounded piece.' }
+          : { type: P.get('double') === '1' ? 'Double line' : 'Single line', hard: 0.09, frost: 0.125, bar: 0.25, scallop: P.get('shape') === 'scallop',
+            radius: 0.75, filled: true, shape: P.get('shape') || 'rect',
+            corners: P.get('shape') === 'scallop' ? 'scallop' : P.get('shape') === 'rounded' || P.get('shape') === 'curve' ? 'drawn' : 'square' },
         finish: 'Frost', doubleOutline: P.get('double') === '1' } },
     lines: { foot: '3 curves · 148 nodes', size: { w: 8.25, h: 4.1, x: 3.5, y: 6, rot: 0 },
       data: { curves: 3, nodes: 148, stroke: { width: 0.01, color: '#000000' }, contour: { size: 0.015, holes: true, corner: 'square', keep: false },
         nodePick: { count: 0, type: null, shapeTool: false }, grouped: P.get('grouped') === '1', tolerance: 0.005 } },
     mixed: { foot: 'Mixed: 3 shapes, 2 text', size: { w: 12.5, h: 9.75, x: 1, y: 1, rot: null }, data: { parts: { shapes: 3, text: 2 } } },
     many: { foot: 'Many shapes: 1,240', size: { w: 30, h: 22, x: 0, y: 0, rot: null }, data: { parts: { shapes: 1240 } } },
+    // emblem plan round 4 (2026-12-09): two marked emblems, and a compounded piece (both the Emblem part)
+    emblem: { foot: '2 emblems', size: { w: 6.5, h: 7.25, x: 18, y: 14, rot: 0 }, data: { count: 2 } },
+    set: { foot: '1 compounded piece', size: { w: 6.5, h: 7.25, x: 18, y: 14, rot: 0 }, data: { count: 1 } },
     nodoc: { foot: '', data: {} }
   };
   if (P.get('cut')) M.text.data.cut = P.get('cut');            // e.g. cut=Round raised
@@ -123,12 +139,31 @@
   let cur = M[P.get('kind')] ? P.get('kind') : 'piece';
   let selNo = 1;
   const layer = P.get('layer') === '1';
+  // the Emblems block under the tabs (EmblemRules.Window; emblem plan round 2, 2026-12-09); look = paint and finish
+  // inside (EmblemColours.Read; round 5, 2026-12-09). emblem=1 is a single gold rose on the Die; emblem=2 two emblems
+  // with different paints (Mixed); set a compounded piece with one paint; set0 one with no paint
+  const FIN = ['Polish', 'Frost', 'Dusted', 'Rough', 'Pitched', 'Starburst'];
+  const EMB = {
+    '2': { members: 2, sets: 0, canCompound: true, canUncompound: false, why: null,
+      look: { paint: null, granite: 'Jet Black', stone: 'Die', finish: 'Polish', finishes: FIN, refit: false, mismatch: false, isSet: false, noStone: false } },
+    set: { members: 0, sets: 1, canCompound: false, canUncompound: true, paint: true, why: null,
+      look: { paint: 'Gold', granite: 'Jet Black', stone: 'Die', finish: 'Frost', finishes: FIN, refit: false, mismatch: false, isSet: true, noStone: false } },
+    set0: { members: 0, sets: 1, canCompound: false, canUncompound: true, paint: false, why: null,
+      look: { paint: '', granite: 'Jet Black', stone: 'Die', finish: '', finishes: FIN, refit: false, mismatch: false, isSet: true, noStone: false } },
+    '1': { members: 1, sets: 0, canCompound: false, canUncompound: false, why: 'Select two or more emblems or panels to compound them.',
+      look: { paint: 'Gold', granite: 'Imperial Gray', stone: 'Die', finish: 'Polish', finishes: FIN, refit: true, mismatch: true, shows: 'Jet Black', isSet: false, noStone: false } },
+    none: { members: 1, sets: 0, canCompound: false, canUncompound: false, why: 'Select two or more emblems or panels to compound them.',
+      look: { paint: '', granite: null, stone: null, finish: '', finishes: [], refit: false, mismatch: false, isSet: false, noStone: true } }
+  };
+  // kind=emblem / kind=set bring their own block unless emblem= says otherwise
+  const emblemFor = k => EMB[P.get('emblem')] || (k === 'emblem' ? EMB['2'] : k === 'set' ? EMB.set : null);
 
   function sendView() {
     const m = M[cur];
-    const realKind = cur === 'nodes' ? 'lines' : cur;
+    const realKind = cur === 'nodes' ? 'lines' : cur === 'set' ? 'emblem' : cur;
+    const emblem = emblemFor(cur);
     const s = ++seq;
-    toPage({ type: 'view', seq: s, kind: realKind, selKey: cur + '#' + selNo, foot: m.foot, locked: layer, size: m.size || null, data: JSON.parse(JSON.stringify(m.data)) }, 30);
+    toPage({ type: 'view', seq: s, kind: realKind, selKey: cur + '#' + selNo, selCount: (m.data && m.data.count) || 0, foot: m.foot, locked: layer, size: m.size || null, data: JSON.parse(JSON.stringify(m.data)), emblem }, 30);
     if (PATCH[cur]) toPage({ type: 'patch', seq: s, data: PATCH[cur] }, 450);   // the slow checks come a little later
   }
 
@@ -143,7 +178,7 @@
   function setField(f, v, args) {
     const d = M[cur].data, size = M[cur].size;
     const n = num(v);
-    const needNum = /^(size\.|page\.[wh]$|piece\.(thickness|width|height)|text\.(letterSize|widthPct|slant|charSpacing|kerning|lineSpacing|baseline)|gaps\.|panel\.margin|panel\.lines\.(hard|radius)|stroke\.width|contour\.size|reduce\.)/.test(f) && f !== 'size.flip';
+    const needNum = /^(size\.|page\.[wh]$|piece\.(thickness|width|height)|text\.(letterSize|widthPct|slant|charSpacing|kerning|lineSpacing|baseline)|gaps\.|panel\.margin|stroke\.width|contour\.size|reduce\.)/.test(f) && f !== 'size.flip';
     if (needNum && !isFinite(n)) return { error: DCLength.MESSAGE };
     if (/^size\.[wh]$/.test(f) && n <= 0) return { error: 'Type a size between 0.01 and 500 in.' };
     if (f.startsWith('size.') && f !== 'size.flip') {
@@ -163,7 +198,16 @@
     else if (f.startsWith('gaps.')) d.gaps[f.slice(5)] = n;
     else if (f.startsWith('panel.margin.')) d.margin[f.slice(13)] = n;
     else if (f === 'panel.kind') { d.panelKind = v; d.margin.unit = v === 'family' ? 'xLetter' : 'in'; if (v === 'family') { d.margin.ends = 1.5; d.margin.topBottom = 0.5; } }
-    else if (f.startsWith('panel.lines.')) d.lines[f.slice(12)] = needNum ? n : v;
+    else if (f === 'panel.rebuild') {
+      // round 6 (2026-12-09): the Rebuild block sends all its values; the preview shows them as the panel's own
+      const o = v || {};
+      Object.assign(d.lines, { type: o.type, hard: o.hard, frost: o.frost, bar: o.bar, radius: o.radius, filled: o.filled !== false,
+        scallop: o.corners === 'scallop', corners: o.corners });
+      if (o.rectangle || (d.lines.shape === 'rounded' && o.corners !== 'drawn')) d.lines.shape = 'rect';
+      if (d.lines.shape === 'rect' && o.corners === 'drawn') d.lines.corners = 'square';
+      selNo++;   // a rebuilt panel is a new selection (its pieces are new), so the block reads its values again
+      return { changed: 'Rebuild panel' };
+    }
     else if (f === 'panel.sectionFinish') { /* one section only: the panel's own finish word stays */ }
     else if (f === 'stroke.width') d.stroke.width = n;
     else if (f === 'stroke.color') d.stroke.color = String(v).toLowerCase();
@@ -188,6 +232,19 @@
     const d = M[cur].data;
     switch (m.panel + '.' + m.action) {
       case 'win.set': {
+        if (a.field === 'emblem.uncompound') { reply(m.id, true, { changed: 'Uncompound emblems', note: a.value === 'keep' ? 'Preview: each emblem keeps the piece paint' : '' }); return; }
+        // round 5 (2026-12-09): paint and the finish inside change the shown look (EmblemColours on the host)
+        if (/^emblem\.(paint|finish|refit|match)$/.test(a.field)) {
+          const e = emblemFor(cur), L = e && e.look;
+          if (L) {
+            if (a.field === 'emblem.paint') L.paint = a.value;
+            if (a.field === 'emblem.finish') L.finish = a.value;
+            if (a.field === 'emblem.refit') L.refit = false;
+            if (a.field === 'emblem.match') L.mismatch = false;
+          }
+          const said = { 'emblem.paint': 'Paint', 'emblem.finish': 'Finish inside', 'emblem.refit': 'Refit', 'emblem.match': 'Match the stone' };
+          reply(m.id, true, { changed: said[a.field] }); sendView(); return;
+        }
         const r = setField(a.field, a.value, a);
         if (r.error) { reply(m.id, false, null, r.error, { stop: true }); return; }
         reply(m.id, true, r); sendView(); return;
@@ -216,6 +273,8 @@
         setTimeout(() => { toPage({ type: 'busy', on: false }); reply(m.id, true, {}); }, 1800);
         return;
       case 'panels.space': case 'panels.build': reply(m.id, true, {}); return;
+      case 'panels.save': reply(m.id, true, { changed: 'Saved as shop standard', note: 'Build panel on the toolbar now uses these panel lines.' }); return;
+      case 'panels.rebuild': reply(m.id, true, { changed: 'Rebuild panel' }); sendView(); return;
       default: reply(m.id, false, null, 'The preview does not know ' + m.panel + '.' + m.action + '.');
     }
   }
@@ -223,7 +282,7 @@
   let subLocked = P.get('sub') === '0';
   function start() {
     toPage({ type: 'start', units: 'in', lists, captions,
-      remember: { tabs: P.get('tab') ? { [cur === 'nodes' ? 'lines' : cur]: P.get('tab') } : {}, keep: true, anchor: 7, openGroups: ['fav', 'black'], panelLock: true } });
+      remember: { tabs: P.get('tab') ? { [cur === 'nodes' ? 'lines' : cur === 'set' ? 'emblem' : cur]: P.get('tab') } : {}, keep: true, anchor: 7, openGroups: ['fav', 'black'], panelLock: true } });
     if (subLocked) toPage({ type: 'subscription', locked: true, message: 'Locked: sign in to DeepCarve to make changes.' }, 10);
     sendView();
     if (P.get('busy') === '1') toPage({ type: 'busy', on: true, why: 'Click two points on the drawing' }, 60);
@@ -235,7 +294,7 @@
   function bar() {
     if (P.get('bar') === '0') return;
     const { h } = WIN;
-    const names = { none: 'Nothing selected', piece: 'Granite piece', text: 'Text / lettering', panel: 'Panel', lines: 'Lines and shapes', nodes: 'Lines, nodes picked', mixed: 'Mixed selection', many: 'Many shapes', nodoc: 'No drawing' };
+    const names = { none: 'Nothing selected', piece: 'Granite piece', text: 'Text / lettering', panel: 'Panel', lines: 'Lines and shapes', nodes: 'Lines, nodes picked', mixed: 'Mixed selection', many: 'Many shapes', emblem: 'Two emblems', set: 'Compounded piece', nodoc: 'No drawing' };
     const sel = h('select', { 'aria-label': 'Sample selection' });
     Object.entries(names).forEach(([k, t]) => sel.append(h('option', { value: k, selected: k === cur }, t)));
     sel.addEventListener('change', () => { cur = sel.value; selNo++; sendView(); });

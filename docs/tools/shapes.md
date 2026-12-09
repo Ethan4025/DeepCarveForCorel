@@ -119,3 +119,27 @@ Help: `ui/help/stone-pieces.md`. Code: `Tools/Shapes/Shapes{Line,Sketch,Band,Mol
   page's value); the typed value is used for that run. Reflection now uses the typed strength even then.
 - Not changed (owner's question Q1 in docs\TechDebtReview-2026-12-06.md): the Ctrl presets of Plot, Lettering and
   Lines, the Plot convert minimum and the DeepCarve window's panel margins and Extra node allowance.
+
+## Emblems: Mark, Compound and Uncompound (emblem plan rounds 1-4, 2026-12-09)
+
+Plan and owner answers: `docs/Emblem-Editor-Plan.md` (sections 8-11 override the rest). Help: `ui/help/emblems.md`.
+Code: `Tools/Library/Emblems.cs` (tags, members, silhouette), `EmblemTools.cs` (the Emblems drop-down),
+`EmblemCompound.cs` (Compound, Uncompound, round 4 checks), `EmblemClip.cs` (cutting, round 3), `EmblemRules.cs` (pure
+rules), `EmblemSelfTest.cs` (in the build check), `EmblemProbe.cs` (CorelDRAW checks, not run by the build).
+
+- **emblems.mark / emblems.unmark** tag the selected top-level shapes `DeepCarveEmblem=1` (or take it off), one undo
+  step. Built panels (`DeepCarvePanelId`) count without a mark (owner Q2). Import Monu-Cad marks its emblems (Q3).
+- **emblems.compound**: one undo step "Compound emblems" (`Pieces.RunQuiet`). Copies are cut (the higher emblem wins,
+  owner 2026-12-08), one joined outer line with the top emblem's line (Q5); the user's own shapes go, untouched, into a
+  hidden "Emblem originals" sub-group (`DeepCarveEmblem=original`, `DeepCarvePlot=omit`). Emblems that don't touch are
+  left out and named (Q4). Round 4: above 5,000 lines or 200,000 points it asks first (`EmblemRules.TooBig`); a WeldEx
+  that fails with RPC_E_SERVERFAULT is tried once more with Optimization off (`EmblemClip.Retry`).
+- **emblems.uncompound**: one undo step "Uncompound emblems". Originals come back on their layer (by name, on the page the
+  piece is on now) and in their place (`DeepCarveEmblemAnchor`). Round 4: ONE `ToolDialogs.Confirm` before anything is
+  thrown away when the piece has an effect (envelope, perspective, contour ...), was edited (node counts against
+  `DeepCarveEmblemParts`, line colour against `DeepCarveEmblemPaint`), or its order record is damaged. No changes
+  nothing; from the DeepCarve window the bottom line says "Nothing was changed" (`cancelled` in the reply).
+- **DeepCarve window** (round 4): new kind `emblem` (`WindowKinds.Emblem`, tabs Emblem, Size), after piece and before
+  panel; the Panel part gets an Emblem tab (`ui/window/views/emblem.js`). An emblem with lettering or plain lines is Mixed,
+  with the Emblems block under the Size tab.
+- Not yet: paint on emblems, finish inside, the paint packet (round 5); panel rebuild and the sunk panel (round 6).

@@ -185,7 +185,7 @@ namespace DeepCarve.Corel.Tools
                 {
                     var all = plan.Emblems.SelectMany(b => b.Paths).ToList();
                     var s = MonuCadDraw.DrawGroup(layer, d, all, "Emblem " + MonuCadDraw.Cut(name, 40), dx, dy, made);
-                    if (s != null) { tops.Add(s); res.Emblems++; }
+                    if (s != null) { tops.Add(s); res.Emblems++; MarkEmblem(s); }
                 }
                 else
                 {
@@ -277,6 +277,7 @@ namespace DeepCarve.Corel.Tools
                         if (s == null) continue;
                         tops.Add(s);
                         res.Emblems++;
+                        MarkEmblem(s);
                         if (boxes.Count == 0) continue;
                         try
                         {
@@ -326,6 +327,14 @@ namespace DeepCarve.Corel.Tools
                 }
                 throw;
             }
+        }
+
+        /// <summary>Owner Q3, 2026-12-08: Import Monu-Cad marks each emblem group it draws as an emblem by itself (the tag
+        /// of Mark as emblem). A mark that can't be written is logged; the import goes on.</summary>
+        private static void MarkEmblem(Shape s)
+        {
+            try { ToolKit.SetTag(s, Emblems.Tag, Emblems.MarkedValue); }
+            catch (Exception ex) { Log.Write("monu-cad: emblem not marked: " + ex.Message); }
         }
 
         // ------------------------------------------------------------------ the message

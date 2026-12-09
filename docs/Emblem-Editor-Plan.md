@@ -647,3 +647,144 @@ Still open:
 - **Q10-4 Paint packet:** **one field per paint colour**, each with the **total square inches** that paint covers (helps
   price leafing). Sent to DeepCarve as part of the quote packet.
 - **Q10-5 Emblem across two stones:** it belongs to the stone it is **50% or more** on (by area).
+
+## 11. Build spec (2026-12-09) — binding for the 6 rounds
+
+Sections 8, 9 and 10 override sections 1-7, and 10 overrides 9. This section follows them and is the build contract. Paths are relative to `src\DeepCarveForCorel\` unless noted. Every comment cites the owner and the date (for example `// owner, 2026-12-08: whole emblem painted, no break-apart`). The word is always **paint**. No vendor emblem tool or data is opened or copied; Monu-Cad demo data is read-only.
+
+**Rules for every round**
+- Each CorelDRAW change is **one undo step**: `Pieces.RunQuiet` (`Pieces.cs:301`) for Compound, Uncompound and rebuilds; `WindowPanel` "DeepCarve: <label>" for window fields. Never a `ToolKit.Run` inside another.
+- The user's shapes are never lost. Work on copies; a `finally` deletes every temporary shape; on failure "Could not <do it>: <reason>. Nothing was changed."
+- Build check: `tools\check-build.ps1 -Name emblems` prints 7 OK lines; `node --check` on every changed `.js`; `node ui\shapebuilder\sb-selftest.js` and `node ui\proof3d\p3-selftest.js` pass.
+- Pure code (no COM) goes in `*Rules` / static helpers with self-tests in `Tools\Library\EmblemSelfTest.cs` (namespace `DeepCarve.Corel.Tools`, `internal static List<string> SelfTest()`), added once to the list at `tools\check-build.ps1:59`.
+- Code only: no install, no CorelDRAW, no real `%LOCALAPPDATA%` files, no production writes.
+
+### 11.1 Tags (all through `ToolKit.SetTag` / `GetTag`, added to the tag list comment at `Tools\ToolKit.cs:198-236`)
+
+| Tag | On | Values |
+|---|---|---|
+| `DeepCarveEmblem` | emblem / set group / originals sub-group / made line | `1`, `set`, `original`, `part` |
+| `DeepCarveEmblemRole` | made or helper shape | `detail`, `outer`, `granite`, `leaf` |
+| `DeepCarveEmblemSet` | set group | new `Guid.ToString("N")` |
+| `DeepCarveEmblemOrder` | set group | per original, bottom to top: layer name and anchor (0/1) joined by a bar, entries by `;` (2.3); bar, `;` and backslash escaped |
+| `DeepCarveEmblemParts` | set group | node counts of made parts, `;`-separated, in child order |
+| `DeepCarveEmblemPaint` | set group | the piece's one paint name, empty = no paint (round 5) |
+| `DeepCarveEmblemAnchor` | neighbour shape | `<set id>:<n>` |
+| `DeepCarveEmblemVersion` | set group | `1` |
+| `DeepCarveLinePaint` | painted line leaf | JSON `{"paint","type","was"}` (9.3) |
+| `DeepCarvePanelBuild` | frost piece or outline | JSON of `PanelsOptions` (round 6) |
+| `DeepCarvePanel` | panel shadow (new value) | `shadow` (round 6) |
+
+**What counts as one emblem (member).** `Emblems.Members(ShapeRange)`: each top-level shape or group tagged `DeepCarveEmblem=1` is one member. A **built panel** (owner Q2) is one member made of every top-level shape with the same `DeepCarvePanelId` (`PanelsModel.IdTag`); it needs no mark and keeps all its panel tags. A set group is one member only for Uncompound.
+
+### 11.2 Round 1: Mark
+
+Files:
+- New `Tools\Library\Emblems.cs`: constants above; `IsEmblem(Shape)` (`1` or built panel), `IsSet`, `IsOriginal`, `IsPart`; pure `IsEmblemValue(string)`, `IsSetValue`, `IsOriginalValue` (null / unknown = false); `Members(ShapeRange)`; `Mark(ShapeRange, bool on)`.
+- New `Tools\Library\EmblemTools.cs` (pattern `LibraryTools.cs:14-22`), `Group = "Emblems"`, its own toolbar drop-down (owner Q1): `emblems.mark` "Mark as emblem" (Ctrl takes the mark off), `emblems.unmark` "Not an emblem", `emblems.compound` "Compound emblems", `emblems.uncompound` "Uncompound emblems". `Settings()`: `emblems.paints` (round 5).
+- `Tools\ToolCatalog.cs` after `:194`: `Add("emblems", EmblemTools.Tools, EmblemTools.Settings);`. Toolbar wiring: `AppUI.xslt`, `make-workspace.ps1`, `DeepCarveMenu.cs`, tooltip and glyph in `Workspace\ToolsToolbarHost.cs:35-60`. `MyButtons.ButtonCaption`: "Emblem", "Not emblem", "Compound", "Uncompound".
+- `ToolKit.Leaves` (`ToolKit.cs:268`): does not walk into a group tagged `DeepCarveEmblem=original`. Review every caller (`grep ToolKit.Leaves`) and list any that must still see them (save-grayscale and Bring back must: they use `FillsGranite.PageShapes`, check).
+- `Tools\Library\MonuCadImport.cs:187` and `:276`: `ToolKit.SetTag(s, Emblems.Tag, "1")` on each drawn "Emblem" group (owner Q3).
+- Mark refuses locked shapes, granite pieces and mark layers: "A granite piece can't be an emblem. Leave it out of the selection."
+- Help stub `ui\help\emblems.md` and its `index.json` entry.
+
+Self-tests: tag value parsing; `Members` grouping rule as a pure function over `(id, mark, panelId)` rows.
+
+### 11.3 Round 2: Compound and Uncompound, plain
+
+`Emblems.Compound()` and `Emblems.Uncompound(ShapeRange, bool keepPiecePaint)` in new `Tools\Library\EmblemCompound.cs`; pure helpers in `Tools\Library\EmblemRules.cs`.
+- Gather and refusals as section 3 steps 1-3 (locked, PowerClip, granite piece, bitmap or artistic media, mark layer, master layer, different pages, already a set: "Uncompound it first, then compound all of them together").
+- Order: `EmblemRules.Sort(IList<(int Layer, int Z, int Pick)>)` (layer rank from `ArrangeShapes.LayersBottomUp`, then `ZOrder` descending; ties keep selection order).
+- Touching (owner Q4): box test, then silhouette intersect. `EmblemRules.Clusters(int n, IList<(int,int)> links)` returns the largest cluster; the others are left out with "The cross does not touch the others, so it was left out." Refuse only when fewer than two touch: "Select two or more emblems that touch."
+- Made parts this round are plain copies of each member (tagged `part`/`detail`). Originals sub-group, anchors, order tag, layer moves, select the result: section 3 steps 15-17. Failure path: steps 22-23.
+- Uncompound: section 4 steps 1-2, 4-7 (no warnings yet). Accepts a lone `original` sub-group. Layers looked up by name on the page the piece is on now.
+- Order tag: `EmblemRules.WriteOrder(list)` / `ReadOrder(text, childCount, out string problem)` never throws.
+
+Self-tests: sort (two layers, ties, empty, one item); clusters (one alone, two pairs, all touching); order tag round trip with `|`, `;`, `\` in layer names, a wrong count, a missing field, version `2` refused with a message.
+
+### 11.4 Round 3: Clipping
+
+- `LinesGeometry.OuterOutline(Curve)` (new internal, next to `OuterSubPaths` `:345`): a new curve of the closed subpaths inside no other closed subpath.
+- `Emblems.Silhouette(member)`: closed subpaths only, then `OuterOutline`, unioned with `WeldEx` union; text through a converted copy. Empty: "The cross has no closed outer line, so DeepCarve can't tell where it covers the others. Close its outline first." (owner Q8).
+- Cover, line clipping last crossing first, fill / stroke split, edge sorting (drop / seam / outer), joined outline as a line only at the back with the top member's line thickness and colour: section 3 steps 7-14, as written.
+- Leftover pieces shorter than 0.01 in are dropped.
+- Pure 2-D twin in `EmblemRules`: `ClipPolyline(points, polygon)` (split at all crossings, keep pieces whose midpoint is outside) and `SortEdge(edgePiece, cover, below)` returning `Drop`, `Seam` or `Outer`.
+
+Self-tests: a square cut by a 32-gon circle (pieces, lengths within 0.001); a line crossing the cover three times; three polygons sorted into drop / seam / outer, the top member included.
+
+### 11.5 Round 4: Polish
+
+- Uncompound checks (section 4 step 3): effect on the group, node counts against `DeepCarveEmblemParts`, line colour against the set's `DeepCarveEmblemPaint` (round 5). One `ToolDialogs.Confirm`; No changes nothing.
+- Size question above 5,000 leaves or 200,000 nodes; `RPC_E_SERVERFAULT` retry with Optimization off.
+- `EmblemProbe.Run(Document)` (section 6.2, blank document it makes and closes unsaved), not run by the build.
+- Help, docs and change log as section 5.
+
+### 11.6 Round 5: Paint, finish inside, DeepCarve window, paint packet
+
+**Paint** (section 10: **the whole emblem is painted**; there is no "Which lines" and no break-apart).
+- `Tools\Fills\FillsPaints.cs`: add Black `#000000` and White `#FFFFFF`, kind `"Plain"`, at the **end** of `All` so no position changes; `ExactColor` skips kind `"Plain"` (owner Q9-1). Check callers that count `All` (the "21 Lithichrome" text, palette file).
+- New `Tools\Library\EmblemColours.cs`: `PaintLines(Shape emblem, Paint p)` (every line leaf: `Outline.Color`, `DeepCarveLinePaint` with `was`; text leaves filled with `FillsPaints.Put`, tag on the text only); `NoPaint`; leaf overlay for Gold / Silver / Copper leaf (`Outline.ConvertToObject`, leaf gradient, role `leaf`, `DeepCarvePlot=omit`, just in front of its line); `LinePaintOf(Shape)` trusts the tag only while the colour matches; `OwnGranite(Shape)`.
+- Pure: `EmblemColours.ParseLinePaint(json)`, `WriteLinePaint`, `ShopPaints(string setting)` (default `Black|White|Gold|Silver|Bronze|Gold leaf`, unknown names skipped).
+- Filled panel rings: `FillsPaints.Put` + `DeepCarvePaint` (they are areas).
+- `FillsPaints.PaintSelection`: emblem branch paints lines, never a fill.
+
+**Which stone** (owner Q10-5: the stone it is **50% or more** on, by area).
+- New `Tools\Library\EmblemStone.cs`: `Under(Shape emblem, List<Shape> stones)` — the emblem's silhouette area; for each stone whose box meets it, the area of silhouette ∩ stone curve (`WeldEx` intersect, `Math.Abs(Curve.Area)`), temporary curves deleted.
+- Pure `EmblemStone.Pick(double emblemArea, IList<(string Key, double Overlap, double StoneArea)>)`: the stone with overlap ≥ 50% of the emblem's area (a tie: the smaller stone); none at 50%: the largest overlap; no overlap: null. `WindowQuiet.StoneUnder` (letters) is **not** changed.
+
+**Finish inside**: 9.4 as written, with `EmblemStone.Under` in place of `StoneUnder`. "Emblem granite" shape, `FillsGranite.Put` then `WriteTag`, `DeepCarvePlot=omit`; Refit; Match the stone; `FillsActions.Apply` refills emblem granite on changed stones; swap and whole-page loops skip `OwnGranite` shapes.
+
+**Compound and paint** (replaces 9.6 where they differ).
+- At Compound the **made parts** take the top emblem's paint; the originals are **not** repainted. The set gets `DeepCarveEmblemPaint`.
+- A paint change on a compounded piece paints the made parts and updates `DeepCarveEmblemPaint`; the hidden originals keep their own paint.
+- Uncompound offers (owner Q10-1) **"Take back its old paint"** (default) or **"Keep the compounded paint"**. In the DeepCarve window these are two choices under the Uncompound button. The toolbar uses the default and says "Each emblem took back its old paint. To keep the piece's paint, uncompound from the DeepCarve window." Keep: `PaintLines` on each original with the set's paint, inside the same undo step.
+
+**DeepCarve window.**
+- `Docker\WindowRead.cs` / `WindowRead.Kinds.cs`: new fact `Emblem` (`IsEmblem` or `IsSet`); emblem data: paint (or *Mixed*), stone granite and stone name, finish, `canCompound` with reason, `isSet`, `refit`, `mismatch`.
+- `Tools\Window\WindowKinds.cs`: `Emblem = "emblem"` in `All`; `Part` returns it after `Piece`, before `Panel`; `Classify`: emblems alone or with panels → `emblem`; only panels → `panel` (with a new Emblem tab); emblem with text or lines → `mixed`.
+- `Tools\Window\WindowAllow.cs`: `RunIds` += `emblems.compound`, `emblems.uncompound`; `SetFields` += `emblem.paint` "Paint", `emblem.finish` "Finish inside", `emblem.refit` "Refit", `emblem.match` "Match the stone", `emblem.uncompound` "Uncompound emblems" (value `old` / `keep`).
+- `Docker\WindowPanel.cs`: those fields, each one undo step, `TouchesSelection` true.
+- `ui\window\views\emblem.js` (new, pattern `views\panel.js`), registered in `ui\window\window.js` / `window.html`. Words: "Paint", "No paint", "Show every paint", "Granite: Jet Black (from the Die)", "No stone under this emblem: put it on a granite piece first", "Finish inside", "No granite inside", "Refit", "Match the stone", "Compound emblems", "Uncompound emblems", "Take back its old paint", "Keep the compounded paint", "One paint for the piece: Gold (from the rose)". `ui\window\mock.js` gets an emblem and a compounded piece. `docs\DeepCarve-Window-Menus.md` updated.
+
+**Proof and plot**: 9.7 as written. Pure `EmblemRules.PlotKey(linePaintTag, graniteTag, today)`.
+
+**Paint packet** (owner Q10-4: one field per paint colour with its **total square inches**).
+- New `Tools\Library\PaintPacket.cs`.
+  - Pure: `PaintPacket.Add(Dictionary<string, PaintUse> totals, string paint, double sqIn)` and `Totals(...)` → list sorted by name, rounded to 0.1 sq in, zero entries dropped. `LineArea(length, width)` = length × width.
+  - Area of a use: a fill paint (`DeepCarvePaint`, `StillPainted`) = `|Curve.Area|` of the shape (text read through a converted copy); a line paint (`DeepCarveLinePaint`, valid) = `Curve.Length × Outline.Width`; leaf keeps its own name ("Gold leaf"). Leaf overlays, "Emblem granite" shapes and hidden originals are skipped (the compounded piece counts its made parts with the set's paint).
+  - Which stone: each painted top-level shape (an emblem counts as a whole) goes to `EmblemStone.Under` (50% rule); lettering uses the same rule. A paint on no stone is logged and left out.
+  - `ForPiece(string pieceKey)`: read only through `ToolKit.Look` on the drawing in front; finds the stone parts on stone pages (not face pages: `SbLinks.Mark(page) == null`; no previews, no end views) whose key matches, counts the paint on them, and returns `IList<PaintUse>`. Never throws: an empty list on any problem, with a log line `paint packet: ...`.
+  - **Piece key** = the key the Shape Builder already uses for one piece of a stone (`Tools\Shapes\ShapesBand.cs:238`): from the part's `DeepCarveShape` tag, `stone + "|" + (pieceId ?? first part of partId before "-" ?? part)`. A single stone's piece is `"<stone>|main"`. One pure helper `PaintPacket.PieceKeyOf(JObject tag)` with a self-test on single-stone, assembly (`p2`), and wing (`p2-wingL`) tags.
+- New `ShapeBuilder\PaintCount.cs`, **exactly** the shape the Pricing branch defines, in namespace `DeepCarve.Corel.ShapeBuilder`:
+  ```csharp
+  internal static class PaintCount { internal static Func<string /*pieceKey*/, IList<PaintUse>> Source; }
+  internal sealed class PaintUse { public string Paint; public double SquareInches; }
+  ```
+  No other member and no other file in `ShapeBuilder\` is changed on this branch (Pricing owns `SbQuote.cs` and the quote packet).
+- `AddonRuntime.EnsureStarted()`: first line inside the lock, `ShapeBuilder.PaintCount.Source = Tools.PaintPacket.ForPiece;` (comment: owner, 2026-12-09, paint packet for the quote).
+
+Self-tests: shop paint list; Black / White present and `ExactColor` ignores them; line paint tag round trip; `EmblemStone.Pick` (70/30 → first; 50/50 → smaller stone; 40/35/25 → largest; none → null); `PlotKey`; packet totals (same paint on two shapes added, line area, rounding, zero dropped); `PieceKeyOf`; `WindowSelfTest` new cases (emblem alone, emblem + panel, two panels, emblem + text → mixed, compounded piece).
+
+### 11.7 Round 6: Panel rebuild in the DeepCarve window
+
+- `Tools\Panels\PanelsOptions.cs`: `Types` += `sunk`; `ToJson` / `FromJson`. `Tools\Window\WindowContract.cs:79`: `("sunk", "Sunk panel")`.
+- `PanelsBuilder` writes `DeepCarvePanelBuild` on every build; `PanelsModel.CopiedTags` += `DeepCarvePanelBuild`, `DeepCarveLinePaint`.
+- Pure `PanelsOptions.ReadOld(ringSpecs, shapeTag, edgesTag, defaults)` for panels without the tag (9.5 step 2).
+- **Sunk panel** (owner Q10-2: **no lines, a very light shadow inside**): the panel area with no rings (as `frost`), tagged `DeepCarveEngrave = Sunk panel`, finish inside as chosen. Shadow: one fill-only shape = panel area minus the panel area moved right and down by `d`, so a thin band shows along the top and left inside edges. Pure `PanelsOptions.ShadowOffset(w, h)` = 3% of the smaller side, kept between 0.05 and 0.15 in. Filled CMYK K 12, no outline, tagged `DeepCarvePanel=shadow`, same `DeepCarvePanelId`, `DeepCarvePlot=omit`, `Pieces.PieceTag=0`. A rebuild deletes and remakes it; a lined style deletes it.
+- **Corners Square** (owner Q10-3: take off rounds = square corners): scallop off, rectangle corner radii set to 0. A curve with drawn rounds offers **Make rectangle** ("The arched or rounded top becomes square.").
+- Rebuild block on the Panel tab (`ui\window\views\panel.js`): Lines, Line width, Steeled band / Bar, Corners, Make rectangle, Cut as, **Rebuild panel**, small **Save as shop standard**. Shows the selected panel's own values. `WindowAllow.PanelActions["panels"]` += `rebuild` (options passed, saved defaults untouched); field `panel.rebuild` "Rebuild panel". "Uncompound first" on a panel inside a compounded piece.
+- Colours survive: 9.5 step 5 (rings keep paint, frost granite refitted with `Put` + `WriteTag`, `PanelsSwap` granite branch).
+
+Self-tests: `DeepCarvePanelBuild` round trip; `ReadOld` (no ring, single, single-frost, double, scallop, outline, unreadable → defaults); `ShadowOffset` (small, large, clamps); `sunk` is a known type.
+
+### 11.8 Risks
+
+- **Hidden originals** may show in CorelDRAW's own DXF / PDF export, and may count for Align, snapping and the group box (live check, round 4).
+- **Tools that walk groups themselves** (Panels, Lines checks) each need the `original` skip.
+- **Built panel as a member** is several loose shapes; grouping them into the originals sub-group must keep their `DeepCarvePanelId` so Panels finds them after Uncompound.
+- **Booleans not tried live** (`WeldEx`, `GetIntersections`, `MoveToLayer` in groups).
+- **Paint area is an estimate** (line length × width); the help page says so.
+- **PaintCount.Source** uses COM: Pricing calls it on the UI thread. It never throws.
+- **Merge**: `PaintCount.cs` must stay byte-for-byte the shape above; no edits to `SbQuote.cs` on this branch.
+- **Black and White** in `FillsPaints.All`: guarded by `ExactColor` skipping `"Plain"`.
+- **Shadow shape** carries `DeepCarvePanel=shadow`, a new value; every Panels reader of that tag must treat it as neither panel, ring nor outline.

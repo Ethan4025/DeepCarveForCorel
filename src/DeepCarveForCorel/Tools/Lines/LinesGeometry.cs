@@ -365,6 +365,37 @@ namespace DeepCarve.Corel.Tools
             return any && outer.Count > 0 ? outer : null;
         }
 
+        /// <summary>
+        /// A new curve holding the closed outlines of <paramref name="c"/> that lie inside no other closed outline: the
+        /// outside of a shape without its holes (the whole closed part when there are no holes). Open lines are left out.
+        /// Null when <paramref name="c"/> has no closed outline. Same inside test as <see cref="OuterSubPaths"/>. The
+        /// curve given is not changed. Emblem plan 3 step 6, round 3 (owner, 2026-12-08: an emblem's holes do not let the
+        /// lines under it show through).
+        /// </summary>
+        internal static Curve OuterOutline(Curve c)
+        {
+            if (c == null) return null;
+            var r = c.GetCopy();
+            int n = r.SubPaths.Count;
+            var keep = new bool[n + 1];
+            for (int i = 1; i <= n; i++)
+            {
+                var sp = r.SubPaths[i];
+                if (!sp.Closed) continue;
+                double x = sp.PositionX, y = sp.PositionY;
+                bool inside = false;
+                for (int j = 1; j <= n && !inside; j++)
+                {
+                    if (j == i) continue;
+                    var other = r.SubPaths[j];
+                    if (other.Closed && other.IsPointInside(x, y)) inside = true;
+                }
+                keep[i] = !inside;
+            }
+            for (int i = n; i >= 1; i--) if (!keep[i]) r.SubPaths[i].Delete();
+            return r.SubPaths.Count == 0 ? null : r;
+        }
+
         internal static Color Rgb(int r, int g, int b)
         {
             var c = new Color();

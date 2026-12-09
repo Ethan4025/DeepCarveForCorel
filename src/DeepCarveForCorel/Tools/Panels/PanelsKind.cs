@@ -62,7 +62,8 @@ namespace DeepCarve.Corel.Tools
         internal static void Run(ToolArgs a)
         {
             var sel = ToolKit.Selection(1, "Select the panel shape first.");
-            var shapes = sel.Cast<Shape>().Where(s => !PanelsText.IsText(s) && PanelsModel.PieceOf(s) != "ring").ToList();
+            // a sunk panel's shadow stands for its panel (review, round 6, 2026-12-09)
+            var shapes = PanelsModel.WithoutShadows(sel.Cast<Shape>()).Where(s => !PanelsText.IsText(s) && PanelsModel.PieceOf(s) != "ring").ToList();
             if (shapes.Count == 0) throw new ToolStop("Select the panel shape, not its lettering or its lines.");
             if (shapes.Any(s => { try { return s.Type == cdrShapeType.cdrGroupShape; } catch { return true; } }))
                 throw new ToolStop("Select the panel shape itself, not a group. Ungroup it first (Ctrl+U).");
