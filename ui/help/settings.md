@@ -61,7 +61,7 @@ The **DeepCarve** docker's own Settings page keeps the things that belong to it:
 
 **Plot**: the line tools (stroke width, stencil stroke, contour size, stroke line length), the cleanup tools, the plot page presets, pictures and quick print, and every PDF choice. See [Lines tools](#lines) and [Plot tools](#plot-tools).
 
-**Proofs**: the proof info bar (including the letter count per piece), design time, and the link to order drawing autosave and the plot files per piece. How letters are counted is on the Lettering tab, under **Letter count**. See [Proof info bar](#info-bar) and [Time tracker](#time-tracker).
+**Proofs**: the proof info bar (including the letter count per piece), 3D carving (how deep each engraving type looks in the 3D Proof, the Shape Builder 3D view and the AR files; see [3D Proof](#3d-proof)), design time, and the link to order drawing autosave and the plot files per piece. How letters are counted is on the Lettering tab, under **Letter count**. See [Proof info bar](#info-bar) and [Time tracker](#time-tracker).
 
 A new tool setting always shows up: when it has no place of its own yet, it is under **More settings** on the tab it fits best.
 

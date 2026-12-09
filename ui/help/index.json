@@ -13,7 +13,7 @@
       "keywords": "proof make proof save proof anyway upload documents design proof pdf png jpg version customer print preview approval check the artwork" },
     { "id": "3d-proof", "title": "3D Proof", "group": "Orders and proofs", "file": "3d-proof.md",
       "summary": "See every Shape Builder stone of the drawing in 3D, stacked as they will be set, with each face page's design on its side: turn, zoom and look from each side, save a picture as a new proof, and make AR files for the customer's phone.",
-      "keywords": "3d proof three d view turn zoom rotate stone die base stacked several stones front back end top reset view load again face page design artwork lettering on the stone left off save picture ar file augmented reality iphone ipad android usdz glb customer" },
+      "keywords": "3d proof three d view turn zoom rotate stone die base stacked several stones front back end top reset view load again face page design artwork lettering on the stone left off save picture ar file augmented reality iphone ipad android usdz glb customer carved sunk carving depth v cut sunk panel raised relief leaf 3d carving" },
     { "id": "info-bar", "title": "Proof info bar", "group": "Orders and proofs", "file": "info-bar.md",
       "summary": "The frame of order details added around every proof: piece sizes, overall rise, granite per piece, paints, revision.",
       "keywords": "info bar frame proof details family organization granite finish approval signature designer version preview proof info bar add info bar to proofs sizes thickness overall rise letters count revision paint leaf" },

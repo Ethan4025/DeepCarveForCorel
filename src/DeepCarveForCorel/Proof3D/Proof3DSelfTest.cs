@@ -462,6 +462,96 @@ namespace DeepCarve.Corel.Tools
             // owner, 2026-12-08: the Shape Builder's Export 3D (its file name and message)
             Try("shape builder export 3d", () => fails.AddRange(DeepCarve.Corel.ShapeBuilder.SbExport3D.SelfTest()));
 
+            // owner, 2026-12-09 ("sink the text into or the panels (based on the type) into the model"): the cut class of each
+            // shape from its tags (Proof3DCarve.Classify), the depth table and its clamps, the mask's ids and grays, the cache
+            Try("3d carving", () =>
+            {
+                string C(Proof3DCarve.Facts f) { var r = Proof3DCarve.Classify(f); return r == null ? "hidden" : r.Value.Cls + (r.Value.Metal ? "+metal" : ""); }
+                Proof3DCarve.Facts F(string engrave = null, string look = null, string panel = null, string type = null, int ringK = -1, string paint = null,
+                    string finish = null, string fill = null, bool text = false, bool bitmap = false)
+                    => new Proof3DCarve.Facts { Engrave = engrave, Look = look, Panel = panel, PanelType = type, RingK = ringK, Paint = paint, Finish = finish, FillFinish = fill, IsText = text, IsBitmap = bitmap };
+                Check(C(F("V sunk")) == "vcut" && C(F("Sandblast sunk")) == "vcut" && C(F(" sandblast SUNK ")) == "vcut" && C(F("V-tooled")) == "vcut", "carve: V sunk, the old Sandblast sunk and V-tooled are V-cut");
+                Check(C(F("U sunk")) == "ucut" && C(F("Skin cut")) == "skin" && C(F("Double outline")) == "line", "carve: U sunk, skin cut, double outline");
+                Check(C(F("Sunk panel")) == "sunkpanel" && C(F("Framed panel")) == "sunkpanel" && C(F("Double sinkage")) == "double", "carve: sunk and framed panels, double sinkage");
+                Check(C(F("Round raised")) == "raisedR" && C(F("Square raised")) == "raisedS" && C(F("Raised panel")) == "raisedS" && C(F("Shape carving")) == "shape", "carve: raised and shape carving");
+                Check(C(F("Bas-relief")) == "relief" && C(F(look: "Bas-relief")) == "relief" && C(F(look: "High relief")) == "highrelief" && C(F(look: "Laser etching", text: true)) == "surface",
+                      "carve: reliefs and etched looks (a look wins over the lettering inside it)");
+                Check(C(F("Frosted")) == "surface" && C(F("Frost edge")) == "surface" && C(F("Dusted letter in polish")) == "surface" && C(F("Outline dusted")) == "surface",
+                      "carve: dusted (and the old Frost names) is the face's colour only");
+                Check(C(F("Polish letter in panel")) == "polish" && C(F("Polished inlaid")) == "polish", "carve: polish letters stay at the face");
+                Check(C(F(panel: "panel", type: "sunk")) == "sunkpanel" && C(F(panel: "panel", type: "frost")) == "surface" && C(F(panel: "panel", type: "double")) == "surface",
+                      "carve: a Panels sunk panel is sunk, a frost panel is frost");
+                Check(C(F(panel: "ring", ringK: 100)) == "line" && C(F(panel: "ring", ringK: 10)) == "surface" && C(F(panel: "outline", type: "single")) == "line"
+                      && C(F(panel: "outline", type: "sunk")) == "sunkpanel", "carve: a panel's hard lines are cut, its frost bands are not");
+                Check(C(F(panel: PanelsBuilder.Shadow)) == "hidden" && C(F("Sunk panel", panel: PanelsBuilder.Shadow)) == "hidden", "carve: a sunk panel's drawn shadow is left off (the real occlusion replaces it)");
+                Check(C(F(text: true)) == "vcut" && C(F(fill: "Lettering")) == "vcut" && C(F(fill: "Frost")) == "surface" && C(F(fill: "Polish")) == "polish" && C(F()) == "surface"
+                      && C(F(bitmap: true)) == "surface" && C(F(finish: "Rock pitch edge")) == "surface", "carve: shapes with no type: text and the lettering gray are V-cut, the rest the face");
+                Check(C(F("V sunk", paint: "Gold leaf")) == "vcut+metal" && C(F(paint: "Silver leaf")) == "vcut+metal" && C(F(paint: "Lithichrome paint")) == "vcut"
+                      && C(F("Gold leaf")) == "vcut", "carve: paint is in a cut; leaf is metal");
+                // the depth table: one row per class, every profile known to the page, defaults as assumed
+                var names = Proof3DCarve.Defaults.Select(c => c.Name).ToList();
+                Check(names.Distinct().Count() == names.Count && new[] { "vcut", "ucut", "skin", "line", "sunkpanel", "double", "surface", "polish", "raisedR", "raisedS", "shape", "relief", "highrelief" }.All(names.Contains),
+                      "carve: one depth table row per class");
+                var profiles = new[] { "v", "line", "u", "skin", "flat", "floor", "double", "keep", "roundRaised", "squareRaised", "shape", "dome" };
+                Check(Proof3DCarve.Defaults.All(c => profiles.Contains(c.Profile)), "carve: every profile is one the page knows (p3-carve.js)");
+                Check(Proof3DCarve.ClassOf("vcut").Depth == 0.125 && Proof3DCarve.ClassOf("skin").Depth == 0.0625 && Proof3DCarve.ClassOf("sunkpanel").Depth == 0.25
+                      && Proof3DCarve.ClassOf("surface").Depth == 0 && !Proof3DCarve.ClassOf("surface").Setting, "carve: lettering 1/8, skin 1/16, sunk panel 1/4, frost on the face");
+                Check(Proof3DCarve.Clamp(-1, 0.1) == 0 && Proof3DCarve.Clamp(5, 0.1) == 1 && Proof3DCarve.Clamp(double.NaN, 0.1) == 0.1 && Proof3DCarve.Clamp(0.2, 0.1) == 0.2,
+                      "carve: a depth setting is kept within 0 and 1 in");
+                var defs = Proof3DCarve.Settings().ToList();
+                Check(defs.Count == 1 + Proof3DCarve.Defaults.Count(c => c.Setting) && defs.All(s => s.Key.StartsWith("proof3d.carve-") && s.Section == "proofs" && s.Max == 1 && s.Min == 0),
+                      "carve: the on/off and every depth are settings on the Proofs tab");
+                // the mask's ids: one per class (and leaf), at most 15, the gray id * 17
+                var ids = new Proof3DCarve.Ids();
+                Check(ids.Of("vcut", false) == 1 && ids.Of("sunkpanel", false) == 2 && ids.Of("vcut", false) == 1 && ids.Of("vcut", true) == 3, "carve: each class gets one id, its leaf variant another");
+                var page = ids.ForPage(n => 0.1).Select(JObject.FromObject).ToList();
+                Check(page.Count == 3 && (int)page[2]["id"] == 3 && (string)page[2]["profile"] == "v" && (bool)page[2]["metal"] && (double)page[0]["depth"] == 0.1, "carve: the classes as the page reads them");
+                var many = new Proof3DCarve.Ids();
+                foreach (var n in names) many.Of(n, false);
+                foreach (var n in names) many.Of(n, true);
+                Check(many.List.Count == Proof3DCarve.MaxId && many.Of("highrelief", true) == many.Of("highrelief", false), "carve: past 15 ids a leaf variant shares its plain class");
+                Check(Proof3DCarve.Gray(1) == 17 && Proof3DCarve.Gray(15) == 255 && Proof3DCarve.Gray(0) == 0, "carve: the mask grays");
+                // review 2026-12-09: leaf variants met first never take the last ids: every class still gets one of its own, never 0
+                var leafFirst = new Proof3DCarve.Ids();
+                foreach (var n in names) leafFirst.Of(n, true);
+                var plainIds = names.Select(n => leafFirst.Of(n, false)).ToList();
+                Check(plainIds.All(i => i >= 1 && i <= Proof3DCarve.MaxId) && leafFirst.List.Count <= Proof3DCarve.MaxId
+                      && names.All(n => leafFirst.List[leafFirst.Of(n, false) - 1].Cls == n), "carve: with the leaf variants met first every class still has an id of its own, never 0");
+                // review 2026-12-09: an effect's own group is never a shape of the mask
+                Check(Proof3DCarve.IsEffectGroup(global::Corel.Interop.VGCore.cdrShapeType.cdrContourGroupShape) && Proof3DCarve.IsEffectGroup(global::Corel.Interop.VGCore.cdrShapeType.cdrDropShadowGroupShape)
+                      && Proof3DCarve.IsEffectGroup(global::Corel.Interop.VGCore.cdrShapeType.cdrBlendGroupShape) && Proof3DCarve.IsEffectGroup(global::Corel.Interop.VGCore.cdrShapeType.cdrExtrudeGroupShape)
+                      && !Proof3DCarve.IsEffectGroup(global::Corel.Interop.VGCore.cdrShapeType.cdrGroupShape) && !Proof3DCarve.IsEffectGroup(global::Corel.Interop.VGCore.cdrShapeType.cdrTextShape), "carve: effect groups are known");
+                // review 2026-12-09: the carving settings are in the drawing's mark (off, or a depth changed, draws again)
+                Func<string, double> d0 = n => Proof3DCarve.ClassOf(n).Depth;
+                Func<string, double> d1 = n => n == "vcut" ? 0.2 : Proof3DCarve.ClassOf(n).Depth;
+                var stonesM = new List<(string, string)> { ("s1", "t") };
+                var facesM = new List<(string, string, string)> { ("s1", "main.front", "f1") };
+                string Mk(string carve) => Proof3DStone.DrawingMarkOf("file|title|5|" + carve, stonesM, facesM);
+                Check(Proof3DCarve.SettingsMarkOf(true, d0) == Proof3DCarve.SettingsMarkOf(true, d0) && Mk(Proof3DCarve.SettingsMarkOf(true, d0)) != Mk(Proof3DCarve.SettingsMarkOf(false, d0))
+                      && Mk(Proof3DCarve.SettingsMarkOf(true, d0)) != Mk(Proof3DCarve.SettingsMarkOf(true, d1)), "carve: turning the carving off or changing a depth changes the drawing's mark");
+                // the mask is served beside its picture; nothing else is
+                var root = Path.Combine(Path.GetTempPath(), "p3-none");
+                Check(Proof3DArt.ArtFile(Proof3DArt.UrlPrefix + "0a1b2c3d/2.mask.png", root, "0a1b2c3d") == Path.Combine(root, "0a1b2c3d", "2.mask.png")
+                      && Proof3DArt.ArtFile(Proof3DArt.UrlPrefix + "0a1b2c3d/2.mask.jpg", root, "0a1b2c3d") == null
+                      && Proof3DArt.ArtFile(Proof3DArt.UrlPrefix + "0a1b2c3d/mask.png", root, "0a1b2c3d") == null, "carve: the mask address is served, no other name");
+                // the cache is keyed by the face's mark: same face size, a place known, carving the same
+                var c = new Proof3DArt.Cached { Token = "0a1b2c3d", Name = "1.png", Pw = 300, Ph = 200, Ow = 34.62, Oh = 23.21, Rect = new[] { 1.0, 2, 3, 4 }, Carve = true };
+                c.Mask = "1.mask.png"; c.Classes = new Proof3DCarve.Ids(); c.Classes.Of("vcut", false);
+                var flatC = new Proof3DArt.Cached { Token = "0a1b2c3d", Name = "1.png", Pw = 300, Ph = 200, Ow = 34.62, Oh = 23.21, Rect = new[] { 1.0, 2, 3, 4 }, Carve = true };
+                var offC = new Proof3DArt.Cached { Token = "0a1b2c3d", Name = "1.png", Pw = 300, Ph = 200, Ow = 34.62, Oh = 23.21, Rect = new[] { 1.0, 2, 3, 4 }, Carve = false };
+                Check(!Proof3DArt.Reuse(flatC, 34.62, 23.21, true) && Proof3DArt.Reuse(offC, 34.62, 23.21, false), "carve: a picture whose mask failed is made again (its note said again); a flat one made with carving off is kept");
+                Check(Proof3DArt.Reuse(c, 34.62, 23.21, true) && Proof3DArt.Reuse(c, 34.63, 23.2, true) && !Proof3DArt.Reuse(c, 34.62, 23.21, false) && !Proof3DArt.Reuse(c, 35, 23.21, true)
+                      && !Proof3DArt.Reuse(new Proof3DArt.Cached { Token = "0a1b2c3d", Name = "1.png", Ow = 34.62, Oh = 23.21, Carve = true }, 34.62, 23.21, true),
+                      "carve: a cached picture is reused for the same face size and carving, never without its place");
+                // the place measured in the temporary copy: the design's box less the outline copy's corner (any frame)
+                var r1 = Proof3DArt.ArtRect(10, 20, 12.5, 23, 5, 4);
+                var r2 = Proof3DArt.ArtRect(-100, 50, -97.5, 53, 5, 4);
+                Check(r1.SequenceEqual(r2) && r1.SequenceEqual(new[] { 2.5, 3, 5, 4 }), "carve: the design's place on the face is the same in the copy's frame");
+                Check(Proof3DArt.SkipReason(true, 9, 0, 0) == "design has no size" && Proof3DArt.SkipReason(true, 9, 5, 4) == null && Proof3DArt.SkipReason(false, -1, double.NaN, double.NaN) == "has no design",
+                      "carve: the skip reasons are as before");
+                Check(Proof3DCarve.AssumptionText(n => Proof3DCarve.ClassOf(n).Depth).Contains("vcut 0.125 in") && Proof3DCarve.AssumptionText(n => Proof3DCarve.ClassOf(n).Depth).Contains("surface face"), "carve: the assumed depths are said in words");
+            });
+
             return fails;
         }
 

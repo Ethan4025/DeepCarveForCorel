@@ -199,3 +199,78 @@ Owner: "can we show a 3D proof from our 2D drawing?" The 3D Proof now follows th
   {keepView:true})`, unless the stones grew past the view). It hands the stones `onChanged` read to `load`, and
   readStone and faceArt each read the face pages' designs once (`Proof3DStone.FaceMarks` gives the mark and "has a
   design" together; `Export` takes the marks already read), so one reload reads them twice, not four times.
+
+## The engraving carved in 3D (owner, 2026-12-09; code only, not tried in CorelDRAW)
+Owner: "can we also sink the text into or the panels (based on the type) into the model to make the text look more real?"
+Lettering and panels now look cut into the granite (or standing out of it) by their engraving type, in the 3D Proof,
+the Shape Builder's 3D view and Export 3D / Make AR file (GLB and USDZ). The stone's mesh is NOT changed: the clean,
+welded outward mesh of p3-mesh.js stays exactly as it was (0 inward faces). The design's overlay gets a normal map, an
+occlusion map and (for leaf) a metal map, so it is lit as if it were cut. Real cut geometry is in docs\Later.md.
+- **Mask** (`Proof3D\Proof3DCarve.cs`, `Proof3DArt.Capture`). In the same temporary copy the face's picture is made in,
+  after the picture is saved, every shape is given one gray that names its cut class (gray = id x 17, ids 1..15, 0 = no
+  design), fill and outline, no transparency, the top shape winning as in the drawing (a polish letter over its sunk
+  panel). A picture becomes a box of the face class (inside its PowerClip when it was in one, so it does not cover the
+  cuts round it); a shape that takes no colour is turned to curves, else left off (the log says so). A blend's or
+  contour's steps are separated and take the class of the shape they belong to; drop shadows, inner shadows,
+  extrusions, bevels and lenses are cleared (all only in the temporary copy). A no-fill frame on the design's box
+  keeps the mask's box the picture's box. Saved as `n.mask.png`, same pixels, no anti-aliasing. The face JSON gets
+  `carve: { mask, classes: [{ id, cls, profile, depth, metal }] }`. When the mask fails the design is shown flat with a
+  note ("The X design is shown flat (its carving could not be read).") and the log says why.
+- **The class of a shape** (`Proof3DCarve.Classify`, pure, self-tested): the outermost typed group's engraving type
+  (old names read as the new; Sandblast sunk is V sunk), DeepCarveLook (reliefs, etchings), the Panels pieces (a sunk
+  build's panel and outline are sunk; dark rings and single outlines are hard lines; frost panels and bands are the face;
+  a sunk panel's drawn shadow is left off, the real occlusion takes its place, and it is also left off the colour picture
+  when the mask is made; a mask that fails keeps the picture with its shadow), paint (leaf is metal), finish swatches,
+  then the shop gray the shape is filled with (the
+  lettering gray is V-cut, Polish is polish, the rest the face). Text with no type is V-cut.
+- **The page** (`ui\proof3d\p3-carve.js`, `P3Map.dress`): a height field from each class's profile and the exact
+  distance to its edge (Felzenszwalb), 'on' classes (V, U, skin, hard lines, flat, shape) cut into the floor they lie on
+  (a V letter in a sunk panel is cut from the panel's floor), 'floor' classes (sunk panel, double sinkage) set that
+  floor, 'top' classes (polish, raised, relief) measured from the face. Then a tangent-space normal map (+y up the
+  picture; one picture serves three.js, glTF and USD), an occlusion (cavity plus depth, 0.3..1) split half into the map
+  and half into the colour picture (a viewer that reads the map darkens the cuts once, one that ignores it still shows
+  them), and a metal/roughness map for leaf. Maps are made at most 1.6 million pixels a face (2048 a side); a wall or a
+  raised edge is never narrower than 2 pixels. The maps of a face are kept (the last 6) by its mask, classes, place and
+  roughness, so the Shape Builder's redraw after each edit does not make them again; every map is freed with its mesh.
+  Leaf is half metal in the app's own views (they have no reflections, a whole metal looks nearly black) and whole metal
+  in the AR files.
+- **Files**: GLB `normalTexture`, `occlusionTexture`, `metallicRoughnessTexture`; USDZ `inputs:normal`,
+  `inputs:occlusion`, `inputs:metallic`/`roughness` connected to UsdUVTexture shaders read `raw` (normal scale 2, bias
+  -1). Both files' checks fail on a material naming a missing picture. A file over 15 MB with its carving maps is made
+  once more with the designs flat (their colours keep the cuts' shading), and the note says so.
+- **The 0 x 0 design (fixed here).** CorelDRAW gives every shape on a page that is not in front a size of 0, with no
+  error (log, 2026-12-09 10:23 on: every face skipped "design has no size"). The design and its face outline are now
+  copied into the temporary document first and measured there against the outline's copy; still 0: the face page is put
+  in front for a moment (events are off, the page in front comes back) and it is tried again; then each shape's
+  DisplayCurve. A design measured 0 still is skipped with the shapes' count, the first one's type and whether its page
+  was in front in the log. An unchanged face (same mark, same face size, same carving setting) is reused and never
+  measured again; a picture whose mask failed is made again. The face mark also holds each shape's matrix and a curve's
+  node box (read the same on any page), so a design moved on a page not in front still changes it. The outline's copy is
+  found only by its outline tag when it had one ("outline copy not found" is its own reason in the log). Once a session
+  the log compares the design's size on its page (not in front) with its size in the copy, to confirm the cause.
+  The carving settings are in the drawing's mark and the Shape Builder's design mark, so turning carving off or
+  changing a depth draws the designs again without Load Again.
+
+### The depths assumed (owner to confirm; Settings > Proofs > 3D carving, each with Reset)
+| Class | Engraving types | Profile | Default |
+|---|---|---|---|
+| vcut | V sunk, Sandblast sunk, V-tooled, painted or leafed letters, lettering with no type | V to the stroke's centre line | 1/8 in |
+| ucut | U sunk | round bottom | 1/8 in |
+| skin | Skin cut | flat floor, steep wall | 1/16 in |
+| line | panel hard lines, Double outline | V | 1/32 in |
+| sunkpanel | Sunk panel, Framed panel, a Panels sunk panel | flat floor, 0.04 in wall | 1/4 in |
+| double | Double sinkage | two steps of half the depth, 1/4 in apart | 1/4 in in all |
+| surface | Dusted (all), frost panels and bands, etchings, finish swatches, pictures | the face (colour only) | - |
+| polish | Polish letter in panel, Polished inlaid, Polished edge, Polish outline letter | left at the face | - |
+| raisedR | Round raised | rounded, standing out | 1/8 in |
+| raisedS | Square raised, Raised panel | square, standing out | 1/8 in |
+| shape | Shape carving | sunk with a rounded inner form | 3/16 in |
+| relief | Bas-relief | domed, standing out | 1/4 in |
+| highrelief | High relief | domed, standing out | 1/2 in |
+The log says them once a session: "3d carve: depths assumed (owner to confirm): ...". Settings > Proofs > 3D carving >
+"Show the engraving carved" off gives the flat pictures of before.
+- Tests: p3-selftest.js (distance transform against brute force, each profile, a V letter in a sunk panel, normals,
+  occlusion, PNG round trip, GLB and USDZ maps and their checks, dress carved and flat), Proof3DSelfTest "3d carving"
+  (Classify for every type, old names, panels, paint and leaf; the table, clamps, settings, ids, grays, the mask
+  address, the cache's reuse and the design's place in the copy's frame). `node tools\export3d-sample.js <folder>
+  --carve` writes a sample with a made-up carved design and checks it.

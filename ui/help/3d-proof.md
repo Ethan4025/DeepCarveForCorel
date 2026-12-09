@@ -1,6 +1,6 @@
 # 3D Proof
 
-The **3D Proof** docker shows the stones in the drawing in 3D, in their granite and finishes. It is a viewer: it has no settings and never changes the drawing.
+The **3D Proof** docker shows the stones in the drawing in 3D, in their granite and finishes. It is a viewer: it never changes the drawing. Its only settings are the carving depths (**Settings > Proofs > 3D carving**).
 
 ## Opening it
 
@@ -29,6 +29,18 @@ Each face page's design shows on its matching side of the stone: front, back, bo
 - Each design is copied into a temporary document and saved there as a picture. Your drawing is not changed, and nothing goes on the undo list.
 - Anything drawn past the edge of the face is cut off, as it would be on the stone.
 - The notes under the view say which faces carry a design, and why a design was left off.
+
+## Carved into the stone
+
+Lettering and panels look cut into the granite, or standing out of it, by their engraving type, here, in the Shape Builder's 3D view and in the AR files:
+
+- **V sunk** (and lettering with no type, painted or leafed letters): a V cut, 1/8 in deep. **U sunk**: round bottomed. **Skin cut**: 1/16 in.
+- **Sunk panel** and **Framed panel** (and a sunk panel from the Panels tools): sunk 1/4 in with a flat floor. **Double sinkage**: two steps. Lettering inside a sunk panel is cut from the panel's floor; **Polish letter in panel** stays at the face, standing out of the panel.
+- **Round raised**, **Square raised** and **Raised panel** stand out 1/8 in; **Bas-relief** 1/4 in and **High relief** 1/2 in; **Shape carving** is sunk 3/16 in with a rounded form.
+- **Dusted**, frost panels and bands, etchings and pictures are the face itself: colour only.
+- Gold, silver and copper leaf shine like metal (fully in the AR files; a little less here, where there is nothing for the metal to reflect).
+
+The depths are starting values: change them in **Settings > Proofs > 3D carving** (each has **Reset**). Switch **Show the engraving carved** off there to see the designs flat. The stone itself is not cut: the carving is drawn by light and shade, so at a very low angle a deep panel looks less deep than it is. When a design's carving cannot be read, it is shown flat and a note says so.
 
 A design is left off, with a note, when:
 
@@ -79,7 +91,7 @@ How the customer opens them:
 - **iPhone or iPad:** tap the .usdz file in Mail, Messages or Files. It opens in AR Quick Look; tap **AR** to place the stone in the room. It shows at real size; pinching changes the size, and tapping 100% puts it back.
 - **Android:** open the .glb file. Most phones show it in a 3D viewer; placing it in the room depends on the phone.
 
-The granite colors and the designs are close to the drawing, not exact. A file that would be over 15 MB is refused (very large granite pictures or many face designs).
+The granite colors and the designs are close to the drawing, not exact. The designs look carved in the AR files too (see Carved into the stone). When the carving would make a file over 15 MB, it is made with the designs flat and the note says so; a file still over 15 MB is refused (very large granite pictures or many face designs).
 
 ## When it does not work
 

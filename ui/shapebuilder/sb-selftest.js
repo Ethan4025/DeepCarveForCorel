@@ -126,6 +126,8 @@ const same = (o, want, what) => check(['x', 'y', 'z'].every(k => near(o[k], want
   const at = n => html.indexOf('<script src="' + n + '"');
   check(at('proof3d/p3-map.js') > at('shapebuilder/vendor/three.min.js') && at('shapebuilder/vendor/three.min.js') >= 0 && at('proof3d/p3-map.js') < at('shapebuilder/sb-app.js'),
     'shapebuilder.html loads proof3d/p3-map.js after three.js and before sb-app.js');
+  // owner, 2026-12-09: the face designs carved in (p3-carve.js, read by p3-map.js dress)
+  check(at('proof3d/p3-carve.js') > 0 && at('proof3d/p3-carve.js') < at('proof3d/p3-map.js'), 'shapebuilder.html loads proof3d/p3-carve.js before p3-map.js');
   for (const m of html.matchAll(/<script src="([^"]+)"/g)) check(fs.existsSync(path.join(ui, m[1])), 'shapebuilder.html names a missing script: ' + m[1]);
   const M = require(path.join(ui, 'proof3d', 'p3-map.js'));
   check(['facetData', 'faceKey', 'keyInfo', 'dress'].every(k => typeof M[k] === 'function'), 'p3-map.js gives facetData, faceKey, keyInfo and dress');

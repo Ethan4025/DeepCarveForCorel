@@ -9,6 +9,8 @@
  * The scene is the one P3Glb takes (colors linear; uv as three.js has it, v up, which is USD's st too). A stone (owner,
  * 2026-12-09) is one Mesh named after it, its points shared, normals and st per corner (faceVarying, so a finish's edge
  * stays sharp), drawn from the front only, with one GeomSubset per finish bound to its material.
+ * A carved face design (owner, 2026-12-09) also has its normal map (inputs:normal, raw, scale 2 bias -1), its occlusion
+ * (inputs:occlusion from r) and for leaf its roughness (g) and metal (b); AR Quick Look may leave the occlusion unused.
  */
 (function (root) {
   'use strict';
@@ -41,6 +43,9 @@
     (scene.materials || []).forEach((m, i) => {
       const P = '/Root/Materials/M' + i;
       const tex = m.tex && scene.images && scene.images[m.tex.image] ? m.tex : null;
+      // carving (owner, 2026-12-09): a carved design's normal, occlusion and leaf maps, only with its picture
+      const has = t => tex && t && scene.images && scene.images[t.image] ? t : null;
+      const ntex = has(m.ntex), aotex = has(m.aotex), mrtex = has(m.mrtex);
       L.push('        def Material "M' + i + '"', '        {');
       L.push('            token outputs:surface.connect = <' + P + '/Surface.outputs:surface>');
       L.push('            def Shader "Surface"', '            {');
@@ -48,8 +53,15 @@
       if (tex) L.push('                color3f inputs:diffuseColor.connect = <' + P + '/Picture.outputs:rgb>');
       else L.push('                color3f inputs:diffuseColor = ' + tuple(m.color, 5));
       if (m.emissive && m.emissive.some(v => v > 0)) L.push('                color3f inputs:emissiveColor = ' + tuple(m.emissive, 5));
-      L.push('                float inputs:roughness = ' + num(m.rough == null ? 1 : m.rough, 3));
-      L.push('                float inputs:metallic = 0');
+      if (mrtex) {
+        L.push('                float inputs:roughness.connect = <' + P + '/Leaf.outputs:g>');
+        L.push('                float inputs:metallic.connect = <' + P + '/Leaf.outputs:b>');
+      } else {
+        L.push('                float inputs:roughness = ' + num(m.rough == null ? 1 : m.rough, 3));
+        L.push('                float inputs:metallic = 0');
+      }
+      if (ntex) L.push('                normal3f inputs:normal.connect = <' + P + '/Normal.outputs:rgb>');
+      if (aotex) L.push('                float inputs:occlusion.connect = <' + P + '/Occlusion.outputs:r>');
       if (tex && m.blend) L.push('                float inputs:opacity.connect = <' + P + '/Picture.outputs:a>');
       else if (m.blend) L.push('                float inputs:opacity = ' + num(m.alpha == null ? 1 : m.alpha, 4));
       L.push('                token outputs:surface', '            }');
@@ -65,6 +77,21 @@
         const a = m.blend && m.alpha != null ? m.alpha : 1;
         if (m.color.some(v => Math.abs(v - 1) > 1e-4) || a < 1 - 1e-4) L.push('                float4 inputs:scale = ' + tuple([m.color[0], m.color[1], m.color[2], a], 5));
         L.push('                float3 outputs:rgb', '                float outputs:a', '            }');
+        // the maps are data, not colour (raw); the normal map's 0..1 made -1..1 (scale 2, bias -1), +y up the picture
+        const map = (name, t, outs, normal) => {
+          L.push('            def Shader "' + name + '"', '            {');
+          L.push('                uniform token info:id = "UsdUVTexture"');
+          L.push('                asset inputs:file = @' + imageName(scene, t.image) + '@');
+          L.push('                float2 inputs:st.connect = <' + P + '/St.outputs:result>');
+          L.push('                token inputs:wrapS = "clamp"', '                token inputs:wrapT = "clamp"');
+          L.push('                token inputs:sourceColorSpace = "raw"');
+          if (normal) L.push('                float4 inputs:scale = (2, 2, 2, 1)', '                float4 inputs:bias = (-1, -1, -1, 0)');
+          outs.forEach(o => L.push('                ' + o));
+          L.push('            }');
+        };
+        if (ntex) map('Normal', ntex, ['float3 outputs:rgb'], true);
+        if (aotex) map('Occlusion', aotex, ['float outputs:r'], false);
+        if (mrtex) map('Leaf', mrtex, ['float outputs:g', 'float outputs:b'], false);
         L.push('            def Shader "St"', '            {');
         L.push('                uniform token info:id = "UsdPrimvarReader_float2"');
         L.push('                string inputs:varname = "st"');
@@ -207,6 +234,9 @@
       }
       const text = new TextDecoder().decode(e[0].data);
       if (!/^#usda 1\.0/.test(text) || text.indexOf('metersPerUnit = 1') < 0 || text.indexOf('upAxis = "Y"') < 0) return 'the .usda has no meters or no Y up';
+      // owner, 2026-12-09 (carving): every picture the .usda names is in the file
+      const names = new Set(e.map(x => x.name));
+      for (const a of text.matchAll(/@([^@]+)@/g)) if (!names.has(a[1])) return 'the .usda names a picture that is not in the file: ' + a[1];
       return meshCheck(text);
     } catch (err) { return 'unreadable: ' + err.message; }
   }

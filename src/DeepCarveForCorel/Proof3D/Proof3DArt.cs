@@ -48,7 +48,8 @@ namespace DeepCarve.Corel.Proof3D
         public const int MaxFaces = 48;
 
         private static readonly Regex TokenRx = new Regex("^[0-9a-f]{8}$", RegexOptions.CultureInvariant);
-        private static readonly Regex NameRx = new Regex("^[0-9]{1,3}\\.png$", RegexOptions.CultureInvariant);
+        // a face's picture "n.png" and its carving mask "n.mask.png" (owner, 2026-12-09: the engraving carved in 3D)
+        private static readonly Regex NameRx = new Regex("^[0-9]{1,3}(\\.mask)?\\.png$", RegexOptions.CultureInvariant);
 
         /// <summary>The 3D Proof's own pictures (its exports, cache and folders).</summary>
         public const string ForProof = "p3";
@@ -81,6 +82,13 @@ namespace DeepCarve.Corel.Proof3D
         {
             public string Token, Name;
             public int Pw, Ph;
+            /// <summary>The face's size it was made for, where the design sits on it, and whether it was made for carving.</summary>
+            public double Ow, Oh;
+            public double[] Rect;
+            public bool Carve;
+            /// <summary>The carving mask's file name in the same folder ("n.mask.png") and its classes, or null (shown flat).</summary>
+            public string Mask;
+            public Proof3DCarve.Ids Classes;
         }
 
         // the face pictures made before, by ArtKey (round 14, owner 2026-12-08: the 3D Proof shows the face designs by
@@ -100,6 +108,18 @@ namespace DeepCarve.Corel.Proof3D
         /// pixel size (the face or the design may have changed size without the mark seeing it, e.g. a resized outline).
         /// </summary>
         internal static bool Reuse(Cached c, int pw, int ph) => c != null && c.Pw == pw && c.Ph == ph && c.Token != null && c.Name != null;
+
+        /// <summary>
+        /// A cached picture can stand for the face now, keyed by the face's mark (pure; Proof3DSelfTest; owner 2026-12-09: an
+        /// unchanged face is never measured again): made for the same face size (a resized outline changes it without the
+        /// mark seeing it), with its place on the face known, and made with carving on or off as now.
+        /// </summary>
+        /// Review 2026-12-09: a picture made for carving whose mask failed is made again (the mask is tried again, and its
+        /// "shown flat" note is said again), never kept.
+        internal static bool Reuse(Cached c, double ow, double oh, bool carve)
+            => c != null && c.Token != null && c.Name != null && c.Rect != null && c.Rect.Length == 4 && c.Carve == carve
+               && !(c.Carve && (c.Mask == null || c.Classes == null))
+               && Math.Abs(c.Ow - ow) <= SizeTol && Math.Abs(c.Oh - oh) <= SizeTol;
 
         // ------------------------------------------------------------------ pure rules
 
@@ -434,20 +454,51 @@ namespace DeepCarve.Corel.Proof3D
         }
 
         /// <summary>The joined box (x, y, w, h; x/y = lower left, document units) of the design's shapes, each measured on
-        /// its own with its outline (owner 2026-12-09: the ShapeRange box of an inactive page came back 0 x 0).</summary>
-        internal static double[] DesignBox(IList<Shape> design)
+        /// its own with its outline (owner 2026-12-09: the ShapeRange box of an inactive page came back 0 x 0). An error is
+        /// logged (its type and the shape's type, once per call), never swallowed.</summary>
+        internal static double[] DesignBox(IList<Shape> design, string label = null)
         {
             double l = double.MaxValue, b = double.MaxValue, r = double.MinValue, t = double.MinValue;
+            bool told = false;
             foreach (var s in design)
             {
                 double x, y, w, h;
                 try { s.GetBoundingBox(out x, out y, out w, out h, true); }
-                catch { try { x = s.LeftX; y = s.BottomY; w = s.SizeWidth; h = s.SizeHeight; } catch { continue; } }
+                catch (Exception ex)
+                {
+                    if (!told) { told = true; Log.Write("3d proof: a " + (label ?? "face") + " design shape was not measured (" + ex.GetType().Name + ", " + TypeOf(s) + ")"); }
+                    try { x = s.LeftX; y = s.BottomY; w = s.SizeWidth; h = s.SizeHeight; } catch { continue; }
+                }
                 if (w <= 0 && h <= 0) continue;
                 l = Math.Min(l, x); b = Math.Min(b, y); r = Math.Max(r, x + w); t = Math.Max(t, y + h);
             }
             return r < l ? new double[] { 0, 0, 0, 0 } : new[] { l, b, r - l, t - b };
         }
+
+        /// <summary>The last way to measure: each shape's drawn curve (DisplayCurve), joined. A shape not read is said once.</summary>
+        private static double[] CurveBox(IList<Shape> design, string label = null)
+        {
+            double l = double.MaxValue, b = double.MaxValue, r = double.MinValue, t = double.MinValue;
+            bool told = false;
+            foreach (var s in design)
+            {
+                try
+                {
+                    var c = s.DisplayCurve;
+                    if (c == null) continue;
+                    var box = c.BoundingBox;
+                    if (box.Width <= 0 && box.Height <= 0) continue;
+                    l = Math.Min(l, box.Left); b = Math.Min(b, box.Bottom); r = Math.Max(r, box.Right); t = Math.Max(t, box.Top);
+                }
+                catch (Exception ex)
+                {
+                    if (!told) { told = true; Log.Write("3d proof: a " + (label ?? "face") + " design shape's drawn curve was not read (" + ex.GetType().Name + ", " + TypeOf(s) + ")"); }
+                }
+            }
+            return r < l ? new double[] { 0, 0, 0, 0 } : new[] { l, b, r - l, t - b };
+        }
+
+        private static string TypeOf(Shape s) { try { return s.Type.ToString(); } catch { return "?"; } }
 
         /// <summary>The design on a face page (SbLinks: every unlocked shape that did not come from the builder).</summary>
         public static List<Shape> Design(Page p)
@@ -502,8 +553,11 @@ namespace DeepCarve.Corel.Proof3D
             SbLinks.Busy = true;
             Exporting = true;
             try { if (app != null && app.EventsEnabled) { app.EventsEnabled = false; eventsOff = true; } } catch { }
-            int shown = 0, made = 0;
+            int shown = 0, made = 0, carved = 0;
             bool capped = false;
+            // owner, 2026-12-09: lettering and panels carved into the stone by their type (Settings > Proofs > 3D carving)
+            bool carveOn = Proof3DCarve.On;
+            if (carveOn) Proof3DCarve.LogAssumptions();
             // owner, 2026-12-09 ("I do not have a note"): every face asked and every face skipped is said, never a silent skip
             var asked = new List<string>();
             var shownKeys = new List<string>();
@@ -541,59 +595,96 @@ namespace DeepCarve.Corel.Proof3D
                         notes.Add("The " + face.Label + " page no longer fits its face, so its design is left off. Update the face pages from the Shape Builder, then click Load Again.");
                         continue;
                     }
-                    double ox = box[0], oy = box[1], ow = box[2], oh = box[3];
-                    var range = ToolKit.App.CreateShapeRange();
-                    foreach (var s in design) range.Add(s);
-                    // owner 2026-12-09 ("a design with no size"): the range box of shapes on a page that is not the active page
-                    // came back 0 x 0, so every design was skipped. Measure each shape and join the boxes instead.
-                    var db = DesignBox(design);
-                    double dx = db[0], dy = db[1], dw = db[2], dh = db[3];
-                    if (dw <= 0.001 || dh <= 0.001) { range.GetBoundingBox(out var rx, out var ry, out var rw, out var rh, true); Log.Write("3d proof: the " + face.Label + " design measured " + dw + " x " + dh + " by its shapes, " + rw + " x " + rh + " as a range (" + design.Count + " shapes)"); if (rw > dw && rh > dh) { dx = rx; dy = ry; dw = rw; dh = rh; } }
-                    why = SkipReason(true, design.Count, dw, dh);
-                    if (why != null) { Skip(face, why); continue; }
-                    int ppi = ArtPpi(ow, oh, dw, dh);
-                    int pw = Math.Max(1, (int)Math.Round(dw * ppi)), ph = Math.Max(1, (int)Math.Round(dh * ppi));
+                    double ow = box[2], oh = box[3];
                     var artKey = ArtKey(face.Stone, face.Key, mark);
-                    string url;
-                    if (!fresh && me.Cache.TryGetValue(artKey, out var was) && Reuse(was, pw, ph) && File.Exists(Path.Combine(root, was.Token, was.Name)))
+                    Cached art;
+                    if (!fresh && me.Cache.TryGetValue(artKey, out var was) && Reuse(was, ow, oh, carveOn) && File.Exists(Path.Combine(root, was.Token, was.Name))
+                        && (was.Mask == null || File.Exists(Path.Combine(root, was.Token, was.Mask))))
                     {
-                        // the design did not change since its picture was made: the same picture again
-                        used[artKey] = was;
+                        // the design did not change since its picture was made (its mark keys the cache): the same picture
+                        // again, never measured again
+                        art = was;
                         me.Live.Add(was.Token);
-                        url = UrlPrefix + was.Token + "/" + was.Name;
                     }
                     else
                     {
                         var name = (n + 1).ToString(CultureInfo.InvariantCulture) + ".png";
+                        var maskName = carveOn ? (n + 1).ToString(CultureInfo.InvariantCulture) + ".mask.png" : null;
                         var file = Path.Combine(folder, name);
-                        try { Picture(d, range, file, pw, ph, ppi); }
+                        // owner 2026-12-09 ("a design with no size"): CorelDRAW gives every shape on a page that is not the
+                        // page in front a size of 0 (no error), so the design is measured in its temporary copy (in front, its
+                        // only page active); still 0 there: the face page is put in front for a moment (events are off, the
+                        // user's page comes back in the finally) and it is tried again
+                        Captured cap = null;
+                        bool wasActive = IsActive(d, page), retried = false;
+                        // what the page itself says (read only; only for the log line below)
+                        double[] onPage = wasActive || _toldInactive ? null : DesignBox(design, face.Label);
+                        try
+                        {
+                            cap = Capture(d, page, design, outline, face, ow, oh, file, maskName == null ? null : Path.Combine(folder, maskName));
+                            if (cap == null && !wasActive)
+                            {
+                                retried = true;
+                                try { d.Activate(); page.Activate(); } catch (Exception ex) { Log.Write("3d proof: the " + face.Label + " page was not put in front: " + ex.GetType().Name); }
+                                cap = Capture(d, page, design, outline, face, ow, oh, file, maskName == null ? null : Path.Combine(folder, maskName));
+                            }
+                        }
+                        catch (OutlineCopyMissing ex)
+                        {
+                            Log.Write("3d proof: the " + face.Label + " design was not exported: " + ex.Message + " (outline copy not found)");
+                            skipText.Add(face.Key + " (outline copy not found)"); notes.Add("The " + face.Label + " design could not be made into a picture (details in the log), so it is left off.");
+                            continue;
+                        }
                         catch (Exception ex)
                         {
-                            Log.Write("3d proof: the " + face.Label + " design was not exported: " + ex.Message);
+                            Log.Write("3d proof: the " + face.Label + " design was not exported: " + ex.GetType().Name + ": " + ex.Message);
                             skipText.Add(face.Key + " (picture not made)"); notes.Add("The " + face.Label + " design could not be made into a picture (details in the log), so it is left off.");
                             continue;
+                        }
+                        if (cap == null)
+                        {
+                            Log.Write("3d proof: the " + face.Label + " design measured 0 x 0 in its temporary copy" + (retried ? " and with its page in front" : "")
+                                + " (" + design.Count + " shapes, first " + TypeOf(design[0]) + ", page active=" + (wasActive ? "yes" : "no") + ")");
+                            Skip(face, "design has no size");
+                            continue;
+                        }
+                        if (onPage != null && cap.Size != null)
+                        {
+                            _toldInactive = true;
+                            Log.Write("3d proof: the " + face.Label + " design (page not in front) measures " + Math.Round(onPage[2], 3) + " x " + Math.Round(onPage[3], 3)
+                                + " on its page and " + Math.Round(cap.Size[0], 3) + " x " + Math.Round(cap.Size[1], 3) + " in its temporary copy (said once a session)");
                         }
                         var got = PngSize(file);
-                        if (got == null || Math.Abs(got[0] - pw) > 2 || Math.Abs(got[1] - ph) > 2)
+                        if (got == null || Math.Abs(got[0] - cap.Pw) > 2 || Math.Abs(got[1] - cap.Ph) > 2)
                         {
-                            Log.Write("3d proof: the " + face.Label + " picture is " + (got == null ? "not a PNG" : got[0] + "x" + got[1]) + ", not " + pw + "x" + ph);
+                            Log.Write("3d proof: the " + face.Label + " picture is " + (got == null ? "not a PNG" : got[0] + "x" + got[1]) + ", not " + cap.Pw + "x" + cap.Ph);
                             skipText.Add(face.Key + " (picture not made)"); notes.Add("The " + face.Label + " design could not be made into a picture (details in the log), so it is left off.");
                             continue;
                         }
+                        if (carveOn && cap.Classes == null) notes.Add("The " + face.Label + " design is shown flat (its carving could not be read).");
                         n++;
                         made++;
-                        used[artKey] = new Cached { Token = token, Name = name, Pw = pw, Ph = ph };
-                        url = UrlPrefix + token + "/" + name;
+                        art = new Cached
+                        {
+                            Token = token, Name = name, Pw = cap.Pw, Ph = cap.Ph, Ow = ow, Oh = oh, Rect = cap.Rect, Carve = carveOn,
+                            Mask = cap.Classes != null ? maskName : null, Classes = cap.Classes
+                        };
                     }
+                    used[artKey] = art;
+                    if (art.Classes != null) carved++;
                     shown++;
                     shownKeys.Add(face.Key);
                     faces.Add(new
                     {
                         stone = face.Stone, key = face.Key, label = face.Label,
-                        url,
-                        rect = ArtRect(ox, oy, dx, dy, dw, dh),
+                        url = UrlPrefix + art.Token + "/" + art.Name,
+                        rect = art.Rect,
                         face = new[] { Math.Round(ow, 4), Math.Round(oh, 4) },
-                        px = new[] { pw, ph }
+                        px = new[] { art.Pw, art.Ph },
+                        // owner, 2026-12-09: the design carved in (Proof3DCarve): its mask and its classes with today's depths
+                        carve = art.Mask != null && art.Classes != null
+                            ? new { mask = UrlPrefix + art.Token + "/" + art.Mask, classes = art.Classes.ForPage(Proof3DCarve.Depth) }
+                            : null
                     });
                 }
             }
@@ -626,6 +717,7 @@ namespace DeepCarve.Corel.Proof3D
             if (shown == 0 && who == ForBuilder)
                 foreach (var s in skipped) notes.Add(SkipNoteText(s.label, s.reason));
             Log.Write((who == ForBuilder ? "shape builder 3d: " : "3d proof: ") + shown + " face design picture(s) shown, " + made + " made" + (shown > made ? ", " + (shown - made) + " unchanged" : "")
+                + (carveOn ? ", " + carved + " carved" : ", carving off")
                 + "; asked " + (asked.Count > 0 ? string.Join(",", asked) : "none")
                 + "; shown " + (shownKeys.Count > 0 ? string.Join(",", shownKeys) : "none")
                 + (skipText.Count > 0 ? "; skipped " + string.Join(", ", skipText) : "")
@@ -660,29 +752,141 @@ namespace DeepCarve.Corel.Proof3D
             catch { return null; }
         }
 
-        // the design copied into a temporary document (as PlotExport.OnCopy does) and saved there as a transparent PNG of
-        // exactly pw x ph pixels; the temporary document is closed unsaved
-        private static void Picture(Document doc, ShapeRange shapes, string file, int pw, int ph, int ppi)
+        // true when the page is the one in front of its document
+        private static bool IsActive(Document d, Page p)
         {
+            try { return d.ActivePage != null && p != null && d.ActivePage.Index == p.Index; } catch { return false; }
+        }
+
+        /// <summary>A face design made into its picture (and mask): where it sits on the face and its pixel size.</summary>
+        internal sealed class Captured
+        {
+            public double[] Rect;
+            public int Pw, Ph, Ppi;
+            /// <summary>The mask's classes (Proof3DCarve), null when there is no mask (carving off, or it could not be made).</summary>
+            public Proof3DCarve.Ids Classes;
+            /// <summary>The design's size measured in the temporary copy (w, h; inches).</summary>
+            public double[] Size;
+        }
+
+        // the cause of "a design with no size" said once a session: the design measured on its page (not in front) and in
+        // its temporary copy (owner 2026-12-09; review: the fix measures in the copy, this line shows whether the page was why)
+        private static bool _toldInactive;
+
+        /// <summary>The face outline's copy was not found in the temporary copy (review 2026-12-09: its own reason in the log,
+        /// never "no size": the outline left in the copy would make the design's box too big).</summary>
+        internal sealed class OutlineCopyMissing : Exception
+        {
+            public OutlineCopyMissing() : base("the face outline's copy was not found in the temporary copy") { }
+        }
+
+        /// <summary>
+        /// The design and its face outline copied into a temporary document (as PlotExport.OnCopy does): the copy is in front
+        /// and its only page is active, so its shapes have their real size (owner 2026-12-09: a page not in front measured
+        /// 0 x 0). The design's place on the face is measured there against the outline's copy (found as the outline was on
+        /// the page: by its outline tag when it had one, only then by the largest face shape; then deleted), the design is
+        /// saved as a transparent PNG of exactly pw x ph, and with <paramref name="maskFile"/> its carving mask is made in the
+        /// same copy (Proof3DCarve.Mask). Review 2026-12-09: the sunk panels' drawn shadows are taken off the picture only when
+        /// the mask is made (the carving's own shading takes their place); a mask that fails keeps the picture with them.
+        /// The copy is closed unsaved.
+        /// -> null when the design still measures 0 x 0 (the caller puts the page in front and tries again); throws
+        /// <see cref="OutlineCopyMissing"/> when the outline's copy is not found.
+        /// </summary>
+        private static Captured Capture(Document doc, Page page, List<Shape> design, Shape outline, FaceSeen face, double ow, double oh,
+            string file, string maskFile)
+        {
+            var range = ToolKit.App.CreateShapeRange();
+            foreach (var s in design) range.Add(s);
+            range.Add(outline);
+            bool tagged = ToolKit.GetTag(outline, SbLinks.OutlineTag) != null;
             Document tmp = null;
+            string carvedFile = maskFile == null ? null : file + ".carved.png";
             try
             {
-                tmp = shapes.CreateDocumentFrom(true);
+                tmp = range.CreateDocumentFrom(true);
                 if (tmp == null) throw new InvalidOperationException("CorelDRAW made no temporary copy");
                 tmp.Unit = cdrUnit.cdrInch;
-                tmp.ClearSelection();
-                tmp.ActivePage.Shapes.All().CreateSelection();
-                var f = tmp.ExportBitmap(file, cdrFilter.cdrPNG, cdrExportRange.cdrSelection, cdrImageType.cdrRGBColorImage,
-                    pw, ph, ppi, ppi, cdrAntiAliasingType.cdrNormalAntiAliasing, false, true, true, false,
-                    cdrCompressionType.cdrCompressionNone, null, null);
-                f.Finish();
-                if (!File.Exists(file)) throw new InvalidOperationException("CorelDRAW wrote no picture");
+                // the outline's copy: the face's (0, 0) in the copy's own frame
+                Shape oc = tagged ? OutlineByTag(tmp.ActivePage, face.Key) : Outline(tmp.ActivePage, face.Key);
+                if (oc == null) throw new OutlineCopyMissing();
+                var fb = FaceBox(Boxes(oc), face.W, face.H) ?? FaceBox(Boxes(oc), ow, oh);
+                if (fb == null) throw new InvalidOperationException("the face outline's copy does not fit its face");
+                double ox = fb[0], oy = fb[1];
+                oc.Delete();
+                var all = tmp.ActivePage.Shapes.All();
+                var list = new List<Shape>();
+                foreach (Shape s in all) list.Add(s);
+                if (list.Count == 0) return null;
+                double x, y, w, h;
+                all.GetBoundingBox(out x, out y, out w, out h, true);
+                if (w <= 0.001 || h <= 0.001) { var b = DesignBox(list, face.Label); x = b[0]; y = b[1]; w = b[2]; h = b[3]; }
+                if (w <= 0.001 || h <= 0.001) { var b = CurveBox(list, face.Label); x = b[0]; y = b[1]; w = b[2]; h = b[3]; }
+                if (w <= 0.001 || h <= 0.001) return null;
+                var rect = ArtRect(ox, oy, x, y, w, h);
+                int ppi = ArtPpi(ow, oh, w, h);
+                int pw = Math.Max(1, (int)Math.Round(w * ppi)), ph = Math.Max(1, (int)Math.Round(h * ppi));
+                // the colour picture as drawn (with the sunk panels' shadows: the picture a design shown flat keeps)
+                ExportPicture(tmp, all, file, pw, ph, ppi);
+                Proof3DCarve.Ids classes = null;
+                if (maskFile != null)
+                {
+                    try
+                    {
+                        // carving: the picture again without the drawn shadows (only when there are some), then the mask;
+                        // the carved picture takes the place of the first only when the mask was made
+                        bool shadows = Proof3DCarve.Shadows(all).Count > 0;
+                        if (shadows)
+                        {
+                            Proof3DCarve.DropShadows(all, face.Label);
+                            var frame = tmp.ActiveLayer.CreateRectangle2(x, y, w, h);
+                            frame.Fill.ApplyNoFill(); frame.Outline.SetNoOutline();
+                            ExportPicture(tmp, tmp.ActivePage.Shapes.All(), carvedFile, pw, ph, ppi);
+                            frame.Delete();
+                            var cg = PngSize(carvedFile);
+                            if (cg == null || Math.Abs(cg[0] - pw) > 2 || Math.Abs(cg[1] - ph) > 2) throw new InvalidOperationException("the picture without its drawn shadows is not " + pw + "x" + ph);
+                        }
+                        classes = Proof3DCarve.Mask(tmp, x, y, w, h, maskFile, pw, ph, ppi, face.Label);
+                        if (shadows) { File.Delete(file); File.Move(carvedFile, file); }
+                    }
+                    catch (Exception ex)
+                    {
+                        classes = null;
+                        Log.Write("3d carve: the " + face.Label + " mask was not made (shown flat, with its drawn shadows): " + ex.GetType().Name + ": " + ex.Message);
+                        try { if (File.Exists(maskFile)) File.Delete(maskFile); } catch { }
+                    }
+                }
+                return new Captured { Rect = rect, Pw = pw, Ph = ph, Ppi = ppi, Classes = classes, Size = new[] { w, h } };
             }
             finally
             {
+                try { if (carvedFile != null && File.Exists(carvedFile)) File.Delete(carvedFile); } catch { }
                 if (tmp != null) { try { tmp.Dirty = false; tmp.Close(); } catch (Exception ex) { Log.Write("3d proof: temporary copy not closed: " + ex.Message); } }
                 try { doc.Activate(); } catch { }
             }
+        }
+
+        // the shapes given, saved as a transparent PNG of exactly pw x ph (anti-aliased)
+        private static void ExportPicture(Document tmp, ShapeRange shapes, string file, int pw, int ph, int ppi)
+        {
+            tmp.ClearSelection();
+            shapes.CreateSelection();
+            var f = tmp.ExportBitmap(file, cdrFilter.cdrPNG, cdrExportRange.cdrSelection, cdrImageType.cdrRGBColorImage,
+                pw, ph, ppi, ppi, cdrAntiAliasingType.cdrNormalAntiAliasing, false, true, true, false,
+                cdrCompressionType.cdrCompressionNone, null, null);
+            f.Finish();
+            if (!File.Exists(file)) throw new InvalidOperationException("CorelDRAW wrote no picture");
+        }
+
+        /// <summary>The face outline by its outline tag only (in the temporary copy: never the largest shape, which could be a
+        /// sunk panel and put the design in the wrong place).</summary>
+        private static Shape OutlineByTag(Page p, string key)
+        {
+            foreach (Shape s in p.Shapes)
+            {
+                try { if (ToolKit.GetTag(s, SbLinks.OutlineTag) != null && ToolKit.GetTag(s, SbFaces.Tag) == key) return s; }
+                catch { }
+            }
+            return null;
         }
     }
 }

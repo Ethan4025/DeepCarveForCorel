@@ -8,7 +8,8 @@
  *                        groups: [{ mat, start, count }] (triangles) }],   a stone (owner, 2026-12-09): one node, one primitive
  *                                                                          per finish, its corners shared within the finish
  *           materials: [{ color: [r, g, b], alpha, emissive: [r, g, b], rough, tex: { image, wrap: 'repeat' | 'clamp' } | null,
- *                         blend, double }],
+ *                         blend, double, ntex, aotex, mrtex ({ image, wrap } | absent: a carved design's normal, occlusion
+ *                         and leaf maps, written as normalTexture, occlusionTexture and metallicRoughnessTexture), metal }],
  *           images: [{ mime: 'image/png' | 'image/jpeg', bytes: Uint8Array }] }
  * Colors are linear. uv is three.js's (v up from the picture's bottom); glTF's v runs down, so v is written as 1 - v.
  */
@@ -61,11 +62,17 @@
     const materials = (scene.materials || []).map((m, i) => {
       const pbr = { baseColorFactor: [m.color[0], m.color[1], m.color[2], m.alpha == null ? 1 : m.alpha], metallicFactor: 0, roughnessFactor: m.rough == null ? 1 : m.rough };
       if (m.tex && images[m.tex.image]) pbr.baseColorTexture = { index: texture(m.tex) };
+      // carving (owner, 2026-12-09): leaf's metal and roughness (G roughness, B metal), the normal map (+y up the picture, glTF's
+      // own convention) and the occlusion (R); all linear PNGs on TEXCOORD_0
+      if (m.mrtex && images[m.mrtex.image]) { pbr.metallicRoughnessTexture = { index: texture(m.mrtex) }; pbr.metallicFactor = m.metal == null ? 1 : m.metal; }
       const o = { name: 'M' + i, pbrMetallicRoughness: pbr, alphaMode: m.blend ? 'BLEND' : 'OPAQUE', doubleSided: !!m.double };
+      if (m.ntex && images[m.ntex.image]) o.normalTexture = { index: texture(m.ntex), scale: 1 };
+      if (m.aotex && images[m.aotex.image]) o.occlusionTexture = { index: texture(m.aotex), strength: 1 };
       if (m.emissive && m.emissive.some(v => v > 0)) o.emissiveFactor = m.emissive.slice(0, 3);
       return o;
     });
 
+    const usesTex = mt => !!(mt && (mt.pbrMetallicRoughness.baseColorTexture || mt.pbrMetallicRoughness.metallicRoughnessTexture || mt.normalTexture || mt.occlusionTexture));
     const meshes = [], nodes = [];
     function primitive(pos, nrm, uv, idx, mat, n) {
       const attributes = { POSITION: accessor(pos, 'VEC3', FLOAT, ARRAY, true) };
@@ -94,7 +101,7 @@
         }
         idx.push(j);
       }
-      const tex = m.cuv && materials[g.mat] && materials[g.mat].pbrMetallicRoughness.baseColorTexture;
+      const tex = m.cuv && usesTex(materials[g.mat]);
       return primitive(new Float32Array(pos), new Float32Array(nrm), tex ? new Float32Array(uv) : null, idx, g.mat, pos.length / 3);
     }
     (scene.meshes || []).forEach((m, i) => {
@@ -182,6 +189,13 @@
         }
       }
       for (const n of g.json.nodes || []) if (n.mesh != null && !g.json.meshes[n.mesh]) return 'a node names a mesh that is not there';
+      // owner, 2026-12-09 (carving): every texture a material names is there, with its picture, and is read through a uv
+      const texs = g.json.textures || [], imgs = g.json.images || [];
+      for (const t of texs) if (!(t.source >= 0 && imgs[t.source])) return 'a texture has no picture';
+      for (const im of imgs) if (!(im.bufferView >= 0 && g.json.bufferViews[im.bufferView])) return 'a picture is not in the BIN chunk';
+      const named = mt => [mt.pbrMetallicRoughness && mt.pbrMetallicRoughness.baseColorTexture, mt.pbrMetallicRoughness && mt.pbrMetallicRoughness.metallicRoughnessTexture, mt.normalTexture, mt.occlusionTexture].filter(Boolean);
+      for (const mt of mats) for (const r of named(mt)) if (!(r.index >= 0 && texs[r.index])) return 'a material names a texture that is not there';
+      for (const m of g.json.meshes) for (const p of m.primitives || []) if (p.material != null && named(mats[p.material]).length && p.attributes.TEXCOORD_0 == null) return 'a primitive with a picture has no uv';
       return null;
     } catch (e) { return 'unreadable: ' + e.message; }
   }

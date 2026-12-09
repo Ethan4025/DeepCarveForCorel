@@ -144,7 +144,11 @@ namespace DeepCarve.Corel.ShapeBuilder
             string file = "", title = "";
             try { file = d.FullFileName ?? ""; } catch { }
             try { title = d.Title ?? ""; } catch { }
-            return Proof3DStone.DrawingMarkOf(file + "|" + title, new List<(string, string)> { (stone, "") },
+            // review 2026-12-09: with the carving settings, so turning the carving off or changing a depth draws the designs
+            // again (the page sends back the old mark otherwise, and the add-on answers "same")
+            string carve = "";
+            try { carve = Proof3DCarve.SettingsMark(); } catch { }
+            return Proof3DStone.DrawingMarkOf(file + "|" + title + "|" + carve, new List<(string, string)> { (stone, "") },
                 marks.Select(m => (m.Face.Stone, m.Face.Key, FaceSized(m.Mark, m.Face.W, m.Face.H))).ToList());
         }
 
