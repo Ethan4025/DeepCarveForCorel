@@ -44,7 +44,7 @@ namespace DeepCarve.Corel.Workspace
                 case "Design": return "Design tools: band section box and build band.";
                 case "Library": return "Library: import a Monu-Cad drawing (.mcd) or emblem (.mcc).";
                 // owner Q1, 2026-12-08: emblems get their own drop-down (emblems round 1, 2026-12-09)
-                case "Emblems": return "Emblem tools: mark as emblem and not an emblem. Panels built with the Panels tools count as emblems without a mark.";
+                case "Emblems": return "Emblem tools: mark as emblem, not an emblem, compound emblems that touch into one piece, and uncompound it again. Panels built with the Panels tools count as emblems without a mark.";
                 case "Lines": return "Line tools: stroke widths, contour, Stroke to Shape, checks and clean-up.";
                 case "Plot": return "Plot tools: gray design from outlines and make cuttable, plot pages and marks, exports (PDF, AI, PLT, picture), quick print, proof, size and area.";
                 case "Arrange": return "Arrange tools: mirror copy, true size, scale to line, and layers.";

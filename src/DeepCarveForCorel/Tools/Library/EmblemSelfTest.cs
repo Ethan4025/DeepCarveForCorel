@@ -20,6 +20,12 @@ namespace DeepCarve.Corel.Tools
             try { Grouping(Check); } catch (Exception ex) { bad.Add("members: " + ex.Message); }
             try { OpenLines(Check); } catch (Exception ex) { bad.Add("open lines: " + ex.Message); }
             try { MarkWords(Check); } catch (Exception ex) { bad.Add("mark words: " + ex.Message); }
+            // round 2 (2026-12-09): Compound / Uncompound rules (build spec 11.3)
+            try { SortOrder(Check); } catch (Exception ex) { bad.Add("sort: " + ex.Message); }
+            try { Touching(Check); } catch (Exception ex) { bad.Add("clusters: " + ex.Message); }
+            try { OrderTag(Check); } catch (Exception ex) { bad.Add("order tag: " + ex.Message); }
+            try { Anchors(Check); } catch (Exception ex) { bad.Add("anchors: " + ex.Message); }
+            try { WindowBlock(Check); } catch (Exception ex) { bad.Add("window block: " + ex.Message); }
             return bad;
         }
 
@@ -98,6 +104,130 @@ namespace DeepCarve.Corel.Tools
             foreach (var t in new[] { EmblemTools.Words(new Emblems.MarkResult { Changed = 1, Already = 1, Panels = 1, Sets = 1 }, true),
                                       EmblemTools.Words(new Emblems.MarkResult { Changed = 1, Already = 1, Panels = 1, Sets = 1 }, false) })
                 check(t != null && t.Split(new[] { "\n\n" }, StringSplitOptions.None).Length == 4, "one line per kind of result: " + t);
+        }
+
+        // ------------------------------------------------------------------ round 2 (2026-12-09)
+
+        private static string Ints(IEnumerable<int> list) => string.Join(",", list);
+
+        private static void SortOrder(Action<bool, string> check)
+        {
+            check(EmblemRules.Sort(null).Count == 0, "sort: null is empty");
+            check(EmblemRules.Sort(new List<(int, int, int)>()).Count == 0, "sort: empty list");
+            check(Ints(EmblemRules.Sort(new[] { (0, 1, 0) })) == "0", "sort: one item");
+            // two layers: layer 1 above layer 0; on a layer, a bigger ZOrder is further back (ZOrder 1 is the front)
+            var r = EmblemRules.Sort(new[] { (1, 1, 0), (0, 1, 1), (0, 3, 2), (1, 2, 3) });
+            check(Ints(r) == "2,1,3,0", "sort: two layers, back to front: " + Ints(r));
+            // ties keep the selection order (Pick), whatever the list order
+            r = EmblemRules.Sort(new[] { (0, 2, 5), (0, 2, 1), (0, 2, 3) });
+            check(Ints(r) == "1,2,0", "sort: ties by selection order: " + Ints(r));
+        }
+
+        private static void Touching(Action<bool, string> check)
+        {
+            check(EmblemRules.Clusters(0, null).Count == 0, "clusters: none");
+            check(Ints(EmblemRules.Clusters(1, null)) == "0", "clusters: one alone");
+            // 0-1 touch, 2 alone: compound 0 and 1, leave 2 out (owner Q4)
+            var c = EmblemRules.Clusters(3, new[] { (0, 1) });
+            check(Ints(c) == "0,1", "clusters: one alone left out: " + Ints(c));
+            // two pairs of the same size: the pair with the top emblem wins
+            c = EmblemRules.Clusters(4, new[] { (0, 1), (2, 3) });
+            check(Ints(c) == "2,3", "clusters: two pairs: " + Ints(c));
+            check(EmblemRules.AllClusters(4, new[] { (0, 1), (2, 3) }).Count == 2, "clusters: two pairs are two groups");
+            // all touching through each other (a chain), links named twice or backwards
+            c = EmblemRules.Clusters(4, new[] { (0, 1), (2, 1), (3, 2), (1, 0) });
+            check(Ints(c) == "0,1,2,3", "clusters: all touching: " + Ints(c));
+            // bad links are ignored
+            c = EmblemRules.Clusters(2, new[] { (0, 0), (-1, 1), (1, 5) });
+            check(Ints(c) == "1", "clusters: bad links ignored: " + Ints(c));
+            // nobody touches: the biggest is one emblem, so Compound refuses ("Select two or more emblems that touch.")
+            check(EmblemRules.Clusters(3, new List<(int, int)>()).Count == 1, "clusters: none touch");
+            // boxes
+            check(EmblemRules.BoxesMeet((0, 0, 1, 1), (1, 0, 2, 1)), "boxes touching at an edge meet");
+            check(!EmblemRules.BoxesMeet((0, 0, 1, 1), (1.01, 0, 2, 1)), "boxes apart do not meet");
+            check(EmblemRules.BoxesMeet((0, 0, 4, 4), (1, 1, 2, 2)), "a box inside another meets it");
+            var w = EmblemRules.LeftOutWords(new[] { "Cross" });
+            check(w == "\"Cross\" does not touch the others, so it was left out.", "left-out words, one: " + w);
+            w = EmblemRules.LeftOutWords(new[] { "Cross", "", "Rose" });
+            check(w == "\"Cross\", one emblem and \"Rose\" do not touch the others, so they were left out.", "left-out words, three: " + w);
+            w = EmblemRules.LeftOutWords(new[] { "" });
+            check(w == "One emblem does not touch the others, so it was left out.", "left-out words, no name: " + w);
+            check(EmblemRules.LeftOutWords(new string[0]) == null, "left-out words: none");
+        }
+
+        private static void OrderTag(Action<bool, string> check)
+        {
+            var list = new List<EmblemRules.OrderEntry>
+            {
+                new EmblemRules.OrderEntry("Layer 1", true),
+                new EmblemRules.OrderEntry("Art|work; \\back\\", false),
+                new EmblemRules.OrderEntry("", true),
+                new EmblemRules.OrderEntry(";|\\", false),
+            };
+            var text = EmblemRules.WriteOrder(list);
+            var back = EmblemRules.ReadOrder(text, 4, out var problem);
+            check(back != null && problem == null, "order tag round trip read: " + problem);
+            if (back != null)
+                for (int i = 0; i < list.Count; i++)
+                    check(back[i].Layer == list[i].Layer && back[i].Anchor == list[i].Anchor, "order tag entry " + i + ": " + back[i].Layer);
+            check(EmblemRules.WriteOrder(new[] { new EmblemRules.OrderEntry("A", false) }) == "A|0", "order tag plain: one entry");
+            // refused, each with a plain message, never a throw
+            check(EmblemRules.ReadOrder(text, 3, out problem) == null && problem != null && problem.Contains("4 emblems") && problem.Contains("3 hidden originals"), "wrong count refused: " + problem);
+            check(EmblemRules.ReadOrder("A|1;B", 2, out problem) == null && problem != null, "missing field refused");
+            check(EmblemRules.ReadOrder("A|1;B|2", 2, out problem) == null && problem != null, "bad anchor value refused");
+            check(EmblemRules.ReadOrder("A|1|0", 1, out problem) == null && problem != null, "extra field refused");
+            check(EmblemRules.ReadOrder("A\\", 1, out problem) == null && problem != null, "dangling backslash refused");
+            check(EmblemRules.ReadOrder(null, 1, out problem) == null && problem != null, "no tag refused");
+            check(EmblemRules.VersionProblem("1") == null, "version 1 is read");
+            check(EmblemRules.VersionProblem("2") != null && EmblemRules.VersionProblem("2").Contains("newer DeepCarve"), "version 2 refused");
+            check(EmblemRules.VersionProblem(null) != null, "no version: a problem sentence");
+        }
+
+        private static void Anchors(Action<bool, string> check)
+        {
+            var t = EmblemRules.AddAnchor(null, "abc", 0);
+            check(t == "abc:0", "one anchor token is exactly <set id>:<n>: " + t);
+            t = EmblemRules.AddAnchor(t, "abc", 2);
+            t = EmblemRules.AddAnchor(t, "abc", 2);
+            t = EmblemRules.AddAnchor(t, "def", 0);
+            check(t == "abc:0 abc:2 def:0", "anchor tokens added once each: " + t);
+            check(EmblemRules.HasAnchor(t, "abc", 2) && EmblemRules.HasAnchor(t, "def", 0), "anchors found");
+            check(!EmblemRules.HasAnchor(t, "abc", 1) && !EmblemRules.HasAnchor(t, "ab", 0) && !EmblemRules.HasAnchor(t, null, 0), "other anchors not found");
+            t = EmblemRules.RemoveAnchor(t, "abc", 0);
+            check(t == "abc:2 def:0", "anchor removed: " + t);
+            t = EmblemRules.RemoveAnchor(EmblemRules.RemoveAnchor(t, "abc", 2), "def", 0);
+            check(t == null, "last anchor removed leaves no tag");
+            // a damaged record: every token of the piece goes, other pieces' stay (review fix, 2026-12-09)
+            t = EmblemRules.RemoveSet("abc:0 abcd:1 abc:2 def:0", "abc");
+            check(t == "abcd:1 def:0", "all of one piece's anchors removed: " + t);
+            check(EmblemRules.RemoveSet("abc:0 abc:3", "abc") == null, "only that piece's anchors: no tag left");
+            check(EmblemRules.RemoveSet("def:0", null) == "def:0" && EmblemRules.RemoveSet(null, "abc") == null, "no piece id or no tag: unchanged");
+            // the originals that were hidden before Compound (review fix, 2026-12-09)
+            check(EmblemRules.WriteHidden(new int[0]) == null && EmblemRules.WriteHidden(null) == null, "none hidden: no tag");
+            var hid = EmblemRules.WriteHidden(new[] { 3, 0, 3, -1 });
+            check(hid == "0 3", "hidden positions sorted, once each: " + hid);
+            var back = EmblemRules.ReadHidden(hid);
+            check(back.Count == 2 && back.Contains(0) && back.Contains(3), "hidden positions read back");
+            check(EmblemRules.ReadHidden("x 2 -4 1.5").SetEquals(new[] { 2 }) && EmblemRules.ReadHidden(null).Count == 0, "bad hidden tag: unreadable parts skipped");
+        }
+
+        private static void WindowBlock(Action<bool, string> check)
+        {
+            check(EmblemRules.Window(0, 0) == null, "window: nothing emblem-like, no block");
+            var w = EmblemRules.Window(1, 0);
+            check(w != null && !w.canCompound && !w.canUncompound && w.why == "Select two or more emblems or panels to compound them.", "window: one emblem");
+            w = EmblemRules.Window(2, 0);
+            check(w != null && w.canCompound && !w.canUncompound && w.why == null, "window: two emblems (or an emblem and a panel) compound");
+            w = EmblemRules.Window(0, 1);
+            check(w != null && !w.canCompound && w.canUncompound && w.why == null && !w.paint, "window: a compounded piece uncompounds (no paint: no paint choice)");
+            check(EmblemRules.Window(0, 2, 1).paint && !EmblemRules.Window(2, 0, 1).paint, "window: the paint choice only for a painted piece");
+            w = EmblemRules.Window(2, 1);
+            check(w != null && !w.canCompound && w.canUncompound && w.why.StartsWith("Uncompound the compounded piece first", StringComparison.Ordinal), "window: a piece and emblems");
+            // the window's count is the members rule: a built panel's pieces count once (owner Q2)
+            var g = Emblems.Group(new[] { new Emblems.Row(0, null, "p1"), new Emblems.Row(1, null, "p1"), new Emblems.Row(2, "1", null) });
+            check(EmblemRules.Window(g.Count, 0).canCompound, "window: a panel (two pieces) and an emblem compound");
+            g = Emblems.Group(new[] { new Emblems.Row(0, null, "p1"), new Emblems.Row(1, null, "p1") });
+            check(!EmblemRules.Window(g.Count, 0).canCompound, "window: one panel's pieces alone are one emblem");
         }
     }
 }

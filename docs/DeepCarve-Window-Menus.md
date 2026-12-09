@@ -220,6 +220,18 @@ Select plain lines or shapes, or a group.
 
 Size tab only, with the Size and position block. See the first table for when they show.
 
+## Emblems block (under the tabs of any part; emblem plan round 2, 2026-12-09)
+
+Shows under the open tab whenever emblems (marked with Mark as emblem, or panels built with the Panels tools: a built
+panel counts once) or a compounded piece are selected, whatever part shows. Round 5 moves it into an Emblem tab of its own.
+Up to 60 selected objects are read for it.
+
+| Item | When it shows | What it does |
+|---|---|---|
+| **Compound emblems** (navy) | 2 or more emblems or panels, no compounded piece (owner, revision 4) | Runs Compound emblems. Grayed with *Select two or more emblems or panels to compound them.* for one emblem. Emblems that don't touch are left out and named on the bottom line. |
+| Paint: **Take back its old paint** / **Keep the compounded paint** | A compounded piece is selected | The paint the emblems get back (owner Q10-1). Starts on *Take back its old paint* each time. |
+| **Uncompound emblems** (navy) | A compounded piece is selected | Takes it apart with the paint choice above (set field `emblem.uncompound` = `old` / `keep`). |
+
 ## Size and position (the block on every Size tab)
 
 | Item | What it does | Extra condition |

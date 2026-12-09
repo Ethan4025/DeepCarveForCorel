@@ -185,6 +185,9 @@ namespace DeepCarve.Corel.Tools
         private static void Walk(Shape s, List<Shape> list, int depth)
         {
             if (s == null || Skip(s)) return;
+            // a compounded emblem's hidden originals are not walked into (owner, 2026-12-08: Uncompound gives them back
+            // exactly, so no Panels tool may change or rebuild a panel kept in there; emblem plan 11.8, round 2 2026-12-09)
+            if (Emblems.IsOriginal(s)) return;
             list.Add(s);
             bool group = false;
             try { group = s.Type == cdrShapeType.cdrGroupShape; } catch { }

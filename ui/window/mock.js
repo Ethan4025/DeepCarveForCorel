@@ -7,6 +7,7 @@
  *   sub=0 subscription closed   layer=1 locked layer   busy=1 busy line   bar=0 hide the sample bar
  *   help=N open the Nth ? of the tab   fly=1 open the contour corner choices   cut=Round%20raised   font=Optima
  *   align=left|center|right|full|force|mixed   the text alignment (mixed: the selected texts differ, none shown as current)
+ *   emblem=2|set|1   the Emblems block under the tabs: two emblems (Compound), a compounded piece (Uncompound), one emblem
  * Sample names and colors are made up for the picture (granite names: ui/shapebuilder/granites/index.json style).
  */
 (function () {
@@ -82,7 +83,8 @@
     'panels.space-across': 'Horizontal', 'panels.space-down': 'Vertical', 'panels.spread': 'Space between points',
     'lettering.check': 'Check lettering', 'panels.fit': 'Fit panel to names', 'lines.width': 'Set stroke width',
     'lines.open-select': 'Select open lines', 'lines.outline-to-shape': 'Stroke to Shape', 'lines.duplicates': 'Remove stacked duplicates',
-    'lines.reduce': 'Remove extra nodes', 'arrange.mirror': 'Mirror copy', 'lines.contour': 'Contour'
+    'lines.reduce': 'Remove extra nodes', 'arrange.mirror': 'Mirror copy', 'lines.contour': 'Contour',
+    'emblems.compound': 'Compound emblems', 'emblems.uncompound': 'Uncompound emblems'
   };
 
   // ---------------------------------------------------------------- sample selections
@@ -123,12 +125,20 @@
   let cur = M[P.get('kind')] ? P.get('kind') : 'piece';
   let selNo = 1;
   const layer = P.get('layer') === '1';
+  // the Emblems block under the tabs (EmblemRules.Window; emblem plan round 2, 2026-12-09)
+  const EMB = {
+    '2': { members: 2, sets: 0, canCompound: true, canUncompound: false, why: null },
+    set: { members: 0, sets: 1, canCompound: false, canUncompound: true, paint: true, why: null },
+    set0: { members: 0, sets: 1, canCompound: false, canUncompound: true, paint: false, why: null },
+    '1': { members: 1, sets: 0, canCompound: false, canUncompound: false, why: 'Select two or more emblems or panels to compound them.' }
+  };
+  const emblem = EMB[P.get('emblem')] || null;
 
   function sendView() {
     const m = M[cur];
     const realKind = cur === 'nodes' ? 'lines' : cur;
     const s = ++seq;
-    toPage({ type: 'view', seq: s, kind: realKind, selKey: cur + '#' + selNo, foot: m.foot, locked: layer, size: m.size || null, data: JSON.parse(JSON.stringify(m.data)) }, 30);
+    toPage({ type: 'view', seq: s, kind: realKind, selKey: cur + '#' + selNo, foot: m.foot, locked: layer, size: m.size || null, data: JSON.parse(JSON.stringify(m.data)), emblem }, 30);
     if (PATCH[cur]) toPage({ type: 'patch', seq: s, data: PATCH[cur] }, 450);   // the slow checks come a little later
   }
 
@@ -188,6 +198,7 @@
     const d = M[cur].data;
     switch (m.panel + '.' + m.action) {
       case 'win.set': {
+        if (a.field === 'emblem.uncompound') { reply(m.id, true, { changed: 'Uncompound emblems', note: a.value === 'keep' ? 'Preview: each emblem keeps the piece paint' : '' }); return; }
         const r = setField(a.field, a.value, a);
         if (r.error) { reply(m.id, false, null, r.error, { stop: true }); return; }
         reply(m.id, true, r); sendView(); return;

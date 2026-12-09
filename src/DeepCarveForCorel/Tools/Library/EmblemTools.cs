@@ -5,14 +5,16 @@ namespace DeepCarve.Corel.Tools
     /// <summary>
     /// The Emblems drop-down's catalog entries (ToolCatalog adds them as "emblems"): its own drop-down on the DeepCarve
     /// Tools toolbar and in the DeepCarve menu (owner Q1, 2026-12-08: not in the Library drop-down). Round 1 (2026-12-09)
-    /// has Mark as emblem and Not an emblem; Compound emblems and Uncompound emblems (owner Q7 names) come in round 2,
-    /// and the shop's emblem paint list setting in round 5 (docs\Emblem-Editor-Plan.md, section 11).
+    /// added Mark as emblem and Not an emblem; round 2 (2026-12-09) Compound emblems and Uncompound emblems (owner Q7
+    /// names). The shop's emblem paint list setting comes in round 5 (docs\Emblem-Editor-Plan.md, section 11).
     /// </summary>
     internal static class EmblemTools
     {
         internal const string G = "Emblems";
         internal const string MarkId = "emblems.mark";
         internal const string UnmarkId = "emblems.unmark";
+        internal const string CompoundId = "emblems.compound";
+        internal const string UncompoundId = "emblems.uncompound";
 
         internal static IEnumerable<ToolDef> Tools()
         {
@@ -30,6 +32,21 @@ namespace DeepCarve.Corel.Tools
                 Id = UnmarkId, Group = G, Section = "Mark", Caption = "Not an emblem",
                 Tip = "Takes the emblem mark off the selected shapes. Nothing on the drawing changes.",
                 Run = a => Run(false)
+            };
+            // owner Q7, 2026-12-08: "Compound emblems" / "Uncompound emblems" (round 2, 2026-12-09)
+            yield return new ToolDef
+            {
+                Id = CompoundId, Group = G, Section = "Compound", Caption = EmblemCompound.CompoundTitle,
+                Tip = "Puts two or more emblems that touch (a cross on a rose, an emblem on a panel) together as one piece that moves as one. " +
+                      "Your own emblems are kept hidden inside the piece, untouched, so Uncompound emblems gives them back exactly. One Ctrl+Z.",
+                Run = a => Compound()
+            };
+            yield return new ToolDef
+            {
+                Id = UncompoundId, Group = G, Section = "Compound", Caption = EmblemCompound.UncompoundTitle,
+                Tip = "Takes a compounded piece apart: the emblems come back exactly as they were, each on its own layer and in its own place. " +
+                      "Each emblem takes back its old paint; to keep the piece's paint, uncompound from the DeepCarve window. One Ctrl+Z.",
+                Run = a => Uncompound(false)
             };
         }
 
@@ -51,6 +68,22 @@ namespace DeepCarve.Corel.Tools
             ToolKit.Run(title, d => { res = Emblems.Mark(sel, on); });
             var msg = Words(res, on);
             if (msg != null) ToolDialogs.Info(title, msg);
+        }
+
+        /// <summary>Compound emblems from the toolbar: the left-out emblems are named afterwards (owner Q4, 2026-12-08).</summary>
+        internal static void Compound()
+        {
+            var msg = EmblemCompound.Compound();
+            if (msg != null) ToolDialogs.Info(EmblemCompound.CompoundTitle, msg);
+        }
+
+        /// <summary>Uncompound emblems. The toolbar always takes back each emblem's old paint (owner Q10-1, 2026-12-08: the
+        /// default; the DeepCarve window also offers "Keep the compounded paint").</summary>
+        internal static void Uncompound(bool keepPiecePaint)
+        {
+            var sel = ToolKit.Selection(1, "Select a compounded emblem piece (made with Compound emblems) first.");
+            var msg = EmblemCompound.Uncompound(sel, keepPiecePaint);
+            if (msg != null) ToolDialogs.Info(EmblemCompound.UncompoundTitle, msg);
         }
 
         /// <summary>The message after marking, or null when there is nothing to say beyond the plain result.</summary>

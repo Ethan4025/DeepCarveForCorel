@@ -173,6 +173,22 @@ namespace DeepCarve.Corel
                     ToolSettings.Flag(WindowContour.KeepKey, false));
                 return new { changed = caption, partial = r.Changed, note = r.Note, message = r.Note };
             }
+            if (id == EmblemTools.CompoundId)
+            {
+                // emblem plan 5.2, round 2 (2026-12-09): the left-out emblems (owner Q4) go in the footer, not a box
+                SubscriptionLock.Require();
+                var note = EmblemCompound.Compound();
+                return new { changed = caption, note, message = note };
+            }
+            if (id == EmblemTools.UncompoundId)
+            {
+                // review fix, 2026-12-09: run from the window, Uncompound's words go in the footer too (no box from the
+                // window). The window's own button sets "emblem.uncompound" with the paint choice; this run takes back
+                // each emblem's old paint, the default (owner Q10-1, 2026-12-08)
+                SubscriptionLock.Require();
+                var note = EmblemCompound.Uncompound(ToolKit.Selection(1, "Select a compounded emblem piece (made with Compound emblems) first."), false);
+                return new { changed = caption, note, message = note };
+            }
             // tools whose Ctrl opens a "change the number first" dialog run without it; the window has its own boxes
             // a refusal or failure comes back as a ToolStop (the footer says "Can't change"), not a box and then "Done"
             ToolCatalog.RunForWindow(id, new ToolArgs { Ctrl = false, Shift = shift });
@@ -264,6 +280,14 @@ namespace DeepCarve.Corel
                         var size = Length(value, "Letter Size", 0.01, 120);
                         var r = TextGeometry.SizeSelection(sel, size, TextGeometry.KeyChar(), false);
                         return new { changed = label, note = r.Message, partial = r.Skipped > 0 ? WindowKinds.Changed(r.Sized, r.Sized + r.Skipped) : "" };
+                    }
+                case "emblem.uncompound":
+                    {
+                        // owner Q10-1, 2026-12-08: "Take back its old paint" (old, the default) or "Keep the compounded paint" (keep)
+                        var how = ((string)value ?? "old").Trim().ToLowerInvariant();
+                        if (how != "old" && how != "keep") throw new ToolStop("Unknown choice.");
+                        var note = EmblemCompound.Uncompound(sel, how == "keep");
+                        return new { changed = label, note };
                     }
                 case "lines.nodeType":
                 case "lines.segment":

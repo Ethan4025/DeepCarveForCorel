@@ -239,7 +239,8 @@ namespace DeepCarve.Corel.Tools
         //                       the Panels tools count as emblems with no tag (owner Q2, 2026-12-08).
         //   On a set:           "DeepCarveEmblemSet" (id), "DeepCarveEmblemOrder", "DeepCarveEmblemParts",
         //                       "DeepCarveEmblemPaint", "DeepCarveEmblemVersion". "DeepCarveEmblemRole" on a made shape
-        //                       ("detail"/"outer"/"granite"/"leaf"); "DeepCarveEmblemAnchor" ("<set id>:<n>") on a neighbour.
+        //                       ("detail"/"outer"/"granite"/"leaf"); "DeepCarveEmblemAnchor" ("<set id>:<n>", several split by
+        //                       spaces when one neighbour is in front of more than one original) on a neighbour.
         // The "PlotPage" property that older drawings may carry (made before DeepCarve) is read by Plot, never written.
 
         // ------------------------------------------------------------------ shape kinds (one copy for every tool)

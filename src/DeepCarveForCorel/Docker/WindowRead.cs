@@ -181,8 +181,41 @@ namespace DeepCarve.Corel
                 var foot = WindowKinds.Foot(kind, sel.Count, sel.Facts);
                 var view = WindowMessages.View(seq, kind, foot, sel.Locked, sel.Locked ? "Locked layer" : null, size, data);
                 view["selKey"] = SelectionKey(sel, d);
+                var emblem = EmblemWords(sel);
+                if (emblem != null) view["emblem"] = JObject.FromObject(emblem);
                 return view;
             });
+        }
+
+        /// <summary>Above this many selected shapes the window shows no Emblems block (two or three tag reads a shape).</summary>
+        internal const int EmblemReadMax = 60;
+
+        /// <summary>
+        /// The Emblems block under the window's tabs (emblem plan 5.2, round 2, 2026-12-09; round 5 moves it into the Emblem
+        /// tab): how many emblems (a built panel counts once, owner Q2) and compounded pieces are selected. Null when none.
+        /// Reads only the selected top-level shapes' tags (no page walk, no geometry); whether they touch is Compound's check.
+        /// </summary>
+        internal static EmblemRules.WindowWords EmblemWords(WindowSelection sel)
+        {
+            if (sel == null || sel.Shapes.Count == 0 || sel.Shapes.Count > EmblemReadMax) return null;
+            var rows = new List<Emblems.Row>();
+            int sets = 0, painted = 0;
+            for (int i = 0; i < sel.Shapes.Count; i++)
+            {
+                var s = sel.Shapes[i];
+                if (!Emblems.IsTopLevel(s)) continue;
+                var mark = ToolKit.GetTag(s, Emblems.Tag);
+                // a made part left loose by CorelDRAW's own Ungroup offers Uncompound too (it finds its hidden originals)
+                if (Emblems.IsSetValue(mark) || Emblems.IsOriginalValue(mark) || Emblems.IsPartValue(mark))
+                {
+                    sets++;
+                    // the paint choice is shown only for a piece with a paint of its own (round 5; review, 2026-12-09)
+                    if (Emblems.IsSetValue(mark) && !string.IsNullOrEmpty(ToolKit.GetTag(s, Emblems.PaintTag))) painted++;
+                    continue;
+                }
+                rows.Add(new Emblems.Row(i, mark, Emblems.BuiltPanelId(s)));
+            }
+            return EmblemRules.Window(Emblems.Group(rows).Count, sets, painted);
         }
 
         /// <summary>What is selected, as a key (WindowContract.SelectionKey): the drawing and the shapes' ids.</summary>

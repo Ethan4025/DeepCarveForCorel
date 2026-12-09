@@ -17,6 +17,8 @@ namespace DeepCarve.Corel.Tools
             "panels.split-lines", "panels.space-across", "panels.space-down", "panels.spread", "lettering.check",
             "panels.fit", "lines.width", "lines.open-select", "lines.outline-to-shape", "lines.duplicates",
             "lines.reduce", "arrange.mirror", "lines.contour",
+            // emblem plan 5.2 / 11.6, round 2 (2026-12-09): the window offers Compound and Uncompound (owner, revision 4)
+            "emblems.compound", "emblems.uncompound",
         };
 
         /// <summary>Tools-docker panel actions the window may call, by panel (each changes the drawing).</summary>
@@ -52,6 +54,8 @@ namespace DeepCarve.Corel.Tools
             ["lines.segment"] = "Segment", ["lines.join"] = "Join", ["lines.break"] = "Break",
             ["lines.tolerance"] = "Extra node allowance",
             ["contour.size"] = "Contour", ["contour.holes"] = "Include holes", ["contour.corner"] = "Corners", ["contour.keep"] = "Keep the original",
+            // emblems (round 2, 2026-12-09): value "old" = Take back its old paint, "keep" = Keep the compounded paint (owner Q10-1)
+            ["emblem.uncompound"] = "Uncompound emblems",
         };
 
         /// <summary>Fields that only change a remembered value (no undo step, no drawing change).</summary>

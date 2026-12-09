@@ -38,6 +38,8 @@ namespace DeepCarve.Corel.Tools
         public const string PaintTag = "DeepCarveEmblemPaint";
         public const string AnchorTag = "DeepCarveEmblemAnchor";
         public const string VersionTag = "DeepCarveEmblemVersion";
+        /// <summary>On the hidden originals group: which originals were hidden before Compound (EmblemRules.WriteHidden).</summary>
+        public const string HiddenTag = "DeepCarveEmblemHidden";
 
         /// <summary>The values of <see cref="Tag"/>.</summary>
         public const string MarkedValue = "1", SetValue = "set", OriginalValue = "original", PartValue = "part";
