@@ -64,11 +64,14 @@ namespace DeepCarve.Corel.Tools
                 return new TemplateScale.Box(x, y, w, h);
             });
             if (box.H <= 1e-6) throw new ToolStop("The selected emblem has no height.");
+            // the new emblem joins the placing the old one belonged to, so it stays part of the placed template and Resize
+            // template moves it with the stone (review fix; owner, 2026-12-09)
+            var keepPlace = ToolKit.Look(d => LibraryPlacedTag.FromJson(ToolKit.GetTag(old, LibraryPlacedTag.TagName))?.Place);
             LibraryPlace.Bring(path, item, Title + ": " + MonuCadDraw.Cut(item.Number, 60), false, box.H, (box.CX, box.CY), d =>
             {
                 try { if (old.Locked) old.Locked = false; } catch { }
                 old.Delete();
-            });
+            }, keepPlace);
             Log.Write("library: replaced an emblem with " + item.Number + " v" + item.Version + ", " + LibraryResize.Inches(box.H) + " tall");
             var name = string.IsNullOrWhiteSpace(item.Name) ? "" : " " + item.Name.Trim();
             return "Replaced the emblem with " + item.Number + name + ", " + LibraryResize.Inches(box.H) + " tall, in the same spot. Ctrl+Z puts the old one back.";

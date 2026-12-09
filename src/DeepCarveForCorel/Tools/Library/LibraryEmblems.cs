@@ -16,15 +16,24 @@ namespace DeepCarve.Corel.Tools
         internal const string EmblemsBranchTag = "DeepCarveEmblem";
 
         /// <summary>
-        /// True for an emblem: a shape placed from the library as an emblem (its library tag says kind emblem), a Monu-Cad
-        /// emblem group (it carries the Monu-Cad tag and is named "Emblem", or "Emblem &lt;file&gt;" for a .mcc import), or a
-        /// shape carrying <see cref="EmblemsBranchTag"/>.
+        /// The shop library's own lasting emblem mark ("1"). Save as template writes it on every emblem in the saved copy
+        /// before it takes the library tag off, so an emblem inside a saved template is still an emblem when the template is
+        /// placed again, and Resize template keeps its size or grows it evenly (review fix; owner, 2026-12-09). The library
+        /// tag belongs to one placing; this mark belongs to the design.
+        /// </summary>
+        internal const string LibraryEmblemTag = "DeepCarveLibraryEmblem";
+
+        /// <summary>
+        /// True for an emblem: a shape placed from the library as an emblem (its library tag says kind emblem), a shape
+        /// carrying <see cref="LibraryEmblemTag"/>, a Monu-Cad emblem group (it carries the Monu-Cad tag and is named
+        /// "Emblem", or "Emblem &lt;file&gt;" for a .mcc import), or a shape carrying <see cref="EmblemsBranchTag"/>.
         /// </summary>
         internal static bool IsEmblem(Shape s)
         {
             if (s == null) return false;
             var placed = LibraryPlacedTag.FromJson(ToolKit.GetTag(s, LibraryPlacedTag.TagName));
             if (placed != null && placed.Kind == LibraryItem.Emblem) return true;
+            if (ToolKit.GetTag(s, LibraryEmblemTag) != null) return true;
             if (ToolKit.GetTag(s, MonuCadDraw.SourceTag) != null)
             {
                 string name = null;

@@ -42,7 +42,14 @@ namespace DeepCarve.Corel.Tools
             var facts = ToolKit.Look(d => Read(sel, tops));
             string number = facts.Placed;
             if (string.IsNullOrEmpty(number)) number = LibraryStore.SuggestNumber(facts.MonuCad, SafeDocName(doc));
-            return new { number = number ?? "", folder = facts.ShopOnly ? "Monu-Cad" : null, shopOnly = facts.ShopOnly, selected = tops.Count };
+            bool shopOnly = facts.ShopOnly;
+            if (!shopOnly && facts.PlacedItems.Count > 0)
+            {
+                // a placed shop-only design whose Monu-Cad tags were lost (review fix); only when the library answers
+                try { var root = LibraryStore.Root; LibraryStore.MustReach(root); shopOnly = MustBeShopOnly(facts, root, null); }
+                catch (ToolStop) { }
+            }
+            return new { number = number ?? "", folder = shopOnly ? LibraryStore.MonuCadFolder : null, shopOnly, selected = tops.Count };
         }
 
         /// <summary>The Shape Builder's refusal words, about the shop library.</summary>
@@ -72,7 +79,25 @@ namespace DeepCarve.Corel.Tools
             public LibraryItem.Size Main;
             public bool ShapeBuilder, ShopOnly;
             public string MonuCad, Placed;
+            /// <summary>Every library design placed in the selection (kind, number), from the library tags.</summary>
+            public HashSet<(string Kind, string Number)> PlacedItems = new HashSet<(string, string)>();
             public List<LibraryItem.Lettering> Letters = new List<LibraryItem.Lettering>();
+        }
+
+        /// <summary>
+        /// True when the selection must be saved shop only: it carries a Monu-Cad tag, or a design placed in it is shop only
+        /// in the library (its tags may have been lost by ungrouping, combining or welding), or it goes into a Monu-Cad
+        /// folder (review fix; owner, 2026-12-09: Monu-Cad items are for use in the shop only, never synced).
+        /// </summary>
+        private static bool MustBeShopOnly(Facts facts, string root, string folder)
+        {
+            if (facts.ShopOnly || LibraryStore.IsMonuCadFolder(folder)) return true;
+            foreach (var p in facts.PlacedItems)
+            {
+                try { if (LibraryStore.IsShopOnly(root, p.Kind, p.Number)) return true; }
+                catch (Exception ex) { Log.Write("library: shop-only check not made for " + p.Number + ": " + ex.Message); }
+            }
+            return false;
         }
 
         private static void Run(string kind, ToolArgs a)
@@ -96,7 +121,8 @@ namespace DeepCarve.Corel.Tools
 
             // the form: design number (owner, 2026-12-09: the file name for now), name, folder, tags
             int pick = 0;
-            if (facts.ShopOnly) { int mc = folders.FindIndex(f => f.Equals("Monu-Cad", StringComparison.OrdinalIgnoreCase)); if (mc >= 0) pick = mc; }
+            bool shopOnly = MustBeShopOnly(facts, root, null);
+            if (shopOnly) { int mc = folders.FindIndex(LibraryStore.IsMonuCadFolder); if (mc >= 0) pick = mc; }
             string suggested = facts.Placed;
             if (string.IsNullOrEmpty(suggested)) suggested = LibraryStore.SuggestNumber(facts.MonuCad, SafeDocName(doc));
             Dictionary<string, object> r;
@@ -139,8 +165,9 @@ namespace DeepCarve.Corel.Tools
                 Letters = facts.Letters, Emblems = emblem ? Math.Max(1, facts.Emblems) : facts.Emblems,
                 Source = facts.ShapeBuilder ? "shapebuilder" : facts.MonuCad != null ? "monucad" : "drawn",
                 SourceFile = facts.MonuCad,
-                // owner, 2026-12-09: Monu-Cad emblems are for use in the shop only, never synced
-                ShopOnly = facts.ShopOnly,
+                // owner, 2026-12-09: Monu-Cad emblems are for use in the shop only, never synced (also when the Monu-Cad tags
+                // were lost, or it goes into a Monu-Cad folder: review fix)
+                ShopOnly = shopOnly || MustBeShopOnly(facts, root, folder),
                 Saved = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:sszzz"),
                 SavedBy = SafeUser()
             };
@@ -171,7 +198,7 @@ namespace DeepCarve.Corel.Tools
             var note = "Saved " + LibraryItem.KindWord(kind) + " " + number + " in " + LibraryItem.KindFolder(kind) + " > " + folder + "."
                 + (item.Version > 1 ? " The old one is in Old versions." : "")
                 + " The library copy is gray until a granite is picked.";
-            if (item.ShopOnly) note += "\n\nIt came from Monu-Cad, so it is marked Shop only: it stays in this shop and is never synced.";
+            if (item.ShopOnly) note += "\n\nIt came from Monu-Cad (or is in a Monu-Cad folder), so it is marked Shop only: it stays in this shop and is never synced.";
             LibraryTools.Done(a, title, note);
         }
 
@@ -197,10 +224,11 @@ namespace DeepCarve.Corel.Tools
                     catch { }
                 }
                 try { if (LibraryEmblems.IsEmblem(t)) f.Emblems++; } catch { }
-                if (f.Placed == null)
+                var p = LibraryPlacedTag.FromJson(ToolKit.GetTag(t, LibraryPlacedTag.TagName));
+                if (p != null && !string.IsNullOrEmpty(p.Number))
                 {
-                    var p = LibraryPlacedTag.FromJson(ToolKit.GetTag(t, LibraryPlacedTag.TagName));
-                    if (p != null && !string.IsNullOrEmpty(p.Number)) f.Placed = p.Number;
+                    if (f.Placed == null) f.Placed = p.Number;
+                    f.PlacedItems.Add((p.Kind == LibraryItem.Emblem ? LibraryItem.Emblem : LibraryItem.Monument, p.Number));
                 }
                 foreach (var s in Walk(t, 0))
                 {
@@ -301,8 +329,15 @@ namespace DeepCarve.Corel.Tools
                 if (tmp == null) throw new ToolStop("CorelDRAW could not make a copy of the selection to save.");
                 tmp.Unit = cdrUnit.cdrInch;
                 var shapes = FillsActions.List(tmp.ActivePage.Shapes.All());
-                // the library tag belongs to a placing, never to the saved design
-                foreach (var t in shapes) foreach (var s in Walk(t, 0)) { try { ToolKit.SetTag(s, LibraryPlacedTag.TagName, null); } catch { } }
+                // the library tag belongs to a placing, never to the saved design; an emblem keeps a lasting emblem mark so it
+                // is still an emblem when the design is placed again (review fix; owner, 2026-12-09: emblems keep their size
+                // on a smaller stone and grow evenly on a larger one)
+                foreach (var t in shapes)
+                    foreach (var s in Walk(t, 0))
+                    {
+                        try { if (LibraryEmblems.IsEmblem(s)) ToolKit.SetTag(s, LibraryEmblems.LibraryEmblemTag, "1"); } catch { }
+                        try { ToolKit.SetTag(s, LibraryPlacedTag.TagName, null); } catch { }
+                    }
                 // gray until a granite is picked (owner, 2026-12-09)
                 FillsGranite.MakePending(shapes);
                 try { tmp.ClearSelection(); tmp.ActivePage.Shapes.All().CreateSelection(); } catch { }

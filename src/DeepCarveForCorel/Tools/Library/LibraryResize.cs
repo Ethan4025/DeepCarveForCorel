@@ -63,7 +63,8 @@ namespace DeepCarve.Corel.Tools
 
         /// <summary>
         /// The template the selection belongs to: when a selected shape carries the library tag, every shape on the page
-        /// with the same placing; otherwise the selected shapes and everything whose middle lies on a selected granite piece.
+        /// with the same placing plus everything else whose middle lies on one of its pieces (lettering typed in later, an
+        /// emblem placed on its own); otherwise the selected shapes and everything whose middle lies on a selected granite piece.
         /// Joint lines are left out (they are drawn again afterwards).
         /// </summary>
         internal static Plan Gather()
@@ -82,7 +83,20 @@ namespace DeepCarve.Corel.Tools
             var all = FillsGranite.PageShapes(page).Where(s => !Pieces.IsJoint(s)).ToList();
             var places = new HashSet<string>(picked.Select(PlaceOf).Where(p => p != null));
             List<Shape> tops;
-            if (places.Count > 0) tops = all.Where(s => places.Contains(PlaceOf(s) ?? "")).ToList();
+            if (places.Count > 0)
+            {
+                tops = all.Where(s => places.Contains(PlaceOf(s) ?? "")).ToList();
+                // also what the user added on the stone after placing it: the names and dates typed in, an emblem placed on
+                // its own. Everything whose middle lies on one of the template's pieces comes along, except the pieces of
+                // another stone and the parts of another placed template (review fix; owner, 2026-12-09)
+                var boxes = tops.Where(IsPiece).Select(BoxOf).ToList();
+                foreach (var s in all)
+                {
+                    if (tops.Contains(s) || IsPiece(s) || OtherTemplate(s, places)) continue;
+                    var b = BoxOf(s);
+                    if (boxes.Any(p => p.Holds(b.CX, b.CY))) tops.Add(s);
+                }
+            }
             else
             {
                 tops = picked.Where(s => !Pieces.IsJoint(s)).ToList();
@@ -110,6 +124,13 @@ namespace DeepCarve.Corel.Tools
         }
 
         private static string PlaceOf(Shape s) => LibraryPlacedTag.FromJson(ToolKit.GetTag(s, LibraryPlacedTag.TagName))?.Place;
+
+        // a part of another placed monument template (an emblem placed on its own is not one: it rides on the stone)
+        private static bool OtherTemplate(Shape s, HashSet<string> places)
+        {
+            var t = LibraryPlacedTag.FromJson(ToolKit.GetTag(s, LibraryPlacedTag.TagName));
+            return t != null && t.Kind != LibraryItem.Emblem && !places.Contains(t.Place ?? "");
+        }
 
         private static bool IsPiece(Shape s)
         {

@@ -52,27 +52,41 @@ namespace DeepCarve.Corel.Tools
                 {
                     try { return Environment.ExpandEnvironmentVariables(set); } catch { return set; }
                 }
-                return ToolPaths.OwnPath("Library");
+                return DefaultRoot;
             }
         }
 
         /// <summary>The words when the library folder is missing or not answering.</summary>
         internal static string CantReach(string root) => "Can't reach the shop library folder: " + root + ".";
 
+        /// <summary>The default library folder on this PC: &lt;DeepCarve folder&gt;\Library.</summary>
+        internal static string DefaultRoot => ToolPaths.OwnPath("Library");
+
         /// <summary>
-        /// The library folder is there, or it can be made (the default folder on this PC). Asked on another thread and waited
-        /// for at most 1.5 s, like the shop settings folder, because a network share that went away can take many seconds
-        /// to answer on CorelDRAW's thread. Throws <see cref="ToolStop"/> with <see cref="CantReach"/> otherwise.
+        /// The library folder is there, or it is the default folder on this PC and can be made. Asked on another thread and
+        /// waited for at most 1.5 s, like the shop settings folder, because a network share that went away can take many
+        /// seconds to answer on CorelDRAW's thread. Throws <see cref="ToolStop"/> with <see cref="CantReach"/> otherwise.
+        /// A folder typed in the setting is never made here: a typo would quietly start a new, empty library (review fix;
+        /// owner, 2026-12-09: the shop library lives in its own folder).
         /// </summary>
         internal static void MustReach(string root)
         {
-            bool ok = false;
+            string def = null;
+            try { def = DefaultRoot; } catch { }
+            MustReach(root, def);
+        }
+
+        /// <summary><see cref="MustReach(string)"/> with the default folder given (the self-test uses a temporary one).</summary>
+        internal static void MustReach(string root, string defaultRoot)
+        {
+            bool isDefault = SamePath(root, defaultRoot), ok = false;
             try
             {
                 var t = Task.Run(() =>
                 {
                     if (Directory.Exists(root)) return true;
-                    // the default folder (or a new folder on a drive that answers) is made the first time
+                    if (!isDefault) return false;
+                    // only the default folder is made the first time, and only when the folder above it is there
                     var parent = Path.GetDirectoryName(root.TrimEnd('\\', '/'));
                     if (string.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return false;
                     Directory.CreateDirectory(root);
@@ -81,7 +95,54 @@ namespace DeepCarve.Corel.Tools
                 ok = t.Wait(1500) && t.Result;
             }
             catch { ok = false; }
-            if (!ok) throw new ToolStop(CantReach(root));
+            if (!ok)
+                throw new ToolStop(CantReach(root) + (isDefault ? "" : " Check the \"Shop library folder\" setting, or make the folder in Explorer."));
+        }
+
+        private static bool SamePath(string a, string b)
+        {
+            if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
+            try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase); }
+            catch { return string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase); }
+        }
+
+        /// <summary>The folder Monu-Cad items are kept in (in Monuments and in Emblems).</summary>
+        internal const string MonuCadFolder = "Monu-Cad";
+
+        /// <summary>True for the Monu-Cad folder: everything in it is shop only (owner, 2026-12-09), whatever its details say.</summary>
+        internal static bool IsMonuCadFolder(string folder) => string.Equals((folder ?? "").Trim(), MonuCadFolder, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Marks an item kept in the Monu-Cad folder shop only (never synced). Returns the item.</summary>
+        internal static LibraryItem ShopOnlyByFolder(LibraryItem it)
+        {
+            if (it != null && IsMonuCadFolder(it.Folder))
+            {
+                it.ShopOnly = true;
+                if (it.Sync == null) it.Sync = new LibraryItem.SyncState();
+                it.Sync.Allowed = false;
+            }
+            return it;
+        }
+
+        /// <summary>
+        /// True when the library holds design <paramref name="number"/> of this kind as shop only (its details say so, or it
+        /// lies in the Monu-Cad folder). A placed design saved again keeps the mark this way even when its Monu-Cad tags were
+        /// lost by ungrouping, combining or welding (review fix; owner, 2026-12-09: Monu-Cad items are for the shop only).
+        /// </summary>
+        internal static bool IsShopOnly(string root, string kind, string number)
+        {
+            if (string.IsNullOrWhiteSpace(number)) return false;
+            kind = kind == LibraryItem.Emblem ? LibraryItem.Emblem : LibraryItem.Monument;
+            foreach (var f in Folders(root, kind))
+            {
+                var probe = new LibraryItem { Kind = kind, Folder = f, Number = number };
+                var json = FileOf(root, probe, ".json");
+                if (!File.Exists(json) && !File.Exists(FileOf(root, probe, ".cdr"))) continue;
+                if (IsMonuCadFolder(f)) return true;
+                var it = Read(json);
+                if (it != null && it.ShopOnly) return true;
+            }
+            return false;
         }
 
         /// <summary>&lt;root&gt;\Monuments or &lt;root&gt;\Emblems.</summary>
@@ -217,7 +278,7 @@ namespace DeepCarve.Corel.Tools
                     it.Kind = kind;
                     it.Folder = f;
                     it.Number = Path.GetFileNameWithoutExtension(j);
-                    list.Add(it);
+                    list.Add(ShopOnlyByFolder(it));
                 }
             }
             return list.OrderBy(i => i.Folder, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Number, StringComparer.OrdinalIgnoreCase).ToList();
@@ -245,7 +306,7 @@ namespace DeepCarve.Corel.Tools
             it.Kind = kind;
             it.Folder = f;
             it.Number = number;
-            return it;
+            return ShopOnlyByFolder(it);
         }
 
         /// <summary>A design's thumbnail as a "data:image/png;base64,..." text, or null when it has none (kept small: a
@@ -270,16 +331,38 @@ namespace DeepCarve.Corel.Tools
 
         /// <summary>
         /// Puts the files written by a save in place (<see cref="SavingFile"/>): the design's current files, if any, move to
-        /// Old versions as "&lt;number&gt; v&lt;old version&gt;" first. A file the save did not write is left out.
+        /// Old versions as "&lt;number&gt; v&lt;old version&gt;" first. A file the save did not write is left out. When a move
+        /// fails (a file locked by antivirus or the network), every file already moved goes back where it was, so the design
+        /// is still listed as it was before the save (review fix).
         /// </summary>
-        internal static void Commit(string root, LibraryItem it, int oldVersion)
+        internal static void Commit(string root, LibraryItem it, int oldVersion) => Commit(root, it, oldVersion, null);
+
+        /// <summary><see cref="Commit(string, LibraryItem, int)"/>; <paramref name="beforeMove"/> runs before each new file
+        /// is moved in (the self-test uses it to make a move fail).</summary>
+        internal static void Commit(string root, LibraryItem it, int oldVersion, Action<string> beforeMove)
         {
             var dir = FolderDir(root, it.Kind, it.Folder);
-            if (Extensions.Any(e => File.Exists(Path.Combine(dir, it.Number + e)))) KeepOld(dir, it.Number, Math.Max(1, oldVersion));
-            foreach (var e in Extensions)
+            var kept = new List<(string From, string To)>();
+            var placed = new List<(string Saving, string Final)>();
+            try
             {
-                var from = SavingFile(root, it, e);
-                if (File.Exists(from)) File.Move(from, Path.Combine(dir, it.Number + e));
+                if (Extensions.Any(e => File.Exists(Path.Combine(dir, it.Number + e)))) kept = KeepOld(dir, it.Number, Math.Max(1, oldVersion));
+                foreach (var e in Extensions)
+                {
+                    var from = SavingFile(root, it, e);
+                    if (!File.Exists(from)) continue;
+                    var to = Path.Combine(dir, it.Number + e);
+                    beforeMove?.Invoke(to);
+                    File.Move(from, to);
+                    placed.Add((from, to));
+                }
+            }
+            catch
+            {
+                // put everything back: the new files to their .saving names, the old files out of Old versions
+                foreach (var p in placed) { try { if (!File.Exists(p.Saving)) File.Move(p.Final, p.Saving); } catch (Exception ex) { Log.Write("library: new file not moved back: " + ex.Message); } }
+                foreach (var k in kept) { try { if (!File.Exists(k.From)) File.Move(k.To, k.From); } catch (Exception ex) { Log.Write("library: old file not moved back: " + ex.Message); } }
+                throw;
             }
         }
 
@@ -290,17 +373,30 @@ namespace DeepCarve.Corel.Tools
         }
 
         /// <summary>Moves a design's files into the folder's Old versions folder as "&lt;number&gt; v&lt;version&gt;" (a free
-        /// name when that is taken).</summary>
-        internal static void KeepOld(string dir, string number, int version)
+        /// name when that is taken) and returns the moves made. When one move fails, the moves made are undone first.</summary>
+        internal static List<(string From, string To)> KeepOld(string dir, string number, int version)
         {
             var old = Path.Combine(dir, OldVersions);
             Directory.CreateDirectory(old);
             var stem = Free(old, OldVersionName(number, version));
-            foreach (var e in Extensions)
+            var moved = new List<(string From, string To)>();
+            try
             {
-                var f = Path.Combine(dir, number + e);
-                if (File.Exists(f)) File.Move(f, Path.Combine(old, stem + e));
+                foreach (var e in Extensions)
+                {
+                    var f = Path.Combine(dir, number + e);
+                    if (!File.Exists(f)) continue;
+                    var to = Path.Combine(old, stem + e);
+                    File.Move(f, to);
+                    moved.Add((f, to));
+                }
             }
+            catch
+            {
+                foreach (var m in moved) { try { if (!File.Exists(m.From)) File.Move(m.To, m.From); } catch { } }
+                throw;
+            }
+            return moved;
         }
 
         /// <summary>Moves a design's files to &lt;root&gt;\Deleted\&lt;kind&gt;\&lt;folder&gt; (a free name when taken). Never listed.</summary>

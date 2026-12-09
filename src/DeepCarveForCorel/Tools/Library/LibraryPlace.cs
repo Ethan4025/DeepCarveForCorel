@@ -86,9 +86,12 @@ namespace DeepCarve.Corel.Tools
         /// Brings a library .cdr onto the drawing layer as one undo step named <paramref name="undo"/>: scaled evenly to
         /// <paramref name="height"/> (when above 0), its middle at <paramref name="at"/> (else the middle of the page),
         /// tagged, gray until a granite is picked, selected. <paramref name="also"/> runs inside the same undo step
-        /// afterwards (Replace emblem deletes the old emblem there). Returns how many top shapes came in.
+        /// afterwards (Replace emblem deletes the old emblem there). <paramref name="keepPlace"/>, when given, is the placing
+        /// id the new shapes join (Replace emblem keeps the new emblem part of the placed template the old one belonged to,
+        /// so Resize template moves it with the stone: review fix). Returns how many top shapes came in.
         /// </summary>
-        internal static int Bring(string path, LibraryItem item, string undo, bool fresh, double? height, (double X, double Y)? at, Action<Document> also)
+        internal static int Bring(string path, LibraryItem item, string undo, bool fresh, double? height, (double X, double Y)? at, Action<Document> also,
+                                  string keepPlace = null)
         {
             var app = ToolKit.App;
             var target = ToolKit.Doc;
@@ -99,7 +102,7 @@ namespace DeepCarve.Corel.Tools
             {
                 src = OpenSource(app, path, out opened);
                 try { target.Activate(); } catch { }
-                var place = LibraryPlacedTag.NewPlace();
+                var place = string.IsNullOrWhiteSpace(keepPlace) ? LibraryPlacedTag.NewPlace() : keepPlace;
                 var tag = new LibraryPlacedTag { Kind = item.Kind, Number = item.Number, Version = item.Version, Place = place }.ToJson();
                 Pieces.RunQuiet(undo, d =>
                 {
@@ -178,6 +181,9 @@ namespace DeepCarve.Corel.Tools
         {
             var it = LibraryStore.Read(Path.ChangeExtension(cdrPath, ".json"));
             var folderDir = Path.GetDirectoryName(cdrPath) ?? "";
+            // a file in Old versions: its folder is the one above (review fix: an old emblem came in as a monument)
+            if (string.Equals(Path.GetFileName(folderDir), LibraryStore.OldVersions, StringComparison.OrdinalIgnoreCase))
+                folderDir = Path.GetDirectoryName(folderDir) ?? "";
             var kindDir = Path.GetDirectoryName(folderDir) ?? "";
             if (it == null)
             {
@@ -185,7 +191,7 @@ namespace DeepCarve.Corel.Tools
                 it = new LibraryItem { Kind = emblem ? LibraryItem.Emblem : LibraryItem.Monument, Folder = Path.GetFileName(folderDir) };
             }
             it.Number = Path.GetFileNameWithoutExtension(cdrPath);
-            return it;
+            return LibraryStore.ShopOnlyByFolder(it);
         }
 
         internal static string Pick(string root, string title)
