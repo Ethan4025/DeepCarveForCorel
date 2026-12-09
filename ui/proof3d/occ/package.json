@@ -1,0 +1,5 @@
+{
+  "type": "module",
+  "private": true,
+  "description": "DeepCarve exact 3D (OpenCascade): ES modules. Only for node (the self-test); the browser ignores this file."
+}

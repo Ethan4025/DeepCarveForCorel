@@ -1,0 +1,96 @@
+/* DeepCarve exact 3D (OpenCascade, branch opencascade): a Shape Builder part as a plain stone spec for the OpenCascade
+ * worker (ui\proof3d\occ\occ-worker.js). Pure, so it runs on the page and in node (occ-selftest.js).
+ *   OccSpec.partSpec(e, pt, kit)  -> { spec } or { why }   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key) }
+ *   OccSpec.sig(spec)             -> FNV-1a hash of the spec and the OpenCascade module version (the caches' key)
+ *   OccSpec.PROFILES              -> the edge profiles as data (op and section nodes; see occ\occ-edges.js)
+ *   OccSpec.profileOf(typeId)     -> the profile entry a Shape Builder edge type is built with
+ * A part is a prism: its outline (the upright's front, the profile's end section) in its own x, y, pushed along t from 0
+ * to T. The frame turns (x, y, t) into the piece group's x, y, z exactly as sb-3d.js places the same part. Parts this
+ * first version does not build exactly (shaped-top slants and bevels, wings, diminishing edges) get { why } and keep the
+ * standard mesh.
+ */
+(function (root) {
+  'use strict';
+  const VERSION = 'occ-1';
+  const N = (x, y, hi, ho) => { const n = { x, y }; if (hi) n.hi = hi; if (ho) n.ho = ho; return n; };
+
+  /* The edge profiles. A section runs from (1, 0) (the width on the face the edge is cut from) to (0, 1) (the depth down
+     the side), in the Shape Builder's node format (hi / ho: the handles in and out). op: 'fillet' and 'chamfer' are
+     OpenCascade's own fillet and chamfer on the edge; 'sweep' sweeps the section along the edge and cuts it away, so any
+     section works. Adding a profile is one entry here; a Shape Builder edge type with no entry is swept from its own nodes. */
+  const PROFILES = {
+    chamfer:   { name: 'Chamfer',    op: 'chamfer', nodes: [N(1, 0), N(0, 1)] },
+    roundover: { name: 'Round-over', op: 'fillet',  nodes: [N(1, 0, null, [-0.552, 0]), N(0, 1, [0, -0.552], null)] },
+    bullnose:  { name: 'Bullnose',   op: 'fillet',  both: true, nodes: [N(1, 0, null, [-0.552, 0]), N(0, 1, [0, -0.552], null)] },
+    ogee:      { name: 'Ogee',       op: 'sweep',   nodes: [N(1, 0, null, [-0.3, 0]), N(0.5, 0.5, [0.2, -0.22], [-0.2, 0.22]), N(0, 1, [0, -0.3], null)] },
+    cove:      { name: 'Cove',       op: 'sweep',   nodes: [N(1, 0, null, [0, 0.552]), N(0, 1, [0.552, 0], null)] }
+  };
+  /* the Shape Builder's standard edge types (sb-data.js) that are a table profile; the others are swept from their nodes */
+  const SB_EDGE = { 'edge:bevel': 'chamfer', 'edge:wash': 'chamfer', 'edge:pencil': 'roundover' };
+  const profileOf = typeId => PROFILES[SB_EDGE[typeId]] || null;
+
+  const isJoin = tag => tag.startsWith('c_') || tag.startsWith('e_');
+  const r6 = v => Math.round(v * 1e6) / 1e6;
+  const pts = p => p.map(q => [r6(q.x), r6(q.y)]);
+  const nodesOf = ns => (ns || []).map(n => { const o = { x: +n.x, y: +n.y }; if (n.hi) o.hi = [+n.hi[0], +n.hi[1]]; if (n.ho) o.ho = [+n.ho[0], +n.ho[1]]; return o; });
+
+  /* one cap edge of a piece of the outline, as the worker builds it */
+  function edgeSpec(ed, cap, maxDep) {
+    if (!ed) return null;
+    if (ed.taper) throw new Error('a diminishing edge');
+    const t = ed.t || {}, other = ed.p1 === cap ? ed.p2 : ed.p1;
+    const w = Math.max(+ed.on[cap] || 0, 0.02), d = Math.min(maxDep, +ed.on[other] || 0);
+    if (!(d > 1e-4) || !t.nodes || t.nodes.length < 2) return null;
+    const pf = profileOf(t.id);
+    // OpenCascade's own fillet only for a true quarter round (as wide as it is deep)
+    let op = pf ? pf.op : 'sweep';
+    if (op === 'fillet' && Math.abs(w - d) > 1e-4) op = 'sweep';
+    return { key: ed.key, type: t.id || '', op, w: r6(w), d: r6(d), nodes: nodesOf(t.nodes), look: ed.look || null };
+  }
+
+  function partSpec(e, pt, kit) {
+    try {
+      if (!pt || !pt.dims) return { why: 'no part' };
+      if (pt.lift) return { why: 'shaped slant or bevel tops are not built exactly yet' };
+      const L = +pt.dims.length, W = +pt.dims.width, px = +pt.pos[0] || 0, py = +pt.pos[1] || 0, pz = +pt.pos[2] || 0;
+      let kind, pieces, T, frame, caps;
+      if (pt.kind === 'upright') {
+        if (pt.front && pt.front.wings) return { why: 'wings are not built exactly yet' };
+        kind = 'upright'; pieces = pt.front.pieces; T = W; caps = { hi: 'front', lo: 'back' };
+        // x, y on the front; t from the back (0) to the front (W)
+        frame = { ax: [1, 0, 0], ay: [0, 1, 0], at: [0, 0, 1], o: [px - L / 2, py, pz - W / 2] };
+      } else if (pt.kind === 'profile') {
+        kind = 'profile'; pieces = pt.prof && pt.prof.pieces; T = L; caps = { hi: 'right', lo: 'left' };
+        // x: in from the front, y up; t from the left end (0) to the right end (L)
+        frame = { ax: [0, 0, -1], ay: [0, 1, 0], at: [1, 0, 0], o: [px - L / 2, py, pz + W / 2] };
+      } else return { why: 'a ' + pt.kind + ' part is not built exactly yet' };
+      if (!pieces || pieces.length < 2 || !(T > 0)) return { why: 'no outline' };
+      const K = k => pt.id + '.' + k, look = k => { try { return kit.lookForKey(e, K(k)); } catch (x) { return null; } };
+      const maxDep = 0.4 * T, looks = {};
+      const loop = pieces.map(pc => {
+        const tag = pc.tag || '', join = isJoin(tag);
+        const ed = {};
+        ['hi', 'lo'].forEach(c => { ed[c] = join ? null : edgeSpec(kit.capEdge(e, pt, caps[c], tag), caps[c], maxDep); if (ed[c]) looks[ed[c].key] = ed[c].look; });
+        looks[K(tag)] = look(tag);
+        return { tag, p: pts(pc.p), ed };
+      }).filter(pc => pc.p.length >= 2);
+      looks[K(caps.hi)] = look(caps.hi); looks[K(caps.lo)] = look(caps.lo);
+      const holes = kind === 'upright' ? (pt.holes || []).map(pts).filter(h => h.length >= 3) : [];
+      if (holes.length) looks[K('front~hole')] = 'sawn';
+      return { spec: { v: VERSION, id: pt.id, kind, T: r6(T), frame, caps, loop, holes, looks, keys: { hi: K(caps.hi), lo: K(caps.lo), hole: K('front~hole') } } };
+    } catch (x) {
+      return { why: String((x && x.message) || x) };
+    }
+  }
+
+  /* FNV-1a, 32 bit, of the spec as JSON and the module version */
+  function sig(spec, extra) {
+    const s = JSON.stringify(spec) + '|' + VERSION + '|' + (extra || '');
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return ('0000000' + h.toString(16)).slice(-8) + ':' + s.length;
+  }
+
+  root.OccSpec = { VERSION, PROFILES, SB_EDGE, profileOf, partSpec, sig, isJoin };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.OccSpec;
+})(typeof window !== 'undefined' ? window : globalThis);

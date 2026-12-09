@@ -1,0 +1,95 @@
+/* DeepCarve exact 3D: an exact solid -> triangles keyed by the Shape Builder's face keys, in the piece group's inches.
+ * ES module, used by occ-core.js. Each triangle is keyed by where it is (the cap it lies on, the piece of the outline it
+ * is beside, how deep it is down the side) against the spec's own outline and edges, so the keys are exactly those the
+ * standard mesh uses (front, back, top, left, the edges' e_ keys, front~hole). A face of the solid that is one key for
+ * nearly all its area takes that key whole. uv: inches on the face's main plane, as the builder's own faces.
+ */
+import { capEdges } from './occ-edges.js';
+
+export function tessellate(R, shape, spec, geo, opts) {
+  const o = opts || {};
+  const m = shape.mesh({ tolerance: o.tolerance || 0.01, angularTolerance: o.angularTolerance || 0.1 });
+  const V = m.vertices, Nn = m.normals, I = m.triangles, nt = I.length / 3, T = spec.T;
+  // the solid's triangles point out (replicad turns reversed faces); the signed volume says so, else all are turned
+  let vol = 0;
+  for (let t = 0; t < nt; t++) {
+    const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+    vol += (V[a] * (V[b + 1] * V[c + 2] - V[b + 2] * V[c + 1]) - V[a + 1] * (V[b] * V[c + 2] - V[b + 2] * V[c]) + V[a + 2] * (V[b] * V[c + 1] - V[b + 1] * V[c])) / 6;
+  }
+  const flip = vol < 0;
+  const E = { hi: capEdges(spec.loop, 'hi'), lo: capEdges(spec.loop, 'lo') }, n = spec.loop.length;
+  const side = i => spec.id + '.' + spec.loop[i].tag;
+  const near = (x, y) => { let i = -1, d = 1e9; for (const s of geo.segs) { const q = s.dist(x, y); if (q < d) { d = q; i = s.i; } } return { i, d }; };
+  const nearHole = (x, y) => { let d = 1e9; for (const s of geo.holeSegs) d = Math.min(d, s.dist(x, y)); return d; };
+  const keyOf = (c, nz) => {
+    const dHi = T - c[2], dLo = c[2], o = near(c[0], c[1]);
+    if (Math.abs(nz) > 0.995) {
+      const cap = dHi <= dLo ? 'hi' : 'lo', ed = E[cap][o.i];
+      return ed && o.d < ed.w - 1e-3 ? ed.key : spec.keys[cap];
+    }
+    if (Math.abs(nz) < 0.05) {
+      if (geo.holeSegs.length && nearHole(c[0], c[1]) < o.d) return spec.keys.hole;
+      const h = E.hi[o.i], l = E.lo[o.i];
+      if (h && dHi < h.d - 1e-3) return h.key;
+      if (l && dLo < l.d - 1e-3) return l.key;
+      return side(o.i);
+    }
+    const cap = nz > 0 ? 'hi' : 'lo', ed = E[cap][o.i] || E[cap][(o.i - 1 + n) % n] || E[cap][(o.i + 1) % n];
+    return ed ? ed.key : side(o.i);
+  };
+  // each triangle's key and area
+  const key = new Array(nt), ar = new Float64Array(nt);
+  let zero = 0;
+  for (let t = 0; t < nt; t++) {
+    const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
+    const u = [V[b] - V[a], V[b + 1] - V[a + 1], V[b + 2] - V[a + 2]], w = [V[c] - V[a], V[c + 1] - V[a + 1], V[c + 2] - V[a + 2]];
+    const cr = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], L = Math.hypot(...cr);
+    ar[t] = L / 2; if (L < 1e-12) zero++;
+    const nz = (flip ? -1 : 1) * (L ? cr[2] / L : 0);
+    key[t] = keyOf([(V[a] + V[b] + V[c]) / 3, (V[a + 1] + V[b + 1] + V[c + 1]) / 3, (V[a + 2] + V[b + 2] + V[c + 2]) / 3], nz);
+  }
+  // a face of the solid that is one key for 90 % of its area is that key whole (no ragged line across a smooth face)
+  const groups = m.faceGroups || [];
+  groups.forEach(g => {
+    const t0 = g.start / 3, t1 = t0 + g.count / 3, by = new Map(); let all = 0;
+    for (let t = t0; t < t1; t++) { by.set(key[t], (by.get(key[t]) || 0) + ar[t]); all += ar[t]; }
+    let best = null, bv = -1; by.forEach((v, k) => { if (v > bv) { bv = v; best = k; } });
+    if (by.size > 1 && all > 0 && bv / all >= 0.9) for (let t = t0; t < t1; t++) key[t] = best;
+  });
+  // into the piece group's frame
+  const F = spec.frame, X = (x, y, t) => [F.o[0] + F.ax[0] * x + F.ay[0] * y + F.at[0] * t, F.o[1] + F.ax[1] * x + F.ay[1] * y + F.at[1] * t, F.o[2] + F.ax[2] * x + F.ay[2] * y + F.at[2] * t];
+  const D = (x, y, t) => [F.ax[0] * x + F.ay[0] * y + F.at[0] * t, F.ax[1] * x + F.ay[1] * y + F.at[1] * t, F.ax[2] * x + F.ay[2] * y + F.at[2] * t];
+  // each face's main plane for its uv
+  const faceOf = new Int32Array(nt).fill(-1), axisOf = [];
+  groups.forEach((g, gi) => {
+    const t0 = g.start / 3, t1 = t0 + g.count / 3, s = [0, 0, 0];
+    for (let t = t0; t < t1; t++) {
+      faceOf[t] = gi;
+      for (let k = 0; k < 3; k++) { const v = I[t * 3 + k] * 3, d = D(Nn[v], Nn[v + 1], Nn[v + 2]); s[0] += d[0]; s[1] += d[1]; s[2] += d[2]; }
+    }
+    const ab = s.map(Math.abs); axisOf.push(ab[1] >= ab[0] && ab[1] >= ab[2] ? 1 : ab[0] >= ab[2] ? 0 : 2);
+  });
+  const uvOf = (p, ax) => ax === 1 ? [p[0], p[2]] : ax === 0 ? [p[2], p[1]] : [p[0], p[1]];
+  const out = new Map();
+  for (let t = 0; t < nt; t++) {
+    if (ar[t] < 5e-13) continue;   // nothing to draw: left out (none are expected; counted in zero)
+    const k = key[t];
+    if (!out.has(k)) out.set(k, { key: k, map: new Map(), pos: [], nrm: [], uv: [], idx: [] });
+    const M = out.get(k), ax = faceOf[t] >= 0 ? axisOf[faceOf[t]] : 2;
+    const ids = [I[t * 3], I[t * 3 + 1], I[t * 3 + 2]]; if (flip) ids.reverse();
+    ids.forEach(v => {
+      let j = M.map.get(v);
+      if (j === undefined) {
+        j = M.pos.length / 3; M.map.set(v, j);
+        const p = X(V[v * 3], V[v * 3 + 1], V[v * 3 + 2]), d = D(Nn[v * 3], Nn[v * 3 + 1], Nn[v * 3 + 2]), s = flip ? -1 : 1;
+        M.pos.push(p[0], p[1], p[2]); M.nrm.push(d[0] * s, d[1] * s, d[2] * s); const uv = uvOf(p, ax); M.uv.push(uv[0], uv[1]);
+      }
+      M.idx.push(j);
+    });
+  }
+  const meshes = [...out.values()].map(M => ({
+    key: M.key, look: spec.looks ? spec.looks[M.key] || null : null,
+    pos: new Float32Array(M.pos), nrm: new Float32Array(M.nrm), uv: new Float32Array(M.uv), idx: new Uint32Array(M.idx)
+  }));
+  return { meshes, tris: nt, zero, flipped: flip, volume: Math.abs(vol) };
+}
