@@ -51,6 +51,9 @@ namespace DeepCarve.Corel.Proofs
         ///   Production Ceramic; a light PNG of it -> Ceramic Design. Make ceramic files (Proofs\PictureMake.cs) writes both.
         ///   Etching: the color picture -> Original Photo; the design copy, a black-and-white 1-bit BMP (Make etching BMP)
         ///   -> Etching (the etching proof); the processed copy from PhotoGrave -> Production Etching.
+        /// Etching proof (owner, 2026-12-09, answer 1 "b"): the black-and-white picture the add-on makes itself from the photo
+        /// (Make etching BMP) is the one that goes in the Etching proof slot. A PhotoGrave proof can still be put there by
+        /// hand (+ Add picture: Etching, Proof), the same as any picture.
         /// The ids and names are the same as before, so pictures saved earlier read and upload as they did.
         /// </summary>
         public static readonly IReadOnlyList<PictureSlot> Table = new[]
@@ -59,7 +62,7 @@ namespace DeepCarve.Corel.Proofs
             new PictureSlot(Ceramic, Proof,      194, "Ceramic Design",     "A light PNG of the print file, for the customer (Make ceramic files)."),
             new PictureSlot(Ceramic, Original,   166, "Original Photo",     "The customer's photo, as it came."),
             new PictureSlot(Etching, Production, 185, "Production Etching", "The processed copy from PhotoGrave."),
-            new PictureSlot(Etching, Proof,      167, "Etching",            "The design copy: a black-and-white BMP (Make etching BMP)."),
+            new PictureSlot(Etching, Proof,      167, "Etching",            "The design copy: the black-and-white BMP the add-on makes from the photo (Make etching BMP). A PhotoGrave proof can be added by hand."),
             new PictureSlot(Etching, Original,   166, "Original Photo",     "The color picture, as it came."),
         };
 

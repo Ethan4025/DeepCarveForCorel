@@ -97,6 +97,21 @@ namespace DeepCarve.Corel.Tools
                 Check(OrderInscription.FormatDate("2019-11-21", "Month D, YYYY") == "November 21, 2019", "Month D, YYYY: two-digit day");
                 Check(OrderInscription.FormatDate("1931-02-03", "Mon. DD, YYYY") == "Feb. 03, 1931", "Mon. DD, YYYY: leading zero");
                 Check(OrderInscription.FormatDate("1955-12-25", "Mon. DD, YYYY") == "Dec. 25, 1955", "Mon. DD, YYYY: December");
+                // short September is Sept. (owner, 2026-12-09); August and October unchanged
+                Check(OrderInscription.FormatDate("1931-09-03", "Mon. DD, YYYY") == "Sept. 03, 1931" && OrderInscription.FormatDate("1931-08-03", "Mon. DD, YYYY") == "Aug. 03, 1931"
+                      && OrderInscription.FormatDate("1931-10-03", "Mon. DD, YYYY") == "Oct. 03, 1931", "Mon. DD, YYYY: September is Sept.");
+                Check(OrderInscription.FormatDate("1931-09-03", "Month D, YYYY") == "September 3, 1931" && OrderInscription.FormatDate("1931-09-03", "MM/DD/YYYY") == "09/03/1931",
+                      "September in the other formats");
+                Check(OrderInscription.FormatDate("2024-02-29", "Mon. DD, YYYY") == "Feb. 29, 2024" && OrderInscription.FormatDate("2023-02-29", "Mon. DD, YYYY") == "2023-02-29",
+                      "leap day kept only in a leap year");
+                // what Place inscription writes, Format dates reads back as the same date (it formats that lettering too, owner, 2026-12-09)
+                for (int mo = 1; mo <= 12; mo++)
+                {
+                    var placed = OrderInscription.FormatDate("1931-" + mo.ToString("00") + "-03", "Mon. DD, YYYY");
+                    var back = DateText.FindAll(placed, DateText.Default, 26);
+                    Check(back.Count == 1 && back[0].Month == mo && back[0].Day == 3 && back[0].Year == 1931 && back[0].Length == placed.Length,
+                          "Place inscription's " + placed + " is read by Format dates");
+                }
                 Check(OrderInscription.FormatDate("1931-02-03", "MM/DD/YYYY") == "02/03/1931", "MM/DD/YYYY");
                 Check(OrderInscription.FormatDate("1931-10-13", "MM/DD/YYYY") == "10/13/1931", "MM/DD/YYYY: two digits");
                 Check(OrderInscription.FormatDate("1931-02-03", "YYYY (year only)") == "1931", "YYYY (year only)");
@@ -172,6 +187,12 @@ namespace DeepCarve.Corel.Tools
                           && blocks[6].Roles.SequenceEqual(new[] { LetterRole.Dates, LetterRole.Dates }), "couple: date 1 over date 2, one text");
                     Check(blocks[7].Roles.SequenceEqual(new[] { LetterRole.Dates }) && blocks[7].Row == 4 && blocks[7].Person == -1, "couple: wedding line is dates");
                     Check(blocks[8].Role == LetterRole.Epitaph && blocks[8].Lines.Count == 2 && blocks[8].Row == 5, "couple: epitaph two lines last");
+                    // Format dates formats Place inscription's dates too (owner, 2026-12-09, answer 5 "No"): every text with a date
+                    // line is marked names or dates, which Format dates takes even with several texts selected
+                    Check(blocks.Where(b => b.Roles.Contains(LetterRole.Dates)).All(b => LetteringRoleTools.FormatDatesTakes(b.Role, false)),
+                          "couple: Format dates takes every placed text with a date");
+                    Check(!LetteringRoleTools.FormatDatesTakes(blocks[0].Role, false) && !LetteringRoleTools.FormatDatesTakes(blocks[8].Role, false),
+                          "couple: Format dates leaves the family name and epitaph alone");
                 }
             }
 

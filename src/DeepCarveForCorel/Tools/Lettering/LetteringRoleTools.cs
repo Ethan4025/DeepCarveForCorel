@@ -96,7 +96,7 @@ namespace DeepCarve.Corel.Tools
                 Id = FormatDatesId, Group = G, Section = "Add lettering", Caption = "Format dates", Run = a => FormatDates(a.Ctrl),
                 Tip = "Writes every date in the selected names and dates lettering in this PC's date format (Settings > Lettering), e.g. 10-8-26 as OCTOBER 08, 2026. " +
                       "Only dates change; font, size and place stay. Only lettering marked names and dates is changed (text with no mark only when it is " +
-                      "the one text selected); family name, epitaph and other text is left alone, and lot or section numbers are never read as dates. Says what changed.",
+                      "the one text selected); family name, epitaph and other text is left alone, and lot or section numbers are never read as dates. Dates placed by Place inscription are changed too. Says what changed.",
                 Keys = "Hold Ctrl to pick another date format first."
             };
         }
@@ -341,13 +341,21 @@ namespace DeepCarve.Corel.Tools
 
         // ------------------------------------------------------------ Format dates (round 11)
 
+        /// <summary>Whether Format dates changes the dates of a text with this lettering mark: names and dates lettering
+        /// always; a text with no mark only when it is the one text selected; family name, epitaph and Other lettering never.
+        /// Lettering placed by Place inscription is marked names or dates, so it is formatted like any other: it is NOT
+        /// left in the order's date format (owner, 2026-12-09, answer 5 "No"). Self-test: DateTextSelfTest.</summary>
+        internal static bool FormatDatesTakes(LetterRole? role, bool oneText)
+            => role == LetterRole.Names || role == LetterRole.Dates || (role == null && oneText);
+
         /// <summary>
         /// Format dates: every date in the selected lettering written in one format (DateText). Only texts tagged Names or
         /// Dates are changed; a text with no tag only when it is the one text selected (btn-fix: Select All must not rewrite
         /// proof notes or order stamps). Family name, epitaph and Other texts are left alone; locked text and text flowing
         /// through linked frames too. Only the date's characters are
         /// replaced (the range keeps its font and size); the text keeps its place on the side it is aligned to. One undo
-        /// step. Says what changed, what was read day first, and what could not be changed.
+        /// step. Says what changed, what was read day first, and what could not be changed. Lettering placed by Place
+        /// inscription is changed too (owner, 2026-12-09).
         /// </summary>
         private static void FormatDates(bool pick)
         {
@@ -377,7 +385,7 @@ namespace DeepCarve.Corel.Tools
                 {
                     var role = LetteringRoles.TaggedRole(t);
                     if (role == LetterRole.FamilyName || role == LetterRole.Epitaph) { otherRole++; continue; }
-                    if (role == LetterRole.Other || (role == null && !oneText))
+                    if (!FormatDatesTakes(role, oneText))
                     {
                         string w0 = null;
                         try { w0 = t.Text.Story.Text; } catch { }

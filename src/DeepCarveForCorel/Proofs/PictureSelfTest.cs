@@ -46,6 +46,13 @@ namespace DeepCarve.Corel.Tools
                       && PictureSlots.Table.Count(s => s.MoreFormats.Count > 0) == 1, "only the ceramic print file (Production Ceramic) also takes a PDF");
                 Check(PictureSlots.Find("Etching", "Production").What.Contains("PhotoGrave") && PictureSlots.Find("Etching", "Proof").What.Contains("BMP")
                       && PictureSlots.Find("Ceramic", "Proof").What.Contains("PNG"), "the slot words: PhotoGrave copy, etching BMP, ceramic PNG");
+                // owner, 2026-12-09 (answer 1 "b"): the add-on's own BMP is the Etching proof; a PhotoGrave proof added by hand
+                // (any picture, Etching, Proof) still goes to the same slot
+                var etchProof = PictureSlots.Find("Etching", "Proof");
+                Check(etchProof.What.Contains("Make etching BMP") && etchProof.What.Contains("PhotoGrave") && etchProof.What.Contains("by hand"),
+                      "the Etching proof slot says the add-on's BMP goes there and a PhotoGrave proof can be added by hand");
+                Check(PictureSlots.Accepts(etchProof, "x.bmp") && PictureSlots.Accepts(etchProof, "x.jpg") && PictureSlots.Accepts(etchProof, "x.TIF")
+                      && PictureSlots.Accepts(etchProof, "x.png"), "the Etching proof slot takes the BMP and a PhotoGrave picture added by hand");
                 Check(PictureSlots.Accepts(PictureSlots.Find("Ceramic", "Production"), "x.PDF") && !PictureSlots.Accepts(PictureSlots.Find("Ceramic", "Proof"), "x.pdf")
                       && !PictureSlots.Accepts(null, "x.pdf") && PictureSlots.Accepts(null, "x.bmp") && !PictureSlots.Accepts(PictureSlots.Find("Ceramic", "Production"), "x.svg"),
                       "which slot takes which file");

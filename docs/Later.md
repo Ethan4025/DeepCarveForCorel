@@ -40,6 +40,14 @@
   "Feb. 03, 1931", `MM/DD/YYYY`, `YYYY`; see the order inscription item below). Format dates run on that lettering
   rewrites it into this PC's format, dropping the customer's choice. `Mon. DD, YYYY` ("Feb. 03") is not one of the 8
   formats. Ask the owner: should it be a 9th format, and should Format dates skip lettering Place inscription made?
+- **Answered (owner, 2026-12-09):** short September is **SEPT.** everywhere dates are written: the date formats
+  (SEPT. / Sept.), Names and dates, Format dates (DateText.Short) and Place inscription's `Mon. DD, YYYY`
+  ("Sept. 03, 1931", OrderInscription.FormatDate). **Format dates does not skip** lettering Place inscription made: it
+  is marked names or dates, so it is formatted like the rest (LetteringRoleTools.FormatDatesTakes; help
+  ui\help\my-buttons.md and orders.md say so). The 9th format (`Oct. 08, 2026`) was added on 2026-12-08. Self-tests:
+  DateTextSelfTest (every month in every format reads back, leap days) and InscriptionSelfTest. Still open: Place
+  inscription writes "May. 03, 1931" (the site's letters) while the add-on's formats write "May 03"; Names and dates
+  text still leaves Place inscription's dates alone when it restyles them (only Format dates was asked about).
 - Open: whether CorelDRAW counts story characters from 0 (FormatDatesIn tries a few places and checks the words first);
   try multi-line paragraph and artistic text.
 - To try in CorelDRAW: see docs\Afternoon-2026-12-07.md, Round 11, batch btn.
@@ -1156,6 +1164,9 @@ plot files into Cut File.
      picture; CorelDRAW can also write a 1-bit BMP itself, and the etching is made from the PhotoGrave copy, so the proof
      dots can differ from both. Should the Etching proof BMP be (a) as now, (b) CorelDRAW's own 1-bit export, or (c) the
      PhotoGrave design copy added by hand? Not switched until the owner says (CorelDRAW's export was not tried).
+     **Answered (owner, 2026-12-09, answer 1 "b"):** the picture the add-on makes itself from the photo (Make etching
+     BMP, as now) goes in the Etching proof slot; that stays the default. A PhotoGrave proof can still be brought in by
+     hand (+ Add picture: Etching, Proof). Slot words, help (ui\help\pictures.md) and PictureSelfTest updated.
 
 ## Assemblies (owner, 2026-12-08; round 14 built, code only, not yet tried in CorelDRAW)
 Built: one stone with several pieces (dies on a base, a base on a sub-base), one quote with a line per piece
