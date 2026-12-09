@@ -11,3 +11,7 @@ Paused (resume one at a time with Workflow resumeFromRunId; finished agents come
 5. Morning, with the owner: delete Test-org quote Q-2189-26-0001; set up the sandblast sq-ft rate and the 1.5x shaped-end
    rates on DeepCarve; owner makes the read-only update key.
 After each job: merge into main, build check (7 OK), install with CorelDRAW closed, push.
+
+01:41 restart (after the usage reset): emblems (task w5blj29ui), updater (w8x760kw3), night batch (wgnd6vn84) resumed from
+their runs; new job quote rules (branch quoterules, ..\DC-quoterules, run wf_ed0912ce-568) for sandblast sq ft + Custom
+Corner. Each is merged, build-checked, installed and pushed when it finishes, one install at a time.
