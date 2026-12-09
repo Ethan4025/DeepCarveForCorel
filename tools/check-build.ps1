@@ -56,7 +56,7 @@ param([string]$Dll, [string]$Src, [string]$Root, [string]$Dir)
 $ErrorActionPreference = 'Stop'
 $asm = [Reflection.Assembly]::LoadFrom($Dll)
 $bad = 0
-foreach ('PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest','UpdateSelfTest','LibrarySelfTest') {
+foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest','UpdateSelfTest','LibrarySelfTest') {
   try {
     $t = $asm.GetType('DeepCarve.Corel.Tools.' + $n, $true)
     $m = $t.GetMethod('SelfTest', [Reflection.BindingFlags]'Public,NonPublic,Static', $null, [Type[]]@(), $null)
