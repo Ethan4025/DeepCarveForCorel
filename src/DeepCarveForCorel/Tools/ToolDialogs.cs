@@ -317,6 +317,7 @@ namespace DeepCarve.Corel.Tools
                 var owner = ToolKit.MainWindow;
                 if (owner != IntPtr.Zero) new WindowInteropHelper(w).Owner = owner;
                 else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                FloatKeeper.KeepInside(w, "dialog");   // inside CorelDRAW's window: below its title bar, above the taskbar
                 return w.ShowDialog();
             }
             catch (Exception ex) { Log.Write("tools: dialog failed: " + ex.Message); return null; }

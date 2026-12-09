@@ -56,6 +56,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             HorizontalAlignment = HorizontalAlignment.Stretch; VerticalAlignment = VerticalAlignment.Stretch;
             _status = new TextBlock { Text = "Loading the Shape Builder…", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80)) };
             Content = _status;
+            FloatKeeper.Watch(this, "shape builder");   // floating: kept inside CorelDRAW's window (never docked ones)
             Loaded += async (s, e) =>
             {
                 _newest = this;
@@ -521,8 +522,8 @@ namespace DeepCarve.Corel.ShapeBuilder
 
         /// <summary>
         /// The first time the docker opens (setting "shapebuilder.placed" not yet 1), it is taken out of CorelDRAW's docker
-        /// area into a window of its own and made large (about 80% of the screen, centred). CorelDRAW keeps where the user
-        /// puts it after that. The UI config has no float or size for a docker, so this is done here, once.
+        /// area into a window of its own and made large (about 80% of CorelDRAW's window area, centred). CorelDRAW keeps
+        /// where the user puts it after that (FloatKeeper keeps it inside CorelDRAW's window, below its title bar). The UI config has no float or size for a docker, so this is done here, once.
         /// </summary>
         private void PlaceOnce()
         {
@@ -576,31 +577,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         // the window is CorelDRAW's main window, or one of its frame windows (documents and docked dockers live there)
-        private static bool IsCorelFrame(IntPtr root, IntPtr main)
-        {
-            if (root == main || root == WebHost.Root(main)) return true;
-            try
-            {
-                var fw = ToolKit.App.FrameWork;
-                try
-                {
-                    var h = new IntPtr(fw.MainFrameWindow.Handle);
-                    if (h != IntPtr.Zero && (root == h || root == WebHost.Root(h))) return true;
-                }
-                catch { }
-                foreach (global::Corel.Interop.VGCore.FrameWindow f in fw.FrameWindows)
-                {
-                    try
-                    {
-                        var h = new IntPtr(f.Handle);
-                        if (h != IntPtr.Zero && (root == h || root == WebHost.Root(h))) return true;
-                    }
-                    catch { }
-                }
-            }
-            catch { return true; }   // not sure: treat it as CorelDRAW's own window (never resized)
-            return false;
-        }
+        private static bool IsCorelFrame(IntPtr root, IntPtr main) => WindowFitNative.IsCorelFrame(root, main);
 
         private static bool FloatThroughCorel()
         {
@@ -623,15 +600,18 @@ namespace DeepCarve.Corel.ShapeBuilder
             return false;
         }
 
+        // about 80% x 85% of CorelDRAW's window area (below its title bar, above the taskbar, on CorelDRAW's monitor),
+        // centred in it; device pixels throughout (WindowFit)
         private void MakeLarge(IntPtr window)
         {
-            var area = SystemParameters.WorkArea;   // device-independent units of the main screen
-            double scale = 1;
-            try { var src = PresentationSource.FromVisual(this); if (src?.CompositionTarget != null) scale = src.CompositionTarget.TransformToDevice.M11; } catch { }
-            double w = Math.Max(1000, area.Width * 0.8), h = Math.Max(720, area.Height * 0.85);
-            w = Math.Min(w, area.Width); h = Math.Min(h, area.Height);
-            double x = area.Left + (area.Width - w) / 2, y = area.Top + (area.Height - h) / 2;
-            SetWindowPos(window, IntPtr.Zero, (int)(x * scale), (int)(y * scale), (int)(w * scale), (int)(h * scale), 0x0004 /* SWP_NOZORDER */ | 0x0010 /* SWP_NOACTIVATE */);
+            if (!(WindowFitNative.CorelArea() is ScreenBox area))
+            {
+                Log.Write("shape builder: CorelDRAW's window area is not known; the docker window is left as it is");
+                return;
+            }
+            var big = WindowFit.Centred(area, 0.8, 0.85, WindowFitNative.Px(window, 1000), WindowFitNative.Px(window, 720));
+            WindowFitNative.Place(window, big, MinWidth, MinHeight, "shape builder made large");
+            FloatKeeper.Want(this, big);   // fitted from this from now on (grows back with CorelDRAW)
             Log.Write("shape builder: docker window made large");
         }
 
@@ -643,9 +623,10 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// <summary>
         /// The page's {type:"dockMode", mode:"large"|"small"} (docs\ShapeBuilder_Bridge.md 3.13). CorelDRAW has no call for
         /// an add-on to float, dock, size or move a docker, so this only works when the docker already floats in a window
-        /// of its own (owned by CorelDRAW, not one of CorelDRAW's frame windows): "large" makes that window 75% of the
-        /// screen it is on, centred, and remembers where it was; "small" puts it back (or, if nothing is remembered, makes it
-        /// a narrow column at its right edge). A docked docker, a window with no owner, or CorelDRAW's own window is never
+        /// of its own (owned by CorelDRAW, not one of CorelDRAW's frame windows): "large" makes that window 75% of
+        /// CorelDRAW's window area (below CorelDRAW's title bar, above the taskbar), centred, and remembers where it was;
+        /// "small" puts it back, fitted to CorelDRAW's window as it is now (or, if nothing is remembered, makes it a narrow
+        /// column at its right edge). A docked docker, a window with no owner, or CorelDRAW's own window is never
         /// touched: there the page itself switches between its large and small views.
         /// </summary>
         private void DockMode(bool small)
@@ -658,34 +639,38 @@ namespace DeepCarve.Corel.ShapeBuilder
                 if (IsCorelFrame(root, main)) return;                              // docked: never resized from here
                 if (GetWindow(root, 4 /* GW_OWNER */) == IntPtr.Zero) return;      // not a floating docker window
                 if (!GetWindowRect(root, out var now)) return;
-                var mi = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
-                if (!GetMonitorInfo(MonitorFromWindow(root, 2 /* MONITOR_DEFAULTTONEAREST */), ref mi)) return;
-                var wa = mi.rcWork;                                                  // device pixels
-                int aw = wa.Right - wa.Left, ah = wa.Bottom - wa.Top;
+                // CorelDRAW's window area (below its title bar, above the taskbar, on CorelDRAW's monitor; device
+                // pixels); none while CorelDRAW is minimized: nothing is changed then
+                if (!(WindowFitNative.CorelArea() is ScreenBox wa)) return;
+                int aw = wa.W, ah = wa.H;
                 if (aw < 200 || ah < 200) return;
-                const uint flags = 0x0004 /* SWP_NOZORDER */ | 0x0010 /* SWP_NOACTIVATE */;
                 if (!small)
                 {
                     int w = (int)(aw * 0.75), h = (int)(ah * 0.75);
                     if (now.Right - now.Left >= w && now.Bottom - now.Top >= h) return;   // already large: left as it is
                     _smallRect = now;
-                    SetWindowPos(root, IntPtr.Zero, wa.Left + (aw - w) / 2, wa.Top + (ah - h) / 2, w, h, flags);
+                    var large = WindowFit.Centred(wa, 0.75, 0.75, 0, 0);
+                    WindowFitNative.Place(root, large, MinWidth, MinHeight, "shape builder large");
+                    FloatKeeper.Want(this, large);
                     Log.Write("shape builder: docker window opened large");
                     return;
                 }
                 if (_smallRect is RECT s)
                 {
                     _smallRect = null;
-                    SetWindowPos(root, IntPtr.Zero, s.Left, s.Top, s.Right - s.Left, s.Bottom - s.Top, flags);
+                    // the place from before, made to fit CorelDRAW's window as it is now (it may have moved or been maximized)
+                    var back = new ScreenBox(s.Left, s.Top, s.Right, s.Bottom);
+                    WindowFitNative.Place(root, back, MinWidth, MinHeight, "shape builder small");
+                    FloatKeeper.Want(this, back);
                     Log.Write("shape builder: docker window put back to its small size");
                     return;
                 }
-                double scale = 1;
-                try { var src = PresentationSource.FromVisual(this); if (src?.CompositionTarget != null) scale = src.CompositionTarget.TransformToDevice.M11; } catch { }
-                int sw = (int)(400 * scale), sh = Math.Min(ah, (int)(Math.Max(560, ah / scale * 0.7) * scale));
+                int sw = WindowFitNative.Px(root, 400), sh = Math.Min(ah, Math.Max(WindowFitNative.Px(root, 560), (int)(ah * 0.7)));
                 if (now.Right - now.Left <= sw) return;                              // already small
-                int x = Math.Max(wa.Left, Math.Min(now.Right, wa.Right) - sw), y = Math.Max(wa.Top, Math.Min(now.Top, wa.Bottom - sh));
-                SetWindowPos(root, IntPtr.Zero, x, y, sw, sh, flags);
+                int x = Math.Min(now.Right, wa.R) - sw, y = now.Top;
+                var column = ScreenBox.Of(x, y, sw, sh);
+                WindowFitNative.Place(root, column, MinWidth, MinHeight, "shape builder small");
+                FloatKeeper.Want(this, column);
                 Log.Write("shape builder: docker window made small");
             }
             catch (Exception ex) { Log.Write("shape builder: dock mode not changed: " + ex.Message); }
@@ -694,24 +679,11 @@ namespace DeepCarve.Corel.ShapeBuilder
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT { public int Left, Top, Right, Bottom; }
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
-
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 
         [DllImport("user32.dll")]
-        private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
-
-        [DllImport("user32.dll")]
         private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     }
 }

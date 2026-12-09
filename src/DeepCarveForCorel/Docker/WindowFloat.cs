@@ -18,8 +18,9 @@ namespace DeepCarve.Corel
     ///
     /// Its owner is CorelDRAW's main window: it stays above CorelDRAW (not above other programs), hides when CorelDRAW is
     /// minimized and is closed by Windows when CorelDRAW closes. It is not in the taskbar and does not take the keyboard
-    /// when it is shown. It can be resized. Its place and size are remembered on this PC (put back only when its title bar
-    /// is on a screen that is there now). Its X only hides it (the page keeps its browser until CorelDRAW closes). While
+    /// when it is shown. It can be resized. Its place and size are remembered on this PC. It always stays inside
+    /// CorelDRAW's window, below CorelDRAW's title bar and above the taskbar (2026-12-09, WindowFit and FloatKeeper): when
+    /// placed, when the user ends a move or resize, and when CorelDRAW's window is moved, sized, maximized or restored. Its X only hides it (the page keeps its browser until CorelDRAW closes). While
     /// CorelDRAW is busy with a dialog (its main window is disabled), this window is disabled too.
     /// One window per CorelDRAW; everything goes through the static calls (WindowDocker.Show / Hide / Toggle / IsShown).
     /// </summary>
@@ -37,6 +38,9 @@ namespace DeepCarve.Corel
 
         private IntPtr _owner;
         private DispatcherTimer _enableTimer;
+        // the place the user (or the first placing) chose, before it was fitted into CorelDRAW's window: remembered, and
+        // fitted again from it, so a window made smaller for a small CorelDRAW grows back (FloatKeeper)
+        private ScreenBox? _want;
 
         private WindowFloat()
         {
@@ -81,7 +85,11 @@ namespace DeepCarve.Corel
                 try { Page.LetGo(); } catch (Exception ex) { Log.Write("window: not let go: " + ex.Message); }
                 // nobody is told: CorelDRAW is closing, and its menus must not be called now
             };
-            IsVisibleChanged += (s, e) => { if (IsVisible) StartEnableMirror(); else StopEnableMirror(); };
+            IsVisibleChanged += (s, e) =>
+            {
+                if (IsVisible) { StartEnableMirror(); FloatKeeper.Track(this, Handle, MinWidth, MinHeight, true, "DeepCarve window", _want); }
+                else { StopEnableMirror(); FloatKeeper.Untrack(this); }
+            };
         }
 
         // ------------------------------------------------------------------ showing and hiding
@@ -185,15 +193,41 @@ namespace DeepCarve.Corel
 
         private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (msg == 0x0232 /* WM_EXITSIZEMOVE */) SavePlace();
+            if (msg == 0x0232 /* WM_EXITSIZEMOVE */)
+            {
+                // a move or resize ended: that is the wanted place now; back inside CorelDRAW's window (below its title
+                // bar, above the taskbar), then the wanted place is remembered
+                if (!FloatKeeper.FitNow(this, "moved"))
+                {
+                    _want = null;
+                    WindowFitNative.FitWindow(hwnd, MinWidth, MinHeight, "DeepCarve window moved");
+                }
+                SavePlace();
+            }
             else if (msg == 0x0002 /* WM_DESTROY */) _ended = true;   // before the page's own visibility news
             return IntPtr.Zero;
         }
 
-        // the remembered place, or by CorelDRAW's right side the first time; never a place no screen shows
+        private IntPtr Handle() { try { return new WindowInteropHelper(this).Handle; } catch { return IntPtr.Zero; } }
+
+        // the remembered place, or by CorelDRAW's right side the first time; then made to fit inside CorelDRAW's window
+        // (below its title bar and caption buttons, above the taskbar: WindowFit). Only when CorelDRAW's window cannot be
+        // read (not known, or minimized) the old rule is used: never a place no screen shows.
         private void Place(IntPtr hwnd)
         {
             var r = ParsePlace(ToolSettings.Text(WindowSettings.PlaceKey));
+            if (WindowFitNative.CorelArea() is ScreenBox area)
+            {
+                if (r == null)
+                {
+                    if (!GetWindowRect(hwnd, out var cur)) return;
+                    int cw = cur.Right - cur.Left, ch = cur.Bottom - cur.Top;
+                    r = new[] { area.R - cw - 60, area.T + 140, cw, ch };   // by CorelDRAW's right side, under its toolbars
+                }
+                _want = ScreenBox.Of(r[0], r[1], r[2], r[3]);
+                WindowFitNative.Place(hwnd, _want.Value, MinWidth, MinHeight, "DeepCarve window placed");
+                return;
+            }
             if (r != null && OnScreen(r[0], r[1], r[2]))
             {
                 // a size kept from a taller or wider screen is made to fit the screen the title bar is on now
@@ -214,8 +248,16 @@ namespace DeepCarve.Corel
             {
                 var hwnd = new WindowInteropHelper(this).Handle;
                 if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd) || IsIconic(hwnd) || WindowState != WindowState.Normal) return;
-                if (!GetWindowRect(hwnd, out var r)) return;
-                var text = FormatPlace(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+                // the wanted place (not the one it was fitted to, which may be smaller for a small CorelDRAW for now)
+                var want = FloatKeeper.WantOf(this);
+                if (want == null)
+                {
+                    if (!GetWindowRect(hwnd, out var now)) return;
+                    want = new ScreenBox(now.Left, now.Top, now.Right, now.Bottom);
+                }
+                var r = want.Value;
+                _want = r;
+                var text = FormatPlace(r.L, r.T, r.W, r.H);
                 if (text != null) ToolSettings.RememberText(WindowSettings.PlaceKey, text);
             }
             catch (Exception ex) { Log.Write("window: place not remembered: " + ex.Message); }
