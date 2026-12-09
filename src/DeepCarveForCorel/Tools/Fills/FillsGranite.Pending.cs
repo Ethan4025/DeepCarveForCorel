@@ -32,5 +32,26 @@ namespace DeepCarve.Corel.Tools
             }
             finally { Relock(locked); }
         }
+
+        /// <summary>
+        /// After Resize template changed a piece's size (owner, 2026-12-09): every stone part among <paramref name="top"/>
+        /// that shows a granite picture gets the same granite and finish put on again, so the picture fits the new size
+        /// instead of being stretched. Gray (pending) parts and everything else are left alone. The caller runs it inside
+        /// its undo step.
+        /// </summary>
+        public static FillsResult Refill(IEnumerable<Shape> top)
+        {
+            var tops = (top ?? Enumerable.Empty<Shape>()).Where(s => s != null).ToList();
+            var locked = UnlockAll(tops);
+            try
+            {
+                return Each(Parts(tops), "granite fitted to the new size", (s, res) =>
+                {
+                    if (!CanFill(s) || !Shows(s, out var g, out var f)) { res.Skipped++; return; }
+                    FinishOne(s, f, g, false, res);
+                });
+            }
+            finally { Relock(locked); }
+        }
     }
 }

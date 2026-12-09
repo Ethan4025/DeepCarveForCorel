@@ -8,7 +8,8 @@ namespace DeepCarve.Corel.Tools
     /// <summary>
     /// Checks of the shop library's files without CorelDRAW (tools\check-build.ps1 runs <see cref="SelfTest"/>): starting
     /// folders (made once, a removed one stays removed), safe names, the details file round trip, shop only staying on after
-    /// a re-save, the sync rules (shop-only items never sync; Waiting by version), and the Old versions and Deleted names.
+    /// a re-save, the sizing rules of Resize template (<see cref="TemplateScale"/>), the sync rules (shop-only items never
+    /// sync; Waiting by version), and the Old versions and Deleted names.
     /// Works in a new folder under the system's temporary folder and removes it; never the real library or
     /// %LOCALAPPDATA%\DeepCarveForCorel.
     /// </summary>
@@ -21,6 +22,7 @@ namespace DeepCarve.Corel.Tools
             try { Names(Check); } catch (Exception ex) { bad.Add("names: " + ex.Message); }
             try { Details(Check); } catch (Exception ex) { bad.Add("details: " + ex.Message); }
             try { Sync(Check); } catch (Exception ex) { bad.Add("sync: " + ex.Message); }
+            try { Scale(Check); } catch (Exception ex) { bad.Add("scale: " + ex.Message); }
             var root = Path.Combine(Path.GetTempPath(), "deepcarve-library-selftest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             try { Files(root, Check); } catch (Exception ex) { bad.Add("files: " + ex.Message); }
             finally { try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { } }
@@ -103,6 +105,47 @@ namespace DeepCarve.Corel.Tools
             var again = new LibraryItem { Number = "U-1" };
             LibraryStore.Merge(again, keep);
             Check(again.Version == 5 && again.Sync.SyncedVersion == 4 && LibrarySync.Waiting(new[] { again }).Count == 1, "a re-save is waiting to sync again");
+        }
+
+        // Resize template (owner, 2026-12-09): emblems keep their size on a smaller stone and grow on a larger one; bases
+        // and caps stay touching; shapes move to the right place
+        private static void Scale(Action<bool, string> Check)
+        {
+            bool Near(double a, double b) => Math.Abs(a - b) < 1e-6;
+            Check(Near(TemplateScale.EmblemFactor(0.75, 0.75), 1), "emblem: a smaller stone keeps the size");
+            Check(Near(TemplateScale.EmblemFactor(1.5, 1.5), 1.5), "emblem: a larger stone grows it");
+            Check(Near(TemplateScale.EmblemFactor(1.5, 0.8), 1) && Near(TemplateScale.EmblemFactor(0.8, 1.5), 1), "emblem: wider but shorter keeps the size");
+            Check(Near(TemplateScale.EmblemFactor(1.5, 1.2), 1.2), "emblem: grows by the smaller growth");
+
+            // a 24 x 18 tablet on a 30 x 8 base, a 26 x 2 cap on top
+            var tablet = new TemplateScale.Box(-12, 8, 24, 18);
+            var bas = new TemplateScale.Box(-15, 0, 30, 8);
+            var cap = new TemplateScale.Box(-13, 26, 26, 2);
+            Check(TemplateScale.SideOf(tablet, bas) == TemplateScale.Side.Below && TemplateScale.SideOf(tablet, cap) == TemplateScale.Side.Above
+                  && TemplateScale.SideOf(tablet, new TemplateScale.Box(14, 9, 4, 6)) == TemplateScale.Side.Beside, "sides of the main piece");
+            foreach (var size in new[] { (36.0, 24.0), (18.0, 12.0) })
+            {
+                var nt = TemplateScale.Main(tablet, size.Item1, size.Item2);
+                var what = size.Item1 > 24 ? "growth" : "shrink";
+                Check(Near(nt.W, size.Item1) && Near(nt.H, size.Item2) && Near(nt.Bottom, tablet.Bottom) && Near(nt.CX, tablet.CX), "main piece: new size, same bottom and middle (" + what + ")");
+                var nb = TemplateScale.Piece(tablet, nt, bas);
+                Check(Near(nb.Top, nt.Bottom) && Near(nb.H, 8) && Near(nb.W, 30 * size.Item1 / 24) && Near(nb.CX, nt.CX), "base stays touching, height kept, width times sx (" + what + ")");
+                var nc = TemplateScale.Piece(tablet, nt, cap);
+                Check(Near(nc.Bottom, nt.Top) && Near(nc.H, 2), "cap stays on top, height kept (" + what + ")");
+                // a sub-base under the base: still under it
+                var sub = TemplateScale.Piece(tablet, nt, new TemplateScale.Box(-17, -4, 34, 4));
+                Check(Near(sub.Top, nb.Bottom), "sub-base stays under the base (" + what + ")");
+            }
+
+            // middles: the offset from the host piece's middle times its growth
+            var big = TemplateScale.Main(tablet, 36, 27);          // sx = 1.5, sy = 1.5
+            var c = TemplateScale.Move(tablet, big, 6, 20);         // 6 right of and 3 above the tablet's middle (0, 17)
+            Check(Near(c.X, 9) && Near(c.Y, big.CY + 4.5), "a shape on the tablet moves by its offset times (sx, sy)");
+            var nbBig = TemplateScale.Piece(tablet, big, bas);
+            var onBase = TemplateScale.Move(bas, nbBig, 10, 5);     // lettering on the base, 1 above its middle
+            Check(Near(onBase.X, 15) && Near(onBase.Y, nbBig.CY + 1), "a shape on the base keeps its height on the base");
+            Check(!TemplateScale.SticksOut(big, TemplateScale.Box.Around(0, 20, 10, 2)) && TemplateScale.SticksOut(tablet, TemplateScale.Box.Around(0, 20, 30, 2)),
+                  "lettering that no longer fits is found");
         }
 
         private static void Files(string root, Action<bool, string> Check)

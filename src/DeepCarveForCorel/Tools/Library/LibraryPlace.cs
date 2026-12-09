@@ -10,7 +10,8 @@ namespace DeepCarve.Corel.Tools
     /// Place from library (Library): a design from the shop library comes onto the drawing layer of the page in front,
     /// centered, all of it selected, as one undo step. Every top shape gets the library tag (<see cref="LibraryPlacedTag"/>)
     /// and the stone parts come in gray with the granite pending (owner, 2026-12-09: a template comes in gray until a
-    /// granite is picked), so a granite click puts the granite on. Open to everyone. A file picker for now; the Library tab
+    /// granite is picked), so a granite click puts the granite on. An emblem asks for its height first and is scaled evenly
+    /// to it (owner, 2026-12-09). Replace emblem uses the same placing (<see cref="Bring"/>). Open to everyone. A file picker for now; the Library tab
     /// takes its place in round 3.
     /// </summary>
     internal static class LibraryPlace
@@ -22,22 +23,62 @@ namespace DeepCarve.Corel.Tools
             var root = LibraryStore.Root;
             LibraryStore.MustReach(root);
             try { LibraryStore.EnsureStarting(root); } catch (Exception ex) { Log.Write("library: starting folders not made: " + ex.Message); }
-            var path = Pick(root);
+            var path = Pick(root, Title);
             if (string.IsNullOrWhiteSpace(path)) return;
-            if (!File.Exists(path)) throw new ToolStop("This file is not there any more: " + path);
-            if (!string.Equals(Path.GetExtension(path), ".cdr", StringComparison.OrdinalIgnoreCase)) throw new ToolStop("Choose a .cdr design from the shop library.");
-            var item = Details(root, path);
-            var note = Place(path, item);
+            var item = Checked(root, path);
+            double? height = null;
+            if (item.Kind == LibraryItem.Emblem)
+            {
+                // owner, 2026-12-09: placing an emblem asks for its height
+                height = AskHeight(item);
+                if (height == null) return;
+            }
+            var note = Place(path, item, height);
             ToolDialogs.Info(Title, note);
         }
 
+        /// <summary>The picked file checked (there, a .cdr) and its details.</summary>
+        internal static LibraryItem Checked(string root, string path)
+        {
+            if (!File.Exists(path)) throw new ToolStop("This file is not there any more: " + path);
+            if (!string.Equals(Path.GetExtension(path), ".cdr", StringComparison.OrdinalIgnoreCase)) throw new ToolStop("Choose a .cdr design from the shop library.");
+            return Details(root, path);
+        }
+
         /// <summary>
-        /// Places one library .cdr (as <see cref="Run"/> does, without asking) and returns the note. Used by the Library tab
-        /// in round 3.
+        /// The height to place an emblem at (inches): the saved height first. 0 keeps the size it was drawn. Null when
+        /// cancelled.
         /// </summary>
-        internal static string Place(string path, LibraryItem item)
+        internal static double? AskHeight(LibraryItem item)
+        {
+            double saved = item.Height > 0.01 ? Math.Round(item.Height, 3) : 0;
+            var v = ToolDialogs.AskNumber(Title, "How tall should emblem " + item.Number + " be?" +
+                (saved > 0 ? " It was saved " + LibraryResize.Inches(saved) + " tall." : " Leave 0 to keep the size it was drawn."), saved, "in", 0, 400);
+            if (v == null) return null;
+            return v.Value > 0.01 ? v : 0;
+        }
+
+        /// <summary>
+        /// Places one library .cdr (as <see cref="Run"/> does, without asking) and returns the note. An emblem is scaled
+        /// evenly to <paramref name="height"/> inches when it is given and above 0. Used by the Library tab in round 3.
+        /// </summary>
+        internal static string Place(string path, LibraryItem item, double? height = null)
         {
             bool fresh = MonuCadDraw.NewDocumentIfNone();
+            int count = Bring(path, item, Title + ": " + MonuCadDraw.Cut(item.Number, 60), fresh, height, null, null);
+            Log.Write("library: placed " + item.Kind + " " + item.Number + " v" + item.Version + ", " + count + " shapes" + (height > 0 ? ", " + LibraryResize.Inches(height.Value) + " tall" : ""));
+            var name = string.IsNullOrWhiteSpace(item.Name) ? "" : " " + item.Name.Trim();
+            return "Placed " + item.Number + name + (height > 0 ? ", " + LibraryResize.Inches(height.Value) + " tall" : "") + ". The granite is gray until you pick one.";
+        }
+
+        /// <summary>
+        /// Brings a library .cdr onto the drawing layer as one undo step named <paramref name="undo"/>: scaled evenly to
+        /// <paramref name="height"/> (when above 0), its middle at <paramref name="at"/> (else the middle of the page),
+        /// tagged, gray until a granite is picked, selected. <paramref name="also"/> runs inside the same undo step
+        /// afterwards (Replace emblem deletes the old emblem there). Returns how many top shapes came in.
+        /// </summary>
+        internal static int Bring(string path, LibraryItem item, string undo, bool fresh, double? height, (double X, double Y)? at, Action<Document> also)
+        {
             var app = ToolKit.App;
             var target = ToolKit.Doc;
             Document src = null;
@@ -49,7 +90,11 @@ namespace DeepCarve.Corel.Tools
                 try { target.Activate(); } catch { }
                 var place = LibraryPlacedTag.NewPlace();
                 var tag = new LibraryPlacedTag { Kind = item.Kind, Number = item.Number, Version = item.Version, Place = place }.ToJson();
-                Pieces.RunQuiet(Title + ": " + MonuCadDraw.Cut(item.Number, 60), d => count = Copy(d, src, tag, fresh));
+                Pieces.RunQuiet(undo, d =>
+                {
+                    count = Copy(d, src, tag, fresh, height, at);
+                    if (count > 0) also?.Invoke(d);
+                });
             }
             finally
             {
@@ -58,9 +103,7 @@ namespace DeepCarve.Corel.Tools
                 ToolKit.Redraw();
             }
             if (count == 0) throw new ToolStop("This design has nothing in it to place: " + path);
-            Log.Write("library: placed " + item.Kind + " " + item.Number + " v" + item.Version + ", " + count + " shapes");
-            var name = string.IsNullOrWhiteSpace(item.Name) ? "" : " " + item.Name.Trim();
-            return "Placed " + item.Number + name + ". The granite is gray until you pick one.";
+            return count;
         }
 
         // the design's .cdr opened (or the one already open); opened is false when it was already open, so it stays open
@@ -85,8 +128,8 @@ namespace DeepCarve.Corel.Tools
             return doc;
         }
 
-        // inside the one undo step: the design's shapes copied onto the drawing layer, centered, tagged, gray, selected
-        private static int Copy(Document d, Document src, string tag, bool fresh)
+        // inside the one undo step: the design's shapes copied onto the drawing layer, sized, placed, tagged, gray, selected
+        private static int Copy(Document d, Document src, string tag, bool fresh, double? height, (double X, double Y)? at)
         {
             Page from = null;
             try { from = src.Pages[1]; } catch { }
@@ -98,9 +141,17 @@ namespace DeepCarve.Corel.Tools
             var tops = FillsActions.List(made);
             if (tops.Count == 0) return 0;
             made.GetBoundingBox(out double x, out double y, out double w, out double h, false);
+            if (height > 0.01 && h > 1e-6)
+            {
+                // scaled evenly to the height asked for (owner, 2026-12-09: placing an emblem asks for its height)
+                double k = height.Value / h;
+                made.SetSizeEx(x + w / 2, y + h / 2, w * k, h * k);
+                made.GetBoundingBox(out x, out y, out w, out h, false);
+            }
             var page = d.ActivePage;
-            if (fresh) MonuCadDraw.FitPage(page, w, h);
-            made.Move(page.CenterX - (x + w / 2), page.CenterY - (y + h / 2));
+            if (fresh && at == null) MonuCadDraw.FitPage(page, w, h);
+            double cx = at?.X ?? page.CenterX, cy = at?.Y ?? page.CenterY;
+            made.Move(cx - (x + w / 2), cy - (y + h / 2));
             foreach (var s in tops) { try { ToolKit.SetTag(s, LibraryPlacedTag.TagName, tag); } catch { } }
             // again on placing, so a .cdr put in the library folder by hand also comes in gray (owner, 2026-12-09)
             FillsGranite.MakePending(tops);
@@ -126,12 +177,12 @@ namespace DeepCarve.Corel.Tools
             return it;
         }
 
-        private static string Pick(string root)
+        internal static string Pick(string root, string title)
         {
-            if (ToolDialogs.Scripted != null) return ToolDialogs.Scripted("open", Title, root) as string;
+            if (ToolDialogs.Scripted != null) return ToolDialogs.Scripted("open", title, root) as string;
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Title = Title, CheckFileExists = true, Multiselect = false,
+                Title = title, CheckFileExists = true, Multiselect = false,
                 Filter = "Shop library design (*.cdr)|*.cdr"
             };
             if (Directory.Exists(root)) dlg.InitialDirectory = root;

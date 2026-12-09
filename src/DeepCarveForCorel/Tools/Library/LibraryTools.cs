@@ -4,7 +4,8 @@ namespace DeepCarve.Corel.Tools
 {
     /// <summary>
     /// The Library drop-down's catalog entries (ToolCatalog adds them as "library"): the shop library (owner, 2026-12-09:
-    /// Place from library, Save as template, Save as emblem; <see cref="LibraryPlace"/>, <see cref="LibrarySave"/>),
+    /// Place from library, Save as template, Save as emblem, Replace emblem, Resize template; <see cref="LibraryPlace"/>,
+    /// <see cref="LibrarySave"/>, <see cref="LibraryReplace"/>, <see cref="LibraryResize"/>),
     /// Import Monu-Cad (one .mcd monument or .mcc emblem at a time, <see cref="MonuCadImport.Run"/>), and the per-PC
     /// settings: the shop library folder and the Monu-Cad fonts folder. The import is also the navy button of the
     /// DeepCarve Orders docker's Library tab (WebBridge "library.importMonuCad").
@@ -13,6 +14,7 @@ namespace DeepCarve.Corel.Tools
     {
         internal const string ImportMonuCadId = "library.import-monucad";
         internal const string PlaceId = "library.place", SaveTemplateId = "library.save-template", SaveEmblemId = "library.save-emblem";
+        internal const string ReplaceEmblemId = "library.replace-emblem", ResizeId = "library.resize-template";
 
         internal static IEnumerable<ToolDef> Tools()
         {
@@ -34,6 +36,19 @@ namespace DeepCarve.Corel.Tools
                 Id = SaveEmblemId, Group = "Library", Section = "Library", Caption = LibrarySave.EmblemTitle,
                 Tip = "Saves the selection as an emblem in the shop library. Emblems from Monu-Cad are marked Shop only and never synced. DeepCarve admins only.",
                 Run = LibrarySave.Emblem
+            };
+            // owner, 2026-12-09: on a smaller template emblems keep their size, on a larger one they grow
+            yield return new ToolDef
+            {
+                Id = ReplaceEmblemId, Group = "Library", Section = "Library", Caption = LibraryReplace.Title,
+                Tip = "Swaps the selected emblem for one from the shop library, at the same spot and the same height. Ctrl+Z puts the old one back.",
+                Run = LibraryReplace.Run
+            };
+            yield return new ToolDef
+            {
+                Id = ResizeId, Group = "Library", Section = "Library", Caption = LibraryResize.Title,
+                Tip = "Gives a placed template a new size: type the width and height of the main piece. Lettering and panels keep their size; emblems keep their size on a smaller stone and grow on a larger one.",
+                Run = LibraryResize.Run
             };
             yield return new ToolDef
             {
