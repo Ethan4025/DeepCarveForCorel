@@ -8,7 +8,7 @@ The **DeepCarve Shape Builder** is its own large docker for designing a granite 
 - **DeepCarve > Shape Builder**.
 - **Window > Dockers > DeepCarve Shape Builder**.
 
-The first time, it tries to open floating and large. If it opens docked, drag its title bar off to float it once; CorelDRAW remembers where you put it. With a stone selected, it opens that stone for editing.
+The first time, it tries to open floating and large. If it opens docked, drag its title bar off to float it once; CorelDRAW remembers where you put it. With a stone selected, it opens that stone for editing; with none, it opens the stone you last worked on in the drawing in front (see **The stones are kept in the drawing**).
 
 **Open large, put away.** While you build a stone the docker shows the step bar, the drawing and the panel. After **Put in CorelDRAW** (or **Put away** in the top bar) it goes back to a small view: the stone, its price, **Up to date** or **Changed**, and **Open large** to keep working. The note after Put in CorelDRAW also has **Keep it open**. When the docker floats, it is made about 3/4 of the screen while you build and put back to its earlier size after. When it is docked, only the view inside it changes: CorelDRAW does not let an add-on resize or float a docked docker, so drag it off to float it if you want this.
 
@@ -88,8 +88,23 @@ While you edit a stone that is in the drawing (after **Edit selected**, or after
 - **Not now** puts off the question until your next change; the bar then says **Not updated** (gray). **Update in CorelDRAW** at the right of the step bar still updates.
 - Turning the 3D view, zooming, switching 2D/3D, picking a face to look at and changing steps do not count as changes.
 - Opening another stone while yours has changes that are not in the drawing asks first, so the changes are not lost by mistake.
-- If you undo an update in CorelDRAW ([[Ctrl+Z]]), the docker does not know: the bar still says **Up to date**. Press **Update in CorelDRAW** to put the new design back.
+- If you undo an update in CorelDRAW ([[Ctrl+Z]]), the docker does not know at once: the bar still says **Up to date**. Press **Update in CorelDRAW** to put the new design back. The next time the drawing is read (it comes to the front, or you open the Shape Builder) the builder uses what is drawn.
 - **New stone** (in the top bar, or in the small view) stops editing: no more bar, and Put in CorelDRAW draws a new stone from the design that is open.
+
+## The stones are kept in the drawing
+
+Every stone you put in the drawing with the Shape Builder is kept **inside the .cdr file**: its whole design (every piece, sizes, tops, sides, finishes, granite, bands, assembly, engraving faces), its face pages and the ids of its quote and customer. Nothing about the customer (no name, e-mail, phone or address) is kept. It goes with the file when you **Save As**, copy it, or open it on another PC.
+- **Opening the drawing again.** When the Shape Builder opens, or a drawing comes to the front, it reads that drawing's stones and opens the one you worked on last: "Loaded (stone) from this drawing." You can edit it and **Update** as before; its face pages stay linked.
+- **Selecting a stone** on the artboard (or anything on one of its face pages) opens it in the Shape Builder. If you have changes that are not in the drawing yet, it does not replace them: **Edit selected** shows in the top bar instead.
+- **Several stones.** A strip under the step bar says "This drawing has 3 stones. Pick one to edit." Click a name to open it. **Hide** hides the strip until the drawing comes to the front again.
+- **Several drawings.** Each drawing is its own project. Switching drawings opens the stone you last worked on in that drawing. If you have unsaved changes, the builder asks first: "You switched drawings. Keep editing (stone) or open this drawing's stones?" **New stone** stops a drawing from opening its stone again by itself.
+- **A stone you deleted** stays on the list as "(not drawn)": **Redraw** opens it as a new design (Put in CorelDRAW draws it again), **Remove** takes it off the list (its design is still kept in the file's saved details for a while, out of sight; Undo may not bring it back to the list).
+- **After Undo.** If you undo an update in CorelDRAW, the stone on the artboard is older than its saved details: the Shape Builder uses what is drawn and says so. The newer design is kept in the file in case it is needed.
+- **Older drawings** (made before the stones were kept in the file) show "This drawing was made before the Shape Builder kept its stones in the file." with **Read stones from this drawing**: it opens the stones drawn there. The drawing is not changed until you Update.
+- **When it is saved.** The list is written as part of Put in CorelDRAW and Update (the same undo step), and again when you save the drawing if a quote or a face page changed. Opening a drawing or switching to it never changes it (it does not ask to be saved).
+- **Update when another drawing is in front.** If the stone open in the builder belongs to another drawing than the one in front, **Update** asks first: "This stone is in another drawing. Put it in this drawing as a new stone?" A stone opened from the list is always updated on its own page, never drawn a second time on the page in front.
+- **Quotes on another PC.** A drawing opened on another PC brings its quote with it, so **Request Quote** revises the same quote instead of making a second one. When the file and this PC remember different versions of a quote, the newer one is used and the other is kept. The quote comes onto this PC at the next **Update** (or Save) of the drawing, and only when the drawing was last saved by your own shop: a drawing from another shop never brings its quote numbers onto your PC.
+- If the saved details cannot be read, the stones are read from the drawing itself: "This drawing's saved stone details could not be read. The stones were read from the drawing itself."
 
 ## Engraving faces
 

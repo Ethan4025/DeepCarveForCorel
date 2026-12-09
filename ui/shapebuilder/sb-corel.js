@@ -34,7 +34,10 @@
     lib: {}, libLoaded: false,
     baseSig: null, settlePending: false, settleUntil: 0, touched: false, notNow: null, barState: '', updating: false,
     facesMsg: '', facePages: 0, updateFaces: true,
-    away: false                           // the small dock view is showing (put away)
+    away: false,                          // the small dock view is showing (put away)
+    // owner, 2026-12-09: the Shape Builder project kept in the drawing (SbProject): the last "project" news of the drawing in
+    // front, the drawing the stone being edited belongs to, and the stone last open in each drawing ("" after New stone)
+    project: null, docKey: null, docOpen: {}, legacyRead: {}, projHidden: false
   };
 
   function el(tag, attrs, ...kids) { return C ? C.h(tag, attrs, ...kids) : document.createElement(tag); }
@@ -651,13 +654,19 @@
       // Request Quote from the small view too (an outline button: the card's navy one is Open large)
       ST.stone && q.state === 'ask' ? el('button', { type: 'button', title: QUOTE_HELP, onclick: requestQuote }, 'Request Quote') : null,
       el('button', { type: 'button', class: other ? '' : 'primary', onclick: () => setAway(false) }, ST.stone ? 'Open large to edit' : 'Open large'),
-      el('button', { type: 'button', title: 'Stop editing: Put in CorelDRAW then draws a new stone from this design.', onclick: () => { stopEditing(); setAway(false); } }, 'New stone')));
+      el('button', { type: 'button', title: 'Stop editing: Put in CorelDRAW then draws a new stone from this design.', onclick: () => { newStone(); setAway(false); } }, 'New stone')));
   }
 
   /* ---------------------------------------------------------------- CorelDRAW: insert, edit the selected stone */
   async function insert() {
     if (!C || !C.LAST) return;
     if (C.ED && C.ED.open) { window.SBHost.note('Finish the point editor first: Save or Cancel.'); return; }
+    // the stone open here belongs to another drawing than the one in front: never built into this one without asking
+    let asNew = false;
+    if (otherDrawing(ST)) {
+      if (!(await C.askYes('This stone is in another drawing. Put it in this drawing as a new stone?', 'Put as new stone'))) return;
+      asNew = true;
+    }
     const btn = $('#sbInsert'); if (btn) btn.disabled = true;
     ST.updating = true; paintChanged();
     const sentSig = designSig();
@@ -668,12 +677,14 @@
       const name = isProject() ? projectName() : ((rootP().name || '').trim() || `${it.name} ${e.dims.length} x ${e.dims.width} x ${e.dims.height}`);
       const q = stoneQ(), withFaces = updateFacesArgs();
       const r = await window.SBHost.call('insert', {
-        stone: ST.stone, name, piece: C.clone(rootP()), types: C.usedTypes(), itemType: itemInfo(it),
+        stone: asNew ? null : ST.stone, name, piece: C.clone(rootP()), types: C.usedTypes(), itemType: itemInfo(it),
         parts: x.parts, endView: ST.settings.endView === false ? null : x.endView, finishGrid: C.finishGrid(), ...withFaces,
         // DeepCarve's total only when this design was quoted; otherwise none (never a number DeepCarve did not give)
         quote: { total: q.state === 'site' ? q.total : null, requestForQuote: q.lines.filter(l => l.state !== 'site').length, priceBook: ST.priceBook, signedIn: ST.signedIn }
       });
       if (r && r.stone) { ST.stone = r.stone; ST.stoneName = name; }
+      // the drawing now keeps this stone in its project (SbProject): its list and id are read again (nothing is opened)
+      refreshProject();
       // the add-on's notes say what else was done (face pages updated, and what could not be done);
       // since 2026-12-08 shown always: also a page added for the stone, face pages imported before it now linked
       const said = r && Array.isArray(r.notes) && r.notes.length ? ' ' + r.notes.join(' ') : '';
@@ -690,6 +701,12 @@
     } finally { ST.updating = false; paintChanged(); if (btn) btn.disabled = false; }
   }
 
+  /* Whether the stone open here is from another drawing than the one in front (ST.docKey: the open stone's drawing;
+     ST.project.docKey: the drawing in front). Pure (sb-selftest.js). */
+  function otherDrawing(st) {
+    return !!(st && st.stone && st.docKey && st.project && st.project.docKey && st.project.docKey !== st.docKey);
+  }
+
   let selTimer = null;
   function selectionChanged() {
     clearTimeout(selTimer);
@@ -697,6 +714,9 @@
       try { ST.selection = await window.SBHost.call('readSelection', {}); }
       catch (err) { ST.selection = null; }
       paintTop();
+      // owner, 2026-12-09: a stone selected on the artboard (or a shape of its face page) opens here by itself while
+      // nothing here is unsaved; otherwise "Edit selected" shows as before
+      if (autoOpenSel(projState(), ST.selection)) open(ST.selection, { auto: true, say: 'Editing ' + (selName(ST.selection) || 'the stone') + ' (selected in CorelDRAW). Update in CorelDRAW replaces it.' });
     }, 250);
   }
 
@@ -724,17 +744,23 @@
     return P;
   }
 
-  async function open(r) {
+  // opts (owner, 2026-12-09): auto (opened by itself from the drawing: the small view stays small), say (the note)
+  async function open(r, opts) {
     if (!C || !r) return;
+    opts = opts || {};
     // changes to the stone being edited that are not in the drawing yet: ask before they are thrown away
     if ((r.piece || r.legacy) && !(await confirmReplace())) return;
-    if (r.piece || r.legacy) setAway(false);
+    if ((r.piece || r.legacy) && !opts.auto) setAway(false);
     if (r.piece && typeof r.piece === 'object') {
       C.loadAsset({ itemType: r.piece.itemType || 'tablet', piece: r.piece, types: Array.isArray(r.types) ? r.types : [] });
       artClear();
       ST.stone = r.stone || null; ST.stoneName = r.name || ''; ST.legacyOpen = null;
+      // the drawing in front is the one this stone is in (the selection and the project news are both of it)
+      ST.docKey = ST.project ? ST.project.docKey : null;
+      if (ST.docKey && ST.stone) ST.docOpen[ST.docKey] = ST.stone;
       settleBase(); askFacePages(); fetchArt(true);
-      window.SBHost.note('Editing ' + (selName(r) || 'the stone') + '. Update in CorelDRAW replaces it.');
+      window.SBHost.note(opts.say || ('Editing ' + (selName(r) || 'the stone') + '. Update in CorelDRAW replaces it.'));
+      paintProject();
     } else if (r.legacy && typeof r.legacy === 'object') {
       C.loadAsset({ itemType: 'tablet', piece: fromLegacy(r.legacy), types: [] });
       // not "editing": the old stone (die, base and vases in one group) stays as it is; Put in CorelDRAW draws a new die
@@ -745,6 +771,150 @@
         + (roofOff ? ' The roof peak is centered here: the old off-center peak is not carried over.' : ''));
     } else { window.SBHost.note('Select a stone made with the Shape Builder first.'); return; }
     paintTop();
+  }
+
+  /* ---------------------------------------------------------------- the project kept in the drawing (owner, 2026-12-09)
+     "the shape builder does not read the file from the artboard on opening, can we save a shape builder config into the cdr
+     file so when we reopen the project we can still edit the shape?" The add-on keeps every Shape Builder stone of a drawing
+     in the drawing itself (SbProject) and tells this page which stones the drawing in front holds ("project" news) when the
+     builder opens, a drawing is opened, or another drawing comes to the front. Each drawing is its own project: the stone
+     last open in it opens again when it comes back to the front. Nothing unsaved here is ever replaced without asking. */
+
+  // what projectPlan and autoOpenSel need of the page now
+  function projState() {
+    const dirtyNew = !ST.stone && !!(C && C.dirty && C.dirty());
+    return { stone: ST.stone, docKey: ST.docKey, clean: !isChanged() && !dirtyNew, dirtyNew, updating: ST.updating, remembered: ST.docOpen };
+  }
+
+  /* What to do with a drawing's "project" news. Pure (sb-selftest.js). st: { stone, docKey, clean, remembered: { docKey:
+     stone | "" } }; pg: { docKey, source, legacy, stones: [{ stone, name, notDrawn, piece }] } (newest first). act:
+       none    the stone open here is this drawing's (or the drawing has none and nothing here is another drawing's)
+       load    open "stone" (the one last open in this drawing, else the newest): nothing here is unsaved
+       ask     something here is unsaved: never replaced, the page asks
+       notice  a drawing made before the stones were kept in it: "Read stones from this drawing" first
+       stop    a clean stone of another drawing is open and this drawing has none: it is no longer being edited
+     list: the drawing has several stones (or one no longer drawn): the list shows. */
+  function projectPlan(st, pg) {
+    st = st || {}; pg = pg || {};
+    const stones = Array.isArray(pg.stones) ? pg.stones.filter(s => s && s.stone) : [];
+    const drawn = stones.filter(s => !s.notDrawn && s.piece && typeof s.piece === 'object');
+    const mine = !!(st.stone && stones.some(s => s.stone === st.stone && !s.notDrawn));
+    const sameDoc = mine || (!!st.docKey && !!pg.docKey && st.docKey === pg.docKey);
+    const list = stones.length > 1 || stones.some(s => s.notDrawn);
+    if (sameDoc && st.stone) return { act: 'none', list, sameDoc: true };
+    if (!drawn.length) return { act: st.stone && st.clean ? 'stop' : 'none', list, sameDoc };
+    const rem = st.remembered && pg.docKey && Object.prototype.hasOwnProperty.call(st.remembered, pg.docKey) ? st.remembered[pg.docKey] : null;
+    const pick = (rem && drawn.find(s => s.stone === rem)) || drawn[0];
+    if (pg.legacy) return { act: 'notice', stone: pick.stone, list: false, sameDoc };
+    if (!st.clean) return { act: 'ask', stone: pick.stone, list, sameDoc };
+    if (rem === '' && !st.stone) return { act: 'none', list, sameDoc };       // New stone was pressed in this drawing
+    return { act: 'load', stone: pick.stone, list, sameDoc };
+  }
+
+  /* A stone selected in CorelDRAW opens here by itself: a Shape Builder stone (not one of the old Shapes tab) other than
+     the one open, while nothing here is unsaved and no update is running. Pure (sb-selftest.js). */
+  function autoOpenSel(st, s) {
+    return !!(st && s && s.stone && s.piece && typeof s.piece === 'object' && s.stone !== st.stone && st.clean && !st.updating);
+  }
+
+  const projStone = id => ((ST.project && ST.project.stones) || []).find(s => s.stone === id) || null;
+  const countText = pg => { const n = ((pg && pg.stones) || []).length; return n + (n === 1 ? ' stone' : ' stones'); };
+
+  // the "project" news of the drawing in front; force: the user pressed Read stones from this drawing
+  async function applyProject(pg, force) {
+    if (!C || !pg) return;
+    ST.project = pg;
+    if (force && pg.docKey) ST.legacyRead[pg.docKey] = true;
+    const read = force || (pg.docKey && ST.legacyRead[pg.docKey]);
+    const plan = projectPlan(projState(), read ? Object.assign({}, pg, { legacy: false }) : pg);
+    if (plan.sameDoc && ST.stone && pg.docKey) { ST.docKey = pg.docKey; ST.docOpen[pg.docKey] = ST.stone; }
+    const s = plan.stone ? projStone(plan.stone) : null;
+    if (plan.act === 'load' && s) {
+      await open(s, { auto: !force, say: 'Loaded ' + (s.name || 'the stone') + ' from this drawing.' + (pg.note ? ' ' + pg.note : '') });
+    } else if (plan.act === 'ask' && s) {
+      const what = ST.stone ? 'You switched drawings. Keep editing ' + shownName('this stone') + ' or open this drawing\'s stones?'
+        : 'This drawing has ' + countText(pg) + '. Keep building the stone here or open this drawing\'s stones?';
+      window.SBHost.note(what, '', { label: 'Open this drawing\'s stones', onclick: () => openFromList(s.stone) });
+    } else {
+      if (plan.act === 'stop') stopEditing();
+      if (pg.note) window.SBHost.note(pg.note, '');
+    }
+    ST.projHidden = false;
+    paintProject();
+  }
+
+  // a stone picked from the list (asks first when something here is unsaved)
+  async function openFromList(id) {
+    const s = projStone(id); if (!s || !s.piece) return;
+    if (!ST.stone && C.dirty && C.dirty() && !(await C.askYes('The stone you are building here is not in the drawing yet. Open ' + (s.name || 'the other stone') + ' anyway? This design will be lost.', 'Open', true))) return;
+    open(s, { say: 'Loaded ' + (s.name || 'the stone') + ' from this drawing.' });
+  }
+
+  // a stone no longer drawn: opened as a new design (Put in CorelDRAW draws it again)
+  function redraw(id) {
+    const s = projStone(id); if (!s || !s.piece) return;
+    open(Object.assign({}, s, { stone: null }), { say: (s.name || 'The stone') + ' is open as a new design. Put in CorelDRAW draws it again.' });
+  }
+
+  async function forget(id) {
+    const s = projStone(id);
+    if (!(await C.askYes('Take ' + ((s && s.name) || 'this stone') + ' off this drawing\'s list? It is no longer drawn. Its design stays in the saved details of the file for a while, but it will no longer be listed here.', 'Remove'))) return;
+    try { await window.SBHost.call('project.forget', { stone: id }); window.SBHost.note((s && s.name ? s.name : 'The stone') + ' was taken off the list.'); }
+    catch (err) { window.SBHost.note(err.message, err.stop ? '' : 'error'); }
+    refreshProject();
+  }
+
+  // the drawing's list read again (after Put/Update, Remove): only the list and the drawing's id change here
+  async function refreshProject() {
+    if (!window.SBHost.inHost) return;
+    try {
+      const pg = await window.SBHost.call('project.read', {});
+      if (!pg) return;
+      ST.project = pg;
+      if (ST.stone && (pg.stones || []).some(s => s.stone === ST.stone) && pg.docKey) { ST.docKey = pg.docKey; ST.docOpen[pg.docKey] = ST.stone; }
+      paintProject();
+    } catch (err) { /* the list stays as it was */ }
+  }
+
+  // the strip under the steps: the old-drawing notice, or the drawing's stones when it has several (or one not drawn)
+  function paintProject() {
+    let box = $('#sbProject');
+    if (!box) {
+      const after = $('#sbChanged'); if (!after || !after.parentNode) return;
+      box = document.createElement('div'); box.id = 'sbProject'; box.className = 'sbproject'; box.setAttribute('role', 'status');
+      after.parentNode.insertBefore(box, after.nextSibling);
+    }
+    box.innerHTML = '';
+    const pg = ST.project, stones = (pg && pg.stones) || [];
+    const read = pg && pg.docKey && ST.legacyRead[pg.docKey];
+    const legacy = !!(pg && pg.legacy && !read && stones.length);
+    const plan = pg ? projectPlan(projState(), read ? Object.assign({}, pg, { legacy: false }) : pg) : null;
+    box.hidden = ST.projHidden || !pg || !(legacy || (plan && plan.list));
+    if (box.hidden) return;
+    if (legacy) {
+      box.append(el('span', { class: 'sbchtext' }, 'This drawing was made before the Shape Builder kept its stones in the file.'),
+        el('button', { type: 'button', class: 'primary', title: 'Open the Shape Builder stones drawn in this drawing. Nothing is changed in the drawing until you Update.', onclick: () => applyProject(ST.project, true) }, 'Read stones from this drawing'));
+    } else {
+      box.append(el('span', { class: 'sbchtext' }, 'This drawing has ' + countText(pg) + '. Pick one to edit.'));
+      stones.forEach(s => {
+        if (s.notDrawn) {
+          box.append(el('span', { class: 'sbpgone', title: (s.name || 'This stone') + ' is no longer drawn. Redraw it or remove it from the list.' }, (s.name || 'Stone') + ' (not drawn)'),
+            s.piece ? el('button', { type: 'button', class: 'link', onclick: () => redraw(s.stone) }, 'Redraw') : null,
+            el('button', { type: 'button', class: 'link', onclick: () => forget(s.stone) }, 'Remove'));
+        } else {
+          const on = s.stone === ST.stone;
+          box.append(el('button', { type: 'button', class: on ? 'sbpick on' : 'sbpick', disabled: on || !s.piece, title: on ? 'Open here now.' : 'Edit ' + (s.name || 'this stone') + ' here.', onclick: () => openFromList(s.stone) }, s.name || 'Stone'));
+        }
+      });
+    }
+    box.append(el('button', { type: 'button', class: 'link', title: 'Hide this until the drawing comes to the front again', onclick: () => { ST.projHidden = true; paintProject(); } }, 'Hide'));
+  }
+
+  // New stone: stop editing, and this drawing does not open its last stone again by itself
+  function newStone() {
+    const k = ST.docKey || (ST.project && ST.project.docKey);
+    if (k) ST.docOpen[k] = '';
+    stopEditing();
   }
 
   function stopEditing() { ST.stone = null; ST.stoneName = ''; ST.baseSig = null; ST.facePages = 0; artClear(); paintChanged(); paintTop(); paintDock(); }
@@ -1465,7 +1635,7 @@
     if (ed) {
       ed.hidden = !ST.stone; ed.innerHTML = '';
       if (ST.stone) ed.append(el('span', {}, 'Editing ' + shownName('a stone')),
-        el('button', { type: 'button', class: 'link', title: 'Stop editing: Put in CorelDRAW then draws a new stone.', onclick: stopEditing }, 'New stone'));
+        el('button', { type: 'button', class: 'link', title: 'Stop editing: Put in CorelDRAW then draws a new stone.', onclick: newStone }, 'New stone'));
     }
     const sel = $('#sbEditSel'), s = ST.selection;
     if (sel) {
@@ -1519,6 +1689,8 @@
     // the Gemstone photos were imported into the DeepCarve granite library (ShapeBuilderDocker, after SbGranites.AutoImport)
     window.SBHost.on('granites', () => loadGranites());
     window.SBHost.on('edit', p => open(p));
+    // owner, 2026-12-09: the stones kept in the drawing in front (SbProject)
+    window.SBHost.on('project', p => { applyProject(p, false); });
     // another PC saved into the shared folder: only the collection named is listed again (all of them for an older add-on)
     window.SBHost.on('store', p => { if (p && p.coll) C.storeReload(p.coll); else C.storeLoadAll(); });
     // owner, 2026-12-08: the drawing was edited (ShapeBuilderDocker, DrawingWatch): the face designs on the 3D view follow it

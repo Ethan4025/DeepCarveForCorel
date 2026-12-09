@@ -318,5 +318,99 @@ if (B && B.LAST) {
   check(!/againUser/.test(corel) && /again: false, user: false/.test(corel), 'sb-corel.js: ART.user declared, againUser gone');
 }
 
+// owner, 2026-12-09: the Shape Builder project kept in the drawing (SbProject, "project" news): pure functions of sb-corel.js
+{
+  const fs = require('fs'), src = path.join(path.dirname(__dirname), '..', 'src', 'DeepCarveForCorel');
+  const corel = fs.readFileSync(path.join(__dirname, 'sb-corel.js'), 'utf8');
+  const fnOf = name => {
+    const i = corel.indexOf('function ' + name + '(');
+    if (i < 0) return null;
+    let depth = 0; const j = corel.indexOf('{', i);
+    for (let k = j; k < corel.length; k++) { if (corel[k] === '{') depth++; else if (corel[k] === '}' && --depth === 0) return new Function('return (' + corel.slice(i, k + 1) + ')')(); }
+    return null;
+  };
+  const plan = fnOf('projectPlan'), auto = fnOf('autoOpenSel');
+  check(typeof plan === 'function' && typeof auto === 'function', 'sb-corel.js projectPlan / autoOpenSel not found');
+  if (plan && auto) {
+    const st = (o, piece = { name: 'x' }) => Object.assign({ notDrawn: false, piece }, o);
+    const pg = (docKey, stones, more) => Object.assign({ docKey, source: 'file', legacy: false, stones }, more || {});
+    const one = pg('d1', [st({ stone: 'A', name: 'Smith' })]);
+    // a project event loads into an empty builder
+    let r = plan({ stone: null, docKey: null, clean: true, remembered: {} }, one);
+    check(r.act === 'load' && r.stone === 'A' && !r.list, 'project: an empty builder does not load the drawing\'s stone: ' + JSON.stringify(r));
+    // a builder with unsaved edits is never replaced (the page asks); a new design not yet drawn too
+    r = plan({ stone: 'Z', docKey: 'd0', clean: false, remembered: {} }, one);
+    check(r.act === 'ask' && r.stone === 'A', 'project: unsaved edits of another drawing\'s stone are replaced: ' + JSON.stringify(r));
+    r = plan({ stone: null, docKey: null, clean: false, dirtyNew: true, remembered: {} }, one);
+    check(r.act === 'ask', 'project: a new design not yet drawn is replaced: ' + JSON.stringify(r));
+    // a clean stone of another drawing gives way to this drawing's
+    r = plan({ stone: 'Z', docKey: 'd0', clean: true, remembered: {} }, one);
+    check(r.act === 'load' && r.stone === 'A', 'project: a clean stone of another drawing stays open: ' + JSON.stringify(r));
+    // the same drawing (also after its id became a GUID at the first Put): nothing happens
+    r = plan({ stone: 'A', docKey: 'file:c:\\x.cdr', clean: false, remembered: {} }, pg('guid1', [st({ stone: 'A' })]));
+    check(r.act === 'none' && r.sameDoc, 'project: the drawing of the open stone is taken for another: ' + JSON.stringify(r));
+    // each drawing is its own project: switching back opens the stone last open there, not the newest
+    const two = pg('d2', [st({ stone: 'B', name: 'Newest' }), st({ stone: 'C', name: 'Older' })]);
+    r = plan({ stone: 'A', docKey: 'd1', clean: true, remembered: { d1: 'A', d2: 'C' } }, two);
+    check(r.act === 'load' && r.stone === 'C' && r.list, 'project: switching back does not reopen the stone last open there: ' + JSON.stringify(r));
+    r = plan({ stone: 'A', docKey: 'd1', clean: true, remembered: { d1: 'A' } }, two);
+    check(r.act === 'load' && r.stone === 'B', 'project: a drawing not opened here before does not open its newest stone: ' + JSON.stringify(r));
+    r = plan({ stone: null, docKey: null, clean: true, remembered: { d2: '' } }, two);
+    check(r.act === 'none' && r.list, 'project: after New stone the drawing\'s stone opens again by itself: ' + JSON.stringify(r));
+    // several stones: the list shows; a stone no longer drawn is listed, never opened
+    const gone = pg('d3', [st({ stone: 'G', notDrawn: true }), st({ stone: 'H' })]);
+    r = plan({ stone: null, clean: true, remembered: {} }, gone);
+    check(r.act === 'load' && r.stone === 'H' && r.list, 'project: a stone no longer drawn is opened or not listed: ' + JSON.stringify(r));
+    r = plan({ stone: null, clean: true, remembered: {} }, pg('d4', [st({ stone: 'G', notDrawn: true })]));
+    check(r.act === 'none' && r.list, 'project: a drawing with only a stone no longer drawn opens it: ' + JSON.stringify(r));
+    // an old drawing (stones drawn before they were kept in the file): the notice first, the stones after the button
+    const old = pg('file:old', [st({ stone: 'L' })], { source: 'drawing', legacy: true });
+    r = plan({ stone: null, clean: true, remembered: {} }, old);
+    check(r.act === 'notice' && r.stone === 'L', 'project: an old drawing does not show the Read stones notice: ' + JSON.stringify(r));
+    r = plan({ stone: null, clean: true, remembered: {} }, Object.assign({}, old, { legacy: false }));
+    check(r.act === 'load' && r.stone === 'L', 'project: Read stones from this drawing does not load: ' + JSON.stringify(r));
+    // a drawing with no stone: a clean stone of another drawing is no longer edited; unsaved work stays
+    r = plan({ stone: 'A', docKey: 'd1', clean: true, remembered: {} }, pg('d5', []));
+    check(r.act === 'stop', 'project: a clean stone of another drawing stays "being edited" in a drawing without it: ' + JSON.stringify(r));
+    r = plan({ stone: 'A', docKey: 'd1', clean: false, remembered: {} }, pg('d5', []));
+    check(r.act === 'none', 'project: unsaved edits are dropped for a drawing with no stone: ' + JSON.stringify(r));
+    check(plan({ stone: null, clean: true }, null).act === 'none' && plan(null, { stones: 'x' }).act === 'none', 'project: odd news is not ignored');
+    // a stone selected on the artboard opens by itself only while nothing here is unsaved
+    const sel = { stone: 'B', piece: { name: 'b' }, name: 'b' };
+    check(auto({ stone: 'A', clean: true }, sel) === true, 'selection: a selected stone does not open in a clean builder');
+    check(auto({ stone: 'A', clean: false }, sel) === false, 'selection: a selected stone replaces unsaved edits');
+    check(auto({ stone: 'B', clean: true }, sel) === false, 'selection: the open stone opens again');
+    check(auto({ stone: null, clean: true, updating: true }, sel) === false, 'selection: a stone opens while an update runs');
+    check(auto({ stone: null, clean: true }, { stone: 'O', piece: null, legacy: { top: 'serp' } }) === false, 'selection: an old Shapes tab stone opens by itself');
+    check(auto({ stone: null, clean: true }, null) === false && auto(null, sel) === false, 'selection: odd input opens a stone');
+  }
+  // Update with another drawing in front asks first (never builds the open stone into it as a new stone without a word)
+  const other = fnOf('otherDrawing');
+  check(typeof other === 'function', 'sb-corel.js otherDrawing not found');
+  if (other) {
+    check(other({ stone: 'X', docKey: 'dA', project: { docKey: 'dB' } }) === true, 'update: a stone of drawing A is built into drawing B without asking');
+    check(other({ stone: 'X', docKey: 'dA', project: { docKey: 'dA' } }) === false, 'update: the same drawing asks');
+    check(other({ stone: null, docKey: 'dA', project: { docKey: 'dB' } }) === false, 'update: a new design asks');
+    check(other({ stone: 'X', docKey: null, project: { docKey: 'dB' } }) === false && other(null) === false, 'update: an unknown drawing asks');
+    check(/otherDrawing\(ST\)/.test(corel) && corel.includes('This stone is in another drawing. Put it in this drawing as a new stone?') && /stone: asNew \? null : ST\.stone/.test(corel),
+      'insert() does not ask before building a stone of another drawing');
+  }
+  check(!/Undo brings it back/.test(corel), 'Remove still promises Undo brings the stone back');
+  // the page's words and calls, and the add-on's side of them
+  ['Read stones from this drawing', 'This drawing was made before the Shape Builder kept its stones in the file.', 'Pick one to edit.',
+    'You switched drawings. Keep editing ', ' is open as a new design.', "on('project'", "'project.read'", "'project.forget'", 'Loaded \' + (s.name']
+    .forEach(w => check(corel.includes(w), 'sb-corel.js does not have: ' + w));
+  const host = fs.readFileSync(path.join(src, 'ShapeBuilder', 'SbHost.cs'), 'utf8'), dock = fs.readFileSync(path.join(src, 'ShapeBuilder', 'ShapeBuilderDocker.cs'), 'utf8');
+  check(/case "project\.read"/.test(host) && /case "project\.forget"/.test(host), 'SbHost.cs: project.read / project.forget not answered');
+  check(/name = "project"/.test(dock) && /ProjectSoon\(\)/.test(dock), 'ShapeBuilderDocker.cs: the project news is not sent');
+  const proj = fs.readFileSync(path.join(src, 'ShapeBuilder', 'SbProject.cs'), 'utf8');
+  ['The stone on the artboard is older than its saved details (probably Undo). Using what is drawn.', ' is no longer drawn. Redraw it or remove it from the list.',
+    "This drawing's saved stone details could not be read. The stones were read from the drawing itself."]
+    .forEach(w => check(proj.includes(w), 'SbProject.cs does not say: ' + w));
+  // the granite pictures are answered on the UI thread (owner's log 2026-12-09 09:27:19): no await left in the docker's ServeFill
+  const sf = dock.slice(dock.indexOf('void ServeFill('), dock.indexOf('MaxFillBytes ='));
+  check(sf.length > 0 && !/await|async/.test(sf) && /WebServe\.Deferred\(/.test(sf), 'ShapeBuilderDocker.cs ServeFill still awaits off the UI thread');
+}
+
 bad.forEach(b => console.log('sb-selftest: ' + b));
 if (bad.length) process.exitCode = 1;

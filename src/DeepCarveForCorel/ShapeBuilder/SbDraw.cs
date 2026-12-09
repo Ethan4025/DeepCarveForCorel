@@ -232,6 +232,10 @@ namespace DeepCarve.Corel.ShapeBuilder
 
                 var (ox, oy) = Origin(page, old, setL, setR, allR, setB, allT);
                 var id = old.Count > 0 && !legacy ? stone : Guid.NewGuid().ToString("N").Substring(0, 12);
+                // owner, 2026-12-09: the project kept in the drawing (SbProject): each part carries the stone's revision and
+                // time, the same as the drawing's project list written at the end of this step
+                long rev = SbProject.NextRev(d);
+                string at = SbProject.Now();
                 var shapeOf = new Dictionary<Part, Shape>();
                 try
                 {
@@ -250,7 +254,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                         }
                         else Finish(shape, p, was, notes);
                         var pk = keepFor(p);
-                        ToolKit.SetTag(shape, Tag, TagText(id, p, itemType, piece, types, setL, setB, setR, setT, pk));
+                        ToolKit.SetTag(shape, Tag, TagText(id, p, itemType, piece, types, setL, setB, setR, setT, pk, rev, at));
                         if (!p.EndView) RoleTags(shape, p);
                         if (p == main || pk != null) ToolKit.SetTag(shape, FinishesTag, FinishText(pk));
                         // the new part takes the old one's place in the stacking order (just in front of it), so what is drawn
@@ -275,6 +279,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 foreach (var o in old) { try { o.Delete(); } catch (Exception ex) { Log.Write("shape builder: old part not deleted: " + ex.Message); } }
                 FillsGranite.MarkDoc(d);
                 after?.Invoke(d, id, notes);
+                // the whole project (every stone, its face pages and quote links) into the drawing, in this same undo step
+                SbProject.Noted(d, id, rev);
                 d.ClearSelection();
                 foreach (var m in made) { try { m.AddToSelection(); } catch { } }
                 Log.Write("shape builder: " + (old.Count > 0 ? "updated" : "built") + " a piece, " + made.Count + " shapes" + (itemType != null ? " (" + itemType + ")" : ""));
@@ -789,7 +795,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             return part != null && Roles.TryGetValue(part.Trim(), out var r) && r == "tablet";
         }
 
-        private static string TagText(string id, Part p, string itemType, JToken piece, JToken types, double setL, double setB, double setR, double setT, JObject keep = null)
+        private static string TagText(string id, Part p, string itemType, JToken piece, JToken types, double setL, double setB, double setR, double setT, JObject keep = null, long rev = 0, string at = null)
         {
             var o = new JObject
             {
@@ -817,6 +823,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (piece != null && piece.Type != JTokenType.Null) o["piece"] = piece;
             if (types != null && types.Type != JTokenType.Null) o["types"] = types;
             if (keep != null) foreach (var k in keep.Properties()) o[k.Name] = k.Value;
+            if (rev > 0) o["rev"] = rev;
+            if (at != null) o["at"] = at;
             return o.ToString(Formatting.None);
         }
 
@@ -945,7 +953,20 @@ namespace DeepCarve.Corel.ShapeBuilder
                     if (onFace) return page;
                 }
             }
-            if (!onFace && stranded == null) return page;
+            // a stone opened from the drawing's list (or loaded by itself as the last one edited) while another page is in
+            // front: it is updated on ITS page, never drawn a second time on the page in front
+            if (!onFace && stranded == null)
+            {
+                var own = OwnPage(d, page, stone);
+                if (own != null)
+                {
+                    move.Was = page;
+                    own.Activate();
+                    Log.Write("shape builder: the stone is on the page \"" + PageName(own) + "\"; updated there, not on the page in front");
+                    return own;
+                }
+                return page;
+            }
             // owner, 2026-12-08: the stone's margin and chamfer bands move with it
             if (stranded != null && facePage != null) stranded.AddRange(OldBands(facePage, stone, stranded));
             // a stone that could not be updated once moved (a part locked, holding PowerClip contents, or on a locked or
@@ -955,7 +976,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             bool copyPage = false;
             try { copyPage = FillsGranite.IsCopyPage(page); } catch { }
             move.Was = page;
-            var target = onFace || copyPage ? PlainPage(d, w, h, notes, move) : page;
+            var target = onFace || copyPage ? PlainPage(d, stone, w, h, notes, move) : page;
             if (stranded == null) return target;
             if (MoveParts(stranded, facePage, target, move))
             {
@@ -1130,12 +1151,34 @@ namespace DeepCarve.Corel.ShapeBuilder
             return true;
         }
 
+        /// <summary>
+        /// The plain page the stone is already drawn on (not a face page, not a linked copy page), when it is not the page
+        /// given (null: any) and the page given holds none of its parts; else null. Never throws.
+        /// </summary>
+        private static Page OwnPage(Document d, Page page, string stone)
+        {
+            if (string.IsNullOrEmpty(stone)) return null;
+            try
+            {
+                if (page != null && OldParts(d, page, stone).Count > 0) return null;
+                var main = SbLinks.MainPage(d, stone);
+                if (main == null || FillsGranite.IsCopyPage(main)) return null;
+                if (page != null && main.Index == page.Index) return null;
+                return main;
+            }
+            catch (ToolStop) { return null; }   // copies on the page in front: Build's own look asks which one
+            catch (Exception ex) { Log.Write("shape builder: the stone's own page was not looked for: " + ex.Message); return null; }
+        }
+
         private const string AddedNote = "Every page of the drawing was an engraving face page, so a new page \"Stone\" was added for the stone.";
 
         // the first page that is neither a face page nor a linked copy page, brought to the front; one added at the end
         // when there is none (kept in move, so it can be deleted again)
-        private static Page PlainPage(Document d, double w, double h, List<string> notes, StoneMove move)
+        private static Page PlainPage(Document d, string stone, double w, double h, List<string> notes, StoneMove move)
         {
+            // the stone's own page first (it is drawn there already: updating it anywhere else would draw it twice)
+            var own = OwnPage(d, null, stone);
+            if (own != null) { try { own.Activate(); return own; } catch (Exception ex) { Log.Write("shape builder: the stone's page was not brought to the front: " + ex.Message); } }
             foreach (Page p in d.Pages)
             {
                 try
@@ -1299,31 +1342,28 @@ namespace DeepCarve.Corel.ShapeBuilder
                         var stone = (string)t["stone"];
                         string shapeName = null;
                         try { shapeName = s.Name; } catch { }
-                        if ((string)t["builder"] == Builder)
-                        {
-                            var parts = new List<object>();
-                            foreach (var (shape, _) in ShapesBuilder.Stones(d.ActivePage))
-                            {
-                                var pt = RawTag(shape);
-                                if (pt == null || (string)pt["stone"] != stone || (string)pt["part"] == EndViewRole) continue;
-                                var g = FillsGranite.ReadTag(shape);
-                                parts.Add(new
-                                {
-                                    role = (string)pt["part"], name = (string)pt["name"], granite = (string)pt["granite"],
-                                    graniteNow = g?.Key ?? g?.Name, finishNow = g?.Finish, size = pt["size"], faces = pt["faces"],
-                                    // round 14: which part and piece of an assembly this is, where it stands and its item type
-                                    partId = (string)pt["partId"], position = pt["position"], itemType = (string)pt["itemType"],
-                                    piece = (string)pt["pieceId"] ?? (pt["partId"] != null ? "main" : null)
-                                });
-                            }
-                            var piece = t["piece"];
-                            var name = (piece as JObject)?["name"]?.ToString();
-                            if (string.IsNullOrWhiteSpace(name)) name = shapeName;
-                            return (object)new { stone, name, piece, types = t["types"], legacy = (JToken)null, parts };
-                        }
+                        if ((string)t["builder"] == Builder) return Opened(d.ActivePage, stone, t, shapeName);
                         if (t["settings"] is JObject settings)
                             return new { stone, name = shapeName, piece = (JToken)null, types = (JToken)null, legacy = (JToken)settings, parts = new List<object>() };
                     }
+                    // owner, 2026-12-09: a shape of a face page (its design, its outline, or a face view on the stone's page)
+                    // opens the stone the face belongs to, wherever its parts are drawn
+                    var faceStone = FaceStone(d, sel);
+                    if (faceStone != null)
+                        foreach (Page page in d.Pages)
+                        {
+                            List<(Shape Shape, ShapesBuilder.PartTag Tag)> found;
+                            try { found = ShapesBuilder.Stones(page); } catch { continue; }
+                            foreach (var (shape, pt) in found)
+                            {
+                                if (pt.Stone != faceStone) continue;
+                                var t = RawTag(shape);
+                                if (t == null || (string)t["builder"] != Builder || (string)t["part"] == EndViewRole || !(t["piece"] is JObject)) continue;
+                                string shapeName = null;
+                                try { shapeName = shape.Name; } catch { }
+                                return Opened(page, faceStone, t, shapeName);
+                            }
+                        }
                     return Nothing();
                 });
             }
@@ -1332,6 +1372,48 @@ namespace DeepCarve.Corel.ShapeBuilder
                 Log.Write("shape builder: the selection could not be read: " + ex.Message);
                 return Nothing();
             }
+        }
+
+        // the stone's parts on this page and its design, as readSelection gives them
+        private static object Opened(Page page, string stone, JObject t, string shapeName)
+        {
+            var parts = new List<object>();
+            foreach (var (shape, _) in ShapesBuilder.Stones(page))
+            {
+                var pt = RawTag(shape);
+                if (pt == null || (string)pt["stone"] != stone || (string)pt["part"] == EndViewRole) continue;
+                var g = FillsGranite.ReadTag(shape);
+                parts.Add(new
+                {
+                    role = (string)pt["part"], name = (string)pt["name"], granite = (string)pt["granite"],
+                    graniteNow = g?.Key ?? g?.Name, finishNow = g?.Finish, size = pt["size"], faces = pt["faces"],
+                    // round 14: which part and piece of an assembly this is, where it stands and its item type
+                    partId = (string)pt["partId"], position = pt["position"], itemType = (string)pt["itemType"],
+                    piece = (string)pt["pieceId"] ?? (pt["partId"] != null ? "main" : null)
+                });
+            }
+            var piece = t["piece"];
+            var name = (piece as JObject)?["name"]?.ToString();
+            if (string.IsNullOrWhiteSpace(name)) name = shapeName;
+            return new { stone, name, piece, types = t["types"], legacy = (JToken)null, parts, rev = (long?)t["rev"] ?? 0 };
+        }
+
+        // the stone a selected face shape belongs to: a linked copy or face view ({ stone } in its tag), else the face page
+        // in front (its page mark names the stone). Null when the selection is not on or of a face.
+        private static string FaceStone(Document d, ShapeRange sel)
+        {
+            try
+            {
+                foreach (Shape s in sel.Shapes.FindShapes())
+                    foreach (var tag in new[] { SbLinks.TwinTag, SbLinks.ViewTag })
+                    {
+                        var text = ToolKit.GetTag(s, tag);
+                        if (string.IsNullOrEmpty(text)) continue;
+                        try { var st = SbProject.Str(JObject.Parse(text), "stone"); if (st != null) return st; } catch { }
+                    }
+            }
+            catch { }
+            try { return SbProject.Str(SbLinks.Mark(d.ActivePage), "stone"); } catch { return null; }
         }
 
         private static object Nothing() => new { stone = (string)null, name = (string)null, piece = (JToken)null, types = (JToken)null, legacy = (JToken)null, parts = new List<object>() };
