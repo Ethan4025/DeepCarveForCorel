@@ -308,6 +308,49 @@ if (B && B.LAST) {
   check(!/againUser/.test(corel) && /again: false, user: false/.test(corel), 'sb-corel.js: ART.user declared, againUser gone');
 }
 
+// ---- owner, 2026-12-09 ("the 3D export did not render right on iPhone Quick Look"): the builder's own 3D view, real three.js.
+// Every face the builder draws points out of its stone (no Quick Look see-through), and Export 3D makes one clean mesh
+// of each stone: a French-top tablet on a base
+{
+  let K = null;
+  try { K = kit.loadBuilder({ real: true, pictures: true }); } catch (e) { check(false, 'the builder did not load in node with three.js: ' + e.message); }
+  if (K && K.C && K.C.T3 && K.C.T3.ok) {
+    const { C, win, THREE: T } = K, M = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-mesh.js')), X = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-export.js'));
+    check(typeof win.P3Mesh === 'object' && typeof C.T3 === 'object', 'the builder in node has P3Mesh and its 3D view');
+    const P = C.newPiece('tablet'); P.top = 'top:french'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; C.P = P; C.refresh(true);
+    const b = C.newPiece('base'); b.dims.length = 48; b.dims.width = 14; b.dims.height = 8; win.SBPlace.addPiece(C.ROOT, 'base', b); C.refresh(true);
+    const G = C.T3.group.children;
+    check(G.length === 2 && G.every(g => g.userData && g.userData.piece !== undefined) && G.map(g => g.userData.name).join() === 'Tablet,Base',
+      'rebuild3D: one group for each piece, with its piece and name: ' + JSON.stringify(G.map(g => g.userData)));
+    const root = new T.Group(); root.add(C.T3.group);
+    const c = X.collect(root, T), stones = c.parts.filter(p => p.kind === 'stone');
+    check(stones.length >= 10 && new Set(stones.map(p => p.piece)).size === 2 && stones.some(p => p.rock), 'collect: the stone parts of two pieces, rock pitch marked');
+    for (const k of [0, 1]) {
+      const st = M.statsOfParts(stones.filter(p => p.piece === k));
+      check(st.inward === 0 && st.zero === 0 && st.volume > 0, 'sb-3d.js: piece ' + k + ' as drawn has faces pointing in or with no size: ' + JSON.stringify(st));
+    }
+    const sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) })));
+    const ss = sc.report.stones;
+    check(sc.meshes.length === 2 && sc.meshes.map(m => m.name).join() === 'Tablet,Base', 'finish: one mesh for each stone, named: ' + sc.meshes.map(m => m.name).join());
+    check(X.problems(sc.report) === null, 'finish: problems: ' + X.problems(sc.report));
+    ss.forEach(s => check(s.inward === 0 && s.zero === 0 && s.slivers === 0 && s.tJunctions === 0 && s.volume > 0 && s.disagree === 0,
+      'finish: ' + s.name + ' is not clean: ' + JSON.stringify(s)));
+    const base = ss.find(s => s.name === 'Base');
+    check(base && base.closed && base.open === 0, 'finish: the base is closed (its top under the tablet kept, the tablet bottom dropped)');
+    check(sc.report.hidden >= 1, 'finish: the tablet bottom (hidden on the base) is dropped: ' + sc.report.hidden);
+    sc.meshes.forEach(m => check(m.groups.length >= 2 && m.groups.reduce((a, g) => a + g.count, 0) === m.idx.length / 3, m.name + ': one group for each finish, covering every triangle'));
+    sc.meshes.forEach(m => check(m.cuv && m.cuv.length === m.idx.length * 2 && m.cnrm.length === m.idx.length * 3, m.name + ': a granite uv and a normal for every corner'));
+    // review 2026-12-09: a curved surface stays round in the export after a cut redrew it with corners of their own (trimMesh
+    // keeps the geometry's userData), and a loose sheet's way out is passed on
+    const curved = []; C.T3.group.traverse(o => { if (o.isMesh && o.userData.key && o.geometry.index) curved.push(o); });
+    check(curved.length && curved.every(o => o.geometry.userData.smooth === true), 'geoFrom: every surface with shared corners is marked smooth');
+    const o0 = curved.find(o => !o.geometry.userData.cap) || curved[0], g2 = o0.geometry.toNonIndexed(); g2.userData = o0.geometry.userData;
+    const m2 = new T.Mesh(g2, o0.material); m2.userData = Object.assign({}, o0.userData); const r2 = new T.Group(); r2.add(m2);
+    const c2 = X.collect(r2, T);
+    check(c2.parts.length === 1 && c2.parts[0].smooth === true && c2.parts[0].idx === null, 'collect: a cut surface (no shared corners) of a curve is still smooth');
+  }
+}
+
 // owner, 2026-12-09: the Shape Builder project kept in the drawing (SbProject, "project" news): pure functions of sb-corel.js
 {
   const fs = require('fs'), src = path.join(path.dirname(__dirname), '..', 'src', 'DeepCarveForCorel');
@@ -400,47 +443,6 @@ if (B && B.LAST) {
   // the granite pictures are answered on the UI thread (owner's log 2026-12-09 09:27:19): no await left in the docker's ServeFill
   const sf = dock.slice(dock.indexOf('void ServeFill('), dock.indexOf('MaxFillBytes ='));
   check(sf.length > 0 && !/await|async/.test(sf) && /WebServe\.Deferred\(/.test(sf), 'ShapeBuilderDocker.cs ServeFill still awaits off the UI thread');
-// ---- owner, 2026-12-09 ("the 3D export did not render right on iPhone Quick Look"): the builder's own 3D view, real three.js.
-// Every face the builder draws points out of its stone (no Quick Look see-through), and Export 3D makes one clean mesh
-// of each stone: a French-top tablet on a base
-{
-  let K = null;
-  try { K = kit.loadBuilder({ real: true, pictures: true }); } catch (e) { check(false, 'the builder did not load in node with three.js: ' + e.message); }
-  if (K && K.C && K.C.T3 && K.C.T3.ok) {
-    const { C, win, THREE: T } = K, M = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-mesh.js')), X = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-export.js'));
-    check(typeof win.P3Mesh === 'object' && typeof C.T3 === 'object', 'the builder in node has P3Mesh and its 3D view');
-    const P = C.newPiece('tablet'); P.top = 'top:french'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; C.P = P; C.refresh(true);
-    const b = C.newPiece('base'); b.dims.length = 48; b.dims.width = 14; b.dims.height = 8; win.SBPlace.addPiece(C.ROOT, 'base', b); C.refresh(true);
-    const G = C.T3.group.children;
-    check(G.length === 2 && G.every(g => g.userData && g.userData.piece !== undefined) && G.map(g => g.userData.name).join() === 'Tablet,Base',
-      'rebuild3D: one group for each piece, with its piece and name: ' + JSON.stringify(G.map(g => g.userData)));
-    const root = new T.Group(); root.add(C.T3.group);
-    const c = X.collect(root, T), stones = c.parts.filter(p => p.kind === 'stone');
-    check(stones.length >= 10 && new Set(stones.map(p => p.piece)).size === 2 && stones.some(p => p.rock), 'collect: the stone parts of two pieces, rock pitch marked');
-    for (const k of [0, 1]) {
-      const st = M.statsOfParts(stones.filter(p => p.piece === k));
-      check(st.inward === 0 && st.zero === 0 && st.volume > 0, 'sb-3d.js: piece ' + k + ' as drawn has faces pointing in or with no size: ' + JSON.stringify(st));
-    }
-    const sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) })));
-    const ss = sc.report.stones;
-    check(sc.meshes.length === 2 && sc.meshes.map(m => m.name).join() === 'Tablet,Base', 'finish: one mesh for each stone, named: ' + sc.meshes.map(m => m.name).join());
-    check(X.problems(sc.report) === null, 'finish: problems: ' + X.problems(sc.report));
-    ss.forEach(s => check(s.inward === 0 && s.zero === 0 && s.slivers === 0 && s.tJunctions === 0 && s.volume > 0 && s.disagree === 0,
-      'finish: ' + s.name + ' is not clean: ' + JSON.stringify(s)));
-    const base = ss.find(s => s.name === 'Base');
-    check(base && base.closed && base.open === 0, 'finish: the base is closed (its top under the tablet kept, the tablet bottom dropped)');
-    check(sc.report.hidden >= 1, 'finish: the tablet bottom (hidden on the base) is dropped: ' + sc.report.hidden);
-    sc.meshes.forEach(m => check(m.groups.length >= 2 && m.groups.reduce((a, g) => a + g.count, 0) === m.idx.length / 3, m.name + ': one group for each finish, covering every triangle'));
-    sc.meshes.forEach(m => check(m.cuv && m.cuv.length === m.idx.length * 2 && m.cnrm.length === m.idx.length * 3, m.name + ': a granite uv and a normal for every corner'));
-    // review 2026-12-09: a curved surface stays round in the export after a cut redrew it with corners of their own (trimMesh
-    // keeps the geometry's userData), and a loose sheet's way out is passed on
-    const curved = []; C.T3.group.traverse(o => { if (o.isMesh && o.userData.key && o.geometry.index) curved.push(o); });
-    check(curved.length && curved.every(o => o.geometry.userData.smooth === true), 'geoFrom: every surface with shared corners is marked smooth');
-    const o0 = curved.find(o => !o.geometry.userData.cap) || curved[0], g2 = o0.geometry.toNonIndexed(); g2.userData = o0.geometry.userData;
-    const m2 = new T.Mesh(g2, o0.material); m2.userData = Object.assign({}, o0.userData); const r2 = new T.Group(); r2.add(m2);
-    const c2 = X.collect(r2, T);
-    check(c2.parts.length === 1 && c2.parts[0].smooth === true && c2.parts[0].idx === null, 'collect: a cut surface (no shared corners) of a curve is still smooth');
-  }
 }
 
 bad.forEach(b => console.log('sb-selftest: ' + b));
