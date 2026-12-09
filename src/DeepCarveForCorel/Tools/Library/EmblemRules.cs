@@ -14,6 +14,8 @@ namespace DeepCarve.Corel.Tools
     ///   - <see cref="WriteOrder"/> / <see cref="ReadOrder"/>: where each hidden original came from (layer and neighbour);
     ///   - the neighbour ("anchor") tag, which can name more than one original;
     ///   - the words of the DeepCarve window's Compound / Uncompound block.
+    ///   - round 4 (2026-12-09): the size question, the server fault code, and the ONE question before Uncompound
+    ///     (effects on the piece, edits inside it: <see cref="UncompoundQuestion"/>).
     /// Nothing here throws on bad input: it answers null, empty or a plain problem sentence.
     /// </summary>
     internal static class EmblemRules
@@ -445,6 +447,159 @@ namespace DeepCarve.Corel.Tools
             var who = Names(names);
             who = char.ToUpperInvariant(who[0]) + who.Substring(1);
             return who +(names.Count == 1 ? " does not touch the others, so it was left out." : " do not touch the others, so they were left out.");
+        }
+
+        // ------------------------------------------------------------------ round 4 (2026-12-09): size, faults, Uncompound checks
+
+        /// <summary>Above this many lines (leaf shapes) Compound asks first (plan 3 step 19, 11.5).</summary>
+        internal const int BigLeaves = 5000;
+        /// <summary>Above this many points (nodes) Compound asks first (plan 3 step 19, 11.5).</summary>
+        internal const long BigNodes = 200000;
+
+        /// <summary>True when the emblems are so detailed that Compound asks before it starts (big traced art).</summary>
+        internal static bool TooBig(int leaves, long nodes) => leaves > BigLeaves || nodes > BigNodes;
+
+        /// <summary>The size question (plan 3 step 19, in the owner's plain words).</summary>
+        internal static string BigWords(int leaves, long nodes) =>
+            "These emblems are very detailed (" + Math.Max(0, leaves).ToString("#,0", CultureInfo.InvariantCulture) + " lines, " +
+            Math.Max(0, nodes).ToString("#,0", CultureInfo.InvariantCulture) + " points). Compounding them may take a minute or two, " +
+            "and CorelDRAW can't be used while it works. Go ahead?";
+
+        /// <summary>CorelDRAW's RPC_E_SERVERFAULT: a boolean (WeldEx) that failed while Optimization was on. It is tried
+        /// once more with Optimization off (plan 3 step 21, as TextGeometry does for CreateExtrude).</summary>
+        internal const int ServerFault = unchecked((int)0x80010105);
+
+        internal static bool IsServerFault(int hresult) => hresult == ServerFault;
+
+        /// <summary>
+        /// "an envelope" for CorelDRAW's effect type name (cdrEffectType as text, "cdrEnvelope"), or null for a type that
+        /// does not matter here. Used by the Uncompound check (plan 4 step 3): an effect on the compounded piece also acts on
+        /// the hidden emblems inside it.
+        /// </summary>
+        internal static string EffectWord(string type)
+        {
+            var t = (type ?? "").Trim();
+            if (t.StartsWith("cdr", StringComparison.Ordinal)) t = t.Substring(3);
+            switch (t.ToLowerInvariant())
+            {
+                case "envelope": return "an envelope";
+                case "perspective": return "a perspective";
+                case "distortion": return "a distortion";
+                case "contour": return "a contour";
+                case "blend": return "a blend";
+                case "extrude": return "an extrude";
+                case "customeffect": return "a bevel";
+                case "dropshadow": return "a drop shadow";
+                case "innershadow": return "an inner shadow";
+                case "lens": return "a lens";
+                case "powerclip": return "a PowerClip";
+                default: return t.Length == 0 || t.ToLowerInvariant() == "none" ? null : "an effect";
+            }
+        }
+
+        /// <summary>
+        /// True for an effect (an <see cref="EffectWord"/>) that only sits on top of the compounded piece and is lost when it
+        /// is taken apart, the emblems unchanged: a shadow, lens, contour, blend, extrude or bevel (review 2026-12-09). An
+        /// envelope, perspective, distortion, PowerClip or unknown effect is false: it may change what comes back.
+        /// </summary>
+        internal static bool EffectLost(string word)
+        {
+            switch (word)
+            {
+                case "a drop shadow": case "an inner shadow": case "a lens": case "a contour":
+                case "a blend": case "an extrude": case "a bevel":
+                    return true;
+                default: return false;
+            }
+        }
+
+        /// <summary>
+        /// True when the made parts were edited since Compound: the node counts now (<paramref name="now"/>, in the piece's
+        /// child order, as <see cref="EmblemCompound.PartsCounts"/> writes them) differ from the DeepCarveEmblemParts tag. A
+        /// part deleted or added counts too. A missing or unreadable tag can't tell, so it is false (no question). Moving,
+        /// sizing and turning the whole piece never change node counts.
+        /// </summary>
+        internal static bool PartsEdited(string tag, IList<int> now)
+        {
+            if (string.IsNullOrWhiteSpace(tag)) return false;
+            var was = new List<int>();
+            foreach (var bit in tag.Split(';'))
+            {
+                if (!int.TryParse(bit.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 0) return false;
+                was.Add(n);
+            }
+            now = now ?? new List<int>();
+            if (was.Count != now.Count) return true;
+            for (int i = 0; i < was.Count; i++) if (was[i] != now[i]) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// True when a made part's line colour is not the piece's one paint any more (a colour put on by hand from
+        /// CorelDRAW's palette; owner Q10, 2026-12-08: the whole piece has one paint). <paramref name="paintHex"/> null: the
+        /// piece has no paint (round 5 writes it), nothing to compare. Line colours that can't be read (null) are skipped.
+        /// </summary>
+        internal static bool ColourEdited(string paintHex, IEnumerable<string> lineHexes)
+        {
+            var want = (paintHex ?? "").Trim().TrimStart('#').ToLowerInvariant();
+            if (want.Length == 0 || lineHexes == null) return false;
+            foreach (var h in lineHexes)
+            {
+                if (h == null) continue;
+                if ((h.Trim().TrimStart('#').ToLowerInvariant()) != want) return true;
+            }
+            return false;
+        }
+
+        /// <summary>What one compounded piece showed before Uncompound (plan 4 step 3).</summary>
+        internal sealed class PieceCheck
+        {
+            public string Name;                                  // the piece's name, or null
+            public List<string> Effects = new List<string>();    // EffectWord of each effect on the piece
+            public bool Edited;                                  // node counts or line colour changed
+            public bool Damaged;                                 // the layer and place record can't be read
+        }
+
+        /// <summary>
+        /// The ONE question Uncompound asks before anything is thrown away (plan 4 step 3, 11.5): effects on the piece,
+        /// edits inside it, and a damaged record, for all the selected pieces together. Null when there is nothing to ask.
+        /// No changes nothing.
+        /// </summary>
+        internal static string UncompoundQuestion(IList<PieceCheck> pieces)
+        {
+            if (pieces == null || pieces.Count == 0) return null;
+            bool one = pieces.Count == 1;
+            string Whose(PieceCheck p) => one ? "This piece" : (string.IsNullOrWhiteSpace(p.Name) ? "One of the pieces" : "The piece \"" + p.Name.Trim() + "\"");
+            string Lower(PieceCheck p) { var w = Whose(p); return char.ToLowerInvariant(w[0]) + w.Substring(1); }
+            var lines = new List<string>();
+            foreach (var p in pieces)
+            {
+                if (p == null) continue;
+                var fx = p.Effects.Where(e => !string.IsNullOrEmpty(e)).Distinct().ToList();
+                // review 2026-12-09: a shadow, lens, contour and so on sits on top of the piece and is simply lost; only an
+                // envelope, perspective or distortion (or an effect DeepCarve doesn't know) may reshape what is inside
+                var change = fx.Where(e => !EffectLost(e)).ToList();
+                var lost = fx.Where(EffectLost).ToList();
+                if (change.Count > 0)
+                    lines.Add(Whose(p) + " has " + (change.Count == 1 ? "an effect" : "effects") + " on it (" + Join(change) + "). " +
+                              "The emblems inside it may come back changed by " + (change.Count == 1 ? "it" : "them") + ".");
+                if (lost.Count > 0)
+                    lines.Add(Whose(p) + " has " + Join(lost) + " on it. The emblems come back without " + (lost.Count == 1 ? "it" : "them") +
+                              ": " + (lost.Count == 1 ? "it" : "they") + " will be lost.");
+                if (p.Edited)
+                    lines.Add(Whose(p) + " was edited after it was compounded. Uncompound brings back the emblems as they were, so those edits will be lost.");
+                if (p.Damaged)
+                    lines.Add("DeepCarve can't tell which layer and place each emblem came from in " + Lower(p) +
+                              ". The emblems still come back, but they stay on the piece's layer, in front.");
+            }
+            if (lines.Count == 0) return null;
+            return string.Join("\n\n", lines) + "\n\nGo ahead?";
+        }
+
+        private static string Join(IList<string> words)
+        {
+            if (words.Count == 1) return words[0];
+            return string.Join(", ", words.Take(words.Count - 1)) + " and " + words[words.Count - 1];
         }
     }
 }

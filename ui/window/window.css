@@ -57,6 +57,8 @@ button, input, select { font: inherit; color: inherit; }
 .row .grow { flex: 1; min-width: 0; }
 .row > select { flex: 1 1 0; width: auto; min-width: 0; }
 .row .note { color: var(--muted); font-size: 11px; }
+/* plain words at the top of a tab (the Emblem tab, emblem plan round 4, 2026-12-09) */
+.hint { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.4; }
 input[type=text], select { font-size: 12px; height: 24px; padding: 0 6px; border: 1px solid var(--field); border-radius: 3px; background: #fff; width: 100%; min-width: 0; }
 input[type=text]:focus, select:focus { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy); }
 input[type=text]::placeholder { color: #9aa4b3; }

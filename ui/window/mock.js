@@ -2,12 +2,13 @@
  * Loads its sample data only when there is no chrome.webview (a plain browser) or the address has ?preview.
  * Run node tools/preview-server.js, then open http://localhost:4173/window/window.html?preview
  * Address options (all optional):
- *   kind=none|piece|text|panel|lines|nodes|mixed|many|nodoc   the sample selection      tab=<tab id>   the tab to open
+ *   kind=none|piece|text|panel|lines|nodes|mixed|many|emblem|set|nodoc   the sample selection (emblem: two emblems,
+ *     set: a compounded piece; both the Emblem part, emblem plan round 4)      tab=<tab id>   the tab to open
  *   n=2 two pieces   limits=1 shop letter limits set (Epitaph over)   double=1 a double outline panel   grouped=1
  *   sub=0 subscription closed   layer=1 locked layer   busy=1 busy line   bar=0 hide the sample bar
  *   help=N open the Nth ? of the tab   fly=1 open the contour corner choices   cut=Round%20raised   font=Optima
  *   align=left|center|right|full|force|mixed   the text alignment (mixed: the selected texts differ, none shown as current)
- *   emblem=2|set|1   the Emblems block under the tabs: two emblems (Compound), a compounded piece (Uncompound), one emblem
+ *   emblem=2|set|1   the Emblem tab, or the Emblems block under the tabs: two emblems (Compound), a compounded piece (Uncompound), one emblem
  * Sample names and colors are made up for the picture (granite names: ui/shapebuilder/granites/index.json style).
  */
 (function () {
@@ -106,6 +107,9 @@
         nodePick: { count: 0, type: null, shapeTool: false }, grouped: P.get('grouped') === '1', tolerance: 0.005 } },
     mixed: { foot: 'Mixed: 3 shapes, 2 text', size: { w: 12.5, h: 9.75, x: 1, y: 1, rot: null }, data: { parts: { shapes: 3, text: 2 } } },
     many: { foot: 'Many shapes: 1,240', size: { w: 30, h: 22, x: 0, y: 0, rot: null }, data: { parts: { shapes: 1240 } } },
+    // emblem plan round 4 (2026-12-09): two marked emblems, and a compounded piece (both the Emblem part)
+    emblem: { foot: '2 emblems', size: { w: 6.5, h: 7.25, x: 18, y: 14, rot: 0 }, data: { count: 2 } },
+    set: { foot: '1 compounded piece', size: { w: 6.5, h: 7.25, x: 18, y: 14, rot: 0 }, data: { count: 1 } },
     nodoc: { foot: '', data: {} }
   };
   if (P.get('cut')) M.text.data.cut = P.get('cut');            // e.g. cut=Round raised
@@ -132,13 +136,15 @@
     set0: { members: 0, sets: 1, canCompound: false, canUncompound: true, paint: false, why: null },
     '1': { members: 1, sets: 0, canCompound: false, canUncompound: false, why: 'Select two or more emblems or panels to compound them.' }
   };
-  const emblem = EMB[P.get('emblem')] || null;
+  // kind=emblem / kind=set bring their own block unless emblem= says otherwise
+  const emblemFor = k => EMB[P.get('emblem')] || (k === 'emblem' ? EMB['2'] : k === 'set' ? EMB.set : null);
 
   function sendView() {
     const m = M[cur];
-    const realKind = cur === 'nodes' ? 'lines' : cur;
+    const realKind = cur === 'nodes' ? 'lines' : cur === 'set' ? 'emblem' : cur;
+    const emblem = emblemFor(cur);
     const s = ++seq;
-    toPage({ type: 'view', seq: s, kind: realKind, selKey: cur + '#' + selNo, foot: m.foot, locked: layer, size: m.size || null, data: JSON.parse(JSON.stringify(m.data)), emblem }, 30);
+    toPage({ type: 'view', seq: s, kind: realKind, selKey: cur + '#' + selNo, selCount: (m.data && m.data.count) || 0, foot: m.foot, locked: layer, size: m.size || null, data: JSON.parse(JSON.stringify(m.data)), emblem }, 30);
     if (PATCH[cur]) toPage({ type: 'patch', seq: s, data: PATCH[cur] }, 450);   // the slow checks come a little later
   }
 
@@ -234,7 +240,7 @@
   let subLocked = P.get('sub') === '0';
   function start() {
     toPage({ type: 'start', units: 'in', lists, captions,
-      remember: { tabs: P.get('tab') ? { [cur === 'nodes' ? 'lines' : cur]: P.get('tab') } : {}, keep: true, anchor: 7, openGroups: ['fav', 'black'], panelLock: true } });
+      remember: { tabs: P.get('tab') ? { [cur === 'nodes' ? 'lines' : cur === 'set' ? 'emblem' : cur]: P.get('tab') } : {}, keep: true, anchor: 7, openGroups: ['fav', 'black'], panelLock: true } });
     if (subLocked) toPage({ type: 'subscription', locked: true, message: 'Locked: sign in to DeepCarve to make changes.' }, 10);
     sendView();
     if (P.get('busy') === '1') toPage({ type: 'busy', on: true, why: 'Click two points on the drawing' }, 60);
@@ -246,7 +252,7 @@
   function bar() {
     if (P.get('bar') === '0') return;
     const { h } = WIN;
-    const names = { none: 'Nothing selected', piece: 'Granite piece', text: 'Text / lettering', panel: 'Panel', lines: 'Lines and shapes', nodes: 'Lines, nodes picked', mixed: 'Mixed selection', many: 'Many shapes', nodoc: 'No drawing' };
+    const names = { none: 'Nothing selected', piece: 'Granite piece', text: 'Text / lettering', panel: 'Panel', lines: 'Lines and shapes', nodes: 'Lines, nodes picked', mixed: 'Mixed selection', many: 'Many shapes', emblem: 'Two emblems', set: 'Compounded piece', nodoc: 'No drawing' };
     const sel = h('select', { 'aria-label': 'Sample selection' });
     Object.entries(names).forEach(([k, t]) => sel.append(h('option', { value: k, selected: k === cur }, t)));
     sel.addEventListener('change', () => { cur = sel.value; selNo++; sendView(); });

@@ -99,6 +99,9 @@ namespace DeepCarve.Corel.Tools
             public List<string> LeftOut = new List<string>();
             /// <summary>Plain sentences for what could not be cut or joined (round 3), said after Compound.</summary>
             public List<string> Warnings = new List<string>();
+            /// <summary>Lines (leaf shapes) and points (nodes) of all the emblems, for the size question (round 4).</summary>
+            public int Leaves;
+            public long Nodes;
         }
 
         /// <summary>The first reason this shape can't be part of a compounded piece, or null (section 3 step 3).</summary>
@@ -175,7 +178,13 @@ namespace DeepCarve.Corel.Tools
                 {
                     var b = BoxOf(s);
                     if (b != null) box = box == null ? b : Union(box.Value, b.Value);
-                    foreach (var leaf in ToolKit.Leaves(s)) { var lb = BoxOf(leaf); if (lb != null) m.LeafBoxes.Add(lb.Value); }
+                    foreach (var leaf in ToolKit.Leaves(s))
+                    {
+                        plan.Leaves++;
+                        var lb = BoxOf(leaf);
+                        if (lb != null) m.LeafBoxes.Add(lb.Value);
+                    }
+                    plan.Nodes += Nodes(s);
                 }
                 if (box == null) throw new ToolStop(Who(front) + " could not be measured. Nothing was changed.");
                 m.Box = box.Value;
@@ -228,10 +237,21 @@ namespace DeepCarve.Corel.Tools
         /// Compound emblems on the selection (toolbar and DeepCarve window). Returns the message to show afterwards, or null.
         /// Throws a ToolStop with the reason when it refuses or fails (nothing changed either way).
         /// </summary>
-        internal static string Compound()
+        internal static string Compound() => Compound(out _);
+
+        /// <summary>As <see cref="Compound()"/>; <paramref name="cancelled"/> is true when the user said no to the size
+        /// question (nothing changed, nothing more to say).</summary>
+        internal static string Compound(out bool cancelled)
         {
+            cancelled = false;
             var sel = ToolKit.Selection(2, "Select two or more emblems that touch (marked with Mark as emblem, or panels built with the Panels tools).");
             var plan = ToolKit.Look(d => Gather(sel));
+            // round 4 (plan 3 step 19 and 11.5, 2026-12-09): very detailed art (big traced emblems) is asked about first
+            if (EmblemRules.TooBig(plan.Leaves, plan.Nodes))
+            {
+                Log.Write("tools: emblem compound: big art, " + plan.Leaves + " lines, " + plan.Nodes + " points: asked first");
+                if (!ToolDialogs.Confirm(CompoundTitle, EmblemRules.BigWords(plan.Leaves, plan.Nodes), "Compound", "Cancel")) { cancelled = true; return null; }
+            }
             Pieces.RunQuiet(CompoundTitle, d => Build(plan));
             // round 3 (2026-12-09): the emblems left out because they don't touch, then anything that could not be cut or joined
             var words = new List<string>();
@@ -451,7 +471,7 @@ namespace DeepCarve.Corel.Tools
                 foreach (Shape c in set.Shapes)
                 {
                     if (Emblems.IsOriginal(c)) continue;
-                    counts.Add(Nodes(c).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    counts.Add(PartNodes(c).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
             }
             catch { }
@@ -465,6 +485,26 @@ namespace DeepCarve.Corel.Tools
             foreach (var leaf in ToolKit.Leaves(s))
             {
                 try { n += (LinesGeometry.IsCurve(leaf) ? leaf.Curve : leaf.DisplayCurve).Nodes.Count; } catch { }
+            }
+            return n;
+        }
+
+        /// <summary>
+        /// The count written to and checked against DeepCarveEmblemParts for one made part: its nodes, but a text counts its
+        /// characters instead (review 2026-12-09: a text's drawn nodes change with the font, so a drawing reopened on a PC
+        /// with a stand-in font must not look edited). Never throws.
+        /// </summary>
+        internal static int PartNodes(Shape s)
+        {
+            int n = 0;
+            foreach (var leaf in ToolKit.Leaves(s))
+            {
+                try
+                {
+                    if (leaf.Type == cdrShapeType.cdrTextShape) n += (leaf.Text.Story.Text ?? "").Length;
+                    else n += (LinesGeometry.IsCurve(leaf) ? leaf.Curve : leaf.DisplayCurve).Nodes.Count;
+                }
+                catch { }
             }
             return n;
         }
@@ -504,6 +544,8 @@ namespace DeepCarve.Corel.Tools
             public List<EmblemRules.OrderEntry> Order;  // null: put back where they are (record damaged; the user said yes)
             public string Paint;              // the piece's one paint (round 5); empty or null: none
             public List<Shape> LooseParts = new List<Shape>();   // selected made parts left loose by a hand Ungroup
+            /// <summary>What the piece showed before Uncompound (round 4: effects, edits), read in GatherPieces.</summary>
+            public EmblemRules.PieceCheck Check = new EmblemRules.PieceCheck();
         }
 
         /// <summary>
@@ -511,16 +553,25 @@ namespace DeepCarve.Corel.Tools
         /// "Keep the compounded paint" (true) or "Take back its old paint" (false, the default and what the toolbar does).
         /// Returns the message to show afterwards, or null. Throws a ToolStop (nothing changed) when it refuses.
         /// </summary>
-        internal static string Uncompound(ShapeRange range, bool keepPiecePaint)
+        internal static string Uncompound(ShapeRange range, bool keepPiecePaint) => Uncompound(range, keepPiecePaint, out _);
+
+        /// <summary>As <see cref="Uncompound(ShapeRange, bool)"/>; <paramref name="cancelled"/> is true when the user said no
+        /// to the question before it (nothing changed, nothing more to say).</summary>
+        internal static string Uncompound(ShapeRange range, bool keepPiecePaint, out bool cancelled)
         {
+            cancelled = false;
             if (range == null || range.Count == 0) throw new ToolStop("Select a compounded emblem piece (made with Compound emblems).");
             var pieces = ToolKit.Look(d => GatherPieces(range));
-            // a damaged record: the emblems can still come back, only not to their own layers and places (asked first)
-            var damaged = pieces.Where(p => p.Order == null).ToList();
-            if (damaged.Count > 0 && !ToolDialogs.Confirm(UncompoundTitle,
-                    "DeepCarve can't tell which layer and place each emblem came from in " + (pieces.Count == 1 ? "this piece" : EmblemRules.Count(damaged.Count, "of the pieces", "of the pieces")) +
-                    ". The emblems can still come back, but they stay on the piece's layer, in front. Go ahead?", "Uncompound", "Cancel"))
-                return null;
+            // round 4 (plan 4 step 3 and 11.5, 2026-12-09): ONE question for everything that would be lost or changed: an
+            // effect on the piece, edits inside it, a damaged layer-and-place record (the emblems can still come back,
+            // only not to their own layers and places). No changes nothing.
+            foreach (var p in pieces) p.Check.Damaged = p.Order == null;
+            var question = EmblemRules.UncompoundQuestion(pieces.Select(p => p.Check).ToList());
+            if (question != null)
+            {
+                Log.Write("tools: emblem uncompound: asked first: " + question.Replace("\n\n", " "));
+                if (!ToolDialogs.Confirm(UncompoundTitle, question, "Uncompound", "Cancel")) { cancelled = true; return null; }
+            }
 
             var restored = new List<Shape>();
             var notes = new HashSet<string>();
@@ -573,6 +624,7 @@ namespace DeepCarve.Corel.Tools
                     p.SetId = ToolKit.GetTag(s, Emblems.SetIdTag) ?? ToolKit.GetTag(p.Originals, Emblems.SetIdTag);
                     p.Paint = ToolKit.GetTag(s, Emblems.PaintTag);
                     p.Order = Order(ToolKit.GetTag(s, Emblems.OrderTag) ?? ToolKit.GetTag(p.Originals, Emblems.OrderTag), p.Originals);
+                    Check(p);
                 }
                 else
                 {
@@ -605,6 +657,64 @@ namespace DeepCarve.Corel.Tools
             }
             if (pieces.Count == 0) throw new ToolStop("Select a compounded emblem piece (made with Compound emblems).");
             return pieces;
+        }
+
+        /// <summary>
+        /// Round 4 (plan 4 step 3 and 11.5, 2026-12-09): what a compounded piece shows that Uncompound would lose or carry
+        /// over, read only. Effects on the piece (an envelope or perspective also acts on the hidden emblems); edits inside
+        /// it (node counts against DeepCarveEmblemParts, a part deleted or added); a line colour that is not the piece's one
+        /// paint any more (DeepCarveEmblemPaint, written from round 5; paint put on from the DeepCarve window is not an
+        /// edit). Never throws: what can't be read is not asked about.
+        /// </summary>
+        private static void Check(SetPiece p)
+        {
+            var c = p.Check;
+            var set = p.Set;
+            c.Name = NameOf(set);
+            if (c.Name == SetName) c.Name = null;   // the default name says nothing to tell pieces apart
+            try
+            {
+                foreach (Effect e in set.Effects)
+                {
+                    string word = null;
+                    try { word = EmblemRules.EffectWord(e.Type.ToString()); } catch { }
+                    if (word != null) c.Effects.Add(word);
+                }
+            }
+            catch (Exception ex) { Log.Write("tools: emblem uncompound: effects not read: " + ex.Message); }
+            try { var pc = set.PowerClip; if (pc != null && pc.Shapes.Count > 0) c.Effects.Add(EmblemRules.EffectWord("PowerClip")); } catch { }
+
+            var counts = new List<int>();
+            var parts = new List<Shape>();
+            try
+            {
+                foreach (Shape k in set.Shapes)
+                {
+                    if (Emblems.IsOriginal(k)) continue;
+                    counts.Add(PartNodes(k));
+                    if (Emblems.IsPart(k)) parts.Add(k);
+                }
+            }
+            catch { }
+            c.Edited = EmblemRules.PartsEdited(ToolKit.GetTag(set, Emblems.PartsTag), counts);
+
+            // the piece's one paint (owner Q10, 2026-12-08). Leaf paints are drawn with an overlay, so only flat paints are compared
+            if (!c.Edited && !string.IsNullOrEmpty(p.Paint))
+            {
+                var paint = FillsPaints.Find(p.Paint);
+                if (paint != null && !paint.IsLeaf && !string.IsNullOrEmpty(paint.Hex))
+                {
+                    var lines = new List<string>();
+                    foreach (var part in parts)
+                        foreach (var leaf in ToolKit.Leaves(part))
+                        {
+                            try { if (leaf.Outline.Type != cdrOutlineType.cdrNoOutline && leaf.Outline.Width > 0) lines.Add(WindowRead.Hex(leaf.Outline.Color)); } catch { }
+                        }
+                    c.Edited = EmblemRules.ColourEdited(paint.Hex, lines);
+                }
+            }
+            if (c.Edited || c.Effects.Count > 0)
+                Log.Write("tools: emblem uncompound: piece " + (p.SetId ?? "?") + (c.Edited ? " was edited" : "") + (c.Effects.Count > 0 ? " has " + string.Join(", ", c.Effects) : ""));
         }
 
         /// <summary>The top-level hidden originals group of piece <paramref name="setId"/> on the page <paramref name="near"/>

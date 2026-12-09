@@ -29,6 +29,8 @@ namespace DeepCarve.Corel.Tools
             // round 3 (2026-12-09): line cutting and edge sorting on plain numbers (build spec 11.4)
             try { Clipping(Check); } catch (Exception ex) { bad.Add("clipping: " + ex.Message); }
             try { EdgeSorting(Check); } catch (Exception ex) { bad.Add("edge sorting: " + ex.Message); }
+            // round 4 (2026-12-09): the size question, the server fault retry and the Uncompound question (build spec 11.5)
+            try { Polish(Check); } catch (Exception ex) { bad.Add("round 4 checks: " + ex.Message); }
             return bad;
         }
 
@@ -326,6 +328,52 @@ namespace DeepCarve.Corel.Tools
             // the warnings: repeats said once, empty is null
             check(EmblemRules.Warnings(null) == null && EmblemRules.Warnings(new[] { "", " " }) == null, "no warnings: nothing said");
             check(EmblemRules.Warnings(new[] { "A.", "B.", "A." }) == "A.\nB.", "warnings said once each");
+        }
+
+        private static void Polish(Action<bool, string> check)
+        {
+            // the size question (plan 3 step 19): above 5,000 lines or 200,000 points
+            check(!EmblemRules.TooBig(5000, 200000), "5,000 lines and 200,000 points: no question");
+            check(EmblemRules.TooBig(5001, 10) && EmblemRules.TooBig(10, 200001), "above either limit: asked");
+            var big = EmblemRules.BigWords(6200, 250000);
+            check(big.Contains("6,200 lines") && big.Contains("250,000 points") && big.EndsWith("Go ahead?"), "size question words: " + big);
+
+            // RPC_E_SERVERFAULT is tried once more with Optimization off (plan 3 step 21)
+            check(EmblemRules.IsServerFault(unchecked((int)0x80010105)) && !EmblemRules.IsServerFault(unchecked((int)0x80004005)) && !EmblemRules.IsServerFault(0), "server fault code");
+
+            // effects on the piece, by CorelDRAW's type name
+            check(EmblemRules.EffectWord("cdrEnvelope") == "an envelope" && EmblemRules.EffectWord("cdrPerspective") == "a perspective", "envelope and perspective words");
+            check(EmblemRules.EffectWord("cdrDropShadow") == "a drop shadow" && EmblemRules.EffectWord("PowerClip") == "a PowerClip", "shadow and PowerClip words");
+            check(EmblemRules.EffectWord(null) == null && EmblemRules.EffectWord("cdrNone") == null && EmblemRules.EffectWord("cdrSomethingNew") == "an effect", "no effect and an unknown effect");
+
+            // edits inside the piece: node counts against DeepCarveEmblemParts
+            check(!EmblemRules.PartsEdited("12;40;8", new[] { 12, 40, 8 }), "same node counts: not edited");
+            check(EmblemRules.PartsEdited("12;40;8", new[] { 12, 41, 8 }), "a node added: edited");
+            check(EmblemRules.PartsEdited("12;40;8", new[] { 12, 40 }) && EmblemRules.PartsEdited("12;40", new[] { 12, 40, 3 }), "a part deleted or added: edited");
+            check(!EmblemRules.PartsEdited(null, new[] { 1 }) && !EmblemRules.PartsEdited("", new int[0]) && !EmblemRules.PartsEdited("12;x;8", new[] { 1, 2, 3 }), "no or unreadable tag: can't tell, not asked");
+
+            // line colour against the piece's one paint (round 5 writes it)
+            check(!EmblemRules.ColourEdited(null, new[] { "#ff0000" }), "no paint: nothing to compare");
+            check(!EmblemRules.ColourEdited("#C9A227", new[] { "#c9a227", "c9a227", null }), "the paint's colour (any case, unreadable skipped)");
+            check(EmblemRules.ColourEdited("#c9a227", new[] { "#c9a227", "#000000" }), "a colour put on by hand: edited");
+
+            // ONE question for all of it (plan 4 step 3), null when there is nothing to ask
+            check(EmblemRules.UncompoundQuestion(null) == null && EmblemRules.UncompoundQuestion(new[] { new EmblemRules.PieceCheck() }) == null, "nothing to ask: no question");
+            var q = EmblemRules.UncompoundQuestion(new[] { new EmblemRules.PieceCheck { Effects = { "an envelope" }, Edited = true } });
+            check(q != null && q.StartsWith("This piece has an effect on it (an envelope).") && q.Contains("This piece was edited after it was compounded.") && q.EndsWith("Go ahead?"),
+                  "one piece, effect and edits: " + q);
+            q = EmblemRules.UncompoundQuestion(new[]
+            {
+                new EmblemRules.PieceCheck { Name = "Rose and cross", Effects = { "an envelope", "a contour", "an envelope" } },
+                new EmblemRules.PieceCheck { Damaged = true }
+            });
+            check(q != null && q.Contains("The piece \"Rose and cross\" has an effect on it (an envelope).") && q.Contains("The piece \"Rose and cross\" has a contour on it.") &&
+                  q.Contains("came from in one of the pieces."), "two pieces, named and not: " + q);
+            // a shadow sits on top of the piece and is lost; it does not reshape the emblems (review 2026-12-09)
+            check(EmblemRules.EffectLost("a drop shadow") && EmblemRules.EffectLost("a lens") && !EmblemRules.EffectLost("an envelope") && !EmblemRules.EffectLost("an effect"), "lost and reshaping effects");
+            q = EmblemRules.UncompoundQuestion(new[] { new EmblemRules.PieceCheck { Effects = { "a drop shadow", "an inner shadow" } } });
+            check(q != null && q.StartsWith("This piece has a drop shadow and an inner shadow on it. The emblems come back without them: they will be lost.") && !q.Contains("changed by"),
+                  "shadows: lost words: " + q);
         }
     }
 }

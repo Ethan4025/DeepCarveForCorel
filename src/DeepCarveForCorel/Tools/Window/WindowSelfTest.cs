@@ -140,6 +140,23 @@ namespace DeepCarve.Corel.Tools
             check(WindowKinds.Classify(true, 201, new[] { F("curve") }) == WindowKinds.Many, "201 shapes -> many");
             check(WindowKinds.Classify(true, 200, Enumerable.Range(0, 200).Select(i => F("curve")).ToList()) == WindowKinds.Lines, "200 shapes are not many");
             check(C(F("rect", piece: true, panel: true)) == WindowKinds.Piece, "a shape tagged both piece and panel -> piece");
+            // emblem plan 5.2 and 11.6 (round 4, 2026-12-09): the Emblem part
+            var emb = new ShapeFacts { Type = "group", Holds = "lines", Emblem = true };
+            var piece = new ShapeFacts { Type = "group", Holds = "mixed", Emblem = true, EmblemPiece = true };
+            check(C(emb) == WindowKinds.Emblem, "a marked emblem group -> emblem");
+            check(C(emb, new ShapeFacts { Type = "ellipse", Emblem = true }) == WindowKinds.Emblem, "two emblems -> emblem");
+            check(C(emb, F("curve", panel: true)) == WindowKinds.Emblem, "emblem + panel -> emblem");
+            check(C(F("curve", panel: true), F("rect", panel: true)) == WindowKinds.Panel, "two panels -> panel (with an Emblem tab)");
+            check(C(emb, F("text")) == WindowKinds.Mixed && C(emb, F("curve")) == WindowKinds.Mixed, "emblem + text or a plain line -> mixed");
+            check(C(piece) == WindowKinds.Emblem, "a compounded piece -> emblem");
+            // review 2026-12-09: a hand-drawn panel marked as an emblem keeps its Panel part; a loose made part is not a piece
+            check(C(new ShapeFacts { Type = "curve", Panel = true, Emblem = true }) == WindowKinds.Panel, "a panel marked as an emblem -> panel");
+            var loosePart = new ShapeFacts { Type = "curve", Emblem = true, EmblemLoose = true };
+            check(C(loosePart) == WindowKinds.Emblem && WindowKinds.Foot(WindowKinds.Emblem, 1, new[] { loosePart }) == "1 part of a compounded piece",
+                  "loose part footer: " + WindowKinds.Foot(WindowKinds.Emblem, 1, new[] { loosePart }));
+            check(C(new ShapeFacts { Type = "rect", Piece = true, Emblem = true }) == WindowKinds.Piece, "a granite piece wins over an emblem mark");
+            check(WindowKinds.Tabs(WindowKinds.Emblem)[0] == "emblem" && WindowKinds.Tabs(WindowKinds.Panel).Contains("emblem"), "emblem tabs, and the Emblem tab of a panel");
+            check(WindowKinds.All.Contains(WindowKinds.Emblem), "the emblem kind is known");
             check(WindowKinds.TabFor(WindowKinds.Text, "cut") == "cut" && WindowKinds.TabFor(WindowKinds.Text, "granite") == "font", "remembered tab only when the view has it");
         }
 
@@ -153,6 +170,10 @@ namespace DeepCarve.Corel.Tools
             check(WindowKinds.Foot(WindowKinds.Piece, 1, null) == "1 granite piece" && WindowKinds.Foot(WindowKinds.Piece, 2, null) == "2 granite pieces", "piece footer");
             check(WindowKinds.Foot(WindowKinds.Many, 1240, null) == "Many shapes: 1,240", "many footer");
             check(WindowKinds.Foot(WindowKinds.Mixed, 1, new[] { F("bitmap") }) == "Mixed: 1 picture", "picture footer");
+            var two = new[] { new ShapeFacts { Type = "group", Emblem = true }, new ShapeFacts { Type = "curve", Emblem = true }, F("curve", panel: true) };
+            check(WindowKinds.Foot(WindowKinds.Emblem, 3, two) == "2 emblems · 1 panel", "emblem footer: " + WindowKinds.Foot(WindowKinds.Emblem, 3, two));
+            check(WindowKinds.Foot(WindowKinds.Emblem, 1, new[] { new ShapeFacts { Type = "group", Emblem = true, EmblemPiece = true } }) == "1 compounded piece", "compounded piece footer");
+            check(WindowKinds.Foot(WindowKinds.Mixed, 2, new[] { new ShapeFacts { Type = "group", Emblem = true }, F("text") }) == "Mixed: 1 text, 1 emblem", "emblem + text footer: " + WindowKinds.Foot(WindowKinds.Mixed, 2, new[] { new ShapeFacts { Type = "group", Emblem = true }, F("text") }));
         }
 
         private static void Units(Action<bool, string> check)

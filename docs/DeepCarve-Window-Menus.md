@@ -21,7 +21,9 @@ The window looks at everything selected and shows ONE part. The first rule that 
 | A picture (bitmap), PowerClip or OLE object is among the selected objects (selected itself, not inside a group) | **Mixed** | Size only |
 | Only granite pieces (a base, tablet, cap... marked as a piece, given a piece type, or a stone part with granite or a finish shade), or a group made only of pieces | **Granite piece** | Granite, Size, Piece |
 | A granite piece together with anything that is not a piece | **Mixed** | Size only |
-| A panel (a panel shape, or a ring or cutting outline the Panels tools built), alone or with lettering (any text or outlined letters, its own or not) | **Panel** | Panel, Size, Finish |
+| Emblems (marked with Mark as emblem), a compounded piece or a loose part of one, alone or with panels (round 4, 2026-12-09) | **Emblem** | Emblem, Size |
+| An emblem together with lettering or plain lines or shapes | **Mixed** | Size only (the Emblems block shows under it) |
+| A panel (a panel shape, or a ring or cutting outline the Panels tools built), alone or with lettering (any text or outlined letters, its own or not) | **Panel** | Panel, Size, Finish, Emblem |
 | A panel together with plain lines or shapes | **Mixed** | Size only |
 | Only lettering: text objects, and/or outlined letters (letters in curves that carry a lettering role, or a lettering engraving type) | **Lettering** | Font, Cut, Spacing, Role, Size |
 | Only plain lines and shapes (curves, rectangles, ellipses, polygons), or any group that is not all granite pieces | **Lines and shapes** | Stroke, Contour, Nodes, Size |
@@ -36,6 +38,11 @@ Things to know about these rules:
   and dates, Epitaph) or a lettering engraving type. Without either, they are plain shapes and show Lines and shapes. On
   outlined letters the Font tab has no font to read, so Font, Style and the sizes show empty or *Mixed*.
 - **Granite pieces win** over everything else: one piece plus one other thing is Mixed, not a piece.
+- **Emblems come next** (emblem plan 5.2, round 4, 2026-12-09): a marked emblem group shows the Emblem part, not Lines and
+  shapes. Only the selected objects themselves are looked at: a shape picked inside a group with Ctrl+click is not an
+  emblem by itself. A panel built with the Panels tools counts as an emblem but stays a panel: panels alone show the Panel
+  part, which has an Emblem tab. A hand-drawn panel marked as an emblem stays a panel too, so sizing it keeps its line
+  width (review 2026-12-09). A loose made part left by a hand Ungroup reads "part of a compounded piece" in the footer.
 - While the **Text tool** is picked (typing), the window waits and does not change until you pick another tool or click
   into the window.
 - The window opens on the tab you used last for that part (remembered on this PC). Picking nodes with the Shape tool
@@ -220,17 +227,19 @@ Select plain lines or shapes, or a group.
 
 Size tab only, with the Size and position block. See the first table for when they show.
 
-## Emblems block (under the tabs of any part; emblem plan round 2, 2026-12-09)
+## Emblem part and Emblem tab (emblem plan rounds 2 and 4, 2026-12-09)
 
-Shows under the open tab whenever emblems (marked with Mark as emblem, or panels built with the Panels tools: a built
-panel counts once) or a compounded piece are selected, whatever part shows. Round 5 moves it into an Emblem tab of its own.
-Up to 60 selected objects are read for it.
+The **Emblem** part (tabs Emblem, Size) shows for emblems or a compounded piece, alone or with panels; the **Panel** part
+has an **Emblem** tab too. The Emblem tab starts with plain words for what is selected, then the items below. On other
+parts (for example an emblem with lettering: Mixed) the same items show as an **Emblems** block under the open tab.
+Up to 60 selected objects are read for it (more: *Too many shapes are selected to check the emblems*). Paint and Finish
+inside come in round 5.
 
 | Item | When it shows | What it does |
 |---|---|---|
 | **Compound emblems** (navy) | 2 or more emblems or panels, no compounded piece (owner, revision 4) | Runs Compound emblems. Grayed with *Select two or more emblems or panels to compound them.* for one emblem. Emblems that don't touch are left out and named on the bottom line. |
 | Paint: **Take back its old paint** / **Keep the compounded paint** | A compounded piece is selected | The paint the emblems get back (owner Q10-1). Starts on *Take back its old paint* each time. |
-| **Uncompound emblems** (navy) | A compounded piece is selected | Takes it apart with the paint choice above (set field `emblem.uncompound` = `old` / `keep`). |
+| **Uncompound emblems** (navy) | A compounded piece is selected | Takes it apart with the paint choice above (set field `emblem.uncompound` = `old` / `keep`). First it asks ONE question when the piece has an effect on it, was edited since it was compounded, or its layer and place record is damaged (round 4); **Cancel** changes nothing and the bottom line says *Nothing was changed*. |
 
 ## Size and position (the block on every Size tab)
 

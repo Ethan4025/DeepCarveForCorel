@@ -79,6 +79,19 @@ namespace DeepCarve.Corel
             _factsLeft--;
             var f = new ShapeFacts { Type = TypeOf(s) };
             f.Locked = ToolKit.IsLockedOrLayer(s);
+            // emblem plan 5.2 (round 4, 2026-12-09): a selected emblem, compounded piece or loose made part shows the Emblem
+            // part. Only the selected shapes themselves (depth 0), and only when they sit straight on a layer: a shape picked
+            // inside a group with Ctrl+click is not an emblem by itself.
+            if (depth == 0)
+            {
+                var em = ToolKit.GetTag(s, Emblems.Tag);
+                if (!string.IsNullOrEmpty(em) && Emblems.IsTopLevel(s))
+                {
+                    f.EmblemPiece = Emblems.IsSetValue(em) || Emblems.IsOriginalValue(em);
+                    f.EmblemLoose = !f.EmblemPiece && Emblems.IsPartValue(em);   // review 2026-12-09: a loose part is not a piece
+                    f.Emblem = f.EmblemPiece || f.EmblemLoose || Emblems.IsEmblemValue(em);
+                }
+            }
             if (f.Type == "group")
             {
                 f.Holds = GroupHolds(s, depth);
@@ -176,11 +189,13 @@ namespace DeepCarve.Corel
                     case WindowKinds.Panel: data = PanelData(sel); break;
                     case WindowKinds.Lines: data = LinesData(sel); break;
                     case WindowKinds.Mixed: data = new { parts = WindowKinds.MixedParts(sel.Facts) }; break;
+                    case WindowKinds.Emblem: data = new { count = sel.Count }; break;   // the Emblem tab reads view.emblem
                     case WindowKinds.Many: data = new { count = sel.Count }; break;
                 }
                 var foot = WindowKinds.Foot(kind, sel.Count, sel.Facts);
                 var view = WindowMessages.View(seq, kind, foot, sel.Locked, sel.Locked ? "Locked layer" : null, size, data);
                 view["selKey"] = SelectionKey(sel, d);
+                view["selCount"] = sel.Count;   // review 2026-12-09: the Emblem tab of any part says "Select fewer shapes" above EmblemReadMax
                 var emblem = EmblemWords(sel);
                 if (emblem != null) view["emblem"] = JObject.FromObject(emblem);
                 return view;
@@ -191,8 +206,8 @@ namespace DeepCarve.Corel
         internal const int EmblemReadMax = 60;
 
         /// <summary>
-        /// The Emblems block under the window's tabs (emblem plan 5.2, round 2, 2026-12-09; round 5 moves it into the Emblem
-        /// tab): how many emblems (a built panel counts once, owner Q2) and compounded pieces are selected. Null when none.
+        /// The Emblem tab of the window (emblem plan 5.2; round 2, 2026-12-09, a block under the tabs; round 4, 2026-12-09,
+        /// the Emblem tab of the Emblem and Panel parts, and still under the tabs of the other parts): how many emblems (a built panel counts once, owner Q2) and compounded pieces are selected. Null when none.
         /// Reads only the selected top-level shapes' tags (no page walk, no geometry); whether they touch is Compound's check.
         /// </summary>
         internal static EmblemRules.WindowWords EmblemWords(WindowSelection sel)

@@ -119,6 +119,20 @@ When a panel and its own lettering are selected together, the window shows the p
 
 **Finish** tab: click a finish to put it on. The **lock** beside it: **Locked**, the whole panel changes finish together; **Unlocked**, only the picked section changes. One section at a time works on a double outline panel; on other panels the lock stays Locked.
 
+**Emblem** tab: a panel counts as an emblem, so select it with the emblems on it and click **Compound emblems** here (see [Emblems](#emblems)).
+
+## Emblems
+
+When emblems (marked with **Mark as emblem**) or a compounded piece are selected, alone or with panels, the window shows the emblem. With lettering or plain lines in the selection it shows only Size and position.
+
+**Emblem** tab: plain words for what is selected, then:
+
+- **Compound emblems** (navy) with two or more emblems or panels selected: puts the ones that touch together as one piece. Grayed, with the reason, when it can't.
+- **Uncompound emblems** (navy) with a compounded piece selected: gives the emblems back exactly. Once a piece has a paint of its own you choose first: **Take back its old paint** (the default) or **Keep the compounded paint**.
+- When DeepCarve asks a question first and you click **Cancel**, the bottom line says **Nothing was changed**.
+
+**Size** tab: the Size and position block.
+
 ## Lines and shapes
 
 **Stroke** tab: the **Stroke** width; the **Color** swatch (click it for any color) and its hex box (#RRGGBB); the open-lines word with **Select open lines**; **Stroke to Shape** and **Remove stacked duplicates**; **Set stroke width** (navy, the shop's width).

@@ -1,6 +1,8 @@
 # Emblems
 
-The **Emblems** drop-down of the DeepCarve Tools toolbar (also in the DeepCarve menu) tells DeepCarve which shapes are emblems: a rose, a cross, praying hands, a panel. Emblems that touch can be compounded into one piece that moves as one, and uncompounded again. Cutting away the lines of a lower emblem that are under a higher one, and joining the outside edges into one outline, is still being built: for now the compounded piece shows the emblems as they are.
+The **Emblems** drop-down of the DeepCarve Tools toolbar (also in the DeepCarve menu) tells DeepCarve which shapes are emblems: a rose, a cross, praying hands, a panel. Emblems that touch can be **compounded** into one piece: the higher one covers the lower one, and their outside edges join into one outline. **Uncompound** gives them back exactly as they were.
+
+You can do the same from the **DeepCarve window**: select emblems (or a compounded piece) and it shows the **Emblem** tab, with Compound emblems or Uncompound emblems. A panel has an **Emblem** tab too.
 
 ## Mark as emblem
 
@@ -17,17 +19,31 @@ Select the shapes and click **Not an emblem** (or hold **Ctrl** while clicking *
 
 ## Compound emblems
 
-Select two or more emblems that touch (a cross on a rose, an emblem on a panel) and click **Compound emblems**, on the drop-down or under the tabs of the DeepCarve window. They become **one piece** that moves, sizes and turns as one. It is one [[Ctrl+Z]].
+Select two or more emblems that touch (a cross on a rose, an emblem on a panel) and click **Compound emblems**, on the drop-down or in the Emblem tab of the DeepCarve window. They become **one piece** that moves, sizes and turns as one. It is one [[Ctrl+Z]].
 
+- **The higher one wins.** Where a higher emblem (in the drawing's stacking order and layers) sits on a lower one, the lower one's lines and fill are cut away under it. The top emblem keeps all its inside detail.
+- **One outline.** The outside edges of all of them become one joined outline, with no gap and no line drawn twice. It takes the line width and colour of the top emblem. Where an emblem's edge runs across a lower emblem, that edge stays as a line of the piece.
 - Your own emblems are kept **hidden inside the piece**, untouched, and are left off plot pages. Uncompound gives them back exactly.
 - An emblem that does **not touch** the others is left out, and DeepCarve names it. With fewer than two that touch, nothing is compounded.
 - While compounded, the whole piece sits on the **top emblem's layer**.
+- **Very detailed art** (more than 5,000 lines or 200,000 points, as big traced emblems can be) is asked about first, because compounding it can take a minute or two. **Cancel** changes nothing.
 - Refused (nothing changes): locked shapes, granite pieces, pictures, PowerClips, artistic media lines, shapes on a master layer, emblems on different pages, and a piece that is already compounded (uncompound it first, then compound all of them together).
+
+**Example.** A rose sits on a panel, and a small cross sits on the rose. Select all three and click Compound emblems. The panel's lines stop where the rose starts, the rose's lines stop where the cross starts, and one outline runs around the outside of all three. Move or size the piece as one. Later, Uncompound emblems gives back the panel, the rose and the cross, each on its own layer and in its own place.
 
 ## Uncompound emblems
 
-Select the compounded piece and click **Uncompound emblems**. The emblems come back exactly as they were, each on its own layer and in its own place in the stacking order, and they are still marked as emblems. It is one [[Ctrl+Z]].
+Select the compounded piece and click **Uncompound emblems**. The emblems come back exactly as they were, each on its own layer and in its own place in the stacking order, and they are still marked as emblems. Any move, size or turn you gave the piece is carried over to them. It is one [[Ctrl+Z]].
 
-- In the DeepCarve window you choose the paint first: **Take back its old paint** (the default) or **Keep the compounded paint**. The toolbar always takes back the old paint.
-- If the piece was taken apart with CorelDRAW's own Ungroup, select the hidden originals (in the Object Manager) and click **Uncompound emblems** to bring them back.
+- In the DeepCarve window you choose the paint first: **Take back its old paint** (the default) or **Keep the compounded paint**. The toolbar always takes back the old paint. (The choice shows once a piece has a paint of its own.)
+- **DeepCarve asks first** (one question; **Cancel** changes nothing) when:
+  - the piece has an **effect** on it: an envelope, a perspective or a distortion may change the emblems that come back; a drop shadow, inner shadow, lens, contour, blend, extrude or bevel is simply lost;
+  - the piece was **edited** after it was compounded (nodes added or deleted, a part deleted or added, or, once the piece has a paint of its own, a line colour put on by hand from CorelDRAW's palette): Uncompound brings back the emblems as they were, so those edits are lost. DeepCarve can't see nodes that were only dragged, or a fill colour changed, so check the piece yourself before you uncompound it;
+  - DeepCarve can't tell which layer and place each emblem came from: they still come back, on the piece's layer, in front.
+- If the piece was taken apart with CorelDRAW's own Ungroup, select what is left of it (or the hidden emblems in the Object Manager) and click **Uncompound emblems** to bring them back.
 - If the emblems' own layer is gone from this page (or is locked), they stay on the piece's layer and DeepCarve says so.
+
+## Good to know
+
+- Moving, sizing, turning and mirroring a compounded piece is never an edit: it never makes Uncompound ask.
+- The hidden emblems are inside the piece. CorelDRAW's own export (DXF, PDF) and Align may still see them; use DeepCarve's plot tools for cutting files, which leave them out.

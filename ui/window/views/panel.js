@@ -1,4 +1,4 @@
-/* DeepCarve window, a panel: Panel, Size, Finish tabs.
+/* DeepCarve window, a panel: Panel, Size, Finish, Emblem tabs (Emblem: views/emblem.js, emblem plan round 4, 2026-12-09).
  * view.data: { panelKind:"family"|"names"|"epitaph"|null, margin:{ends, topBottom, unit:"in"|"xLetter"},
  *   lines:{type, hard, scallop:bool, radius}, finish:"Frost"|..., doubleOutline:bool }
  * Patch: proportions {word, cls, fill:"82% of the width"}.
@@ -71,7 +71,9 @@
     tabs: [
       { id: 'panel', label: 'Panel', render: panelTab },
       { id: 'size', label: 'Size', render: sizeTab },
-      { id: 'finish', label: 'Finish', render: finishTab }
+      { id: 'finish', label: 'Finish', render: finishTab },
+      // emblem plan 5.2 (round 4, 2026-12-09): a panel counts as an emblem (owner Q2), so it can be compounded from here
+      { id: 'emblem', label: 'Emblem', render: () => WIN.emblemTab() }
     ]
   };
 })();

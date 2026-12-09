@@ -11,6 +11,22 @@
   not by itself set the status to Design uploaded.
 - The owner's short note for the morning: docs\Morning-2026-12-08.md.
 
+## Emblem editor: open after round 4 (2026-12-09; docs\Emblem-Editor-Plan.md section 11)
+- Nothing of rounds 1-4 is tried in CorelDRAW yet. `EmblemProbe.Run(Document)` (Tools\Library\EmblemProbe.cs) runs the
+  plan 6.2 checks on a new blank drawing it closes unsaved, but no menu or Settings button starts it yet: hook it to the
+  developer checks (Settings > Shop > DeepCarve window checks) or call it by hand on a test PC.
+- Live checks still to do (plan 6.2 steps 7, 9c, 9d, 11): save and reopen a compounded piece, then Uncompound; whether
+  CorelDRAW's own DXF / PDF export, Align, snapping and the group's box see the hidden emblems; Silhouette, a Fills tool
+  and Blastable on a compounded piece; the time and the size question on 3,000+ traced lines. Note the answers in the plan.
+- Whether CorelDRAW lets the hidden emblems come back changed by an envelope, perspective or distortion on the piece: the
+  question before Uncompound says "may come back changed" for those, and "will be lost" for a drop shadow, inner shadow,
+  lens, contour, blend, extrude or bevel (review 2026-12-09). Check both in CorelDRAW.
+- The edit check before Uncompound counts nodes (a text part counts its letters), parts and, once round 5 writes the
+  paint, line colours. It can't see nodes that were only dragged or a fill colour changed; the help page says so. If the
+  owner wants those caught too, store each part's box relative to the piece and compare it.
+- The DeepCarve window has no "Mark as emblem" link yet (plan 5.2 asks for one on a hand-drawn panel); the toolbar marks.
+- Round 5 (paint, finish inside, paint packet, `PaintCount.cs`) and round 6 (panel rebuild, sunk panel) are not built.
+
 ## My buttons, text tools and dates (owner answer 4, 2026-12-08; round 11 batch btn built, code only, not yet tried)
 - Built: `Tools\MyButtons.cs` (the list of every DeepCarve menu entry that can be a button: every drop-down tool that runs
   or opens a panel, plus Shape Builder, 3D Proof, DeepCarve Orders, DeepCarve Files) and `Workspace\MyButtonsWindow.cs`

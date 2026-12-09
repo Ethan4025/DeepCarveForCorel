@@ -177,7 +177,9 @@ namespace DeepCarve.Corel
             {
                 // emblem plan 5.2, round 2 (2026-12-09): the left-out emblems (owner Q4) go in the footer, not a box
                 SubscriptionLock.Require();
-                var note = EmblemCompound.Compound();
+                var note = EmblemCompound.Compound(out bool cancelled);
+                // round 4 (2026-12-09): No to the size question changes nothing; the page says so (WIN.run, r.cancelled)
+                if (cancelled) return new { cancelled = true };
                 return new { changed = caption, note, message = note };
             }
             if (id == EmblemTools.UncompoundId)
@@ -186,7 +188,8 @@ namespace DeepCarve.Corel
                 // window). The window's own button sets "emblem.uncompound" with the paint choice; this run takes back
                 // each emblem's old paint, the default (owner Q10-1, 2026-12-08)
                 SubscriptionLock.Require();
-                var note = EmblemCompound.Uncompound(ToolKit.Selection(1, "Select a compounded emblem piece (made with Compound emblems) first."), false);
+                var note = EmblemCompound.Uncompound(ToolKit.Selection(1, "Select a compounded emblem piece (made with Compound emblems) first."), false, out bool cancelled);
+                if (cancelled) return new { cancelled = true };
                 return new { changed = caption, note, message = note };
             }
             // tools whose Ctrl opens a "change the number first" dialog run without it; the window has its own boxes
@@ -286,7 +289,9 @@ namespace DeepCarve.Corel
                         // owner Q10-1, 2026-12-08: "Take back its old paint" (old, the default) or "Keep the compounded paint" (keep)
                         var how = ((string)value ?? "old").Trim().ToLowerInvariant();
                         if (how != "old" && how != "keep") throw new ToolStop("Unknown choice.");
-                        var note = EmblemCompound.Uncompound(sel, how == "keep");
+                        var note = EmblemCompound.Uncompound(sel, how == "keep", out bool cancelled);
+                        // round 4 (2026-12-09): No to the question before it changes nothing; the page says so (WIN.edit, r.cancelled)
+                        if (cancelled) return new { cancelled = true };
                         return new { changed = label, note };
                     }
                 case "lines.nodeType":
@@ -391,7 +396,8 @@ namespace DeepCarve.Corel
         private static object SetSize(WindowSelection read, string field, JToken value, bool keep, int anchor, string label, string undo)
         {
             bool panel = read.Kind == WindowKinds.Panel;
-            bool slow = panel || read.Kind == WindowKinds.Piece;   // panels keep their line width, pieces their snap and joints (4.6)
+            // panels keep their line width, pieces their snap and joints (4.6); emblems with a panel too (review 2026-12-09)
+            bool slow = panel || read.Kind == WindowKinds.Piece || (read.Kind == WindowKinds.Emblem && read.Facts.Any(f => f.Panel));
             if (panel) anchor = 4;
             var range = read.Range;
             // the typed value is checked before the undo step starts, so a typing mistake never leaves an empty step

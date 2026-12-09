@@ -73,8 +73,8 @@ namespace DeepCarve.Corel.Tools
         /// <summary>Compound emblems from the toolbar: the left-out emblems are named afterwards (owner Q4, 2026-12-08).</summary>
         internal static void Compound()
         {
-            var msg = EmblemCompound.Compound();
-            if (msg != null) ToolDialogs.Info(EmblemCompound.CompoundTitle, msg);
+            var msg = EmblemCompound.Compound(out bool cancelled);
+            if (msg != null && !cancelled) ToolDialogs.Info(EmblemCompound.CompoundTitle, msg);
         }
 
         /// <summary>Uncompound emblems. The toolbar always takes back each emblem's old paint (owner Q10-1, 2026-12-08: the
@@ -82,8 +82,8 @@ namespace DeepCarve.Corel.Tools
         internal static void Uncompound(bool keepPiecePaint)
         {
             var sel = ToolKit.Selection(1, "Select a compounded emblem piece (made with Compound emblems) first.");
-            var msg = EmblemCompound.Uncompound(sel, keepPiecePaint);
-            if (msg != null) ToolDialogs.Info(EmblemCompound.UncompoundTitle, msg);
+            var msg = EmblemCompound.Uncompound(sel, keepPiecePaint, out bool cancelled);
+            if (msg != null && !cancelled) ToolDialogs.Info(EmblemCompound.UncompoundTitle, msg);
         }
 
         /// <summary>The message after marking, or null when there is nothing to say beyond the plain result.</summary>

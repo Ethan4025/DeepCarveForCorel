@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Corel.Interop.VGCore;
 
 namespace DeepCarve.Corel.Tools
@@ -55,12 +56,30 @@ namespace DeepCarve.Corel.Tools
             try
             {
                 int flags = (int)cdrWeldFlags.cdrWeldFlagAutoCloseOnFailure | (knife ? (int)cdrWeldFlags.cdrWeldFlagRemoveKnifeEdges : 0);
-                return a.WeldEx(b, how, false, false, flags);
+                return Retry(() => a.WeldEx(b, how, false, false, flags), "weld (" + how + ")");
             }
             catch (Exception ex)
             {
                 Log.Write("tools: emblem weld (" + how + ") failed: " + ex.Message);
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// Runs a boolean once more with Optimization off when CorelDRAW fails it with RPC_E_SERVERFAULT (plan 3 step 21 and
+        /// 11.5; round 4, 2026-12-09), as TextGeometry does for CreateExtrude. Optimization is put back as it was. Any other
+        /// failure, or a second fault, goes to the caller.
+        /// </summary>
+        internal static T Retry<T>(Func<T> f, string what)
+        {
+            try { return f(); }
+            catch (COMException ex) when (EmblemRules.IsServerFault(ex.HResult))
+            {
+                bool opt = false;
+                try { opt = ToolKit.App.Optimization; ToolKit.App.Optimization = false; } catch { }
+                Log.Write("tools: emblem " + what + ": CorelDRAW server fault, tried again with Optimization off");
+                try { return f(); }
+                finally { try { ToolKit.App.Optimization = opt; } catch { } }
             }
         }
 
@@ -279,7 +298,8 @@ namespace DeepCarve.Corel.Tools
                     {
                         if (area == null) break;
                         if (!Meet(BoxOf(area), BoxOf(h))) continue;
-                        var rest = Blastable.Subtract(area, h);
+                        var cut = area;
+                        var rest = Retry(() => Blastable.Subtract(cut, h), "fill cut");
                         if (rest == null) { fillGone = true; area = null; break; }
                         if (!ReferenceEquals(rest, area)) { fillCut = true; area = rest; }
                     }

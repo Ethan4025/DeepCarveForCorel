@@ -3,15 +3,16 @@
  * Host to page messages handled here:
  *   {type:"start", units, lists:{granites,colors,favorites,finishes,pieceTypes,cuts,paints,fontSets,presets,panelStyles},
  *    captions:{toolId: caption}, remember:{tabs:{kind:tab}, keep, anchor, openGroups:[...], panelLock}}
- *   {type:"view", seq, kind, selKey, foot, locked, lockedWhy, size:{w,h,x,y,rot,fromMiddle,anchor}, data:{...}, emblem}
- *     emblem (optional): the Emblems block under the tabs (views/emblem.js; emblem plan round 2, 2026-12-09)
+ *   {type:"view", seq, kind, selKey, selCount, foot, locked, lockedWhy, size:{w,h,x,y,rot,fromMiddle,anchor}, data:{...}, emblem}
+ *     emblem (optional): the Emblem tab, or the Emblems block under the tabs of parts without one (views/emblem.js;
+ *     emblem plan rounds 2 and 4, 2026-12-09)
  *     selKey: the host's key for the selected shapes; an edit typed for another key is not sent. The page keeps its
  *     own open tab per kind (remembered through win.remember tab.<kind>).
  *   {type:"patch", seq, data:{...}}            merged into the view's data (slow checks: cutMin, check, fontMix, counts...)
  *   {type:"busy", on, why}                     a DeepCarve tool is running (or waiting for clicks on the drawing)
  *   {type:"subscription", locked, message}     no active DeepCarve subscription: show values, refuse changes
  *   {type:"listsChanged"}                      folders or catalogs changed: ask for "start" again (win.start)
- * Kinds: nodoc, none, piece, text, panel, lines, mixed, many. The tabs of each kind are in views/*.js.
+ * Kinds: nodoc, none, piece, text, panel, lines, mixed, many, emblem. The tabs of each kind are in views/*.js.
  */
 (function () {
   'use strict';
@@ -68,6 +69,7 @@
     if (extra.args) Object.assign(args, extra.args);
     try {
       const r = await call('win', 'set', args);
+      if (r && r.cancelled) { foot('Nothing was changed', 'off'); return false; }   // the user said no to a question (emblems, round 4)
       done((r && r.changed) || label || field, r);
       return true;
     } catch (e) { failed(e); return false; }
@@ -80,6 +82,7 @@
     if (S.locked) { foot('Can\'t change: Locked. Sign in to DeepCarve first.', 'off'); return false; }
     try {
       const r = await call('win', 'run', { tool, shift: !!o.shift, seq: S.view.seq });
+      if (r && r.cancelled) { foot('Nothing was changed', 'off'); return false; }   // the user said no to a question (emblems, round 4)
       foot((r && r.message) || ('Done: ' + (label || WIN.caption(tool))), 'ok');
       return true;
     } catch (e) { failed(e); return false; }
@@ -162,8 +165,9 @@
       });
       try { body.append(tab.render(WIN.data())); }
       catch (e) { console.error(e); body.append(h('div', { class: 'empty' }, 'This tab could not be shown: ' + e.message)); }
-      // Compound / Uncompound emblems under every tab while emblems are selected (owner, revision 4, 2026-12-08)
-      try { const eb = WIN.emblemBlock && WIN.emblemBlock(S.view.emblem, S.view.selKey); if (eb) body.append(eb); }
+      // Compound / Uncompound emblems under every tab while emblems are selected (owner, revision 4, 2026-12-08), unless
+      // the part has an Emblem tab of its own (the Emblem and Panel parts; emblem plan round 4, 2026-12-09)
+      try { const eb = !tabs.some(t => t.id === 'emblem') && WIN.emblemBlock && WIN.emblemBlock(S.view.emblem, S.view.selKey); if (eb) body.append(eb); }
       catch (e) { console.error(e); }
     }
     body.classList.toggle('busy', S.busy);
@@ -236,7 +240,7 @@
     if (typeof m.seq === 'number' && m.seq < S.view.seq) return;         // an older view: dropped
     const json = JSON.stringify(Object.assign({}, m, { seq: 0 }));
     const prevKind = S.view.kind, prevData = S.view.data || {};
-    S.view = { seq: m.seq, kind: m.kind || 'none', selKey: m.selKey, foot: m.foot || '', locked: !!m.locked, lockedWhy: m.lockedWhy || '', size: m.size || null, data: m.data || {}, emblem: m.emblem || null };
+    S.view = { seq: m.seq, kind: m.kind || 'none', selKey: m.selKey, selCount: m.selCount || 0, foot: m.foot || '', locked: !!m.locked, lockedWhy: m.lockedWhy || '', size: m.size || null, data: m.data || {}, emblem: m.emblem || null };
     if (json === S.lastViewJson) return;                                // nothing new
     S.lastViewJson = json;
     const v = VIEWS[S.view.kind];
