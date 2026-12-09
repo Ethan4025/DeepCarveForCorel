@@ -207,7 +207,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// bracket. Several suppliers can carry one color: the one the Price Matrix marks isPreferred, else the shop's own
         /// (isOwn), else the first. Null with <paramref name="why"/> when there is none.
         /// </summary>
-        public static StoneCell Stone(JToken stones, JToken matrix, string color, string itemTypeId, string bracketId, out string why)
+        public static StoneCell Stone(JToken stones, JToken matrix, string color, string itemTypeId, string bracketId, out string why, string supplierId = null)
         {
             why = null;
             var named = Arr(stones, "entries").OfType<JObject>().Where(e => SameName(Str(e, "name"), color)).ToList();
@@ -230,7 +230,9 @@ namespace DeepCarve.Corel.ShapeBuilder
                         if (s.Type == JTokenType.String || s.Type == JTokenType.Integer) preferred.Add(s.ToString());
                 }
             }
-            var pick = withType.FirstOrDefault(e => preferred.Contains(Str(ForType(e), "stoneId") ?? "\0"))
+            // the supplier the shop picked in the Pricing docker's Colours tab comes first (docs\Pricing-Docker-Plan.md E3.1)
+            var pick = (supplierId == null ? null : withType.FirstOrDefault(e => Str(e, "supplierId") == supplierId))
+                       ?? withType.FirstOrDefault(e => preferred.Contains(Str(ForType(e), "stoneId") ?? "\0"))
                        ?? withType.FirstOrDefault(e => Bool(e["isOwn"])) ?? withType[0];
             var t2 = ForType(pick);
             var cell = (t2["cells"] as JArray)?.OfType<JObject>().FirstOrDefault(c => Str(c, "bracketId", "bracket_id") == bracketId);
@@ -290,7 +292,11 @@ namespace DeepCarve.Corel.ShapeBuilder
                 {
                     var rt = Str(r["itemType"], "id");
                     if (rt != null && itemTypeId != null && rt != itemTypeId) continue;
-                    var cell = (r["cells"] as JArray)?.OfType<JObject>().FirstOrDefault(c => Str(c, "finishTypeId") == ftId && (bracketId == null || Str(c, "bracketId") == bracketId));
+                    // the same order as SbFinishing.Build (E3.2): the bracket's cell, else one with no bracket, else the only one; a
+                    // cell priced $0 is a match, a cell with no price is not
+                    var cells = (r["cells"] as JArray)?.OfType<JObject>().Where(c => Str(c, "finishTypeId") == ftId && Num(c["price"]) != null).ToList() ?? new List<JObject>();
+                    var cell = (bracketId == null ? null : cells.FirstOrDefault(c => Str(c, "bracketId") == bracketId))
+                               ?? cells.FirstOrDefault(c => Str(c, "bracketId") == null) ?? (cells.Count == 1 ? cells[0] : null);
                     var price = cell == null ? null : Num(cell["price"]);
                     if (price != null) return new Cell { GroupId = Str(g, "id"), RateId = Str(r, "id"), CellId = Str(cell, "id"), TypeId = ftId, Unit = UnitOf(Str(r, "pricingType")), Price = price.Value };
                 }
@@ -382,7 +388,8 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// gives part i's item type (the stone's when the page sent none for it). The size brackets are read per item-type id.
         /// A one-piece stone gives exactly the lines it gave before. Pure.
         /// </summary>
-        public static JArray Items(JObject args, Func<int, PartType> typeOf, JToken stones, JToken matrix, double total, List<string> problems, List<StoneCell> cells = null)
+        public static JArray Items(JObject args, Func<int, PartType> typeOf, JToken stones, JToken matrix, double total, List<string> problems, List<StoneCell> cells = null,
+                                   Pricing.PricingMap map = null)
         {
             var bracketsOf = new Dictionary<string, List<Bracket>>(StringComparer.Ordinal);
             var items = new JArray();
@@ -410,7 +417,13 @@ namespace DeepCarve.Corel.ShapeBuilder
                                   + (sizes.Count > 0 ? " (DeepCarve's: " + string.Join(", ", sizes) + ")" : ""));
                     continue;
                 }
-                var cell = Stone(stones, matrix, color, itemTypeId, b.Id, out var why);
+                // the shop's Colours row in the Pricing docker (by the builder's granite id, else its name): DeepCarve's granite and
+                // supplier for it; none (or no map): the granite by its own name, as before (docs\Pricing-Docker-Plan.md E3.1)
+                string supplier = null;
+                var hit = map?.Colour((string)p["granite"]?["id"] ?? (string)args?["granite"]?["id"], color);
+                if (hit != null && hit.NotSent) { problems?.Add(label + ": the granite " + (color ?? "(none)") + " is set to Not sent in the Pricing docker, so this piece cannot go on a quote from here"); continue; }
+                if (hit != null) { color = hit.Name; supplier = hit.SupplierId; }
+                var cell = Stone(stones, matrix, color, itemTypeId, b.Id, out var why, supplier);
                 if (cell == null) { problems?.Add(label + ": " + (why ?? "no DeepCarve price").TrimEnd('.')); continue; }
                 var line = Line(items.Count + 1, itemTypeName, itemTypeId, cell, L, W, H, total);
                 // the item type's own weight formula, as the site's New Quote screen fills it (beta: Bevel and Slant have one;

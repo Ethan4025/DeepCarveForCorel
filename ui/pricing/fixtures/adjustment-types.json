@@ -1,0 +1,33 @@
+{
+ "_note": "Shape per QuoteIntegration; values illustrative; read 2026-12-09",
+ "data": [
+  {
+   "id": 1,
+   "name": "Discount",
+   "category": "Discount",
+   "effect": "subtract",
+   "amount": null
+  },
+  {
+   "id": 2,
+   "name": "Extra Charge",
+   "category": "Other",
+   "effect": "add",
+   "amount": null
+  },
+  {
+   "id": 3,
+   "name": "Gold Leaf - Emblem",
+   "category": "Other",
+   "effect": "add",
+   "amount": null
+  },
+  {
+   "id": 4,
+   "name": "Remake Monument",
+   "category": "Discount",
+   "effect": "divide",
+   "amount": 1.4
+  }
+ ]
+}

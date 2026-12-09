@@ -49,7 +49,7 @@ namespace DeepCarve.Corel.ShapeBuilder
     internal static class SbQuote
     {
         private const string QuotesKey = "shapebuilder.quotes";
-        private const string QuotingPath = "/api/quoting";
+        internal const string QuotingPath = "/api/quoting";
         private static bool _busy;
 
         private static string ApiHost => new Uri(DeepCarveSession.ApiBase).GetLeftPart(UriPartial.Authority);
@@ -346,8 +346,18 @@ namespace DeepCarve.Corel.ShapeBuilder
 
         internal sealed class Answer { public int Status; public JToken Body; public string Text; }
 
+        /// <summary>How many calls reached a /notes path (SbQuoteSelfTest: 0 in the self-tests).</summary>
+        internal static int NotesCalls;
+
         internal static async Task<Answer> CallAsync(HttpMethod method, string path, JObject body)
         {
+            // the quote's details note is the only other thing written to DeepCarve (docs\Pricing-Docker-Plan.md E4): never
+            // from a self-test (SbQuoteSelfTest checks NotesCalls stays 0)
+            if (path != null && path.IndexOf("/notes", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                NotesCalls++;
+                if (Pricing.QuoteNote.SelfTesting) throw new InvalidOperationException("A self-test reached DeepCarve's notes.");
+            }
             var session = AddonRuntime.Session;
             if (session == null || !SbPricing.SignedIn) throw new ToolStop(SignedOutText);
             var url = ApiHost + path;
@@ -568,7 +578,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             // one line item per piece of the stone (granite only), each with the price check's impossible total
             var problems = new List<string>();
             var cells = new List<SbSiteBook.StoneCell>();
-            var items = SbSiteBook.Items(args, TypeOf, stones.Data, matrix.Data, CheckTotal, problems, cells);
+            // the shop's matches from the Pricing docker (docs\Pricing-Docker-Plan.md E3.1); none: the built-in rules, as before
+            var map = Pricing.PricingMap.ForQuote();
+            var items = SbSiteBook.Items(args, TypeOf, stones.Data, matrix.Data, CheckTotal, problems, cells, map);
             if (problems.Count > 0) throw new ToolStop("Nothing was sent. " + string.Join("; ", problems) + ".");
             if (items.Count == 0) throw new ToolStop("Nothing was sent: the stone has no pieces.");
 
@@ -576,16 +588,22 @@ namespace DeepCarve.Corel.ShapeBuilder
             // granite and item type, kept like the other lists); a list that cannot be read sends no finishing for that piece
             // round 11: the sandblast and etching service names and switches from Settings (SbArt), read once for this press
             var artConfig = SbArt.Config.FromSettings();
-            var built = await FinishingAsync(args, i => TypeOf(i).Name, i => TypeOf(i).Id, items, cells, found, artConfig);
+            if (map != null) artConfig = map.Apply(artConfig);
+            var built = await FinishingAsync(args, i => TypeOf(i).Name, i => TypeOf(i).Id, items, cells, found, artConfig, map);
 
             // the service fills seen on the face pages (Starburst), as DeepCarve services on each piece's line (once, quantity 1);
             // round 11: then the marked sandblast designs and etchings (SbArt: counts and square inches, DeepCarve prices them)
-            var svc = await ServicesAsync(args, i => TypeOf(i).Id, items, cells, found, i => TypeOf(i).Name, artConfig);
+            var svc = await ServicesAsync(args, i => TypeOf(i).Id, items, cells, found, i => TypeOf(i).Name, artConfig, map);
+
+            // the quote's details note (docs\Pricing-Docker-Plan.md E4), sent after the quote is saved and kept
+            DateTime? copyUtc = null;
+            try { copyUtc = Pricing.PricingCopy.FinishedUtcOf(Pricing.PricingCopy.DefaultRoot); } catch { }   // the manifest only (review, 2026-12-09)
+            var noteIn = new Pricing.QuoteNote.Inputs { Args = args, Items = items, Built = built, Svc = svc, CopyUtc = copyUtc };
 
             var key = StoneKey((string)args["stone"]);
             var link = Find(key);
-            if (link != null) return await ChangeAsync(args, key, link, items, built, svc);   // a revision never changes the customer
-            try { return await MakeAsync(args, key, items, built, svc); }
+            if (link != null) return await ChangeAsync(args, key, link, items, built, svc, noteIn);   // a revision never changes the customer
+            try { return await MakeAsync(args, key, items, built, svc, noteIn); }
             finally { SbCustomers.Forget(); }   // the names and e-mails read for the window stay in memory no longer than this
         }
 
@@ -595,7 +613,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// piece that has some, kept like the other lists). The plan's note says what went on the quote and what did not.
         /// </summary>
         private static async Task<SbServices.Plan> ServicesAsync(JObject args, Func<int, string> dcIdOf, JArray items, List<SbSiteBook.StoneCell> cells, SbServices.Found found,
-                                                                 Func<int, string> dcNameOf = null, SbArt.Config artConfig = null)
+                                                                 Func<int, string> dcNameOf = null, SbArt.Config artConfig = null, Pricing.PricingMap map = null)
         {
             var parts = PartsOf(args);
             var ids = parts.Select((p, i) => ((string)p["id"] ?? (parts.Count == 1 ? "main" : "#" + i)).Trim()).ToList();
@@ -611,7 +629,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 lists[i] = got?.Data;
                 if (got?.Data == null) Log.Write("shape builder: services list not read for a line: " + (got?.Problem ?? "no granite cell"));
             }
-            var plan = SbServices.Put(items, ids, names, have, i => lists.TryGetValue(i, out var l) ? l : null, i => i < cells.Count ? cells[i]?.BracketId : null, CheckTotal);
+            var plan = SbServices.Put(items, ids, names, have, i => lists.TryGetValue(i, out var l) ? l : null, i => i < cells.Count ? cells[i]?.BracketId : null, CheckTotal, map);
             // round 11: the marked sandblast designs (other faces) and etchings, after the Starburst rows (SbArt)
             SbArt.Put(items, ids, names, dcNameOf, found?.Art, i => lists.TryGetValue(i, out var l) ? l : null, i => i < cells.Count ? cells[i]?.BracketId : null, CheckTotal, plan, artConfig ?? new SbArt.Config());
             plan.Said.AddRange(SbArt.Unmarked(found?.ArtUnmarked, ids.Take(items.Count).ToList(), names));
@@ -635,7 +653,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         private static async Task<List<SbFinishing.Built>> FinishingAsync(JObject args, Func<int, string> dcNameOf, Func<int, string> dcIdOf, JArray items, List<SbSiteBook.StoneCell> cells,
-                                                                          SbServices.Found found = null, SbArt.Config artConfig = null)
+                                                                          SbServices.Found found = null, SbArt.Config artConfig = null, Pricing.PricingMap map = null)
         {
             var parts = PartsOf(args);
             var ids = SbArt.PartIds(parts);
@@ -645,7 +663,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var part = i < parts.Count ? parts[i] : null;
                 // round 14: each line in its own piece's item type (an assembly's base is priced as a base)
                 string dcName = dcNameOf?.Invoke(i), dcId = dcIdOf?.Invoke(i);
-                var wants = SbFinishing.Map(dcName, part);
+                var wants = SbFinishing.Map(dcName, part, map);
                 var b = new SbFinishing.Built();
                 // owner, 2026-12-08: "It should send everything that is not standard": standard faces stay off the quote (the page
                 // no longer sends them); the setting shapebuilder.quote.standardFaces = true lets them through again
@@ -663,7 +681,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                     {
                         if (art) wants.AddRange(SbArt.MarkerWants(found?.Art, ids[i], ids, rates.Data, artConfig));
                         var quiet = b.Quiet;
-                        b = SbFinishing.Build(wants, rates.Data, dcId, cell.BracketId, CheckTotal);
+                        b = SbFinishing.Build(wants, rates.Data, dcId, cell.BracketId, CheckTotal, dcName);
                         b.Quiet.InsertRange(0, quiet);
                         // a $0 marker DeepCarve did not take is never an Add in DeepCarve line on the page
                         b.NotSent.RemoveAll(x => SbArt.IsMarkerKey(x.Key));
@@ -771,7 +789,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             return (second, body, true);
         }
 
-        private static async Task<object> MakeAsync(JObject args, string key, JArray items, List<SbFinishing.Built> built, SbServices.Plan svc)
+        private static async Task<object> MakeAsync(JObject args, string key, JArray items, List<SbFinishing.Built> built, SbServices.Plan svc, Pricing.QuoteNote.Inputs noteIn = null)
         {
             // the funeral home or retailer and its contact picked at the press (round 7, batch cp): refused before any call that writes
             var customer = args["customer"] as JObject;
@@ -814,6 +832,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             Log.Write("shape builder: quote " + quoteNo + " made (" + items.Count + " lines, " + sentCount + " finishing)" + (kept ? "" : ", link not remembered"));
             var note = checkedFirst ? svc.Note + FinishNote(sentCount, notSent) : "DeepCarve saved quote " + quoteNo + " without checking its price: open it on the DeepCarve site and check the total. " + svc.Note + FinishNote(sentCount, notSent);
             if (!kept) note = NotRemembered(quoteNo) + " " + note;
+            // the details note, after the 2xx and Keep; its failure never fails the quote (docs\Pricing-Docker-Plan.md E4)
+            if (noteIn != null && await Pricing.QuoteNote.SendAsync(quoteNo, version, noteIn, true) is string noNote) note = note.TrimEnd() + " " + noNote;
             return JObject.FromObject(new
             {
                 quote = quoteNo, version, made = true, status = "Draft",
@@ -932,9 +952,17 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var b = g.Line < (built?.Count ?? 0) ? built[g.Line] : null;
                 if (b == null || g.Row >= b.Keys.Count || !(items[g.Line]["finishing"] is JArray fin) || g.Row >= fin.Count) continue;
                 fin.RemoveAt(g.Row);
-                foreach (var k in b.Keys[g.Row]) off.Add(new { key = k, why = "Removed on quote " + quoteNo + " in DeepCarve, so it was left off. Add it there if it is wanted." });
+                var offWhy = "Removed on quote " + quoteNo + " in DeepCarve, so it was left off. Add it there if it is wanted.";
+                foreach (var k in b.Keys[g.Row]) off.Add(new { key = k, why = offWhy });
                 b.Keys.RemoveAt(g.Row);
                 if (g.Row < b.Entries.Count) b.Entries.RemoveAt(g.Row);
+                // the quote note's record of where each builder line went follows the rows (review, 2026-12-09): the row taken
+                // off is held back with the reason, the rows after it move up one
+                foreach (var p in b.Placed)
+                {
+                    if (p.Entry == g.Row) { p.Entry = -1; p.Why = offWhy; }
+                    else if (p.Entry > g.Row) p.Entry--;
+                }
             }
             return off;
         }
@@ -964,7 +992,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             return "The pieces of this stone changed since quote " + quoteNo + " was made (a piece was removed and another added, so the lines no longer match the pieces). Change the quote on the DeepCarve site. Nothing was changed.";
         }
 
-        private static async Task<object> ChangeAsync(JObject args, string key, Link link, JArray items, List<SbFinishing.Built> built, SbServices.Plan svc)
+        private static async Task<object> ChangeAsync(JObject args, string key, Link link, JArray items, List<SbFinishing.Built> built, SbServices.Plan svc, Pricing.QuoteNote.Inputs noteIn = null)
         {
             // round 7 review: a line whose services list could not be read gets no Starburst row, and the add-on's earlier row
             // would be taken off the quote with no question: refused before anything is read or changed
@@ -1070,6 +1098,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                        + (keptOff.Count == 0 ? "" : "Left off, as removed in DeepCarve: " + string.Join("; ", keptOff.Select(g => g.Words)) + ". ");
             if (!remembered) said = "This PC could not remember what was sent; the next revision may ask about rows it sent itself. " + said;
             said += svc.Note + FinishNote(sentCount, notSent);
+            // the details note for this revision, after the 2xx and Keep; its failure never fails the change (E4)
+            if (noteIn != null && await Pricing.QuoteNote.SendAsync(link.QuoteNo, link.Version, noteIn, false) is string noNote) said = said.TrimEnd() + " " + noNote;
             return JObject.FromObject(new
             {
                 quote = link.QuoteNo, version = link.Version, made = false, status = "Draft",

@@ -1,0 +1,32 @@
+{
+ "_note": "Shape per QuoteIntegration; values illustrative; read 2026-12-09",
+ "entries": [
+  {
+   "name": "Barre Grey",
+   "code": "BG",
+   "supplierId": 5,
+   "supplierName": "Example Supplier",
+   "isOwn": false,
+   "itemTypes": [
+    {
+     "itemTypeId": 16,
+     "stoneId": 3002,
+     "legacyId": null,
+     "bounds": null,
+     "cells": [
+      {
+       "id": 9001,
+       "bracketId": 101,
+       "price": 71
+      },
+      {
+       "id": 9002,
+       "bracketId": 102,
+       "price": 85
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

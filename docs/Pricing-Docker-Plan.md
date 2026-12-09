@@ -435,3 +435,201 @@ All checked against the code before changing the plan.
      checked side (Base/Bevel/Flush/Bench Top: Front/Back = L, Left/Right = W; Tablet/Bench Legs/Pedestal/Slant/Custom:
      Top/Bottom = L, Left/Right = H); per-unit and per-instance = price × quantity.
    - Services: PricingTable[parent shape][priceKey]; price adjustments ± amount (negative when the type says Discount).
+
+---
+
+# E. Build spec (binding, 2026-12-09)
+
+Binding. It wins over A-C; section D (owner) wins over everything. Comments that follow an owner answer cite
+"owner, 2026-12-09".
+
+## E0. Hard rules
+
+- **One write to DeepCarve only:** the quote note (E4), sent only inside the owner's own **Request Quote** press,
+  after the quote was made or changed. Sync, docker and self-tests never write. Production is the only host.
+- **Empty map = today.** With no `pricing-map.json`, quotes send exactly what today's code sends, except the
+  owner-ordered defaults (E2.4) and the lookup fix (E3.2).
+- No tokens, cookies, e-mails, customer or order data on disk, in logs or in code.
+- Self-tests never touch the real `%LOCALAPPDATA%\DeepCarveForCorel`: classes take their folder as a parameter; tests
+  use a temp folder and delete it.
+
+## E1. Weekly read-only copy (`src\DeepCarveForCorel\Pricing\PricingSync.cs`, `PricingCopy.cs`)
+
+**Calls.** `PricingSync.RunAsync(Client client, string root, CancellationToken ct)`. The live client wraps
+`AddonRuntime.Session.SendApiAsync(() => new HttpRequestMessage(HttpMethod.Get, url))` (as `SessionBridgeClient.cs:100`).
+**Never `SbPricing.GetAsync`.** The client has only `GetAsync(path)`; `PricingSync.Paths` is the only source of paths
+(a self-test asserts every request matches it):
+
+| # | Path | File |
+|---|---|---|
+| 1 | `/api/item-types` | `item-types.json` |
+| 2 | `/api/item-types/{id}/dimension-brackets` (each type; shape unknown, stored raw; 404 = gap) | `dimension-brackets.json` |
+| 3 | `/api/pricing/price-matrix?limit=100&page=N` (until `hasMore` false, max 20 pages) | `price-matrix.json` |
+| 4 | `/api/pricing/stones/for-line-item` | `stones.json` |
+| 5 | `/api/pricing/finish-rates/for-line-item?stoneId=&itemTypeId=` | `finish-rates.json` |
+| 6 | `/api/pricing/services/for-line-item?stoneId=&itemTypeId=` | `services.json` |
+| 7 | `/api/pricing/adjustment-types?limit=200` (404 = gap) | `adjustment-types.json` |
+| 8 | `/api/pricing/config` (404 = gap) | `config.json` |
+
+Rows 5-6: per item type, one stone **per supplierId** (each supplier has its own rates), keyed
+`"sup<supplierId>:<itemTypeId>"`. One call at a time, 250 ms apart. Stop on 401/403/429/5xx, `NotSignedInException`,
+network error or cancel: the current copy stays.
+
+**Scrub before writing:** drop any property whose name contains `email`, `token`, `password`, `phone`, `user`,
+`created_by`, `updated_by` (any case, any depth).
+
+**Versioned storage.** Root = `<LocalApplicationData>\DeepCarveForCorel\pricing` (passed in). A run writes
+`<root>\<yyyyMMdd-HHmmss>.partial\`, renames it without `.partial`, then writes `current.json` `{ schema:1, folder }`
+(temp file + `File.Replace`). Data files: `{ schema:1, path, readUtc, data }`; `manifest.json` `{ schema:1, apiBase,
+startedUtc, finishedUtc, complete:true, addonVersion, files:{name:{readUtc,count}}, gaps:[path] }`. Keep the newest two
+folders; delete older ones and leftover `.partial`. A copy with another `apiBase` or unknown `schema` is not loaded.
+
+**When (owner: "Sync on sign in").** `PricingSync.Due(lastGoodUtc, nowUtc)` = no copy, or 7 days or more. On
+`ConnectionManager.ConnectionChanged(true)` (subscribed once at start-up), if `Due`, sync in the background: the first
+copy at the first sign-in after install, then at the first sign-in 7+ days later. No new timer. **Sync now** forces it.
+One run at a time ("A sync is already running").
+
+**Status.** `PricingSync.Status(root)` -> `{ lastGoodUtc, lastTryUtc, lastProblem, gaps, running }`; `last-try.json`
+`{ tryUtc, ok, problem }` (plain words, no bodies). The docker shows "Prices copied from DeepCarve Tue 9 Dec 21:40.
+Next copy after Tue 16 Dec, at sign-in.", "Last copy failed (no connection). Using the copy from 2 Dec." or "No copy
+yet: sign in to DeepCarve."
+
+**`PricingCopy`** (read-only): `ItemTypes`, `Stones`, `Matrix`, `FinishRates(supplierId, itemTypeId)`, `Services(...)`,
+`AdjustmentTypes`, `FinishGroupNames(itemTypeId)` (names with a rate for that type at any supplier), `ServiceNames`,
+`GraniteNames()`. For the docker and the note only: it **never feeds `SbPricing` or a price**; `ListsDue`/`NoteSignIn`
+unchanged.
+
+## E2. Pricing docker
+
+**E2.1 Files and registration** (the Proof3D pattern):
+- `Pricing\PricingDocker.cs`: `public sealed class PricingDocker : UserControl`,
+  `public const string DockerGuid = "27d89efd-77ca-4894-b5a4-e027d1d65f2a"`; two constructors,
+  `DockerUI.UseAddonFolder()`, `ToolKit.Use(app)`, `DeepCarveMenu.Register(app)`, `WebHost` loader/user data,
+  `deepcarve.local` -> `ui`, page `https://deepcarve.local/pricing.html`, navigation locked to that origin, messages
+  from that origin only, `static Show(bool load)`.
+- `Pricing\PricingHost.cs`: `CallAsync(action, args)`: `hello`, `status`, `syncNow`, `list {tab}`,
+  `options {tab,itemType}`, `setMatch`, `clearMatch`; all but `hello` pass `SubscriptionLock.Open`.
+- `ui\pricing.html`, `ui\pricing\pr-app.js`, `pr-suggest.js`, `pr-selftest.js`, with `ui\common\call-bridge.js` and
+  `page-kit.js` (shipped by the csproj `ui\**` wildcard).
+- `Addon\AppUI.xslt`: wpfhost `itemData` `4bc166f1-d40b-4945-bb7f-f8c76256de20` (hostedType
+  `DeepCarve.Corel.Pricing.PricingDocker`); Window > Dockers check button `f57ce61b-7e18-46ff-92e1-47b3adecbf8e`;
+  `dockerData guid="27d89efd-..." userCaption="DeepCarve Pricing"`; DeepCarve menu item
+  `0a2892d5-c7be-410f-828f-b251fb68fab0` bound to `DeepCarveMenuDS` `Pricing`. `Addon\UserUI.xslt`: Window > Dockers.
+- `Workspace\DeepCarveMenu.cs`: `case "pricing": DeepCarve.Corel.Pricing.PricingDocker.Show(true); break;` and
+  `public void Pricing() => Later(() => DeepCarveMenu.Command("pricing"));`.
+- `tools\make-workspace.ps1`: an entry after 3D Proof; `f57ce61b-...` added to `$dockerItems`.
+- `tools\check-build.ps1`: `@('DeepCarve.Corel.Pricing.PricingDocker', 'DockerGuid')` in the GUID list (:136-139) and
+  `'PricingSelfTest'` in the self-test list. Still exactly 7 OK lines.
+
+**E2.2 Tabs: Colours, Finishes, Services only.** Item types stay built in (read-only group headings). A row: our name,
+DeepCarve match (drop-down), state.
+- **Colours:** every Shape Builder granite (Gemstone, renamed, `lib-*`) -> DeepCarve granite and supplier.
+- **Finishes:** per built-in item type (Tablet, Base, Bevel, Flush, Slant, Bench Top): every face, edge, top shape,
+  end shape and addition the builder can send, and each builder finish -> DeepCarve group and finish type.
+- **Services:** Starburst, sandblast, etching, shop art names -> a DeepCarve service.
+
+**E2.3 Order and states.** Unmatched first (red), then built-in rule (yellow "built in"), then confirmed (green). An
+unmatched row shows up to 3 suggestions (`pr-suggest.js`: lower-case, drop punctuation and the words
+top/side/sides/finish, token overlap then edit distance; never auto-confirms). The drop-down holds DeepCarve's own
+names only (only groups with a rate for that item type), plus "Not sent: add it on the quote in DeepCarve". When the
+built-in group has no rate for the type at any supplier: "DeepCarve has no <type> rate for <group>" (Tablet 2"
+Margins today). **Anyone may edit** (owner, 2026-12-09).
+
+**E2.4 Built-in defaults** (`Pricing\PricingMapDefaults.cs`: today's `SbFinishing` rules moved unchanged, plus):
+- `top:french`, `top:gothic` -> `Half Serp Top` (owner, 2026-12-09).
+- Tablet ends that are not straight (tapered in/out, convex, concave) -> groups tried in order `Tapered Sides`,
+  `Taper Sides`, `Straight Side`, with `Factor = 1.5` used only when `Straight Side` is the group found. The line sent is
+  a plain Straight Side on that side; the note says "x 1.5". The add-on never multiplies a price (owner, 2026-12-09).
+
+**E2.5 Map file** (`Pricing\PricingMap.cs`): `ToolSettings.ShopFile("Pricing\\pricing-map.json", <local>, forEdit)`,
+shape as B4 plus `schema:1`. Rows keep DeepCarve id **and** name; an id gone from the copy re-binds by name, flagged
+"DeepCarve renamed this". Optimistic `since` check on save; share offline -> plain refusal.
+
+## E3. Mapping feeds SbFinishing; the Base lookup fix
+
+**E3.1 Resolution.** `MapFace`/`MapEdge`/`MapAddition`/`TopGroups` bodies move to `PricingMapDefaults` (changed only
+by E2.4). `SbFinishing.Map(dcType, part, PricingMap map = null)` asks `map.Resolve(itemType, kind, key, finish)` first:
+a confirmed row wins; `notSent` -> `Why` "Set to Not sent in the Pricing docker: add it on the quote in DeepCarve.";
+else the built-in rule. Null map = built-in only (all current self-tests). `SbSiteBook.Stone`, `FinishType`,
+`SbServices` and `SbArt` names go through the colours, finishes and services rows the same way. `Want` gains
+`double Factor = 1` and `string MatchedBy` ("shop table" / "built in"). `CertainItemTypes`/`DC_ITEM` unchanged.
+
+**E3.2 Fix in `SbFinishing.Build` (:279-307).** Replace "first group with the name wins". For each name in
+`w.Groups` in order, try **every** entry with that `SameName` (same `finishNameId` = same group): finish type, a rate
+whose `itemType.id` matches, allowed sides, then a price cell (bracket, then no bracket, then the only one). Take the
+**first entry that passes all four**. If none does, give the reason of the entry that got furthest. A cell with
+`price` 0 **is a match** (DeepCarve leaves it off the customer's quote); a missing cell or null price is not. Reason
+text: "DeepCarve has no <type> rate for <group> at this granite's supplier". Align `SbSiteBook.Finish` to the same
+order.
+
+**E3.3 Unchanged, reported:** Base top stays `Face` (E7.1); Tablet 2" Margins is flagged in the docker.
+
+## E4. Quote note
+
+**E4.1 Build** (`Pricing\QuoteNote.cs`, pure) from the `quote.send` args, `items`, `List<SbFinishing.Built>`,
+`SbServices.Plan` and the copy's time. Per piece, in line order:
+- piece name; our and DeepCarve item type (name, id); L x W x H inches (slant size where it applies).
+- granite: our name; DeepCarve granite, supplier, stone id; price key per the formulas doc (Base, Flush by height;
+  Bevel and uprights by width: `4inchprice`..`12inchprice`; Slant 10x14, 10x16, 10x18, 12x16, 12x18 -> 4..12);
+  granite area (Base/Bevel/Flush L x W / 144; Tablet, Bench Top, legs L x H / 144; Slant L / 12 ft).
+- every **non-standard** finish: design name, our finish, DeepCarve group and finish type, matched by, sides, and
+  quantity: square foot = the granite area; linear foot per side (Base/Bevel/Flush/Bench Top: front/back = L,
+  left/right = W; Tablet/Bench Legs/Pedestal/Slant: top/bottom = L, left/right = H; inches / 12, 2 decimals, per side);
+  per piece = 1; per instance = count. Factor rows add "x 1.5 Straight Side (owner rule)".
+- held-back finishes with their reason.
+- services: our name, DeepCarve service, quantity and unit (each, or square inches as `SbArt` counts them).
+- **paint**, only when `PaintCount.Source != null`: "Black: 84.5 sq in" per `PaintUse`; left out when null/empty.
+
+Text: plain, one block per piece, headed "DeepCarve for CorelDRAW: all information needed to quote this project.
+DeepCarve's price is the price.", then `--- package v1 ---` and the same as compact JSON (B6 shape plus `priceKey`,
+`qty`, `unit`, `factor`, `paint`). Max 16,000 characters (drop the JSON first, then cut with "(shortened)"). No
+customer details; no prices of ours.
+
+**E4.2 PaintCount contract** (`src\DeepCarveForCorel\ShapeBuilder\PaintCount.cs`):
+`internal static class PaintCount { internal static Func<string /*pieceKey*/, IList<PaintUse>> Source;
+internal static string Key(string stoneId, string partId) => (stoneId ?? "").Trim() + "|" + (partId ?? "").Trim(); }`
+and `internal sealed class PaintUse { public string Paint; public double SquareInches; }`. `partId` = the
+`SbArt.PartIds` value (part `id`, else `main`, else `#i`). This branch only reads `Source`, in try/catch (a throw ->
+no paint section, one log line).
+
+**E4.3 Send.** Only `SbQuote.MakeAsync`/`ChangeAsync`, after a 2xx quote answer and `Keep`, call
+`QuoteNote.SendAsync(quoteNo, version, text)`: POST `/api/quoting/{quoteNo}/notes` `{ "text", "version" }`, one per make
+or change, through `QuoteNote.Poster ?? ((p, b) => SbQuote.CallAsync(HttpMethod.Post, p, b))`. Setting
+`shapebuilder.quote.packageNote` (default true) turns it off. A failure never fails the quote; the page note adds "The
+quote was made, but its details note could not be added (<status>)." Self-tests set `Poster` to a recording fake
+first; `SbQuoteSelfTest` asserts no test reaches `CallAsync` with a `/notes` path.
+
+## E5. Self-tests
+
+- Copy the six scratchpad samples to `ui\pricing\fixtures\`, sanitized: names, made-up ids, prices and shapes only;
+  `_note` = "Shape per QuoteIntegration; values illustrative; read 2026-12-09". `PricingFixtures.cs` holds the same
+  JSON as C# constants; `pr-selftest.js` checks they match the files.
+- `PricingSelfTest` (namespace `DeepCarve.Corel.Tools`):
+  - sync, fake client, temp root: fixed GET list only; paging stops at `hasMore:false` and at 20; per-supplier keys;
+    a mid-way failure leaves `current.json` alone and writes `last-try.json`; 404 on rows 2/7/8 -> gap, still
+    complete; two folders kept; scrub drops `email`/`user`; `Due` at 0, 6.9, 7 days; another `apiBase` not loaded.
+  - map: empty map gives today's `Map` output for every `SbFinishingSelfTest` case (except french/gothic -> Half Serp
+    Top and tapered ends -> Straight Side, Factor 1.5); confirmed row wins; `notSent` holds; renamed id re-binds.
+  - **Base fix** on `finish-rates-for-line-item.base.json`: Base (16) Straight Side, Polish, 4" -> entry 502 (not 501);
+    2" Margins -> 503; Rock Pitch Straight Side -> the $0 cell matches; no Base rate anywhere -> the "no Base rate"
+    reason.
+  - note: has item type, sizes, price key, granite, finishes with group, qty and unit (one sq ft and one per-side
+    lin ft against hand sums), services, "x 1.5"; paint absent when `Source` is null, present when set; length cap;
+    the fake `Poster` records exactly one POST to `/api/quoting/Q-TEST/notes`.
+- `pr-selftest.js`: "French Curve (3/4 Serp)" suggests Half Serp Top and Serp Top first; unmatched sort first; no group
+  without a rate for the item type.
+- Must pass: check-build (7 OK), `node --check` on changed .js, `node ui\shapebuilder\sb-selftest.js`,
+  `node ui\proof3d\p3-selftest.js`, `node ui\pricing\pr-selftest.js`.
+
+## E6. Help page
+
+`ui\help\pricing.md` and an `index.json` entry ("DeepCarve Pricing", "Settings and tips"). Plain words: the three
+tabs; red/yellow/green; picking a match or "Not sent"; anyone may change matches, shop-wide; the copy at sign-in every
+7 days, Sync now, "last copy failed"; prices are never set here and DeepCarve's price is final; the built-in rules
+(French Curve/Gothic = Half Serp; tapered/convex/concave = Straight Side x 1.5); what the quote note holds.
+
+## E7. Open points (assumptions used until the owner answers)
+
+1. Base top: DeepCarve has "Face" (sq ft) and "Flat Top" (lin ft) for Base. Assumed **Face** (as today).
+2. Same-name groups per supplier are inferred, not seen in JSON. E3.2 is safe either way; the first real sync confirms.
+3. Tablet 2" Margins: no supplier lists Tablet; it stays "no Tablet rate" until DeepCarve adds one.

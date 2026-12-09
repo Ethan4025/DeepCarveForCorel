@@ -24,6 +24,8 @@ namespace DeepCarve.Corel
                 Session = client.Session;
                 Connection = new ConnectionManager(Client);
                 AppDomain.CurrentDomain.ProcessExit += (s, e) => Connection.Dispose();
+                // owner, 2026-12-09 ("Sync on sign in"): the weekly price copy at a sign-in when one is due (Pricing docker)
+                Pricing.PricingSync.Watch(Connection);
                 var _ = Connection.StartAsync();
             }
         }

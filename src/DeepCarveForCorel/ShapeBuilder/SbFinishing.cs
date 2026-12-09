@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using DeepCarve.Corel.Pricing;
 using Newtonsoft.Json.Linq;
 
 namespace DeepCarve.Corel.ShapeBuilder
@@ -30,11 +31,19 @@ namespace DeepCarve.Corel.ShapeBuilder
             public List<string> Groups = new List<string>();
             public List<string> Sides = new List<string>();
             public int Qty = 1;
+            /// <summary>Owner, 2026-12-09: a non-straight tablet end sent as a plain Straight Side is 1.5 x its price in
+            /// DeepCarve. Said in the quote note only ("x 1.5"), and only when the group found is Straight Side; the add-on
+            /// never multiplies a price.</summary>
+            public double Factor = 1;
+            /// <summary>"shop table" (the Pricing docker's confirmed row) or "built in" (PricingMapDefaults).</summary>
+            public string MatchedBy = BuiltIn;
+            /// <summary>The builder's own finish (its id or the shop's name for it), and the line's Pricing docker row key.</summary>
+            public string BuilderFinish, RowKey;
         }
 
         static string S(JToken o, string n) => SbSiteBook.Str(o, n);
 
-        static readonly string[] SideNames = { "top", "bottom", "left", "right", "front", "back" };
+        static readonly string[] SideNames = PricingMapDefaults.SideNames;
 
         /// <summary>The DeepCarve finish type of a builder finish: Polished is "Polish" (the site's word). A finish the shop
         /// added is matched by its own name. Starburst is a service, not a finish (owner answer 3): null.</summary>
@@ -47,56 +56,19 @@ namespace DeepCarve.Corel.ShapeBuilder
             return string.IsNullOrWhiteSpace(builderName) ? null : builderName.Trim();
         }
 
-        /// <summary>The Tablet (or Slant) top group of a top shape: the builder's own shapes by name; a shop's own shape by
-        /// its name, or its name plus " Top" (exact names only). Empty when the shape has no DeepCarve group.</summary>
-        public static List<string> TopGroups(JObject shape, string fallback)
-        {
-            var id = S(shape, "top");
-            var name = S(shape, "topName");
-            switch (id)
-            {
-                case null: case "": return fallback == null ? new List<string>() : new List<string> { fallback };
-                case "top:flat": return new List<string> { "Flat Top" };
-                case "top:serp": return new List<string> { "Serp Top" };
-                case "top:oval": return new List<string> { "Oval Top" };
-                case "top:halfserp": return new List<string> { "Half Serp Top" };
-                // the builder calls it "Rooftop (Gable)"; DeepCarve has both Roof Top and Gable Top: Gable Top is used
-                case "top:gable": return new List<string> { "Gable Top" };
-                case "top:french": case "top:gothic": return new List<string>();
-            }
-            if (string.IsNullOrWhiteSpace(name)) return new List<string>();
-            var n = name.Trim();
-            return n.EndsWith(" Top", StringComparison.OrdinalIgnoreCase) ? new List<string> { n } : new List<string> { n, n + " Top" };
-        }
-
-        static bool StraightSide(string sideType) => string.IsNullOrEmpty(sideType) || sideType == "side:straight";
-
-        // an edge's two faces, from { faces: [a, b] } or { edge: "a~b" }
-        static List<string> EdgeFaces(JObject ask)
-        {
-            if (ask["faces"] is JArray fa) return fa.Select(x => (string)x).Where(x => x != null).ToList();
-            var e = S(ask, "edge");
-            return e == null ? new List<string>() : e.Split('~').ToList();
-        }
-
-        static bool IsEdge(JObject ask, string type, string group)
-            => S(ask, "type") == type || S(ask, "group") == group;
-
-        // the margin's size: "2" (an empty size is the margin's own default, 2")
-        static bool TwoInch(JObject ask)
-        {
-            var s = (S(ask, "size") ?? "").Trim();
-            if (s.Length == 0) return true;
-            var first = s.Split('x', 'X', '×')[0].Trim().TrimEnd('"');
-            return double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && Math.Abs(v - 2) < 0.001;
-        }
+        /// <summary>The Tablet (or Slant) top group of a top shape (the built-in rule, Pricing\PricingMapDefaults.TopGroups:
+        /// French Curve and Gothic are Half Serp Top since the owner's answer of 2026-12-09).</summary>
+        public static List<string> TopGroups(JObject shape, string fallback) => PricingMapDefaults.TopGroups(shape, fallback);
 
         /// <summary>
         /// What each billed face, edge and addition of one piece is in DeepCarve, for the DeepCarve item type
         /// <paramref name="dcType"/> (Tablet, Base, Bevel, Slant, Flush; any other gets Add in DeepCarve for all).
         /// <paramref name="part"/>: { finishing: [ asks ], shape: { top, topName, outline, left, right } }.
+        /// <paramref name="map"/>: the shop's matches from the Pricing docker (docs\Pricing-Docker-Plan.md E3.1). A confirmed
+        /// row there wins; a row set to Not sent holds the line back; with no row (or no map) the built-in rule
+        /// (PricingMapDefaults) is used, so a null or empty map gives exactly the built-in answer.
         /// </summary>
-        public static List<Want> Map(string dcType, JObject part)
+        public static List<Want> Map(string dcType, JObject part, PricingMap map = null)
         {
             var wants = new List<Want>();
             var shape = part?["shape"] as JObject;
@@ -108,138 +80,46 @@ namespace DeepCarve.Corel.ShapeBuilder
                 // a face in Starburst is priced as DeepCarve's Starburst service (SbServices), never as finishing: no entry and
                 // no Add in DeepCarve (round 7, batch sb; the page no longer sends one, this is for an older page)
                 if (kind == "face" && string.Equals(S(ask, "finish"), "starburst", StringComparison.OrdinalIgnoreCase)) continue;
+                w.BuilderFinish = S(ask, "finishName") ?? S(ask, "finish");
                 w.Finish = FinishName(S(ask, "finish"), S(ask, "finishName"));
                 var q = SbSiteBook.Num(ask["qty"]);
                 w.Qty = q == null || q.Value < 1 ? 1 : (int)Math.Round(q.Value);
-                void Group(string side, params string[] groups) { w.Groups.AddRange(groups); if (side != null) w.Sides.Add(side); }
-                string no = null;
-                if (kind == "face") no = MapFace(type, S(ask, "face"), shape, Group);
-                else if (kind == "edge") no = MapEdge(type, ask, Group);
-                else if (kind == "addition") no = MapAddition(type, S(ask, "addition"), S(ask, "variant"), Group);
-                else no = "This has no DeepCarve finishing group";
-                if (no == null && w.Groups.Count == 0) no = "This has no DeepCarve finishing group";
+                var pick = PricingMapDefaults.BuiltIn(type, ask, shape);
+                var row = PricingMapDefaults.RowOf(type, ask, shape);
+                w.RowKey = row.Key;
+                string no = pick.Why;
+                w.Groups.AddRange(pick.Groups);
+                if (no == null && pick.Side != null) w.Sides.Add(pick.Side);
+                w.Factor = pick.Factor;
+                // the shop's own row in the Pricing docker (owner, 2026-12-09: anyone may set it)
+                var hit = map?.Resolve(type, row.Kind, row.Key, null);
+                if (hit != null && hit.NotSent) { w.MatchedBy = ShopTable; w.Groups.Clear(); w.Factor = 1; no = null; w.Why = PricingMap.NotSentWhy; }
+                else if (hit != null)
+                {
+                    w.MatchedBy = ShopTable;
+                    w.Groups.Clear(); w.Groups.Add(hit.Name);
+                    w.Sides.Clear(); if (row.Side != null) w.Sides.Add(row.Side);
+                    // the built-in factor is kept (review, 2026-12-09): a tapered end the shop matched to Straight Side is still
+                    // said as "x 1.5" (owner, 2026-12-09); Build says it only when the group found is Straight Side, so a row
+                    // matched to Tapered Sides (or any other group) never gets it
+                    no = null;
+                }
+                // the shop's own finish type for this builder finish
+                var fin = map?.Resolve(type, "finish", null, S(ask, "finish"));
+                if (fin != null && !fin.NotSent && !string.IsNullOrWhiteSpace(fin.Name)) w.Finish = fin.Name.Trim();
+                if (w.Why != null) { wants.Add(w); continue; }
                 if (no == null && w.Finish == null)
                     no = string.Equals(S(ask, "finish"), "starburst", StringComparison.OrdinalIgnoreCase)
                         ? "Starburst is a service, not a finish" : "This finish has no DeepCarve name";
-                w.Why = no == null ? null : no + ": add it on the quote in DeepCarve.";
+                if (no == null && fin != null && fin.NotSent) w.Why = PricingMap.NotSentWhy;
+                else w.Why = no == null ? null : no + ": add it on the quote in DeepCarve.";
                 wants.Add(w);
             }
             return wants;
         }
 
-        static string MapFace(string type, string face, JObject shape, Action<string, string[]> group)
-        {
-            bool special = S(shape, "outline") == "special";
-            switch (type)
-            {
-                case "Tablet":
-                    switch (face)
-                    {
-                        case "front": group("front", new[] { "Face" }); return null;
-                        case "back": group("back", new[] { "Back" }); return null;
-                        case "top":
-                            if (special) return "A special outline's top has no DeepCarve finishing group";
-                            var tops = TopGroups(shape, "Flat Top");
-                            if (tops.Count == 0) return "The " + (S(shape, "topName") ?? "top") + " shape has no DeepCarve top group";
-                            group("top", tops.ToArray()); return null;
-                        case "left": case "right":
-                            if (special) return "A special outline's ends have no DeepCarve finishing group";
-                            if (!StraightSide(S(shape, face)))
-                                return "A tapered, convex or concave end has no DeepCarve finishing group yet";
-                            group(face, new[] { "Straight Side" }); return null;
-                        case "bottom": return "A tablet's bottom has no DeepCarve finishing group";
-                        default: return "A recessed wing face has no DeepCarve finishing group";
-                    }
-                case "Base": case "Flush": case "Bevel":
-                    switch (face)
-                    {
-                        case "top":
-                            // a Bevel with an oval top: the Oval Top group in place of Face (FinishingMatch question 7: not both)
-                            if (type == "Bevel" && S(shape, "top") == "top:oval") { group("top", new[] { "Oval Top" }); return null; }
-                            group("top", new[] { "Face" }); return null;
-                        case "front": case "back": case "left": case "right": group(face, new[] { "Straight Side" }); return null;
-                        case "bottom": return "A bottom has no DeepCarve finishing group";
-                        default: return "This face has no DeepCarve finishing group";
-                    }
-                case "Slant":
-                    switch (face)
-                    {
-                        case "face": group("front", new[] { "Face" }); return null;
-                        case "back": group("back", new[] { "Back" }); return null;
-                        case "frontNosing": group("front", new[] { "Front Nosing" }); return null;
-                        case "topNosing":
-                            var tops = TopGroups(shape, "Flat Top");
-                            if (tops.Count == 0) return "The " + (S(shape, "topName") ?? "top") + " shape has no DeepCarve top group";
-                            group("top", tops.ToArray()); return null;
-                        // Straight Sides is priced per piece: both ends are one line
-                        case "left": case "right": group(face, new[] { "Straight Sides" }); return null;
-                        default: return "A slant's bottom has no DeepCarve finishing group";
-                    }
-                default:
-                    return type.Length == 0 ? "This piece has no DeepCarve item type" : "Finishing on a " + type + " is not matched to DeepCarve yet";
-            }
-        }
-
-        static string MapEdge(string type, JObject ask, Action<string, string[]> group)
-        {
-            var faces = EdgeFaces(ask);
-            if (faces.Count != 2) return "This edge has no DeepCarve finishing group";
-            bool margin = IsEdge(ask, "edge:margin", "e_margin");
-            bool pencil = IsEdge(ask, "edge:pencil", "e_pencil");
-            string Other(string top) => faces[0] == top ? faces[1] : faces[1] == top ? faces[0] : null;
-            switch (type)
-            {
-                case "Base": case "Bevel": case "Flush":
-                {
-                    var side = Other("top");
-                    if (side != "front" && side != "back" && side != "left" && side != "right") return "Only the top edges have a DeepCarve edge group";
-                    if (margin && TwoInch(ask)) { group(side, new[] { "2\" Margins" }); return null; }
-                    if (pencil && type == "Flush") { group(side, new[] { "Pencil Round" }); return null; }
-                    return margin ? "Only a 2\" margin has a DeepCarve group" : "This edge has no DeepCarve finishing group";
-                }
-                case "Slant":
-                {
-                    // the slant face's end edges; its nosing edges have no DeepCarve side
-                    var side = Other("face");
-                    if (side != "left" && side != "right") return "Only the slant face's end edges have a DeepCarve edge group";
-                    if (margin && TwoInch(ask)) { group(side, new[] { "2\" Margins" }); return null; }
-                    return margin ? "Only a 2\" margin has a DeepCarve group" : "This edge has no DeepCarve finishing group";
-                }
-                case "Tablet":
-                {
-                    // owner, 2026-12-08: a tablet's chamfers and bevels (the face pages "Front/Right E", "Front/Top Edg") are
-                    // DeepCarve's Chamfers, on the side the edge runs along (top, left or right; linear foot, so one entry
-                    // holds every side); a margin is 2" Margins. Before, every tablet edge was Add in DeepCarve.
-                    string side = Other("front") ?? Other("back");
-                    if (side != "top" && side != "left" && side != "right") return "Only the edges of a tablet's front and back have a DeepCarve edge group";
-                    if (IsEdge(ask, "edge:bevel", "e_bevel") || IsEdge(ask, "edge:dimchamfer", "e_dimchamfer")) { group(side, new[] { "Chamfers", "Chamfer" }); return null; }
-                    if (margin && TwoInch(ask)) { group(side, new[] { "2\" Margins" }); return null; }
-                    return margin ? "Only a 2\" margin has a DeepCarve group" : "This edge has no DeepCarve finishing group";
-                }
-                default:
-                    return "This edge has no DeepCarve finishing group";
-            }
-        }
-
-        static string MapAddition(string type, string addition, string variant, Action<string, string[]> group)
-        {
-            switch (type + "|" + addition)
-            {
-                case "Tablet|notch":
-                    switch ((variant ?? "center").ToLowerInvariant())
-                    {
-                        case "end": group(null, new[] { "End Notch" }); return null;
-                        case "deep": group(null, new[] { "Deep Notch" }); return null;
-                        default: group(null, new[] { "Notch (up to 3\")", "Notch" }); return null;
-                    }
-                // a name chamfer runs along the top of the tablet (linear foot, the top's length)
-                case "Tablet|nameChamfer": group("top", new[] { "Chamfers" }); return null;
-                case "Tablet|spotJoint": group(null, new[] { "Spot Joint" }); return null;
-                case "Base|bevelFront": group("front", new[] { "Bevel Front" }); return null;
-                case "Bevel|dowel": case "Flush|dowel": group(null, new[] { "Dowel Hole" }); return null;
-            }
-            return "This addition has no DeepCarve finishing group";
-        }
+        /// <summary>Want.MatchedBy: the shop's own row in the Pricing docker, or the built-in rule.</summary>
+        public const string ShopTable = "shop table", BuiltIn = "built in";
 
         /// <summary>What was built for one piece: the finishing entries (in order), the builder lines of each entry, and the
         /// builder lines not sent with their reason.</summary>
@@ -251,12 +131,26 @@ namespace DeepCarve.Corel.ShapeBuilder
             /// <summary>Owner, 2026-12-08: standard faces DeepCarve has nothing for, left off with their reason (logged only).</summary>
             public List<(string Key, string Why)> Quiet = new List<(string, string)>();
 
+            /// <summary>Each want as it was placed (for the quote note, docs\Pricing-Docker-Plan.md E4): the entry it is on
+            /// (-1: held back), DeepCarve's group and finish type, the unit, and the factor said in the note.</summary>
+            public List<Placed> Placed = new List<Placed>();
+
             /// <summary>A row not sent: a standard face goes to Quiet, anything else to NotSent (Add in DeepCarve).</summary>
             public void Hold(Want w, string why)
             {
                 if (w != null && w.Standard) Quiet.Add((w.Key, why));
                 else NotSent.Add((w?.Key, why));
+                if (w != null) Placed.Add(new Placed { W = w, Entry = -1, Why = why });
             }
+        }
+
+        /// <summary>One want on the quote (or held back): see Built.Placed.</summary>
+        public sealed class Placed
+        {
+            public Want W;
+            public int Entry = -1;
+            public string Group, GroupId, FinishType, Unit, Why;
+            public double Factor = 1;
         }
 
         /// <summary>
@@ -267,7 +161,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// piece) or the quantities added (each); a square-foot group is priced by the piece's size, not by its sides, so two
         /// faces are never put on one square-foot entry. Every total is <paramref name="total"/> (the price check's -1).
         /// </summary>
-        public static Built Build(List<Want> wants, JToken rates, string itemTypeId, string bracketId, double total)
+        public static Built Build(List<Want> wants, JToken rates, string itemTypeId, string bracketId, double total, string itemTypeName = null)
         {
             var built = new Built();
             var groups = (rates is JArray a ? a : (rates?["entries"] as JArray) ?? (rates?["data"]?["entries"] as JArray) ?? new JArray()).OfType<JObject>().ToList();
@@ -275,39 +169,15 @@ namespace DeepCarve.Corel.ShapeBuilder
             foreach (var w in wants ?? new List<Want>())
             {
                 if (w.Why != null) { built.Hold(w, w.Why); continue; }
-                string why = null;
-                JObject g = null;
-                foreach (var name in w.Groups) { g = groups.FirstOrDefault(x => SbSiteBook.SameName(S(x, "name"), name)); if (g != null) break; }
-                if (g == null) why = "DeepCarve has no " + string.Join(" or ", w.Groups) + " finishing for this item type";
-                JObject ft = null, rate = null, cell = null;
-                if (why == null)
-                {
-                    ft = (g["finishTypes"] as JArray)?.OfType<JObject>().FirstOrDefault(f => SbSiteBook.SameName(S(f, "name"), w.Finish));
-                    if (ft == null) why = S(g, "name") + " is not offered in " + w.Finish + " in DeepCarve";
-                }
-                if (why == null)
-                {
-                    rate = (g["rates"] as JArray)?.OfType<JObject>().FirstOrDefault(r => { var t = S(r["itemType"], "id"); return t == null || itemTypeId == null || t == itemTypeId; });
-                    if (rate == null) why = S(g, "name") + " has no DeepCarve rate for this item type";
-                }
-                if (why == null)
-                {
-                    var allowed = ((rate["itemType"] as JObject)?["allowedSides"] as JArray)?.Select(x => ((string)x ?? "").Trim().ToLowerInvariant()).Where(x => x.Length > 0).ToList();
-                    var bad = allowed != null && allowed.Count > 0 ? w.Sides.FirstOrDefault(s => !allowed.Contains(s)) : null;
-                    if (bad != null) why = "DeepCarve does not offer " + S(g, "name") + " on the " + bad;
-                }
-                if (why == null)
-                {
-                    var ftId = S(ft, "id");
-                    var cells = (rate["cells"] as JArray)?.OfType<JObject>().Where(c => S(c, "finishTypeId") == ftId).ToList() ?? new List<JObject>();
-                    cell = cells.FirstOrDefault(c => bracketId != null && S(c, "bracketId") == bracketId)
-                           ?? cells.FirstOrDefault(c => S(c, "bracketId") == null)
-                           ?? (cells.Count == 1 ? cells[0] : null);
-                    if (cell == null) why = S(g, "name") + ", " + w.Finish + " has no DeepCarve price in this size";
-                }
-                if (why != null) { built.Hold(w, why + ": add it on the quote in DeepCarve."); continue; }
+                var found = Find(groups, w, itemTypeId, bracketId, itemTypeName, out var why);
+                if (found == null) { built.Hold(w, why + ": add it on the quote in DeepCarve."); continue; }
+                JObject g = found.Value.G, ft = found.Value.Ft, rate = found.Value.Rate, cell = found.Value.Cell;
 
                 var unit = SbSiteBook.UnitOf(S(rate, "pricingType"));
+                // owner, 2026-12-09: the factor is said only when the group found is Straight Side (a tapered end sent as one)
+                var placed = new Placed { W = w, Group = S(g, "name"), GroupId = S(g, "id"), FinishType = S(ft, "name"), Unit = unit,
+                                          Factor = SbSiteBook.SameName(S(g, "name"), "Straight Side") ? w.Factor : 1 };
+                built.Placed.Add(placed);
                 // review, owner 2026-12-08: a standard face never shares a DeepCarve line with a billed one (the builder shows
                 // each billed line's own price, and the standard faces' price on a line of their own)
                 var mkey = S(g, "id") + "|" + S(ft, "id") + (w.Standard ? "|standard" : "");
@@ -322,20 +192,71 @@ namespace DeepCarve.Corel.ShapeBuilder
                     foreach (var s in w.Sides) e[s] = true;
                     if (unit == "each") e["quantity"] = (int)e["quantity"] + w.Qty;
                     if (w.Key != null && !built.Keys[at].Contains(w.Key)) built.Keys[at].Add(w.Key);
+                    placed.Entry = at;
                     continue;
                 }
                 // a square-foot face given twice (two builder lines for one face): one entry
                 if (unit == "sqft" && merged.TryGetValue(mkey + "|" + string.Join(",", w.Sides), out var same))
                 {
                     if (w.Key != null && !built.Keys[same].Contains(w.Key)) built.Keys[same].Add(w.Key);
+                    placed.Entry = same;
                     continue;
                 }
                 var entry = Entry(g, rate, cell, ft, w, unit == "each" ? w.Qty : 1, total);
                 built.Entries.Add(entry);
                 built.Keys.Add(w.Key == null ? new List<string>() : new List<string> { w.Key });
                 merged[unit == "sqft" ? mkey + "|" + string.Join(",", w.Sides) : mkey] = built.Entries.Count - 1;
+                placed.Entry = built.Entries.Count - 1;
             }
             return built;
+        }
+
+        /// <summary>
+        /// The DeepCarve entry for one want (docs\Pricing-Docker-Plan.md E3.2, owner 2026-12-09: "Base Straight Side and 2"
+        /// Margins are in DeepCarve; the add-on's lookup is what missed them"). For each group name in order, EVERY entry of
+        /// that name is tried (DeepCarve lists a group once per supplier, the same finishNameId): its finish type, a rate for
+        /// this item type, the sides that rate allows, and a price cell (the size bracket's, else one with no bracket, else the
+        /// only one). The first entry that passes all four is used. A cell priced $0 is a match (DeepCarve leaves it off the
+        /// customer's quote); a missing cell or a cell with no price is not. When none passes, the reason is that of the entry
+        /// that got furthest. Pure.
+        /// </summary>
+        static (JObject G, JObject Ft, JObject Rate, JObject Cell)? Find(List<JObject> groups, Want w, string itemTypeId, string bracketId, string itemTypeName, out string why)
+        {
+            string far = null;
+            int best = -1;
+            bool any = false;
+            void Miss(int stage, string reason) { if (stage > best) { best = stage; far = reason; } }
+            foreach (var name in w.Groups)
+                foreach (var g in groups.Where(x => SbSiteBook.SameName(S(x, "name"), name)))
+                {
+                    any = true;
+                    var gname = S(g, "name");
+                    var ft = (g["finishTypes"] as JArray)?.OfType<JObject>().FirstOrDefault(f => SbSiteBook.SameName(S(f, "name"), w.Finish));
+                    if (ft == null) { Miss(0, gname + " is not offered in " + w.Finish + " in DeepCarve"); continue; }
+                    var forType = (g["rates"] as JArray)?.OfType<JObject>().Where(r => { var t = S(r["itemType"], "id"); return t == null || itemTypeId == null || t == itemTypeId; }).ToList() ?? new List<JObject>();
+                    if (forType.Count == 0)
+                    {
+                        Miss(1, string.IsNullOrWhiteSpace(itemTypeName) ? "DeepCarve has no rate for " + gname + " for this item type at this granite's supplier"
+                                                                       : "DeepCarve has no " + itemTypeName.Trim() + " rate for " + gname + " at this granite's supplier");
+                        continue;
+                    }
+                    var ftId = S(ft, "id");
+                    foreach (var rate in forType)
+                    {
+                        var allowed = ((rate["itemType"] as JObject)?["allowedSides"] as JArray)?.Select(x => ((string)x ?? "").Trim().ToLowerInvariant()).Where(x => x.Length > 0).ToList();
+                        var bad = allowed != null && allowed.Count > 0 ? w.Sides.FirstOrDefault(s => !allowed.Contains(s)) : null;
+                        if (bad != null) { Miss(2, "DeepCarve does not offer " + gname + " on the " + bad); continue; }
+                        var cells = (rate["cells"] as JArray)?.OfType<JObject>().Where(c => S(c, "finishTypeId") == ftId && SbSiteBook.Num(c["price"]) != null).ToList() ?? new List<JObject>();
+                        var cell = cells.FirstOrDefault(c => bracketId != null && S(c, "bracketId") == bracketId)
+                                   ?? cells.FirstOrDefault(c => S(c, "bracketId") == null)
+                                   ?? (cells.Count == 1 ? cells[0] : null);
+                        if (cell == null) { Miss(3, gname + ", " + w.Finish + " has no DeepCarve price in this size"); continue; }
+                        why = null;
+                        return (g, ft, rate, cell);
+                    }
+                }
+            why = any ? far : "DeepCarve has no " + string.Join(" or ", w.Groups) + " finishing for this item type";
+            return null;
         }
 
         static JToken Id(string s) => s == null ? (JToken)JValue.CreateNull() : long.TryParse(s, out var n) ? (JToken)n : s;

@@ -1,0 +1,56 @@
+{
+ "_note": "Shape per QuoteIntegration; values illustrative; read 2026-12-09",
+ "entries": [
+  {
+   "id": 601,
+   "name": "Starburst",
+   "serviceNameId": 90,
+   "pricingType": "per_piece",
+   "minimumCharge": 350,
+   "itemType": {
+    "id": 16
+   },
+   "cells": [
+    {
+     "id": 41,
+     "bracketId": null,
+     "price": 350
+    }
+   ]
+  },
+  {
+   "id": 602,
+   "name": "Additional Character",
+   "serviceNameId": 91,
+   "pricingType": "per_instance",
+   "minimumCharge": null,
+   "itemType": {
+    "id": 16
+   },
+   "cells": [
+    {
+     "id": 42,
+     "bracketId": null,
+     "price": 3
+    }
+   ]
+  },
+  {
+   "id": 603,
+   "name": "Sandblast",
+   "serviceNameId": 92,
+   "pricingType": "square_foot",
+   "minimumCharge": null,
+   "itemType": {
+    "id": 16
+   },
+   "cells": [
+    {
+     "id": 43,
+     "bracketId": 101,
+     "price": 0
+    }
+   ]
+  }
+ ]
+}
