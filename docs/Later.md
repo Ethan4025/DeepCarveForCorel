@@ -25,7 +25,7 @@
   paint, line colours. It can't see nodes that were only dragged or a fill colour changed; the help page says so. If the
   owner wants those caught too, store each part's box relative to the piece and compare it.
 - The DeepCarve window has no "Mark as emblem" link yet (plan 5.2 asks for one on a hand-drawn panel); the toolbar marks.
-- Round 5 (paint, finish inside, paint packet, `PaintCount.cs`) and round 6 (panel rebuild, sunk panel) are not built.
+- Round 5 (paint, finish inside, paint packet, `PaintCount.cs`) and round 6 (panel rebuild, sunk panel) were built later the same day (code only, not yet tried in CorelDRAW).
 
 ## My buttons, text tools and dates (owner answer 4, 2026-12-08; round 11 batch btn built, code only, not yet tried)
 - Built: `Tools\MyButtons.cs` (the list of every DeepCarve menu entry that can be a button: every drop-down tool that runs

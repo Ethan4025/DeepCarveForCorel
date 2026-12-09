@@ -108,24 +108,30 @@ A selection of different kinds of objects (for example shapes and text), a pictu
 
 When a panel and its own lettering are selected together, the window shows the panel.
 
-**Panel** tab: the panel **Kind** (Family, Names, Epitaph), the **Proportions** word (checked by itself each time you click the panel; its ? says how full it is), and **Fit panel to names** (navy).
+**Panel** tab: the panel **Kind** (Family, Names, Epitaph), the **Proportions** word (checked by itself each time you click the panel; its ? says how full it is), **Fit panel to names**, and the **Rebuild** block (2026-12-09). The Rebuild block starts on the selected panel's own values:
+
+- **Lines**: Steeled panel only, Single line, Single line and steeled band, Double line, or **Sunk panel** (no lines and a very light shadow inside).
+- **Line width**, and **Steeled band** or **Bar** when the style has one.
+- **Corners**: **Square** takes off the rounds; **Scalloped** with its **Scallop size**. A drawn curve (an arched top) keeps its outline unless you tick **Make rectangle**.
+- **Cut as**: **Filled (steeled and lines)** or **Cutting outline only**.
+- **Rebuild panel** (navy): builds the selected panel again with these values. One Ctrl+Z (Rebuild panel) takes it back. The lettering is not moved. A panel inside a compounded piece: uncompound it first.
+- **Save as shop standard**: makes these lines what **Build panel** on the toolbar uses from now on. It is the only button here that changes the shop's saved panel options.
 
 **Size** tab:
 
 - **Margin**: **Ends** and **Top and bottom**. These are the same numbers as in Settings: changing them here changes them for every panel of that kind, for the whole shop. Family name margins are a number of letter heights (**× letter**).
 - The Size and position block (from the middle).
-- **Panel lines**: **Style**, **Line Width**, **Corners** (Square or Scalloped) and **Scallop** (only when Scalloped).
-- **Edit Panel** (navy): builds the panel again with these lines, the same as **Build panel** on the toolbar. One Undo (Edit Panel) takes it back.
+- (The Panel lines fields and Edit Panel that were here moved to the Panel tab's Rebuild block on 2026-12-09: they changed the shop's saved options instead of the selected panel.)
 
 **Finish** tab: click a finish to put it on. The **lock** beside it: **Locked**, the whole panel changes finish together; **Unlocked**, only the picked section changes. One section at a time works on a double outline panel; on other panels the lock stays Locked.
 
-**Emblem** tab: a panel counts as an emblem, so select it with the emblems on it and click **Compound emblems** here (see [Emblems](#emblems)).
+**Emblem** tab: **Paint** and **Finish inside**, as for emblems below, and **Compound emblems**: a panel counts as an emblem, so select it with the emblems on it and click **Compound emblems** here (see [Emblems](#emblems)).
 
 ## Emblems
 
 When emblems (marked with **Mark as emblem**) or a compounded piece are selected, alone or with panels, the window shows the emblem. With lettering or plain lines in the selection it shows only Size and position.
 
-**Emblem** tab: plain words for what is selected, then:
+**Emblem** tab: **Paint** (the whole emblem's line colour; the shop's emblem paints first, **Show every paint** for the rest) and **Finish inside** (the granite inside is always the stone's, you pick only the finish), with **Refit** and **Match the stone** when they are needed (see [Emblems](#emblems)). Then plain words for what is selected, and:
 
 - **Compound emblems** (navy) with two or more emblems or panels selected: puts the ones that touch together as one piece. Grayed, with the reason, when it can't.
 - **Uncompound emblems** (navy) with a compounded piece selected: gives the emblems back exactly. Once a piece has a paint of its own you choose first: **Take back its old paint** (the default) or **Keep the compounded paint**.
