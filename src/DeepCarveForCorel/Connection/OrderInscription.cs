@@ -274,7 +274,8 @@ namespace DeepCarve.Corel.Connection
         /// <summary>
         /// A date of the order (text "YYYY-MM-DD", or the same with a time after it) in the order's date format, with
         /// English month names: "Month D, YYYY" = "February 3, 1931" (no leading zero), "Mon. DD, YYYY" = "Feb. 03, 1931"
-        /// (the site's letters: a three-letter month, a period, a two-digit day), "MM/DD/YYYY" = "02/03/1931",
+        /// (the site's letters: a three-letter month, a period, a two-digit day; September is "Sept. 03, 1931", owner,
+        /// 2026-12-09), "MM/DD/YYYY" = "02/03/1931",
         /// "YYYY (year only)" = "1931". No format or an unknown one: "Month D, YYYY" (see <see cref="KnownFormat"/>).
         /// A date that cannot be read is kept as the order gives it. Null for no date.
         /// </summary>
@@ -293,7 +294,8 @@ namespace DeepCarve.Corel.Connection
             var year = y.ToString("0000", inv);
             switch (KnownFormat(format))
             {
-                case ShortFormat: return en.GetAbbreviatedMonthName(mo) + ". " + da.ToString("00", inv) + ", " + year;
+                // short September is "Sept." (owner, 2026-12-09: SEPT. everywhere dates are written, as in DateText.Short)
+                case ShortFormat: return (mo == 9 ? "Sept" : en.GetAbbreviatedMonthName(mo)) + ". " + da.ToString("00", inv) + ", " + year;
                 case NumberFormat: return mo.ToString("00", inv) + "/" + da.ToString("00", inv) + "/" + year;
                 case YearFormat: return year;
                 default: return en.GetMonthName(mo) + " " + da.ToString(inv) + ", " + year;

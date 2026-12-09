@@ -32,7 +32,34 @@ namespace DeepCarve.Corel.Tools
                 for (int i = 0; i < F.Length; i++) Check(oct8[i] == F[i].Example, "format " + i + " writes its own example (" + oct8[i] + ")");
                 Check(F.Select(f => f.Example).Distinct().Count() == F.Length, "examples all differ");
                 Check(F[1].Write(1990, 5, 3) == "MAY 3, 1990", "May has no period");
-                Check(F[1].Write(2000, 9, 1) == "SEP. 1, 2000", "September short is SEP.");
+                // short September is SEPT. everywhere (owner, 2026-12-09); the other short months stay three letters
+                Check(F[1].Write(2000, 9, 1) == "SEPT. 1, 2000", "September short is SEPT.");
+                Check(F[6].Write(2000, 9, 1) == "Sept. 1, 2000" && F[8].Write(1931, 9, 3) == "Sept. 03, 1931", "mixed-case short September is Sept.");
+                var sept = F.Select(f => f.Write(2024, 9, 30)).ToArray();
+                Check(sept.SequenceEqual(new[] { "SEPTEMBER 30, 2024", "SEPT. 30, 2024", "September 30, 2024", "09-30-2024", "2024",
+                                                 "SEPTEMBER 30, 2024", "Sept. 30, 2024", "09/30/2024", "Sept. 30, 2024" }),
+                      "September 30, 2024 in all nine formats (got " + string.Join(" | ", sept) + ")");
+                var shortMonths = Enumerable.Range(1, 12).Select(m => F[1].Write(2026, m, 1).Split(' ')[0]).ToArray();
+                Check(shortMonths.SequenceEqual(new[] { "JAN.", "FEB.", "MAR.", "APR.", "MAY", "JUN.", "JUL.", "AUG.", "SEPT.", "OCT.", "NOV.", "DEC." }),
+                      "every short month (got " + string.Join(" ", shortMonths) + ")");
+                Check(Enumerable.Range(1, 12).All(m => DateText.Short(m) == F[6].Write(2026, m, 1).Split(' ')[0]), "the short month helper is what the formats write");
+                // every month, every format: written, then read back, gives the same date (a year-only date keeps only its year)
+                for (int m = 1; m <= 12; m++)
+                    for (int i = 0; i < F.Length; i++)
+                    {
+                        if (DateText.YearOnly(F[i])) continue;
+                        var written = F[i].Write(1999, m, 28);
+                        var back = DateText.FindAll(written, F[0], Y);
+                        Check(back.Count == 1 && back[0].Month == m && back[0].Day == 28 && back[0].Year == 1999 && back[0].Length == written.Length,
+                              "month " + m + " in format " + i + " (" + written + ") reads back");
+                    }
+                Check(W("SEPT. 1, 2000", 6) == "Sept. 1, 2000" && W("Sep. 1, 2000", 1) == "SEPT. 1, 2000" && W("Sept 1 2000", 1) == "SEPT. 1, 2000"
+                      && W("9-1-00", 1) == "SEPT. 1, 2000", "SEP., SEPT. and numbers all become SEPT.");
+                Check(N("SEPT. 1, 2000", 1) == 0 && N("Sept. 03, 1931", 8) == 0, "SEPT. already written: no change listed");
+                Check(W("Sep. 1, 2000", 1) != "SEP. 1, 2000", "SEP. is never written");
+                // leap years: Feb 29 only in a leap year (2000 yes, 1900 no, 2024 yes, 2023 no)
+                Check(W("2-29-2000", 1) == "FEB. 29, 2000" && W("2-29-1900", 1) == "2-29-1900" && W("2-29-2024", 8) == "Feb. 29, 2024"
+                      && W("Feb 29 2023", 1) == "Feb 29 2023" && W("2-29-00", 2) == "February 29, 2000", "leap days");
                 Check(F[6].Write(2000, 6, 30) == "Jun. 30, 2000", "mixed-case short month");
                 Check(F[3].Write(1931, 2, 3) == "02-03-1931" && F[7].Write(1931, 2, 3) == "02/03/1931", "numbers with leading zeros");
                 Check(F[4].Write(1931, 2, 3) == "1931", "year only");
@@ -101,6 +128,12 @@ namespace DeepCarve.Corel.Tools
                 Check(setting != null && setting.Kind == "choice" && setting.Options != null && setting.Options.SequenceEqual(DateText.Examples)
                       && setting.DefaultText == DateText.Default.Example, "date format setting: a choice of the examples, default first");
                 Check(ToolSettings.PerPcKeys.Contains(LetteringRoleTools.DateFormatKey), "date format kept per PC");
+                // which texts Format dates changes; Place inscription's lettering is marked names or dates, so it is changed
+                // too (owner, 2026-12-09, answer 5 "No")
+                Check(LetteringRoleTools.FormatDatesTakes(LetterRole.Names, false) && LetteringRoleTools.FormatDatesTakes(LetterRole.Dates, false)
+                      && LetteringRoleTools.FormatDatesTakes(LetterRole.Names, true) && LetteringRoleTools.FormatDatesTakes(null, true), "Format dates takes names and dates lettering, and one unmarked text alone");
+                Check(!LetteringRoleTools.FormatDatesTakes(null, false) && !LetteringRoleTools.FormatDatesTakes(LetterRole.Other, true)
+                      && !LetteringRoleTools.FormatDatesTakes(LetterRole.FamilyName, true) && !LetteringRoleTools.FormatDatesTakes(LetterRole.Epitaph, false), "Format dates leaves the rest alone");
 
                 // My buttons: the defaults are the three text tools, and they exist
                 Check(MyButtons.Defaults.SequenceEqual(new[] { "lettering.role-family", "lettering.role-names", "lettering.role-epitaph" }), "my buttons default: the three text tools");

@@ -36,8 +36,10 @@ namespace DeepCarve.Corel.Tools
         private static readonly string[] MonthNames = CultureInfo.GetCultureInfo("en-US").DateTimeFormat.MonthNames;
 
         private static string Long(int m) => MonthNames[m - 1];
-        // three letters and a period (DeepCarve's own short months, Sep not Sept); May is a whole word and has no period
-        private static string Short(int m) => m == 5 ? "May" : Long(m).Substring(0, 3) + ".";
+        /// <summary>A short month: three letters and a period, except September, which is "Sept." (owner, 2026-12-09:
+        /// short September is SEPT. everywhere dates are written), and May, a whole word with no period. Place inscription
+        /// (Connection\OrderInscription.cs) writes September the same way.</summary>
+        internal static string Short(int m) => m == 5 ? "May" : m == 9 ? "Sept." : Long(m).Substring(0, 3) + ".";
         private static string D2(int v) => v.ToString("00", Inv);
         private static string Y4(int v) => v.ToString("0000", Inv);
 

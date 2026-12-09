@@ -1242,7 +1242,8 @@
       var op = el("option", null, x[1]); op.value = x[0]; op.selected = PIC.kind === x[0]; if (!x[0]) op.disabled = true; sk.appendChild(op);
     });
     var kf = field("Which kind?", sk, null, "Ceramic: Original is the customer's photo, Production the print file (a PDF of the photo in its shape), " +
-      "Proof a light PNG of it. Etching: Original is the color picture, Proof the black-and-white BMP, Production the processed copy from PhotoGrave. " +
+      "Proof a light PNG of it. Etching: Original is the color picture, Proof the black-and-white BMP the add-on makes (or a PhotoGrave proof added by hand), " +
+      "Production the processed copy from PhotoGrave. " +
       "In CorelDRAW, Make ceramic files and Make etching BMP make these from the selection.");
     kf.id = "picKindField"; fl.appendChild(kf);
     b.appendChild(fl); c.appendChild(b);
@@ -1342,6 +1343,7 @@
     c.title = "Select the photo in its shape (a PowerClip) on the page first. Saves the print file as a PDF (Production Ceramic) and a light PNG of it " +
       "for the proof (Ceramic Design), then adds both to the order's documents in DeepCarve. The drawing is not changed.";
     var b = el("button", "link", picMaking === "etching" ? "Making etching BMP" : "Make etching BMP"); b.setAttribute("data-act", "picMakeEtch");
+    // owner, 2026-12-09 (answer 1 "b"): this BMP is the Etching proof; a PhotoGrave proof can still be added by hand
     b.title = "Select the etching picture on the page first. Saves a black-and-white BMP (the design copy, Etching proof) and adds it to the order's documents in DeepCarve. " +
       "The processed copy from PhotoGrave goes in with + Add picture: Etching, Production. The drawing is not changed.";
     var s = el("select"); s.id = "picEtchDpi"; s.title = "Resolution of the etching BMP (300 dpi unless you change it)";

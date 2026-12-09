@@ -50,6 +50,8 @@ Both are added to the order's documents (Production Ceramic and Ceramic Design).
 2. In CorelDRAW, select the etching picture. In the DeepCarve Orders docker (not in DeepCarve Files), on the order, in the **Selection** row, choose the resolution beside **Make etching BMP** (300 dpi unless you change it; 150 to 600 dpi), then click **Make etching BMP**. It saves `<order> Etching Proof.bmp`: a black-and-white (1-bit) BMP of the selection, added to the order's documents as Etching (the etching proof). CorelDRAW draws the selection in grays; the grays then become black and white dots (error diffusion), so photo shading shows. A very large selection is made at a lower resolution (at most 8000 pixels on the long side, so about 26 inches at 300 dpi); the message says the resolution used and why.
 3. Prepare the etching in PhotoGrave, then bring PhotoGrave's processed copy in with **+ Add picture** as **Etching**, **Production**.
 
+The Etching proof is the black-and-white BMP the add-on makes (step 2). It will not look exactly like PhotoGrave's. If you want PhotoGrave's picture as the proof for an order instead, bring it in by hand with **+ Add picture** as **Etching**, **Proof**.
+
 Make ceramic files and Make etching BMP do not change the drawing (nothing to undo), and never replace a file: a second one is numbered.
 
 **Other / just save it** keeps the picture with the order and does not upload it. In DeepCarve Files, with the order on **Proof**, a PNG or JPG answered Other becomes the order's proof, the same way it did before.

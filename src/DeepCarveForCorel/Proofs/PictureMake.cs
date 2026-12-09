@@ -15,6 +15,8 @@ namespace DeepCarve.Corel.Proofs
     ///   Make etching BMP    the selection as a black-and-white 1-bit BMP: the design copy (the Etching proof). CorelDRAW
     ///                       draws the selection in grays at the chosen resolution (default 300 dpi); the grays are then
     ///                       made black or white with error diffusion (Floyd-Steinberg), so photo shading shows as dots.
+    ///                       This is the picture for the Etching proof slot (owner, 2026-12-09, answer 1 "b"); a PhotoGrave
+    ///                       proof can still be added there by hand (+ Add picture: Etching, Proof).
     /// Both work on the selection only and do not change the drawing: nothing is drawn, moved or selected, so there is no
     /// undo step; the PDF settings changed for the export are put back and the drawing's "changed" mark is kept as it was.
     /// The files are written to a temp folder (PictureService.NewPasteFolder) and then saved like any picture (numbered

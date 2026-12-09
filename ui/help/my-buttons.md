@@ -23,9 +23,9 @@ These three are the **Lettering > Add lettering** tools. With nothing selected (
 - `10-8-26`, `10/8/2026`, `10.08.26`, `2026-10-08`
 - `Oct 8 2026`, `Oct. 8, 2026`, `October 8, 2026`, `Oct 8th, 2026`, `8 Oct 2026`, `Oct 8 '26`
 
-Pick the format in its window. The formats (October 8, 2026 shown): **OCTOBER 08, 2026**, **OCT. 8, 2026**, **October 8, 2026**, **10-08-2026**, **2026** (year only), **OCTOBER 8, 2026**, **Oct. 8, 2026**, **10/08/2026**. The one you pick becomes this PC's date format (**Settings > Lettering**, group *Family name, names, dates and epitaph*, under **Dates**: *Date format*), except **2026** (year only), which is used that time only.
+Pick the format in its window. The formats (October 8, 2026 shown): **OCTOBER 08, 2026**, **OCT. 8, 2026**, **October 8, 2026**, **10-08-2026**, **2026** (year only), **OCTOBER 8, 2026**, **Oct. 8, 2026**, **10/08/2026**, **Oct. 08, 2026** (the order form's style). The one you pick becomes this PC's date format (**Settings > Lettering**, group *Family name, names, dates and epitaph*, under **Dates**: *Date format*), except **2026** (year only), which is used that time only.
 
-With names and dates text selected, **Names and dates** also writes its dates in this PC's date format, in the same [[Ctrl+Z]] as the fonts, and a note lists every date it changed. Text placed by **Place inscription** keeps the order's date format.
+With names and dates text selected, **Names and dates** also writes its dates in this PC's date format, in the same [[Ctrl+Z]] as the fonts, and a note lists every date it changed. Text placed by **Place inscription** keeps the order's date format there; **Format dates** changes it.
 
 How dates are read:
 - Month first, as in the US: `10-8-26` is October 8. Only when the first number cannot be a month (`25-12-2026`) is it read day first, and Format dates says so.
@@ -36,4 +36,6 @@ How dates are read:
 
 **Format dates** (Lettering > Add lettering) does the same to lettering already on the drawing: select the names and dates text and click it. Only the dates change; the font, size and place stay. Only lettering marked names and dates is changed; text with no mark (a proof note, a lot number) only when it is the one text selected, so Select All never changes it. Family name, epitaph and other lettering is left alone, and the note counts what was left alone. A note lists every date it changed. Hold [[Ctrl]] to pick another format first. One [[Ctrl+Z]] puts every date back.
 
-Dates placed by **Place inscription** are already in the date format the customer picked on the order form. Format dates writes them in this PC's format instead, so leave that lettering out of the selection to keep the order's format. The order form's **Feb. 03, 1931** style is not one of the formats here.
+Dates placed by **Place inscription** come in the date format the customer picked on the order form. **Format dates** formats them too, like any names and dates lettering: select them with the rest and they are written in this PC's format (or the one you pick with [[Ctrl]]). The order form's **Feb. 03, 1931** style is the last format in the list (**Oct. 08, 2026**).
+
+Short September is written **SEPT.** (or **Sept.**) in every format with a short month, and by Place inscription.
