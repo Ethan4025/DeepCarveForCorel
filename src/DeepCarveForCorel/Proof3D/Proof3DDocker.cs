@@ -185,46 +185,25 @@ namespace DeepCarve.Corel.Proof3D
         }
 
         /// <summary>https://dcart.local/fills/... : one granite library picture, read only (copied from ShapeBuilderDocker.ServeFill).</summary>
-        private async void ServeFill(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment env)
+        private void ServeFill(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment env)
         {
-            CoreWebView2Deferral wait = null;
+            string uri;
             try
             {
-                var uri = e.Request.Uri;
+                uri = e.Request.Uri;
                 if (!uri.StartsWith(SbGranites.FillsPrefix, StringComparison.OrdinalIgnoreCase)) return;
                 if (!string.Equals(e.Request.Method, "GET", StringComparison.OrdinalIgnoreCase))
                 {
                     e.Response = env.CreateWebResourceResponse(null, 405, "Method Not Allowed", "");
                     return;
                 }
-                string own = _fillOwn, textures = _fillTextures;
-                wait = e.GetDeferral();
-                byte[] bytes = await Task.Run(() =>
-                {
-                    var file = SbGranites.FillFile(uri, own, textures);
-                    if (file == null) return null;
-                    using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    {
-                        long len = fs.Length;
-                        if (len <= 0 || len > MaxFillBytes) return null;
-                        var buf = new byte[len];
-                        int at = 0, n;
-                        while (at < buf.Length && (n = fs.Read(buf, at, buf.Length - at)) > 0) at += n;
-                        return at == buf.Length ? buf : null;
-                    }
-                });
-                if (_web == null || _core == null) return;
-                e.Response = bytes == null
-                    ? env.CreateWebResourceResponse(null, 404, "Not Found", Proof3D.Proof3DArt.AllowPage)
-                    : env.CreateWebResourceResponse(new MemoryStream(bytes, false), 200, "OK",
-                        SbGranites.FillHeaders);
             }
-            catch (Exception ex)
-            {
-                Log.Write("3d proof: granite picture not served: " + ex.Message);
-                try { e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", ""); } catch { }
-            }
-            finally { try { wait?.Complete(); } catch { } }
+            catch (Exception ex) { Log.Write("3d proof: granite picture not served: " + ex.Message); return; }
+            // the read runs in the background, the answer is made back on CorelDRAW's thread (owner's log 2026-12-09:
+            // "CoreWebView2 members can only be accessed from the UI thread", WebServe)
+            string own = _fillOwn, textures = _fillTextures;
+            WebServe.Deferred(Dispatcher, e, env, () => WebServe.ReadAll(SbGranites.FillFile(uri, own, textures), MaxFillBytes),
+                SbGranites.FillHeaders, Proof3D.Proof3DArt.AllowPage, () => _web != null && _core != null, "3d proof: granite picture");
         }
 
         // ------------------------------------------------------------------ the page's messages
