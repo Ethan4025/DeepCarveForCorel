@@ -16,3 +16,4 @@ After each job: merge into main, build check (7 OK), install with CorelDRAW clos
 their runs; new job quote rules (branch quoterules, ..\DC-quoterules, run wf_ed0912ce-568) for sandblast sq ft + Custom
 Corner. Each is merged, build-checked, installed and pushed when it finishes, one install at a time.
 DONE 01:58: quote rules merged (7943959), build 7 OK, installed (284 files, 0 mismatched), pushed.
+DONE 02:00: update checker merged (54ca46b; check-build list conflict resolved), build 7 OK, installed (287 files, 0 mismatched), pushed. Off until the owner makes the read-only key (docs\Updates.md). Nothing published.
