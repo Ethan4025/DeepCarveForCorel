@@ -99,6 +99,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             try { ToolKit.App?.FrameWork.ShowDocker(DockerGuid); }
             catch (Exception ex) { Log.Write("shape builder: docker not shown: " + ex.Message); }
             _newest?.Flush();
+            // owner, 2026-12-09: the drawing's own stones (SbProject) open in the builder when it is opened
+            _newest?.ProjectSoon();
         }
 
         public static bool Visible
@@ -200,48 +202,26 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// from DeepCarve's own granite library or the Granite Textures folder, read only (SbGranites.FillFile checks the path
         /// stays inside those folders and is a finish picture). Anything else under /fills/ is 404.
         /// </summary>
-        private async void ServeFill(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment env)
+        private void ServeFill(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment env)
         {
-            CoreWebView2Deferral wait = null;
+            string uri;
             try
             {
-                var uri = e.Request.Uri;
+                uri = e.Request.Uri;
                 if (!uri.StartsWith(SbGranites.FillsPrefix, StringComparison.OrdinalIgnoreCase)) return;
                 if (!string.Equals(e.Request.Method, "GET", StringComparison.OrdinalIgnoreCase))
                 {
                     e.Response = env.CreateWebResourceResponse(null, 405, "Method Not Allowed", "");
                     return;
                 }
-                // no disk work on CorelDRAW's thread: the roots are remembered (FillRoots), the path check and the read run
-                // in the background, so an offline library folder cannot freeze CorelDRAW
-                string own = _fillOwn, textures = _fillTextures;
-                wait = e.GetDeferral();
-                byte[] bytes = await Task.Run(() =>
-                {
-                    var file = SbGranites.FillFile(uri, own, textures);
-                    if (file == null) return null;
-                    using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    {
-                        long len = fs.Length;
-                        if (len <= 0 || len > MaxFillBytes) return null;
-                        var buf = new byte[len];
-                        int at = 0, n;
-                        while (at < buf.Length && (n = fs.Read(buf, at, buf.Length - at)) > 0) at += n;
-                        return at == buf.Length ? buf : null;
-                    }
-                });
-                if (_web == null || _core == null) return;
-                e.Response = bytes == null
-                    ? env.CreateWebResourceResponse(null, 404, "Not Found", Proof3D.Proof3DArt.AllowPage)
-                    : env.CreateWebResourceResponse(new MemoryStream(bytes, false), 200, "OK",
-                        SbGranites.FillHeaders);
             }
-            catch (Exception ex)
-            {
-                Log.Write("shape builder: granite picture not served: " + ex.Message);
-                try { e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", ""); } catch { }
-            }
-            finally { try { wait?.Complete(); } catch { } }
+            catch (Exception ex) { Log.Write("shape builder: granite picture not served: " + ex.Message); return; }
+            // no disk work on CorelDRAW's thread: the roots are remembered (FillRoots), the path check and the read run in the
+            // background, so an offline library folder cannot freeze CorelDRAW. The answer is made back on this thread
+            // (owner's log 2026-12-09 09:27:19: "CoreWebView2 members can only be accessed from the UI thread", WebServe).
+            string own = _fillOwn, textures = _fillTextures;
+            WebServe.Deferred(Dispatcher, e, env, () => WebServe.ReadAll(SbGranites.FillFile(uri, own, textures), MaxFillBytes),
+                SbGranites.FillHeaders, Proof3D.Proof3DArt.AllowPage, () => _web != null && _core != null, "shape builder: granite picture");
         }
 
         // a granite picture bigger than this is not served (the face keeps the builder's own look)
@@ -305,7 +285,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             _hooked = true;
             DocumentEvents.SelectionChanged += OnSelection;
             DocumentEvents.Activated += OnDocument;
-            DocumentEvents.Opened += OnDocumentFile;
+            DocumentEvents.Opened += OnOpened;
             DocumentEvents.AfterSave += OnDocumentFile;
             DocumentEvents.Closing += OnClosing;
             // owner, 2026-12-08: the drawing's edits, so the builder's 3D view shows the face designs by themselves
@@ -334,7 +314,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             _hooked = false;
             DocumentEvents.SelectionChanged -= OnSelection;
             DocumentEvents.Activated -= OnDocument;
-            DocumentEvents.Opened -= OnDocumentFile;
+            DocumentEvents.Opened -= OnOpened;
             DocumentEvents.AfterSave -= OnDocumentFile;
             DocumentEvents.Closing -= OnClosing;
             try { _watch?.Listen(false); } catch { }
@@ -344,6 +324,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             SbStore.Changed -= OnStore;   // a closed docker no longer hears the shared folder
             ToolPaths.FoldersChanged -= OnFolders;
             _settingsTimer?.Stop();
+            _projectRetry?.Stop();
             _openWhenUnhooked = SubscriptionLock.IsOpen;
         }
 
@@ -367,8 +348,63 @@ namespace DeepCarve.Corel.ShapeBuilder
         // owner, 2026-12-08: the face design pictures switch pages and documents while they are made (Proof3DArt.Export): those
         // switches are not the owner's, so the page is not told about them
         private void OnSelection() { if (_newest == this && !Proof3D.Proof3DArt.Exporting) Post(new { type = "selection" }); }
-        private void OnDocument(global::Corel.Interop.VGCore.Document d) { if (!Proof3D.Proof3DArt.Exporting) OrderMaybeChanged(); }
+        private void OnDocument(global::Corel.Interop.VGCore.Document d) { if (!Proof3D.Proof3DArt.Exporting) { OrderMaybeChanged(); ProjectSoon(false); } }
         private void OnDocumentFile(global::Corel.Interop.VGCore.Document d, string file) => OrderMaybeChanged();
+        private void OnOpened(global::Corel.Interop.VGCore.Document d, string file) { OrderMaybeChanged(); if (!Proof3D.Proof3DArt.Exporting) ProjectSoon(); }
+
+        // ------------------------------------------------------------------ the drawing's own stones (SbProject)
+
+        private bool _projectQueued, _projectForce;
+        private global::Corel.Interop.VGCore.Document _projectDoc;   // the drawing the page was last told about
+
+        /// <summary>
+        /// owner, 2026-12-09 ("the shape builder does not read the file from the artboard on opening"): the page is told
+        /// which Shape Builder stones the drawing in front holds ("project" event, SbProject.PageEvent), when the builder
+        /// opens, when a drawing is opened and when another drawing comes to the front. Read only: nothing is written to
+        /// the drawing (it stays clean). Not while the 3D picture export switches drawings, not before the page is ready
+        /// (hello sends it then). Several news at once are read once.
+        /// </summary>
+        internal void ProjectSoon(bool force = true)
+        {
+            if (force) _projectForce = true;
+            if (_projectQueued) return;
+            _projectQueued = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _projectQueued = false;
+                if (!_ready || _newest != this) return;
+                if (Proof3D.Proof3DArt.Exporting || ToolKit.Running)
+                {
+                    // a DeepCarve command (or the 3D picture export) is running: the news is kept (the force flag stays)
+                    // and read again once it has ended, so the drawing's stones are never silently dropped
+                    if (!_projectRetryLogged) { _projectRetryLogged = true; Log.Write("shape builder: project read put off while a command runs; read again after it"); }
+                    ProjectRetry();
+                    return;
+                }
+                _projectRetryLogged = false;
+                bool forced = _projectForce; _projectForce = false;
+                global::Corel.Interop.VGCore.Document d = null;
+                try { d = ToolKit.App?.ActiveDocument; } catch { }
+                // the same drawing coming to the front again is not read again (the page knows it; Put/Update read it themselves)
+                if (!forced && d != null && DocumentEvents.Same(d, _projectDoc)) return;
+                _projectDoc = d;
+                try { Post(new { type = "event", panel = "sb", name = "project", payload = SbProject.PageEvent(d) }); }
+                catch (Exception ex) { Log.Write("shape builder: project not sent to the page: " + ex.Message); }
+            }), DispatcherPriority.Background);
+        }
+        private DispatcherTimer _projectRetry;
+        private bool _projectRetryLogged;
+        // the read put off by a running command is tried again a moment later (until the command has ended)
+        private void ProjectRetry()
+        {
+            if (_projectRetry == null)
+            {
+                _projectRetry = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(400) };
+                _projectRetry.Tick += (s, e) => { _projectRetry.Stop(); if (_ready && _newest == this) ProjectSoon(false); };
+            }
+            _projectRetry.Stop();
+            _projectRetry.Start();
+        }
         private void OnClosing(global::Corel.Interop.VGCore.Document d) => Dispatcher.BeginInvoke(new Action(OrderMaybeChanged), DispatcherPriority.Background);
         private void OnConnection(object s, EventArgs e) => Dispatcher.BeginInvoke(new Action(SignInMaybeChanged));
         // the subscription lock changed: the page is told with the same signin event (it carries locked)
@@ -451,6 +487,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                     _lastSignedIn = SbPricing.SignedIn;
                     _lastAdmin = ShapeBuilderTools.Admin;
                     Flush();
+                    ProjectSoon();
                     return;
                 case "openSettings":
                     ToolsDocker.OpenSettings((string)msg["section"] ?? "shapebuilder");

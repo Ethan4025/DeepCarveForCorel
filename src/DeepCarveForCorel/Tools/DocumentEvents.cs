@@ -94,6 +94,10 @@ namespace DeepCarve.Corel.Tools
             // the Shape Builder's face pages and their stone: linked again when the user switches pages
             try { DeepCarve.Corel.ShapeBuilder.SbLinks.Start(); }
             catch (Exception ex) { Log.Write("tools: face page links not watched: " + ex.Message); }
+
+            // owner, 2026-12-09: the Shape Builder project is kept in the drawing again at Save when it changed (SbProject)
+            try { DeepCarve.Corel.ShapeBuilder.SbProject.Start(); }
+            catch (Exception ex) { Log.Write("tools: shape builder project not kept at save: " + ex.Message); }
         }
 
         /// <summary>True when these are the same drawing (COM wrappers of one drawing are normally the same object).</summary>

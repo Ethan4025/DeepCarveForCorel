@@ -36,6 +36,9 @@ namespace DeepCarve.Corel.ShapeBuilder
                     catch (Exception ex) { Log.Write("shape builder: granite pictures not read: " + ex.Message); return new { granite = (string)null, key = (string)null, name = (string)null, finishes = new JObject(), notes = new string[0] }; }
                 case "insert": return Insert(args);
                 case "readSelection": return SbDraw.Load();
+                // owner, 2026-12-09: the Shape Builder project kept in the drawing (SbProject)
+                case "project.read": return SbProject.PageEvent(ToolKit.App?.ActiveDocument);
+                case "project.forget": return SbProject.Forget(args);
                 case "sizes": return await SbPricing.SizesBridgeAsync(args);
                 // the background price check is off (owner, 2026-12-07): an older page gets every line unpriced, no call
                 case "pricing": return SbPricing.PricingBridgeOff(args);

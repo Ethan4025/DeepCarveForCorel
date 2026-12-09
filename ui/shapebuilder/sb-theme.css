@@ -414,3 +414,11 @@ body.sb-away .steps,body.sb-away .pieces,body.sb-away #sbChanged,body.sb-away .a
   .sbchanged{height:auto;min-height:40px;flex-wrap:wrap;padding:6px 12px;row-gap:4px}
   .sbchanged .sbchtext{flex-basis:100%}
 }
+
+/* owner, 2026-12-09: the stones kept in the drawing (SbProject): the old-drawing notice and the drawing's stones */
+.sbproject{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 16px;background:#f4f7fb;border-bottom:1px solid var(--hairline);font:400 13px/1.4 var(--font);color:var(--ink)}
+.sbproject[hidden]{display:none!important}
+.sbproject button.link{height:auto;padding:0;border:0;background:none;color:var(--primary);text-decoration:underline;font:500 13px/1.3 var(--font)}
+.sbproject .sbpick{height:26px;font-size:13px}
+.sbproject .sbpick.on{font-weight:600;opacity:1}
+.sbproject .sbpgone{color:#8a5a00}
