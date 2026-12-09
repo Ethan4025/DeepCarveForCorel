@@ -14,8 +14,8 @@
      settings.shopSetup.load {} -> { cancelled } | { token, file, date, count, changes?, shopWide?, notes? };
      settings.shopSetup.apply { token } -> { applied, date, backupDate, backup, note? }; settings.shopSetup.undo {} -> { restored, note? }.
    - Parts in files of their own (window.DCSettings, loaded before this file): settings-layout.js (LAYOUT), settings-ebc.js
-     (the color table), settings-shop-setup.js (the shop setup file rows) and settings-updates.js (About and updates:
-     updates.status, updates.checkNow, updates.set { checkOnStart }; toolSettings.list also gives updates). */
+     (the color table), settings-shop-setup.js (the shop setup file rows) and settings-updates.js (the Updates tab:
+     updates.status, updates.checkNow, updates.set { checkOnStart }, updates.install, updates.cancel; toolSettings.list also gives updates). */
 (function () {
   "use strict";
 
@@ -1004,6 +1004,9 @@
       case "setupCancel": SHOP_SETUP.setupCancel(); return;
       case "setupUndo": SHOP_SETUP.setupUndo(); return;
       case "updCheck": UPDATES.checkNow(); return;
+      case "updInstall": UPDATES.install(); return;      // Settings > Updates (2026-12-09): the same Update as the prompt
+      case "updCancel": UPDATES.cancel(); return;
+      case "updNotes": UPDATES.toggleNotes(); return;
       case "helpBtn": send("openTools", { panel: "help/settings" }); return;
       case "qClear": $("q").value = ""; filter(); $("q").focus(); return;
     }

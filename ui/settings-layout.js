@@ -224,10 +224,13 @@
         rows: ["time.on", { key: "time.idle", label: "Pause when idle for", when: ["time.on", true] }, { key: "time.many-revisions", label: "Flag after this many revisions" }, { prefix: "time." }] },
       { id: "orders", title: "Order drawings and plot files", scope: "pc", help: "Kept on the DeepCarve Orders docker's own Settings page.",
         rows: [{ special: "link", act: "dockerSettings", label: "Autosave and plot files", link: "Open", find: "order drawings autosave save order drawings automatically every minutes plot files per piece rules DeepCarve Orders docker own settings page",
-                 text: "Autosave and plot files per piece: on the DeepCarve Orders docker's Settings page." }] },
-      // owner, 2026-12-09: the add-on checks the private releases repo each time CorelDRAW opens (ui/settings-updates.js)
+                 text: "Autosave and plot files per piece: on the DeepCarve Orders docker's Settings page." }] }
+    ] },
+    // owner, 2026-12-09: the add-on checks the private releases repo each time CorelDRAW opens (ui/settings-updates.js).
+    // Its own tab, last in the row: he could not find it as the last group of the Proofs tab ("neither is there").
+    { id: "updates", name: "Updates", title: "About and updates", groups: [
       { id: "updates", title: "About and updates", scope: "pc",
-        help: "The DeepCarve version on this PC, and whether it looks for a newer one when CorelDRAW opens.",
+        help: "The DeepCarve version on this PC, whether it looks for a newer one when CorelDRAW opens, and the Update button when one is ready.",
         rows: [{ special: "updates" }] }
     ] }
   ];
@@ -257,7 +260,7 @@
                 limits: "lettering/limits", "letter-limits": "lettering/limits", dates: "lettering/roles", "date-format": "lettering/roles",
                 quote: "stones/quote", "request-quote": "stones/quote", sandblast: "stones/quote",
                 // owner, 2026-12-09
-                updates: "proofs/updates", update: "proofs/updates", about: "proofs/updates", version: "proofs/updates",
+                updates: "updates", update: "updates", about: "updates", version: "updates", upgrade: "updates", "about-and-updates": "updates",
                 carving: "proofs/carve3d", carve: "proofs/carve3d", "3d-carving": "proofs/carve3d" };
 
   NS.LAYOUT = LAYOUT; NS.HIDDEN = HIDDEN; NS.SECTION_TAB = SECTION_TAB; NS.ALIAS = ALIAS;

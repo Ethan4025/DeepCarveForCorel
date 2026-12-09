@@ -36,8 +36,10 @@ namespace DeepCarve.Corel.Updates
     /// 1. <see cref="EnsureStarted"/>: once per CorelDRAW process, 25 s after start-up, in the background (never on
     ///    CorelDRAW's thread, never throws). Skipped when "Check for updates when CorelDRAW opens" is off or this copy has
     ///    no key (<see cref="UpdateKey"/>).
-    /// 2. A newer release: the DeepCarve window shows "DeepCarve 0.1.x is ready." with Update, Later and What's new.
-    ///    Later stores nothing, so the note comes back the next time CorelDRAW opens.
+    /// 2. A newer release: a small DeepCarve prompt shows by itself inside CorelDRAW (Docker\UpdatePrompt.cs, once per
+    ///    CorelDRAW session per version, raised by <see cref="ReadyAtStart"/>), the DeepCarve window shows the same note,
+    ///    and Settings > Updates has the Update button: "DeepCarve 0.1.x is ready." with Update, Later and What's new.
+    ///    Later stores nothing, so the prompt comes back the next time CorelDRAW opens.
     /// 3. Update (<see cref="InstallAsync"/>): downloads DeepCarveSetup.exe into Documents\DeepCarve\Updates (never
     ///    %LOCALAPPDATA%: CorelDRAW is MSIX-virtualized and an installer outside its package would not see the file),
     ///    checks its size and SHA-256 against release.json, then starts it with one Windows admin prompt in its "wait for
@@ -67,10 +69,14 @@ namespace DeepCarve.Corel.Updates
         internal const string PostponedWords = "The last update was put off because Windows was shutting down or CorelDRAW was opened again. Nothing was changed. Click Update to try again.";
         internal const string CancelWords = "Cancel requested. The update will not install when you close CorelDRAW.";
         internal const string CancelFailedWords = "The update could not be cancelled, so it will still install when you close CorelDRAW.";
-        internal static string ReadyWords(string v) => "DeepCarve " + v + " is ready. Use the note in the DeepCarve window to update.";
+        internal static string ReadyWords(string v) => "DeepCarve " + v + " is ready. Click Update to install it when you close CorelDRAW.";
 
         /// <summary>Raised (on a background thread) each time the note should change. Listeners post it on their own thread.</summary>
         public static event Action<UpdateState> StateChanged;
+
+        /// <summary>Raised (on a background thread) when the check when CorelDRAW opens finds a newer release: the update
+        /// prompt (Docker\UpdatePrompt.cs) asks the user. Not raised by Check now in Settings.</summary>
+        public static event Action<UpdateState> ReadyAtStart;
 
         /// <summary>A copy of the state now.</summary>
         public static UpdateState Current { get { lock (Gate) return _state.Copy(); } }
@@ -90,6 +96,7 @@ namespace DeepCarve.Corel.Updates
             try
             {
                 if (!InCorel()) return;
+                DeepCarve.Corel.UpdatePrompt.Attach();   // on CorelDRAW's thread, the first time it is called from there
                 if (Interlocked.Exchange(ref _started, 1) != 0) return;
                 AppDomain.CurrentDomain.ProcessExit += (s, e) => { try { Stop.Cancel(); } catch { } };
                 Task.Run(async () =>
@@ -187,12 +194,15 @@ namespace DeepCarve.Corel.Updates
                     Log.Write("Updates: " + found.Version + " is ready");
                     lock (Gate) _found = found;
                     result = ReadyWords(found.Version);
-                    SetFromCheck(new UpdateState
+                    var ready = new UpdateState
                     {
                         State = UpdateState.Ready, Version = found.Version, Notes = found.Info?.Notes ?? "",
                         // the last update failed: said under the new one
                         Message = before.State == UpdateState.Error ? before.Message : null
-                    });
+                    };
+                    SetFromCheck(ready);
+                    // the check when CorelDRAW opens: the prompt asks (owner, 2026-12-09: "Ask, install on close")
+                    if (auto && Volatile.Read(ref _installing) == 0) Raise(ReadyAtStart, ready.Copy());
                 }
             }
             catch (OperationCanceledException) when (Stop.IsCancellationRequested) { return NoServerWords; }
@@ -250,6 +260,8 @@ namespace DeepCarve.Corel.Updates
             FoundRelease found;
             lock (Gate) found = _found;
             if (found == null || found.Info == null) return;
+            // a second Update (Settings, the prompt or the DeepCarve window) after the first finished: nothing again
+            if (!UpdatePromptRules.MayInstall(Current.State)) return;
             if (Interlocked.Exchange(ref _installing, 1) != 0) return;
             string part = null;
             try
@@ -386,15 +398,20 @@ namespace DeepCarve.Corel.Updates
 
         // ------------------------------------------------------------------ Settings
 
-        /// <summary>updates.status: { setUp, version, channel, checkOnStart, lastCheck, lastResult, state, available }.</summary>
+        /// <summary>updates.status (Settings > Updates): { setUp, version, channel, checkOnStart, lastCheck, lastResult,
+        /// state, available, notes, message, percent }.</summary>
         public static object Status()
         {
             var s = AddonSettings.Current;
             var now = Current;
             bool setUp = SetUp;
             string available = now.State == UpdateState.Ready || now.State == UpdateState.Downloading || now.State == UpdateState.Waiting ? now.Version : null;
+            bool told = available != null || now.State == UpdateState.Error;
             return new
             {
+                notes = available != null ? now.Notes ?? "" : "",
+                message = told ? now.Message ?? "" : "",
+                percent = now.Percent,
                 setUp,
                 version = UpdateVersion.Current(),
                 channel = s.UpdatesChannel ?? "beta",
@@ -422,12 +439,12 @@ namespace DeepCarve.Corel.Updates
             return Status();
         }
 
-        /// <summary>The Orders docker's one note per session ("DeepCarve 0.1.x is ready. Open the DeepCarve window to update.").</summary>
+        /// <summary>The Orders docker's one note per session ("DeepCarve 0.1.x is ready. Update from Settings > Updates or the DeepCarve window.").</summary>
         internal static string ToastOnce(UpdateState s)
         {
             if (s == null || s.State != UpdateState.Ready || string.IsNullOrEmpty(s.Version)) return null;
             if (Interlocked.Exchange(ref _toasted, 1) != 0) return null;
-            return "DeepCarve " + s.Version + " is ready. Open the DeepCarve window to update.";
+            return "DeepCarve " + s.Version + " is ready. Update from Settings > Updates or the DeepCarve window.";
         }
 
         // ------------------------------------------------------------------ helpers
@@ -500,7 +517,12 @@ namespace DeepCarve.Corel.Updates
         {
             UpdateState copy;
             lock (Gate) { _state = s ?? new UpdateState(); copy = _state.Copy(); }
-            var h = StateChanged;
+            Raise(StateChanged, copy);
+        }
+
+        /// <summary>Tells each listener (one that throws is logged and skipped).</summary>
+        private static void Raise(Action<UpdateState> h, UpdateState copy)
+        {
             if (h == null) return;
             foreach (Action<UpdateState> one in h.GetInvocationList())
             {

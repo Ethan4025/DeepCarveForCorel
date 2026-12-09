@@ -41,6 +41,7 @@ The **DeepCarve Tools** toolbar belongs to DeepCarve: each time DeepCarve update
 - The (?) next to a heading tells you what that part does. Click it to open the Help article about it.
 - The (?) at the top of this docker opens the Help article for the tab you are on.
 - Hover a button or tool to see what it does.
+- **Updates**: when a newer DeepCarve is ready, a small **DeepCarve update** window asks you a little after CorelDRAW opens (**Update** installs it when you close CorelDRAW, **Later** asks again next time). Any time: **Settings > Updates**, the last tab of the DeepCarve Settings docker, has the version, **Check now** and **Update**. See [Updates](#updates).
 
 ## A typical order
 

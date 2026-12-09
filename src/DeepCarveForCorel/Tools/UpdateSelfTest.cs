@@ -94,6 +94,32 @@ namespace DeepCarve.Corel.Tools
                 Check(UpdateService.FailureWords("2026-12-09T10:00:00  error: the backup could not be put back (denied) after: x. The old files are in y.") == UpdateService.NotFinishedWords, "restore failed: not finished words");
                 Check(UpdateService.FailureWords("2026-12-09T10:00:00  restored backup after error: disk full") == UpdateService.LastFailedWords, "restored: previous version words");
                 Check(UpdateService.FailureWords("2026-12-09T10:00:00  postponed: Windows is shutting down") == UpdateService.PostponedWords, "postponed words");
+
+                // the update prompt (owner, 2026-12-09: "Ask, install on close" on every CorelDRAW start)
+                var session = new UpdatePromptRules();
+                Check(session.Want(UpdateState.Ready, "0.1.3", true), "prompt: a release found at start is asked");
+                Check(!session.Want(UpdateState.Ready, "0.1.3", false), "prompt: Check now in Settings does not pop the prompt");
+                Check(!session.Want(UpdateState.Downloading, "0.1.3", true) && !session.Want(UpdateState.Error, "0.1.3", true)
+                      && !session.Want(UpdateState.Ready, "", true), "prompt: only for a ready version");
+                session.Shown("0.1.3");
+                Check(!session.Want(UpdateState.Ready, "0.1.3", true) && !session.Want(UpdateState.Ready, "v0.1.3", true), "prompt: once per session per version");
+                Check(session.Want(UpdateState.Ready, "0.1.4", true), "prompt: a newer version in the same session is asked");
+                var later = new UpdatePromptRules();
+                Check(!later.Later("0.1.3") && !later.Want(UpdateState.Ready, "0.1.3", true), "prompt: Later is not asked again in this session");
+                Check(new UpdatePromptRules().Want(UpdateState.Ready, "0.1.3", true), "prompt: after Later, the next CorelDRAW start asks again (nothing stored)");
+                Check(UpdatePromptRules.CorelFree(true, true, false), "prompt: CorelDRAW free");
+                Check(!UpdatePromptRules.CorelFree(true, false, false), "prompt: waits while a CorelDRAW dialog is open");
+                Check(!UpdatePromptRules.CorelFree(true, true, true) && !UpdatePromptRules.CorelFree(false, true, false), "prompt: waits while minimized or not known");
+                Check(UpdatePromptRules.StillReady(UpdateState.Ready, "0.1.3", "v0.1.3"), "prompt: still ready");
+                Check(!UpdatePromptRules.StillReady(UpdateState.Downloading, "0.1.3", "0.1.3") && !UpdatePromptRules.StillReady(UpdateState.None, null, "0.1.3"),
+                      "prompt: not shown once Update or Later was clicked in the DeepCarve window");
+                Check(UpdatePromptRules.Passing(UpdateState.Checking) && !UpdatePromptRules.Passing(UpdateState.Ready) && !UpdatePromptRules.Passing(UpdateState.None),
+                      "prompt: Check now (checking) neither closes nor cancels the prompt");
+                Check(UpdatePromptRules.MayInstall(UpdateState.Ready) && UpdatePromptRules.MayInstall(UpdateState.Error), "Update starts from ready or after an error");
+                Check(!UpdatePromptRules.MayInstall(UpdateState.Downloading) && !UpdatePromptRules.MayInstall(UpdateState.Waiting)
+                      && !UpdatePromptRules.MayInstall(UpdateState.Checking) && !UpdatePromptRules.MayInstall(UpdateState.None),
+                      "a second Update never starts a second download or installer");
+                Check(UpdateService.ReadyWords("0.1.3").IndexOf("DeepCarve window", StringComparison.Ordinal) < 0, "Settings' ready words point to its own Update button");
             }
             catch (Exception ex) { fails.Add("stopped: " + ex.GetType().Name + ": " + ex.Message); }
             return fails;

@@ -11,7 +11,7 @@ namespace DeepCarve.Corel
         public int AutosaveMinutes { get; set; } = 5;
 
         // Updates (owner, 2026-12-09: check the releases repo each time CorelDRAW opens; Updates\UpdateService.cs)
-        public bool UpdatesCheckOnStart { get; set; } = true;   // Settings > Proofs > About and updates
+        public bool UpdatesCheckOnStart { get; set; } = true;   // Settings > Updates > About and updates
         public string UpdatesChannel { get; set; } = "beta";    // "beta" now; "stable" after the beta (approved releases only)
         public string UpdatesSource { get; set; } = "github";   // "github" now; "deepcarve" later (deepcarve.online)
         public string UpdatesLastCheckUtc { get; set; }         // ISO time of the last check, or null

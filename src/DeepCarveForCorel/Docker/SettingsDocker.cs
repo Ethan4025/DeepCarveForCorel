@@ -157,6 +157,21 @@ namespace DeepCarve.Corel
                     // About and updates (owner, 2026-12-09): { setUp, version, channel, checkOnStart, lastCheck, lastResult, state, available }
                     case "updates.status": result = Updates.UpdateService.Status(); break;
                     case "updates.set": result = Updates.UpdateService.SetOptions(payload); break;   // { checkOnStart }
+                    // Settings > Updates (owner, 2026-12-09): the same Update and Cancel update as the prompt and the DeepCarve window
+                    case "updates.install":
+                        if (Updates.UpdatePromptRules.MayInstall(Updates.UpdateService.Current.State))
+                        {
+                            Log.Write("Updates: Settings: Update clicked");
+                            Task.Run(() => Updates.UpdateService.InstallAsync());
+                        }
+                        else Log.Write("Updates: Settings: Update clicked, but the update is already " + Updates.UpdateService.Current.State);
+                        result = Updates.UpdateService.Status();
+                        break;
+                    case "updates.cancel":
+                        Log.Write("Updates: Settings: Cancel update clicked");
+                        Updates.UpdateService.Cancel();
+                        result = Updates.UpdateService.Status();
+                        break;
                     // owner, 2026-12-08: the fonts installed on this PC as CorelDRAW lists them, for the lettering font
                     // drop-downs (a setting of kind "font"); read only, on CorelDRAW's thread like the settings above
                     case "fonts.list": result = new { list = WindowFonts.All() }; break;

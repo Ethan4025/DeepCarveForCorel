@@ -6,11 +6,11 @@
 /* find box */
 .sd-find { flex: none; padding: 8px 12px 6px; display: flex; }
 
-/* tabs: three to a row in a narrow docker, five when wider, all nine in one row when wide. The match count sits inside
+/* tabs: three to a row in a narrow docker, five when wider, all ten in one row when wide (Updates is the last tab, 2026-12-09). The match count sits inside
    the tab (the label shortens first), so it never runs into the next tab. */
 .sd-tabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 8px; border-bottom: 1px solid var(--gray-200); }
 @media (min-width: 480px) { .sd-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-@media (min-width: 820px) { .sd-tabs { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+@media (min-width: 820px) { .sd-tabs { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
 .sd-tabs button {
   min-width: 0; height: 26px; padding: 0 4px; border: 0; border-bottom: 2px solid transparent; background: transparent; cursor: pointer;
   display: flex; align-items: center; justify-content: center; gap: 4px;
