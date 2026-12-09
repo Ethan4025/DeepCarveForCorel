@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- DeepCarve for CorelDRAW: defines the five dockers (DeepCarve Orders, DeepCarve Tools, Shape Builder, 3D Proof, DeepCarve Settings), their hosted WPF controls, their menu buttons
+<!-- DeepCarve for CorelDRAW: defines the six dockers (DeepCarve Orders, DeepCarve Tools, Shape Builder, 3D Proof, DeepCarve Pricing, DeepCarve Settings), their hosted WPF controls, their menu buttons
      and the buttons of the floating DeepCarve window (a window of the add-on, never a docker: Docker\WindowFloat.cs), the
      DeepCarve Tools toolbar's control and the DeepCarve menu of the menu bar, for all workspaces.
      (The DeepCarve menu is put into a workspace's menu bar by UserUI.xslt and tools\make-workspace.ps1.) -->
@@ -99,6 +99,20 @@
                 userCaption="3D Proof"
                 enable="true"/>
 
+      <!-- The WPF control hosted in the DeepCarve Pricing docker (Pricing\PricingDocker.cs; owner, 2026-12-09) -->
+      <itemData guid="4bc166f1-d40b-4945-bb7f-f8c76256de20"
+                type="wpfhost"
+                hostedType="Addons\DeepCarve\DeepCarve.dll,DeepCarve.Corel.Pricing.PricingDocker"
+                enable="true"/>
+
+      <!-- Button that shows/hides the DeepCarve Pricing docker (Window > Dockers) -->
+      <itemData guid="f57ce61b-7e18-46ff-92e1-47b3adecbf8e" noBmpOnMenu="true"
+                type="checkButton"
+                check="*Docker('27d89efd-77ca-4894-b5a4-e027d1d65f2a')"
+                dynamicCategory="2cc24a3e-fe24-4708-9a74-9c75406eebcd"
+                userCaption="DeepCarve Pricing"
+                enable="true"/>
+
       <!-- The WPF control hosted in the DeepCarve Settings docker (Docker\SettingsDocker.cs) -->
       <itemData guid="1a698b7a-947b-4eed-95da-b3d9e3fec2ee"
                 type="wpfhost"
@@ -151,6 +165,9 @@
       <!-- opens the 3D Proof docker and shows the drawing's stones (2026-12-07) -->
       <itemData guid="514ec90b-42d6-4169-b0a0-3b389162b7f3" noBmpOnMenu="true" type="button" enable="true"
                 userCaption="3D Proof" onInvoke="*Bind(DataSource=DeepCarveMenuDS;Path=Proof3D)"/>
+      <!-- opens the DeepCarve Pricing docker (owner, 2026-12-09) -->
+      <itemData guid="0a2892d5-c7be-410f-828f-b251fb68fab0" noBmpOnMenu="true" type="button" enable="true"
+                userCaption="Pricing" onInvoke="*Bind(DataSource=DeepCarveMenuDS;Path=Pricing)"/>
 
       <!-- shown / hidden by CorelDRAW itself (no add-on code needed): they also load the add-on -->
       <itemData guid="b236255b-e48e-4c30-bb93-b6e64a568eb9" noBmpOnMenu="true" type="checkButton"
@@ -191,6 +208,7 @@
             <item guidRef="41a23fc3-be42-4c9f-a2d8-dabc20cc7046"/>
             <item guidRef="9eae5f6f-b084-4729-8817-7bb592369ac6"/>
             <item guidRef="514ec90b-42d6-4169-b0a0-3b389162b7f3"/>
+            <item guidRef="0a2892d5-c7be-410f-828f-b251fb68fab0"/>
             <item guidRef="226004a3-5f66-4e4f-87bb-7b11a185efba"/>
             <item guidRef="11357510-b60c-4a67-b3cb-cdab5d5955dd"/>
             <item guidRef="fd37c7b1-9d0e-4bad-8224-22028b7b0375"/>
@@ -230,8 +248,13 @@
       <xsl:variable name="hasWindow" select="boolean(item[@guidRef='207edabc-a32e-4c6c-ab8b-3c127afd60ff'])"/>
       <!-- 3D Proof (2026-12-07): right after Effects; where Effects is added here too, right after that one (once) -->
       <xsl:variable name="has3d" select="boolean(item[@guidRef='514ec90b-42d6-4169-b0a0-3b389162b7f3'])"/>
+      <!-- Pricing (owner, 2026-12-09): right after 3D Proof when the menu has it, else at the end (once) -->
+      <xsl:variable name="hasPricing" select="boolean(item[@guidRef='0a2892d5-c7be-410f-828f-b251fb68fab0'])"/>
       <xsl:for-each select="node()">
         <xsl:apply-templates select="."/>
+        <xsl:if test="not($hasPricing) and self::item[@guidRef='514ec90b-42d6-4169-b0a0-3b389162b7f3']">
+          <item guidRef="0a2892d5-c7be-410f-828f-b251fb68fab0"/>
+        </xsl:if>
         <xsl:if test="not($hasPaint) and self::item[@guidRef='12b82eac-4098-4769-b5ba-f4b7c1361928']">
           <item guidRef="8e6f5119-ea23-4a84-a5da-bb382f58a1e3"/>
         </xsl:if>
@@ -261,6 +284,9 @@
       </xsl:for-each>
       <xsl:if test="not($hasWindow) and not(item[@guidRef='8df92c8d-8363-4639-9994-454a615f9f18'])">
         <item guidRef="207edabc-a32e-4c6c-ab8b-3c127afd60ff"/>
+      </xsl:if>
+      <xsl:if test="not($hasPricing) and not($has3d)">
+        <item guidRef="0a2892d5-c7be-410f-828f-b251fb68fab0"/>
       </xsl:if>
       <xsl:if test="not($hasPaint) and not($granite)">
         <item guidRef="8e6f5119-ea23-4a84-a5da-bb382f58a1e3"/>
@@ -327,6 +353,16 @@
                   focusStyle="noThrow">
         <container>
           <item dock="fill" margin="0,0,0,0" guidRef="267393a0-3b91-4583-8ebc-251eb66cdd72"/>
+        </container>
+      </dockerData>
+
+      <!-- DeepCarve Pricing (owner, 2026-12-09): the shop's table of our names against DeepCarve's, and the weekly price copy -->
+      <dockerData guid="27d89efd-77ca-4894-b5a4-e027d1d65f2a"
+                  userCaption="DeepCarve Pricing"
+                  wantReturn="true"
+                  focusStyle="noThrow">
+        <container>
+          <item dock="fill" margin="0,0,0,0" guidRef="4bc166f1-d40b-4945-bb7f-f8c76256de20"/>
         </container>
       </dockerData>
 

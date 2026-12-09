@@ -86,9 +86,18 @@ namespace DeepCarve.Corel.Tools
 
                 // other tops and ends
                 var gothic = SbFinishing.Build(SbFinishing.Map("Tablet", Part(new JObject { ["top"] = "top:gothic", ["topName"] = "Gothic Top" }, Face("top", "polished"))), list, "13", "72", -1);
-                Check(gothic.Entries.Count == 0 && Why(gothic, "main.top")?.Contains("Gothic Top") == true, "a gothic top has no DeepCarve group: Add in DeepCarve");
+                // owner, 2026-12-09: French Curve and Gothic tops are priced as a Half Serp top
+                var gothicWant = SbFinishing.Map("Tablet", Part(new JObject { ["top"] = "top:gothic", ["topName"] = "Gothic Top" }, Face("top", "polished")));
+                Check(gothicWant.Count == 1 && gothicWant[0].Groups.SequenceEqual(new[] { "Half Serp Top" }) && gothicWant[0].MatchedBy == SbFinishing.BuiltIn,
+                      "a gothic top is Half Serp Top (owner, 2026-12-09), built in");
+                Check(SbFinishing.TopGroups(new JObject { ["top"] = "top:french" }, null).SequenceEqual(new[] { "Half Serp Top" }), "a French Curve top is Half Serp Top (owner, 2026-12-09)");
                 var taper = SbFinishing.Build(SbFinishing.Map("Tablet", Part(new JObject { ["left"] = "side:taperIn" }, Face("left", "polished"))), list, "13", "72", -1);
-                Check(taper.Entries.Count == 0 && Why(taper, "main.left")?.Contains("tapered") == true, "a tapered end: Add in DeepCarve");
+                // owner, 2026-12-09: Tapered Sides when DeepCarve has it, else a plain Straight Side with Factor 1.5 said in the note only
+                var ts = Entry(taper, "Straight Side");
+                Check(ts != null && Side(ts, "left") && taper.Placed.Count == 1 && taper.Placed[0].Factor == 1.5 && (double)ts["total_price"] == -1,
+                      "a tapered end with no Tapered Sides group: Straight Side, factor 1.5 in the note only, the price never multiplied");
+                var straightOnly = SbFinishing.Build(SbFinishing.Map("Tablet", Part(new JObject(), Face("left", "polished"))), list, "13", "72", -1);
+                Check(straightOnly.Placed.Count == 1 && straightOnly.Placed[0].Factor == 1, "a straight end: no factor");
                 var flat = SbFinishing.Build(SbFinishing.Map("Tablet", Part(new JObject(), Face("top", "sawn"))), list, "13", "72", -1);
                 Check(Entry(flat, "Flat Top") != null, "no top shape given: Flat Top");
                 var star = SbFinishing.Build(SbFinishing.Map("Tablet", Part(shape, Face("front", "starburst"))), list, "13", "72", -1);

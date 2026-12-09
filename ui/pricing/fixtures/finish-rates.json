@@ -1,0 +1,243 @@
+{
+ "_note": "Shape per QuoteIntegration; values illustrative; read 2026-12-09",
+ "entries": [
+  {
+   "id": 501,
+   "name": "Straight Side",
+   "finishNameId": 77,
+   "finishTypes": [
+    {
+     "id": 1,
+     "name": "Dusted"
+    },
+    {
+     "id": 2,
+     "name": "Polish"
+    },
+    {
+     "id": 3,
+     "name": "Rock Pitch"
+    },
+    {
+     "id": 4,
+     "name": "Sawn"
+    },
+    {
+     "id": 5,
+     "name": "Steeled"
+    }
+   ],
+   "rates": [
+    {
+     "id": 7001,
+     "pricingType": "linear_foot",
+     "minimumCharge": null,
+     "itemType": {
+      "id": 14,
+      "bounds": null,
+      "allowedSides": [
+       "top",
+       "left",
+       "right"
+      ],
+      "dimConfig": null
+     },
+     "cells": [
+      {
+       "id": 1,
+       "bracketId": null,
+       "finishTypeId": 2,
+       "price": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 502,
+   "name": "Straight Side",
+   "finishNameId": 77,
+   "finishTypes": [
+    {
+     "id": 1,
+     "name": "Dusted"
+    },
+    {
+     "id": 2,
+     "name": "Polish"
+    },
+    {
+     "id": 3,
+     "name": "Rock Pitch"
+    },
+    {
+     "id": 4,
+     "name": "Sawn"
+    },
+    {
+     "id": 5,
+     "name": "Steeled"
+    }
+   ],
+   "rates": [
+    {
+     "id": 7002,
+     "pricingType": "linear_foot",
+     "minimumCharge": null,
+     "itemType": {
+      "id": 16,
+      "bounds": null,
+      "allowedSides": [
+       "front",
+       "back",
+       "left",
+       "right"
+      ],
+      "dimConfig": null
+     },
+     "cells": [
+      {
+       "id": 11,
+       "bracketId": 101,
+       "finishTypeId": 1,
+       "price": 0
+      },
+      {
+       "id": 12,
+       "bracketId": 101,
+       "finishTypeId": 2,
+       "price": 31
+      },
+      {
+       "id": 13,
+       "bracketId": 101,
+       "finishTypeId": 3,
+       "price": 0
+      },
+      {
+       "id": 14,
+       "bracketId": 101,
+       "finishTypeId": 4,
+       "price": 14
+      },
+      {
+       "id": 15,
+       "bracketId": 101,
+       "finishTypeId": 5,
+       "price": 22
+      },
+      {
+       "id": 16,
+       "bracketId": 104,
+       "finishTypeId": 2,
+       "price": 38
+      },
+      {
+       "id": 17,
+       "bracketId": 104,
+       "finishTypeId": 4,
+       "price": 20
+      },
+      {
+       "id": 18,
+       "bracketId": 104,
+       "finishTypeId": 5,
+       "price": 29
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 503,
+   "name": "2\" Margins",
+   "finishNameId": 78,
+   "finishTypes": [
+    {
+     "id": 2,
+     "name": "Polish"
+    },
+    {
+     "id": 4,
+     "name": "Sawn"
+    },
+    {
+     "id": 5,
+     "name": "Steeled"
+    }
+   ],
+   "rates": [
+    {
+     "id": 7003,
+     "pricingType": "linear_foot",
+     "minimumCharge": null,
+     "itemType": {
+      "id": 16,
+      "bounds": null,
+      "allowedSides": [
+       "front",
+       "back",
+       "left",
+       "right"
+      ],
+      "dimConfig": null
+     },
+     "cells": [
+      {
+       "id": 21,
+       "bracketId": 101,
+       "finishTypeId": 2,
+       "price": 26
+      },
+      {
+       "id": 22,
+       "bracketId": 101,
+       "finishTypeId": 4,
+       "price": 16
+      },
+      {
+       "id": 23,
+       "bracketId": 101,
+       "finishTypeId": 5,
+       "price": 19
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 504,
+   "name": "Face",
+   "finishNameId": 79,
+   "finishTypes": [
+    {
+     "id": 2,
+     "name": "Polish"
+    }
+   ],
+   "rates": [
+    {
+     "id": 7004,
+     "pricingType": "square_foot",
+     "minimumCharge": null,
+     "itemType": {
+      "id": 16,
+      "bounds": null,
+      "allowedSides": [
+       "top"
+      ],
+      "dimConfig": null
+     },
+     "cells": [
+      {
+       "id": 31,
+       "bracketId": 101,
+       "finishTypeId": 2,
+       "price": 0
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,114 @@
+{
+ "_note": "Shape per QuoteIntegration; values illustrative; read 2026-12-09",
+ "data": [
+  {
+   "item_type_id": 1,
+   "name": "Backer",
+   "code": "BACK",
+   "scope": "private",
+   "primary_axis": "top_bottom",
+   "weight_formula": []
+  },
+  {
+   "item_type_id": 16,
+   "name": "Base",
+   "code": "BASE",
+   "scope": "private",
+   "primary_axis": "top_bottom",
+   "weight_formula": []
+  },
+  {
+   "item_type_id": 3,
+   "name": "Bench Top",
+   "code": "BTOP",
+   "scope": "private",
+   "primary_axis": "top_bottom",
+   "weight_formula": []
+  },
+  {
+   "item_type_id": 15,
+   "name": "Bevel",
+   "code": "BEV",
+   "scope": "private",
+   "primary_axis": "top_bottom",
+   "weight_formula": [
+    {
+     "type": "variable",
+     "value": "length"
+    },
+    {
+     "type": "operator",
+     "value": "×"
+    },
+    {
+     "type": "variable",
+     "value": "width"
+    },
+    {
+     "type": "operator",
+     "value": "×"
+    },
+    {
+     "type": "variable",
+     "value": "height"
+    },
+    {
+     "type": "operator",
+     "value": "÷"
+    },
+    {
+     "type": "number",
+     "value": "1728"
+    },
+    {
+     "type": "operator",
+     "value": "×"
+    },
+    {
+     "type": "number",
+     "value": "200"
+    },
+    {
+     "type": "operator",
+     "value": "×"
+    },
+    {
+     "type": "number",
+     "value": "0.95"
+    }
+   ]
+  },
+  {
+   "item_type_id": 7,
+   "name": "Flush",
+   "code": "FL",
+   "scope": "private",
+   "primary_axis": "top_bottom",
+   "weight_formula": []
+  },
+  {
+   "item_type_id": 12,
+   "name": "Pet Marker",
+   "code": "PET",
+   "scope": "global",
+   "primary_axis": "top_bottom",
+   "weight_formula": []
+  },
+  {
+   "item_type_id": 13,
+   "name": "Slant",
+   "code": "SL",
+   "scope": "private",
+   "primary_axis": "front_back",
+   "weight_formula": []
+  },
+  {
+   "item_type_id": 14,
+   "name": "Tablet",
+   "code": "TAB",
+   "scope": "private",
+   "primary_axis": "front_back",
+   "weight_formula": []
+  }
+ ]
+}

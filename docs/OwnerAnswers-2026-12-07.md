@@ -220,7 +220,7 @@ that will handle this, we could also do a weekly sync of the pricing and downloa
 can send a complete package to DeepCarve (this might be the way to go). In the docker we only need to map colors and finishes
 and services, all of the formulas, and other fields we will need to store locally but do not need to configure. If I did not
 previously send you the pricing calculations document I can and you should be able to take the pricing from DeepCarve."
-Not received yet: the pricing calculations document (none found in the project). Plan: docs\Pricing-Docker-Plan.md.
+The pricing calculations document was found later: C:\Users\Ethan\Downloads\Calculation_Formulas.pdf (SbSiteFormulas.cs uses it; noted 2026-12-09). Plan: docs\Pricing-Docker-Plan.md.
 Pricing answers (2026-12-09, docs\Pricing-Docker-Plan.md section D): package later on DeepCarve, quote note for now;
 package = all info needed to quote; French Curve/Gothic = Half Serp; tapered/convex/concave ends to be added in DeepCarve at
 1.5x Straight Side for all finishing categories; Base Straight Side and 2" Margins exist in DeepCarve's finishing table

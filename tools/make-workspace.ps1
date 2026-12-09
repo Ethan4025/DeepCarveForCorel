@@ -195,6 +195,8 @@ try {
                      # the 3D Proof (2026-12-07): after Effects (or the Shape Builder, or Shapes); after Design and Library
                      # in this list, so they keep their places when they were missing too
                      @('514ec90b-42d6-4169-b0a0-3b389162b7f3', @($effectsItem, $sbItem, $shapesItem), '3D Proof'),
+                     # DeepCarve Pricing (owner, 2026-12-09): after the 3D Proof
+                     @('0a2892d5-c7be-410f-828f-b251fb68fab0', @('514ec90b-42d6-4169-b0a0-3b389162b7f3', $effectsItem, $sbItem, $shapesItem), 'Pricing'),
                      # the DeepCarve window (2026-12-06): "Show DeepCarve window" after "Show DeepCarve Tools docker"
                      @('207edabc-a32e-4c6c-ab8b-3c127afd60ff', @('8df92c8d-8363-4639-9994-454a615f9f18'), 'Show DeepCarve window'))) {
     $dm = Find-Bar $xml $dcMenuBar
@@ -215,8 +217,8 @@ try {
   #     workspace it was already applied to. Each entry missing from the Dockers menu is added at its end (both modes,
   #     -Update too); entries already there are left alone, so running this again changes nothing.
   $dockersMenu = '3eaa9bbe-28fd-4672-9128-02974ee96332'
-  # (aa42a79b: the 3D Proof docker, 2026-12-07)
-  $dockerItems = @('fe84c719-73a6-4d0b-9c73-479431f21393', 'e93b6d20-7a41-4c8f-a5d2-1f6c8b0e4d77', '830435b8-d55e-4447-b0cd-1c467e45d98f', 'aa42a79b-f2bc-4de3-bd58-75f692fde6c8', '98b21060-1d54-4a7f-904c-20a9532a0a67', 'dde56d14-1179-499c-aaa8-72564f297c9c')
+  # (aa42a79b: the 3D Proof docker, 2026-12-07; f57ce61b: the DeepCarve Pricing docker, owner 2026-12-09)
+  $dockerItems = @('fe84c719-73a6-4d0b-9c73-479431f21393', 'e93b6d20-7a41-4c8f-a5d2-1f6c8b0e4d77', '830435b8-d55e-4447-b0cd-1c467e45d98f', 'aa42a79b-f2bc-4de3-bd58-75f692fde6c8', 'f57ce61b-7e18-46ff-92e1-47b3adecbf8e', '98b21060-1d54-4a7f-904c-20a9532a0a67', 'dde56d14-1179-499c-aaa8-72564f297c9c')
   $dk = Find-Bar $xml $dockersMenu
   if ($dk.Success) {
     $v = $dk.Value

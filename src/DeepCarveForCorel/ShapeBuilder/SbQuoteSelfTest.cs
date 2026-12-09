@@ -18,6 +18,10 @@ namespace DeepCarve.Corel.Tools
         internal static List<string> SelfTest()
         {
             var fails = new List<string>();
+            // the quote's details note is never sent from a self-test (docs\Pricing-Docker-Plan.md E4): /notes is refused and counted
+            bool wasTesting = Pricing.QuoteNote.SelfTesting; var wasPoster = Pricing.QuoteNote.Poster; int notesBefore = SbQuote.NotesCalls;
+            Pricing.QuoteNote.SelfTesting = true;
+            Pricing.QuoteNote.Poster = (p, b) => System.Threading.Tasks.Task.FromResult(new SbQuote.Answer { Status = 201 });
             void Check(bool ok, string what) { if (!ok) fails.Add(what); }
             void Try(string what, Action a) { try { a(); } catch (Exception ex) { fails.Add(what + ": " + ex.GetType().Name + " " + ex.Message); } }
             bool Is(double? v, double want) => v != null && Math.Abs(v.Value - want) < 0.005;
@@ -380,6 +384,8 @@ namespace DeepCarve.Corel.Tools
             fails.AddRange(SbArtSelfTest.SelfTest());
             // the quote's customer: the funeral home or retailer and its contact (round 7, batch cp)
             fails.AddRange(SbCustomersSelfTest.SelfTest());
+            if (SbQuote.NotesCalls != notesBefore) fails.Add("a self-test reached DeepCarve's quote notes (" + (SbQuote.NotesCalls - notesBefore) + " calls)");
+            Pricing.QuoteNote.SelfTesting = wasTesting; Pricing.QuoteNote.Poster = wasPoster;
             return fails;
         }
     }

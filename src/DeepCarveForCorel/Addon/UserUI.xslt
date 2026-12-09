@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!-- DeepCarve for CorelDRAW: adds the "DeepCarve Orders", "DeepCarve" (the floating DeepCarve window, not a docker),
-     "DeepCarve Tools", "DeepCarve Shape Builder", "3D Proof" and "DeepCarve Settings" entries to Window > Dockers, and the
+     "DeepCarve Tools", "DeepCarve Shape Builder", "3D Proof", "DeepCarve Pricing" and "DeepCarve Settings" entries to Window > Dockers, and the
      DeepCarve menu to the menu bar (after Help), in the current workspace. CorelDRAW applies this once per
      workspace; every addition is skipped when it is already there. (A workspace this was applied to before the
      DeepCarve menu existed gets the menu from tools\make-workspace.ps1 -Update for the DeepCarve workspace, or from
@@ -38,6 +38,9 @@
       </xsl:if>
       <xsl:if test="not(./item[@guidRef='aa42a79b-f2bc-4de3-bd58-75f692fde6c8'])">
         <item guidRef="aa42a79b-f2bc-4de3-bd58-75f692fde6c8"/>
+      </xsl:if>
+      <xsl:if test="not(./item[@guidRef='f57ce61b-7e18-46ff-92e1-47b3adecbf8e'])">
+        <item guidRef="f57ce61b-7e18-46ff-92e1-47b3adecbf8e"/>
       </xsl:if>
       <xsl:if test="not(./item[@guidRef='98b21060-1d54-4a7f-904c-20a9532a0a67'])">
         <item guidRef="98b21060-1d54-4a7f-904c-20a9532a0a67"/>

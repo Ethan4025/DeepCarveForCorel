@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://deepcarve.local; img-src 'self' data: https://deepcarve.local; style-src 'self' 'unsafe-inline' https://deepcarve.local; script-src 'self' https://deepcarve.local; connect-src 'self' https://deepcarve.local; font-src 'self' https://deepcarve.local" />
+<title>DeepCarve Pricing</title>
+<link rel="stylesheet" href="pricing/pr.css" />
+</head>
+<body>
+<!-- the DeepCarve Pricing docker (Pricing\PricingDocker.cs, docs\Pricing-Docker-Plan.md E2; owner, 2026-12-09): our colours,
+     finishes and services against DeepCarve's names. DeepCarve's price is the price: nothing here sets one. -->
+<header class="prtop">
+  <strong class="prtitle">DeepCarve Pricing</strong>
+  <span class="prwhat" id="prStatus" role="status" aria-live="polite">Starting</span>
+  <button type="button" class="prbtn" id="prSync" title="Copy DeepCarve's price lists to this PC now (it reads only, it never changes DeepCarve)">Sync now</button>
+  <button type="button" class="pricon" id="prHelp" aria-label="Help" title="Help: DeepCarve Pricing">?</button>
+</header>
+<nav class="prtabs" role="tablist" aria-label="Tables">
+  <button type="button" role="tab" data-tab="colours" aria-selected="true">Colours</button>
+  <button type="button" role="tab" data-tab="finishes" aria-selected="false">Finishes</button>
+  <button type="button" role="tab" data-tab="services" aria-selected="false">Services</button>
+  <span class="grow"></span>
+  <label class="prfilter">Item type
+    <select id="prType" aria-label="Item type">
+      <option value="">All</option>
+    </select>
+  </label>
+</nav>
+<div class="prkey" aria-hidden="true">
+  <span class="chip unmatched">Not matched</span><span class="chip builtin">Built in</span><span class="chip confirmed">Shop table</span>
+</div>
+<main class="prlist" id="prList" role="tabpanel"></main>
+<div class="prsaid" id="prSaid" role="status" aria-live="polite" hidden></div>
+<script src="common/call-bridge.js"></script>
+<script src="common/page-kit.js"></script>
+<script src="shapebuilder/sb-data.js"></script>
+<script src="pricing/pr-suggest.js"></script>
+<script src="pricing/pr-app.js"></script>
+</body>
+</html>

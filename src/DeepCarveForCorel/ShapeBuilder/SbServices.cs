@@ -439,7 +439,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// but per piece (square or linear foot would price the piece's own size). Pure (SbServicesSelfTest).
         /// </summary>
         internal static Plan Put(JArray items, IList<string> partIds, IList<string> partNames, Dictionary<string, HashSet<string>> have,
-                                 Func<int, JToken> servicesOf, Func<int, string> bracketOf, double total)
+                                 Func<int, JToken> servicesOf, Func<int, string> bracketOf, double total, Pricing.PricingMap map = null)
         {
             var plan = new Plan { Count = new int[items?.Count ?? 0] };
             if (items == null || have == null) return plan;
@@ -451,8 +451,17 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var label = partNames != null && i < partNames.Count && !string.IsNullOrWhiteSpace(partNames[i]) ? partNames[i].Trim() : "Piece " + (i + 1);
                 var on = many ? " on " + label : "";
                 JToken list = null;
-                foreach (var name in set.Where(x => !string.IsNullOrWhiteSpace(x)).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                foreach (var ours in set.Where(x => !string.IsNullOrWhiteSpace(x)).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
                 {
+                    // the shop's Services row in the Pricing docker (docs\Pricing-Docker-Plan.md E3.1): DeepCarve's service for it, or
+                    // Not sent; no row (or no map): the service of the same name, as before
+                    var hit = map?.ServiceByBuiltIn(ours, null);
+                    if (hit != null && hit.NotSent)
+                    {
+                        plan.Said.Add("The " + ours + on + " is set to Not sent in the Pricing docker: add it on the quote in DeepCarve.");
+                        continue;
+                    }
+                    var name = hit?.Name ?? ours;
                     if (list == null) { try { list = servicesOf?.Invoke(i); } catch { list = null; } }
                     if (list == null)
                     {

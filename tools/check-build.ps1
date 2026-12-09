@@ -56,7 +56,7 @@ param([string]$Dll, [string]$Src, [string]$Root, [string]$Dir)
 $ErrorActionPreference = 'Stop'
 $asm = [Reflection.Assembly]::LoadFrom($Dll)
 $bad = 0
-foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest') {
+foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest') {
   try {
     $t = $asm.GetType('DeepCarve.Corel.Tools.' + $n, $true)
     $m = $t.GetMethod('SelfTest', [Reflection.BindingFlags]'Public,NonPublic,Static', $null, [Type[]]@(), $null)
@@ -136,7 +136,7 @@ try {
   foreach ($c in @(@('DeepCarve.Corel.Workspace.DeepCarveCommands', 'DockerGuid'), @('DeepCarve.Corel.WindowDocker', 'OrdersDockerGuid'),
                    @('DeepCarve.Corel.Tools.ToolsDocker', 'DockerGuid'),
                    @('DeepCarve.Corel.ShapeBuilder.ShapeBuilderDocker', 'DockerGuid'), @('DeepCarve.Corel.SettingsDocker', 'DockerGuid'),
-                   @('DeepCarve.Corel.Proof3D.Proof3DDocker', 'DockerGuid'))) {
+                   @('DeepCarve.Corel.Proof3D.Proof3DDocker', 'DockerGuid'), @('DeepCarve.Corel.Pricing.PricingDocker', 'DockerGuid'))) {
     $f = $asm.GetType($c[0], $true).GetField($c[1], $flags)
     if (-not $f) { "docker check: $($c[0]).$($c[1]) not found"; continue }
     $v = [string]$f.GetRawConstantValue()

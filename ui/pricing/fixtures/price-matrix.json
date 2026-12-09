@@ -1,0 +1,59 @@
+{
+ "_note": "Shape per QuoteIntegration; values illustrative; read 2026-12-09",
+ "itemTypes": [
+  {
+   "id": 16,
+   "name": "Base"
+  },
+  {
+   "id": 15,
+   "name": "Bevel"
+  }
+ ],
+ "columns": [
+  {
+   "itemTypeId": 16,
+   "itemTypeName": "Base",
+   "bracketId": 101,
+   "label": "4\" Base",
+   "key": "4inchprice"
+  },
+  {
+   "itemTypeId": 16,
+   "itemTypeName": "Base",
+   "bracketId": 102,
+   "label": "6\" Base",
+   "key": "6inchprice"
+  },
+  {
+   "itemTypeId": 15,
+   "itemTypeName": "Bevel",
+   "bracketId": 86,
+   "label": "8\" Bevel",
+   "key": "8inchprice"
+  }
+ ],
+ "entries": [
+  {
+   "colour": "Barre Grey",
+   "code": "BG",
+   "rows": [
+    {
+     "stoneId": 3001,
+     "stoneIds": [
+      3001,
+      3002
+     ],
+     "supplierName": "Example Supplier",
+     "isPreferred": true,
+     "limitsByItemType": {},
+     "prices": {
+      "16:101": 71,
+      "16:102": 85,
+      "15:86": 114
+     }
+    }
+   ]
+  }
+ ]
+}

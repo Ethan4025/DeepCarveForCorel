@@ -139,6 +139,8 @@ namespace DeepCarve.Corel.Workspace
                     case "shapebuilder": ShapeBuilder.ShapeBuilderDocker.Show("edit"); break;
                     // the 3D Proof docker (2026-12-07): shows the drawing's Shape Builder stones in 3D
                     case "proof3d": DeepCarve.Corel.Proof3D.Proof3DDocker.Show(true); break;
+                    // the Pricing docker (owner, 2026-12-09): the shop's table of our names against DeepCarve's
+                    case "pricing": DeepCarve.Corel.Pricing.PricingDocker.Show(true); break;
                     case "window": WindowDocker.Toggle(); break;
                 }
             }
@@ -243,6 +245,8 @@ namespace DeepCarve.Corel.Workspace
         public void ShapeBuilder() => Later(() => DeepCarveMenu.Command("shapebuilder"));
         /// <summary>DeepCarve &gt; 3D Proof: opens the 3D Proof docker and shows the drawing's stones.</summary>
         public void Proof3D() => Later(() => DeepCarveMenu.Command("proof3d"));
+        /// <summary>DeepCarve &gt; Pricing: opens the Pricing docker (owner, 2026-12-09).</summary>
+        public void Pricing() => Later(() => DeepCarveMenu.Command("pricing"));
         /// <summary>Window &gt; Dockers &gt; DeepCarve and DeepCarve &gt; Show DeepCarve window: the floating DeepCarve
         /// window on/off (it is no longer a docker, so CorelDRAW's own *Docker() check cannot show it).</summary>
         public void Window() => Later(() => DeepCarveMenu.Command("window"));

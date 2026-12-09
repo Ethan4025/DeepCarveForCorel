@@ -43,6 +43,8 @@ namespace DeepCarve.Corel.ShapeBuilder
         private static string Coll(string coll)
         {
             var c = (coll ?? "").Trim().ToLowerInvariant();
+            // still no price books here (owner, 2026-12-09): the weekly copy of DeepCarve's price lists is Pricing\PricingCopy, read
+            // only, for the Pricing docker's names and the quote note; it never sets a price (docs\Pricing-Docker-Plan.md B3)
             if (c == "books") throw new ToolStop("Prices come from DeepCarve only: price books are not kept in the Shape Builder.");
             if (!Folders.ContainsKey(c)) throw new ToolStop("There is no store called \"" + coll + "\".");
             return c;
