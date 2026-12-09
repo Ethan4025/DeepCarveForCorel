@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Plot page - a cut path between two nodes (from the Plot glyph). Original drawing (owner, 2026-12-09). -->
+  <path d="M5 18 C5 8 19 16 19 6" stroke="#173C79"/>
+  <rect x="2.5" y="15.5" width="5" height="5" fill="#D35400" stroke="none"/>
+  <rect x="16.5" y="3.5" width="5" height="5" fill="#D35400" stroke="none"/>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Font set - two letter cards. Original drawing (owner, 2026-12-09). -->
+  <path d="M7 3 H19.5 A1.5 1.5 0 0 1 21 4.5 V17" stroke="#173C79"/>
+  <rect x="3" y="6.5" width="14.5" height="14.5" rx="1.5" stroke="#173C79"/>
+  <path d="M6.5 17.5 L10.25 9.5 L14 17.5 M7.9 14.5 H12.6" stroke="#8E44AD"/>
+</svg>

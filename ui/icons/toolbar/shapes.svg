@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Shapes - a circle, a square and a triangle. Original drawing (owner, 2026-12-09). -->
+  <circle cx="7" cy="7.5" r="3.5" stroke="#173C79"/>
+  <rect x="13.5" y="4" width="7" height="7" stroke="#173C79"/>
+  <path d="M12 13.5 L17 21 H7 Z" stroke="#2F6FDB"/>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Paint - a brush with a drop (from the Paint glyph). Original drawing (owner, 2026-12-09). -->
+  <path d="M13 3 L19 9 L12 16 L6 10 Z M6 10 C3 13 3 17.5 4 18.5 C5 19.5 9 19 12 16" stroke="#173C79"/>
+  <path d="M19 15 C19 15 17 17.3 17 18.8 A2 2 0 0 0 21 18.8 C21 17.3 19 15 19 15 Z" fill="#C98A0B" stroke="none"/>
+</svg>

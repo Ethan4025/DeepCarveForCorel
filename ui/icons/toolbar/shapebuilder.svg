@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <!-- DeepCarve Quick row: Shape Builder - a stone outline with a node and its handle on top. Original drawing (owner, 2026-12-09). -->
+  <path d="M5 21 V12 A7 7 0 0 1 19 12 V21 Z M3 21 H21" stroke="#173C79"/>
+  <path d="M5.5 5 H18.5" stroke="#2F6FDB"/>
+  <rect x="10.25" y="3.25" width="3.5" height="3.5" fill="#2F6FDB" stroke="none"/>
+  <circle cx="5.5" cy="5" r="1.4" fill="#2F6FDB" stroke="none"/>
+  <circle cx="18.5" cy="5" r="1.4" fill="#2F6FDB" stroke="none"/>
+</svg>
