@@ -10,11 +10,11 @@ The file goes on the drawing in front, its granite pieces centered on the page. 
 - **Open outlines.** A die or base that Monu-Cad drew as an open line ending on another piece is closed along the shared edge (the same way **Repair DXF import** does it) and marked as a granite piece too. The message after the import lists each one by size: check them against the Monu-Cad drawing. An outline that cannot be closed stays a line, named *Monu-Cad open outline*: close it and use **Mark as granite piece** if it is granite. When the drawing has no closed outline at all, only the open lines that reach the edge of the drawing are closed; long lines inside the stone (panel lines, double arcs) come in as art.
 - **Lettering** comes in filled like cut lettering, in the shop's Lettering shade, with the letter holes kept. Each lettering block is its own shape, named *Lettering:* and its words. It counts in **Letter count** and the **proof info bar** by its words, and the family name and names and dates choices apply to it.
 - **The words** of every line are also on a hidden, locked layer named **LETTERING_TEXT** (Monu-Cad's own name), left off plots and never counted, so nothing counts twice.
-- **Art** (the stone's carving lines) comes in as cutting lines, one shape per piece it lies on, so it moves with that piece. **Emblems** come in as one group each.
+- **Art** (the stone's carving lines) comes in as cutting lines, one shape per piece it lies on, so it moves with that piece. **Emblems** come in as one group each, already marked as emblems (see [Emblems](#emblems)).
 
 ## An emblem (.mcc)
 
-The emblem comes in as one shape (a group when it has more than one outline), named *Emblem* and the file name, with no granite piece. With one granite piece selected, it goes on the middle of that piece; otherwise on the middle of the page.
+The emblem comes in as one shape (a group when it has more than one outline), named *Emblem* and the file name, with no granite piece, already marked as an emblem (see [Emblems](#emblems)). With one granite piece selected, it goes on the middle of that piece; otherwise on the middle of the page.
 
 ## Always check the lettering before cutting
 

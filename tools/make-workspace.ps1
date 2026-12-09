@@ -192,6 +192,8 @@ try {
                      @($effectsItem, @($sbItem, $shapesItem), 'Effects'),
                      @($designItem, @($effectsItem, $sbItem, $shapesItem), 'Design'),
                      @('11357510-b60c-4a67-b3cb-cdab5d5955dd', @($designItem, $effectsItem, $sbItem, $shapesItem), 'Library'),
+                     # Emblems (owner Q1, 2026-12-08: its own drop-down; 2026-12-09): right after the Library
+                     @('960fe31f-c485-43f2-baf5-19b282d7b916', @('11357510-b60c-4a67-b3cb-cdab5d5955dd', $designItem, $effectsItem, $sbItem, $shapesItem), 'Emblems'),
                      # the 3D Proof (2026-12-07): after Effects (or the Shape Builder, or Shapes); after Design and Library
                      # in this list, so they keep their places when they were missing too
                      @('514ec90b-42d6-4169-b0a0-3b389162b7f3', @($effectsItem, $sbItem, $shapesItem), '3D Proof'),

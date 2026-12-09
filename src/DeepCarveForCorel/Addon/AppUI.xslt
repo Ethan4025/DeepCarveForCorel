@@ -38,7 +38,7 @@
                 enable="true"/>
 
       <!-- The DeepCarve Tools toolbar: one hosted control that draws the drop-downs of design tools
-           (Granite, Paint, Panels, Lettering, Shapes, Effects, Design, Library, Lines, Plot, Arrange), Help and Settings: Workspace\ToolsToolbarHost.cs. -->
+           (Granite, Paint, Panels, Lettering, Shapes, Effects, Design, Library, Emblems, Lines, Plot, Arrange), Help and Settings: Workspace\ToolsToolbarHost.cs. -->
       <itemData guid="8d4e2a17-3c6b-4f0e-b1a9-6e2d7c5f9b31"
                 type="wpfhost"
                 hostedType="Addons\DeepCarve\DeepCarve.dll,DeepCarve.Corel.Workspace.ToolsToolbarHost"
@@ -133,6 +133,9 @@
                 userCaption="Design" onInvoke="*Bind(DataSource=DeepCarveMenuDS;Path=Design)"/>
       <itemData guid="11357510-b60c-4a67-b3cb-cdab5d5955dd" noBmpOnMenu="true" type="button" enable="true"
                 userCaption="Library" onInvoke="*Bind(DataSource=DeepCarveMenuDS;Path=Library)"/>
+      <!-- Emblems (owner Q1, 2026-12-08: its own drop-down; emblems round 1, 2026-12-09): Mark as emblem, Not an emblem -->
+      <itemData guid="960fe31f-c485-43f2-baf5-19b282d7b916" noBmpOnMenu="true" type="button" enable="true"
+                userCaption="Emblems" onInvoke="*Bind(DataSource=DeepCarveMenuDS;Path=Emblems)"/>
       <itemData guid="b31d571f-0b4d-47f5-b0d8-e94337f9e64b" noBmpOnMenu="true" type="button" enable="true"
                 userCaption="Panels" onInvoke="*Bind(DataSource=DeepCarveMenuDS;Path=Panels)"/>
       <itemData guid="73d67011-3dcf-4444-a152-a47bec450b71" noBmpOnMenu="true" type="button" enable="true"
@@ -193,6 +196,7 @@
             <item guidRef="514ec90b-42d6-4169-b0a0-3b389162b7f3"/>
             <item guidRef="226004a3-5f66-4e4f-87bb-7b11a185efba"/>
             <item guidRef="11357510-b60c-4a67-b3cb-cdab5d5955dd"/>
+            <item guidRef="960fe31f-c485-43f2-baf5-19b282d7b916"/>
             <item guidRef="fd37c7b1-9d0e-4bad-8224-22028b7b0375"/>
             <item guidRef="0e2914df-c17d-4fb0-a8cd-00a5c6c401db"/>
             <item guidRef="bfedbbcb-a16d-4d93-b2c1-ffed562f78bd"/>
@@ -216,7 +220,8 @@
        Paint, Design and Library (2026-12-06): Paint goes in after Granite, Design and Library after the Shape Builder
        (once each); with no Granite or Shapes entry to follow, they go at the end. One made before Effects (round 2,
        2026-12-06): Effects goes in right after the Shape Builder, before Design. One made before the DeepCarve window
-       (2026-12-06): "Show DeepCarve window" goes in after "Show DeepCarve Tools docker", or at the end. -->
+       (2026-12-06): "Show DeepCarve window" goes in after "Show DeepCarve Tools docker", or at the end. One made before
+       Emblems (2026-12-09): Emblems goes in right after the Library (once). -->
   <xsl:template match="uiConfig/commandBars/commandBarData[@guid='2c9cb03a-2aa6-4011-8dcc-8ce7592eaef8']/menu">
     <xsl:copy>
       <xsl:apply-templates select="@*"/>
@@ -226,6 +231,8 @@
       <xsl:variable name="hasPaint" select="boolean(item[@guidRef='8e6f5119-ea23-4a84-a5da-bb382f58a1e3'])"/>
       <xsl:variable name="hasDesign" select="boolean(item[@guidRef='226004a3-5f66-4e4f-87bb-7b11a185efba'])"/>
       <xsl:variable name="hasLibrary" select="boolean(item[@guidRef='11357510-b60c-4a67-b3cb-cdab5d5955dd'])"/>
+      <!-- Emblems (2026-12-09): right after the Library, where the Library is already there or is added here too (once) -->
+      <xsl:variable name="hasEmblems" select="boolean(item[@guidRef='960fe31f-c485-43f2-baf5-19b282d7b916'])"/>
       <xsl:variable name="hasEffects" select="boolean(item[@guidRef='9eae5f6f-b084-4729-8817-7bb592369ac6'])"/>
       <xsl:variable name="hasWindow" select="boolean(item[@guidRef='207edabc-a32e-4c6c-ab8b-3c127afd60ff'])"/>
       <!-- 3D Proof (2026-12-07): right after Effects; where Effects is added here too, right after that one (once) -->
@@ -234,6 +241,9 @@
         <xsl:apply-templates select="."/>
         <xsl:if test="not($hasPaint) and self::item[@guidRef='12b82eac-4098-4769-b5ba-f4b7c1361928']">
           <item guidRef="8e6f5119-ea23-4a84-a5da-bb382f58a1e3"/>
+        </xsl:if>
+        <xsl:if test="not($hasEmblems) and self::item[@guidRef='11357510-b60c-4a67-b3cb-cdab5d5955dd']">
+          <item guidRef="960fe31f-c485-43f2-baf5-19b282d7b916"/>
         </xsl:if>
         <xsl:if test="not($has3d) and $hasEffects and self::item[@guidRef='9eae5f6f-b084-4729-8817-7bb592369ac6']">
           <item guidRef="514ec90b-42d6-4169-b0a0-3b389162b7f3"/>
@@ -253,6 +263,9 @@
           </xsl:if>
           <xsl:if test="not($hasLibrary)">
             <item guidRef="11357510-b60c-4a67-b3cb-cdab5d5955dd"/>
+            <xsl:if test="not($hasEmblems)">
+              <item guidRef="960fe31f-c485-43f2-baf5-19b282d7b916"/>
+            </xsl:if>
           </xsl:if>
         </xsl:if>
         <xsl:if test="not($hasWindow) and self::item[@guidRef='8df92c8d-8363-4639-9994-454a615f9f18']">
@@ -278,6 +291,9 @@
         </xsl:if>
         <xsl:if test="not($hasLibrary)">
           <item guidRef="11357510-b60c-4a67-b3cb-cdab5d5955dd"/>
+          <xsl:if test="not($hasEmblems)">
+            <item guidRef="960fe31f-c485-43f2-baf5-19b282d7b916"/>
+          </xsl:if>
         </xsl:if>
       </xsl:if>
     </xsl:copy>

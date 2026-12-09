@@ -13,7 +13,7 @@ DeepCarve for CorelDRAW is the shop's link between CorelDRAW and **DeepCarve**. 
 - The **cog** at the top opens its Settings page: your account, order drawing autosave and the workspace, and the plot file rules. The design tool settings are in the DeepCarve Settings docker. See [Settings](#settings).
 - The **Design time** card on an order shows the [time tracker](#time-tracker).
 
-**The DeepCarve Tools toolbar** (under the standard toolbars) starts with the DeepCarve logo, then has one drop-down per tool group: **Granite, Paint, Panels, Lettering, Shapes, Effects, Design, Library, Lines, Plot, Arrange** (the Library has **Import Monu-Cad**). Click a drop-down, then a tool. After the drop-downs come your own buttons (Family name text, Names and dates text and Epitaph text to start) and the My buttons button that chooses them (see [My buttons and dates](#my-buttons)). At its end, the (?) opens Help, the cog opens Settings, and the window button shows or hides the DeepCarve window.
+**The DeepCarve Tools toolbar** (under the standard toolbars) starts with the DeepCarve logo, then has one drop-down per tool group: **Granite, Paint, Panels, Lettering, Shapes, Effects, Design, Library, Emblems, Lines, Plot, Arrange** (the Library has **Import Monu-Cad**; Emblems has **Mark as emblem** and **Not an emblem**). Click a drop-down, then a tool. After the drop-downs come your own buttons (Family name text, Names and dates text and Epitaph text to start) and the My buttons button that chooses them (see [My buttons and dates](#my-buttons)). At its end, the (?) opens Help, the cog opens Settings, and the window button shows or hides the DeepCarve window.
 
 **The DeepCarve window** shows and changes whatever is selected: a granite piece, lettering, a panel, lines and shapes, or the page and the order when nothing is selected. Show it with the window button on the toolbar, **Window > Dockers > DeepCarve**, **DeepCarve > Show DeepCarve window** or **Arrange > Edit artboard**. It floats above CorelDRAW and never docks. See [The DeepCarve window](#deepcarve-window).
 
@@ -22,7 +22,7 @@ DeepCarve for CorelDRAW is the shop's link between CorelDRAW and **DeepCarve**. 
 **The DeepCarve Settings docker** has every design tool setting, in sections with a find box (**DeepCarve > Settings**, **Window > Dockers > DeepCarve Settings**, or the cog on the toolbar). See [Settings](#settings).
 
 **The DeepCarve menu** in CorelDRAW's menu bar (right after Help) has:
-- the eleven tool groups, **Granite** to **Arrange** (Granite, Paint, Panels, Lettering, Shapes, Effects, Design, Library, Lines, Plot, Arrange): each opens the same list of tools as the toolbar drop-down, at the mouse pointer (arrow keys, Enter and Esc work too),
+- the twelve tool groups, **Granite** to **Arrange** (Granite, Paint, Panels, Lettering, Shapes, Effects, Design, Library, Emblems, Lines, Plot, Arrange): each opens the same list of tools as the toolbar drop-down, at the mouse pointer (arrow keys, Enter and Esc work too),
 - **Shape Builder**, after Shapes: opens the Shape Builder docker (with the selected stone, when one is selected),
 - **Show DeepCarve Orders docker**, **Show DeepCarve Tools docker** and **Show DeepCarve window**,
 - **Settings**, **Help** and **DeepCarve Files**,

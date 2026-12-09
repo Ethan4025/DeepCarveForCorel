@@ -233,6 +233,13 @@ namespace DeepCarve.Corel.Tools
         //   Shape Builder:      "DeepCarveShape" with builder "sb" (part, partId, piece, types, finishGrid, quote),
         //                       "DeepCarveFinishes" (one-line finish grid on the main part), page property
         //                       "DeepCarveEngraveFace" { key, fileName, stone }.
+        // Added 2026-12-09 (emblems; docs\Emblem-Editor-Plan.md section 11, Tools\Library\Emblems.cs):
+        //   "DeepCarveEmblem"   "1" = a marked emblem, "set" = a compounded piece, "original" = the hidden originals
+        //                       inside it (Leaves does not walk into it), "part" = a line Compound made. Panels built by
+        //                       the Panels tools count as emblems with no tag (owner Q2, 2026-12-08).
+        //   On a set:           "DeepCarveEmblemSet" (id), "DeepCarveEmblemOrder", "DeepCarveEmblemParts",
+        //                       "DeepCarveEmblemPaint", "DeepCarveEmblemVersion". "DeepCarveEmblemRole" on a made shape
+        //                       ("detail"/"outer"/"granite"/"leaf"); "DeepCarveEmblemAnchor" ("<set id>:<n>") on a neighbour.
         // The "PlotPage" property that older drawings may carry (made before DeepCarve) is read by Plot, never written.
 
         // ------------------------------------------------------------------ shape kinds (one copy for every tool)
@@ -264,14 +271,19 @@ namespace DeepCarve.Corel.Tools
         }
 
         /// <summary>A shape and, for a group, everything inside it (not the group itself). Each group's parts are read
-        /// first, so a tool may change them while it walks.</summary>
-        public static IEnumerable<Shape> Leaves(Shape s)
+        /// first, so a tool may change them while it walks. A compounded emblem's hidden originals (a group inside it
+        /// tagged DeepCarveEmblem = "original") are left out, so no tool changes them and Uncompound gets them back
+        /// exactly (owner, 2026-12-08). Passing that group in itself still lists its parts.</summary>
+        public static IEnumerable<Shape> Leaves(Shape s) => Leaves(s, true);
+
+        private static IEnumerable<Shape> Leaves(Shape s, bool root)
         {
             if (!IsGroup(s)) { yield return s; yield break; }
+            if (!root && Emblems.IsOriginal(s)) yield break;
             var kids = new List<Shape>();
             try { foreach (Shape c in s.Shapes) kids.Add(c); } catch { }
             foreach (var c in kids)
-                foreach (var l in Leaves(c)) yield return l;
+                foreach (var l in Leaves(c, false)) yield return l;
         }
 
         /// <summary>A string kept on a shape under this name, or null.</summary>

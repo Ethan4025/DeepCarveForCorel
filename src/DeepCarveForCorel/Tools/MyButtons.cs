@@ -53,6 +53,9 @@ namespace DeepCarve.Corel.Tools
                 case "lettering.role-family": return "Family name text";
                 case "lettering.role-names": return "Names and dates text";
                 case "lettering.role-epitaph": return "Epitaph text";
+                // short words on a toolbar button (emblem plan 5.1, 2026-12-09); Compound / Uncompound come in round 2
+                case EmblemTools.MarkId: return "Emblem";
+                case EmblemTools.UnmarkId: return "Not emblem";
                 default: return ToolCatalog.Plain(caption);
             }
         }
