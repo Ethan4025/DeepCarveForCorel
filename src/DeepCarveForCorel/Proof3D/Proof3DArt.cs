@@ -433,6 +433,22 @@ namespace DeepCarve.Corel.Proof3D
             return list;
         }
 
+        /// <summary>The joined box (x, y, w, h; x/y = lower left, document units) of the design's shapes, each measured on
+        /// its own with its outline (owner 2026-12-09: the ShapeRange box of an inactive page came back 0 x 0).</summary>
+        internal static double[] DesignBox(IList<Shape> design)
+        {
+            double l = double.MaxValue, b = double.MaxValue, r = double.MinValue, t = double.MinValue;
+            foreach (var s in design)
+            {
+                double x, y, w, h;
+                try { s.GetBoundingBox(out x, out y, out w, out h, true); }
+                catch { try { x = s.LeftX; y = s.BottomY; w = s.SizeWidth; h = s.SizeHeight; } catch { continue; } }
+                if (w <= 0 && h <= 0) continue;
+                l = Math.Min(l, x); b = Math.Min(b, y); r = Math.Max(r, x + w); t = Math.Max(t, y + h);
+            }
+            return r < l ? new double[] { 0, 0, 0, 0 } : new[] { l, b, r - l, t - b };
+        }
+
         /// <summary>The design on a face page (SbLinks: every unlocked shape that did not come from the builder).</summary>
         public static List<Shape> Design(Page p)
         {
@@ -528,7 +544,11 @@ namespace DeepCarve.Corel.Proof3D
                     double ox = box[0], oy = box[1], ow = box[2], oh = box[3];
                     var range = ToolKit.App.CreateShapeRange();
                     foreach (var s in design) range.Add(s);
-                    range.GetBoundingBox(out var dx, out var dy, out var dw, out var dh, true);
+                    // owner 2026-12-09 ("a design with no size"): the range box of shapes on a page that is not the active page
+                    // came back 0 x 0, so every design was skipped. Measure each shape and join the boxes instead.
+                    var db = DesignBox(design);
+                    double dx = db[0], dy = db[1], dw = db[2], dh = db[3];
+                    if (dw <= 0.001 || dh <= 0.001) { range.GetBoundingBox(out var rx, out var ry, out var rw, out var rh, true); Log.Write("3d proof: the " + face.Label + " design measured " + dw + " x " + dh + " by its shapes, " + rw + " x " + rh + " as a range (" + design.Count + " shapes)"); if (rw > dw && rh > dh) { dx = rx; dy = ry; dw = rw; dh = rh; } }
                     why = SkipReason(true, design.Count, dw, dh);
                     if (why != null) { Skip(face, why); continue; }
                     int ppi = ArtPpi(ow, oh, dw, dh);
