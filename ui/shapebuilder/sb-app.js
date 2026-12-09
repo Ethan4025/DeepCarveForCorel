@@ -1192,7 +1192,7 @@ const LIVE={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}
 };
 /* ---------- 3D view and rock pitch: in shapebuilder/sb-3d.js (SB.make3D), moved there unchanged on 2026-12-07 ---------- */
-const {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D}=window.SB.make3D({
+const {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,orientPiece}=window.SB.make3D({
   $,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,insetRing,gOf,
   lookForKey,select,refresh,sbFinishOfKey,LIVE});
 
@@ -1760,7 +1760,7 @@ function doRefresh(panel){
   const pn=PSEL&&POINTS?slotNodes(PSEL.slot)[PSEL.i]:null, plast=PSEL&&POINTS?slotNodes(PSEL.slot).length-1:0;
   $('#ptCurve').classList.toggle('gone',!POINTS||ED.open); $('#ptDel').classList.toggle('gone',!POINTS||ED.open);
   $('#ptCurve').disabled=!pn; $('#ptCurve').textContent=pn&&(pn.hi||pn.ho)?'Make Corner':'Make Curve'; $('#ptDel').disabled=!pn||PSEL.i<=0||PSEL.i>=plast;
-  if(VIEW==='3d'){rebuild3D(LAST.all.length>1?LAST.all.map(a=>({e:a.e,parts:a.parts,off:a.off,pre:a.uid===ACTIVE?'':a.uid})):e,parts);marks3D();libSweep();/* owner, 2026-12-08: the face pages' designs on this 3D view (sb-corel.js) */if(window.SBX&&SBX.art3D)SBX.art3D();} else if(VIEW==='front'){if(FACE==='top'||FACE==='bottom')drawPlan(e,parts);else drawFront(e,parts);} else drawEnd(e,parts);
+  if(VIEW==='3d'){/* owner, 2026-12-09: each piece named (Tablet, Base): Export 3D names its mesh so */let nm=null;try{nm=pieceName(ACTIVE);}catch(err){nm=null;}rebuild3D(LAST.all.length>1?LAST.all.map(a=>({e:a.e,parts:a.parts,off:a.off,pre:a.uid===ACTIVE?'':a.uid,name:(()=>{try{return pieceName(a.uid);}catch(err){return null;}})()})):e,parts,nm);marks3D();libSweep();/* owner, 2026-12-08: the face pages' designs on this 3D view (sb-corel.js) */if(window.SBX&&SBX.art3D)SBX.art3D();} else if(VIEW==='front'){if(FACE==='top'||FACE==='bottom')drawPlan(e,parts);else drawFront(e,parts);} else drawEnd(e,parts);
   const it=itemOf(e.itemType);
   /* the total beside the navy button (click it for every line, renderPrice) */
   const sm=$('#summary');sm.innerHTML='';{const qa=LAST.qAll||q, w=SBX.priceWord(qa.state,qa.total), many=LAST.all.length>1;
@@ -2771,7 +2771,7 @@ function marks2D(){
 }
 /* ---------- real cuts in 3D: in shapebuilder/sb-3d.js (SB.make3DCuts), moved there unchanged on 2026-12-07 ---------- */
 const {v3,marks3D}=window.SB.make3DCuts({
-  lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE});
+  lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE,orientPiece});
 /* ---- every face for the export: the stone's own, then the surfaces the additions make ---- */
 let marksErrSaid=false;   // the note below is shown once until the additions can be worked out again
 function facetsAll(e,parts){

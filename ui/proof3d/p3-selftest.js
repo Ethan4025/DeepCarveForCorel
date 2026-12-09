@@ -385,8 +385,149 @@ const M = require(path.join(here, 'p3-map.js'));
     'export: a lost granite picture gives its mean color, or a gray');
 }
 
+// owner, 2026-12-09 ("the 3D export did not render right on iPhone Quick Look"): a stone made as the old export had it (the
+// back and ends pointing in, the front a fan of needles with a face of no size, the tablet bottom lying on the base top,
+// points on one side of an edge only; the rock pitch finish on plain faces) comes out as one clean mesh for each stone, every face pointing out
+{
+  const X = require(path.join(here, 'p3-export.js')), G = require(path.join(here, 'p3-glb.js')), U = require(path.join(here, 'p3-usdz.js'));
+  const Mx = require(path.join(here, 'p3-mesh.js'));
+  const pol = { color: [0.3, 0.3, 0.3], rough: 0.2, tex: 0 }, rock = { color: [0.5, 0.5, 0.5], rough: 0.9, tex: 0 }, sawn = { color: [0.4, 0.4, 0.4], rough: 0.7 };
+  // a face from its corners (counter-clockwise seen from n), flipped when inward
+  const face = (pts, n, mat, piece, inward, extra) => {
+    const pos = [].concat(...pts), nrm = [].concat(...pts.map(() => n)), uv = [].concat(...pts.map(p => [p[0] / 12, p[1] / 12]));
+    const idx = []; for (let i = 1; i + 1 < pts.length; i++) inward ? idx.push(0, i + 1, i) : idx.push(0, i, i + 1);
+    return Object.assign({ pos, nrm, uv, idx, mat, kind: 'stone', piece, pieceName: piece ? 'Base' : 'Tablet' }, extra || {});
+  };
+  // box faces; xs: the x of points along the front bottom edge (the old fan)
+  const box = (x0, x1, y0, y1, z0, z1, piece, inward, mats) => [
+    face([[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]], [0, 0, -1], mats.back, piece, inward),
+    face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0], mats.side, piece, inward),
+    face([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], [1, 0, 0], mats.side, piece, inward),
+    face([[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], [0, 1, 0], mats.top, piece, inward),
+    face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0], sawn, piece, inward)];
+  // the tablet front: a fan from its top left corner over 12 points on the bottom edge, one of them twice (no size)
+  const fx = [-18, -15, -12, -9, -6, -6, -3, 0, 3, 6, 9, 12, 15, 18];
+  const fan = [[-18, 32, 4]].concat(fx.map(x => [x, 8, 4]), [[18, 32, 4]]);
+  const tablet = [face(fan, [0, 0, 1], pol, 0, false)].concat(box(-18, 18, 8, 32, -4, 4, 0, true, { back: pol, side: rock, top: rock }).map((f, i) => i === 0 ? face([[-18, 8, -4], [-18, 32, -4], [18, 32, -4], [18, 8, -4]], [0, 0, -1], pol, 0, true) : f));
+  const base = [face([[-24, 0, 7], [24, 0, 7], [24, 8, 7], [-24, 8, 7]], [0, 0, 1], rock, 1, false)].concat(box(-24, 24, 0, 8, -7, 7, 1, false, { back: rock, side: rock, top: pol }));
+  // the tablet's design on its front, 0.02 in out, wound the wrong way
+  const art = { pos: [-10, 12, 4.02, -10, 28, 4.02, 10, 12, 4.02, 10, 28, 4.02], nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uv: [0, 0, 0, 1, 1, 0, 1, 1], idx: [0, 1, 2, 2, 1, 3],
+    mat: { color: [1, 1, 1], tex: 1, blend: true }, kind: 'art' };
+  const before = Mx.statsOfParts(tablet.map((p, i) => ({ pos: p.pos, nrm: p.nrm, uv: p.uv, idx: p.idx, mat: i })));
+  check(before.inward > 0 && before.volume < 0 && before.zero > 0 && before.tJunctions > 0 && before.slivers > 0,
+    'the old tablet: faces in, inside out, a face of no size, points on one side of an edge, needles: ' + JSON.stringify(before));
+  const imgs = [{ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 1]) }, { mime: 'image/png', bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) }];
+  const sc = X.finish(tablet.concat(base, [art]), imgs);
+  const st = sc.meshes.filter(m => m.kind === 'stone');
+  check(st.length === 2 && st.map(m => m.name).join() === 'Tablet,Base', 'Make AR file: one mesh for each stone, named: ' + sc.meshes.map(m => m.name).join());
+  sc.report.stones.forEach(s => check(s.inward === 0 && s.disagree === 0 && s.zero === 0 && s.slivers === 0 && s.tJunctions === 0 && s.volume > 0,
+    'Make AR file: ' + s.name + ' is clean: ' + JSON.stringify(s)));
+  const rb = sc.report.stones.find(s => s.name === 'Base'), rt = sc.report.stones.find(s => s.name === 'Tablet');
+  check(rb && rb.closed && rb.open === 0 && rt && !rt.closed, 'Make AR file: the base closed, the tablet open only where its bottom lay');
+  check(sc.report.hidden === 2 && X.problems(sc.report) === null, 'Make AR file: the tablet bottom (2 faces, hidden on the base) left out: ' + sc.report.hidden);
+  check(st.every(m => m.groups.length >= 2 && m.groups.reduce((a, g) => a + g.count, 0) === m.idx.length / 3 && m.groups.every(g => sc.materials[g.mat] && !sc.materials[g.mat].double)),
+    'Make AR file: one group for each finish, every face in one, none drawn from both sides');
+  const design = sc.meshes.find(m => m.kind === 'art');
+  if (design) {
+    const p = design.pos, a = [p[3] - p[0], p[4] - p[1], p[5] - p[2]], b = [p[6] - p[0], p[7] - p[1], p[8] - p[2]];
+    check(a[0] * b[1] - a[1] * b[0] > 0 && Math.abs(design.nrm[2] - 1) < 1e-6, 'Make AR file: the design faces out of the front, as its normal says');
+    check(Math.abs(p[2] - (4.02 - 0) * 0.0254) < 1e-6 || Math.abs(p[2] - 0.0254 * 4.02) < 1e-4, 'Make AR file: the design 0.02 in in front of the face');
+  } else check(false, 'Make AR file: the design is missing');
+  const glb = G.write(sc), g = G.read(glb);
+  check(G.check(glb) === null, 'the stones .glb passes its check: ' + G.check(glb));
+  const gm = g.json.meshes.filter(m => /Tablet|Base/.test(m.name || ''));
+  check(gm.length === 2 && gm.every(m => m.primitives.length >= 2) && g.json.materials.every(m => !m.doubleSided), '.glb: a mesh for each stone, a primitive for each finish, one side drawn');
+  const z = U.write(sc), text = new TextDecoder().decode(U.read(z)[0].data);
+  check(U.check(z) === null, 'the stones .usdz passes its check: ' + U.check(z));
+  check(/def Mesh "Tablet"/.test(text) && /def Mesh "Base"/.test(text) && /interpolation = "faceVarying"/.test(text) && /def GeomSubset "M\d+"/.test(text)
+    && /familyName = "materialBind"/.test(text) && /subsetFamily:materialBind:familyType = "partition"/.test(text) && !/doubleSided = 1/.test(text),
+    '.usdz: a Mesh for each stone, normals per corner, a subset for each finish, one side drawn');
+  const zb = new TextEncoder().encode(text.replace(/int\[\] indices = \[(\d+)/, 'int[] indices = [99999'));
+  check(U.check(U.zip([{ name: 'proof.usda', data: zb }])) !== null, '.usdz check: a finish naming a face that is not there fails');
+  check(() => { try { X.problems({ stones: [{ name: 'S', inward: 3, zero: 0, closed: true, volume: 1 }] }); return true; } catch (e) { return false; } }, 'problems runs');
+  check(/faces point into the stone/.test(X.problems({ stones: [{ name: 'S', tris: 1000, inward: 30, zero: 0, closed: true, volume: 1 }] })), 'Make AR file stops on faces pointing in');
+  { const w = []; check(X.problems({ stones: [{ name: 'S', tris: 2000, inward: 3, zero: 0, closed: true, volume: 1 }] }, m => w.push(m)) === null && w.length === 1, 'Make AR file: a few doubtful faces are only logged'); }
+
+  // the pieces: ear clipping and flips, welding, T-junctions, hidden faces
+  // (the sides come with a point every inch, as splitLong leaves them)
+  const every = r => [].concat(...r.map((p, i) => { const q = r[(i + 1) % r.length], n = Math.round(Math.hypot(q[0] - p[0], q[1] - p[1])); return Array.from({ length: n }, (_, k) => [p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]); }));
+  const sq = every([[0, 0], [10, 0], [10, 10], [0, 10]]), hole = every([[3, 3], [3, 7], [7, 7], [7, 3]]);
+  const tr = Mx.triangulate([sq, hole], { h: 1 });
+  const ar = t => { const [A, B, C] = t.map(i => tr.pts[i]); return ((B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0])) / 2; };
+  check(tr && Math.abs(tr.tris.reduce((s, t) => s + ar(t), 0) - 84) < 1e-9 && tr.tris.every(t => ar(t) > 0)
+    && Math.max(...tr.tris.map(t => Mx.aspectOf(...t.map(i => tr.pts[i].concat(0))))) < 4, 'triangulate: a square with a hole, area kept, all one way round, even triangles');
+  const sliv = Mx.triangulate([[[0, 0], [10, 0], [10, 0.001], [5, 5], [0, 0.001]]]);
+  check(sliv && sliv.tris.length === 3, 'triangulate: an outline with near-straight corners');
+  const w = Mx.weld([0, 0, 0, 1, 0, 0, 0.0002, 0, 0, 1, 0.0001, 0]);
+  check(w.P.length === 2 && w.map[2] === 0 && w.map[3] === 1, 'weld: points within 0.0008 in are one');
+  const tj = { P: [[0, 0, 0], [2, 0, 0], [1, 1, 0], [1, 0, 0], [1, -1, 0]], T: [
+    { v: [0, 1, 2], n: [[0, 0, 1], [0, 0, 1], [0, 0, 1]], uv: null, part: 0, mat: 0 },
+    { v: [0, 4, 3], n: [[0, 0, 1], [0, 0, 1], [0, 0, 1]], uv: null, part: 0, mat: 0 },
+    { v: [3, 4, 1], n: [[0, 0, 1], [0, 0, 1], [0, 0, 1]], uv: null, part: 0, mat: 0 }] };
+  check(Mx.splitTJunctions(tj) === 1 && tj.T.length === 4 && tj.T.every(t => t.v.indexOf(3) >= 0 || !(t.v.indexOf(0) >= 0 && t.v.indexOf(1) >= 0)), 'T-junctions: a point on another face\'s side splits it');
+  const cube = (x0, x1, y0, y1, nm) => Mx.fromParts(box(x0, x1, y0, y1, -2, 2, 0, false, { back: sawn, side: sawn, top: sawn }).map((p, i) => ({ pos: p.pos, nrm: p.nrm, uv: null, idx: p.idx, mat: i })));
+  const lo = cube(-5, 5, 0, 2), hi = cube(-1, 1, 2, 4);
+  check(Mx.dropHidden([lo, hi]) === 2 && hi.T.length === 8 && lo.T.length === 10, 'dropHidden: the bottom of a stone on another is left out, the top it sits on kept');
+
+  // review 2026-12-09: (1) parts that overlap inside one stone, (2) a curve cut by a notch, (3) the stones made once whatever the
+  // pictures' size, (4) a loose sheet just off a face, (5) a hole in the face a stone sits on
+  {
+    const two = box(0, 10, 0, 10, 0, 4, 0, false, { back: sawn, side: sawn, top: sawn }).concat(box(3, 7, 0, 12, -1, 5, 0, true, { back: sawn, side: sawn, top: sawn }))
+      .concat([face([[0, 10, 4], [0, 0, 4], [10, 0, 4], [10, 10, 4]].reverse(), [0, 0, 1], sawn, 0, false), face([[3, 0, 5], [7, 0, 5], [7, 12, 5], [3, 12, 5]], [0, 0, 1], sawn, 0, true)]);
+    const S = Mx.clean([{ parts: two.map(p => ({ pos: p.pos, nrm: p.nrm, uv: null, idx: p.idx, mat: 0 })), name: 'X' }])[0];
+    const inA = q => q[0] > 0 && q[0] < 10 && q[1] > 0 && q[1] < 10 && q[2] > 0 && q[2] < 4, inB = q => q[0] > 3 && q[0] < 7 && q[1] > 0 && q[1] < 12 && q[2] > -1 && q[2] < 5;
+    let vis = 0, wrong = 0;
+    S.T.forEach(t => {
+      const [A, B, C] = t.v.map(i => S.P[i]), c = [(B[1] - A[1]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[1] - A[1]), (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]), (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0])];
+      const l = Math.hypot(c[0], c[1], c[2]), m = [0, 1, 2].map(k => (A[k] + B[k] + C[k]) / 3), fr = m.map((x, k) => x + c[k] / l * 1e-3), bk = m.map((x, k) => x - c[k] / l * 1e-3);
+      const inU = q => inA(q) || inB(q); if (inU(fr) && inU(bk)) return; vis++; if (inU(fr) && !inU(bk)) wrong++;
+    });
+    const so = Mx.stats(S);
+    check(vis > 100 && wrong === 0 && so.inward === 0, 'two parts overlapping in one stone: every face seen points out (' + wrong + ' of ' + vis + '), stats ' + so.inward);
+  }
+  {
+    // a curved strip with corners of its own (a cut redrew it): smooth keeps its own normals
+    const pos = [], nrm = [];
+    for (let i = 0; i < 8; i++) { const a0 = i / 8 * Math.PI / 2, a1 = (i + 1) / 8 * Math.PI / 2, P0 = [Math.cos(a0) * 10, Math.sin(a0) * 10], P1 = [Math.cos(a1) * 10, Math.sin(a1) * 10];
+      [[P0, 0, a0], [P1, 0, a1], [P1, 4, a1], [P0, 0, a0], [P1, 4, a1], [P0, 4, a0]].forEach(([p, z, a]) => { pos.push(p[0], p[1], z); nrm.push(Math.cos(a), Math.sin(a), 0); }); }
+    const sc2 = X.finish([{ pos, nrm, uv: null, idx: null, mat: sawn, kind: 'stone', piece: 0, smooth: true }], []);
+    const cn = sc2.meshes[0].cnrm; let curved = 0; for (let i = 0; i < cn.length; i += 9) if (Math.abs(cn[i] - cn[i + 3]) > 1e-3 || Math.abs(cn[i + 1] - cn[i + 4]) > 1e-3) curved++;
+    check(curved > 0, 'Make AR file: a curve with corners of its own keeps its round normals');
+  }
+  {
+    // the stones are made once for the two picture sizes (arFiles' cache)
+    const cache = {}, parts = tablet.concat(base, [art]);
+    const s1 = X.finish(parts, imgs, cache), made = cache.stones, s2 = X.finish(parts, imgs, cache);
+    check(made && cache.stones === made && s2.meshes.length === s1.meshes.length && s2.meshes.every((m, i) => m.idx.length === s1.meshes[i].idx.length && m.pos.length === s1.meshes[i].pos.length),
+      'Make AR file: the stones are made once, the same both times');
+    const s3 = X.finish(parts, [{ mean: [0.3, 0.3, 0.3] }, imgs[1]], cache);
+    check(s3.meshes.filter(m => m.kind === 'stone').every(m => !m.cuv || m.groups.some(g => s3.materials[g.mat].tex)) && s3.images.length === 1,
+      'Make AR file: a granite picture lost on the second try leaves its faces gray, with no picture and no uv asked for');
+  }
+  {
+    // a loose sheet just off a face (a cut's fallback skin), wound in, its normals out: no ray can judge it, the normals say
+    const sheet = { P: [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]], T: [
+      { v: [0, 2, 1], n: [[0, 0, 1], [0, 0, 1], [0, 0, 1]], uv: null, part: 0, mat: 0 }, { v: [0, 3, 2], n: [[0, 0, 1], [0, 0, 1], [0, 0, 1]], uv: null, part: 0, mat: 0 }] };
+    Mx.orientMesh(sheet);
+    check(sheet.T.every(t => { const [A, B, C] = t.v.map(i => sheet.P[i]); return (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) > 0; }), 'a loose sheet faces the way its normals say');
+  }
+  {
+    // a hole in the base top under the tablet's bottom: the bottom stays
+    const top = [[-24, 7], [2, 7], [2, -7], [-24, -7]], ring = [[[-24, -7], [2, -7], [2, 7], [-24, 7]], [[4, -7], [24, -7], [24, 7], [4, 7]], [[2, -7], [4, -7], [4, -1], [2, -1]], [[2, 1], [4, 1], [4, 7], [2, 7]]];
+    const holed = Mx.fromParts(ring.map(r => face(r.map(p => [p[0], 8, p[1]]).reverse(), [0, 1, 0], sawn, 1, false)).map(p => ({ pos: p.pos, nrm: p.nrm, uv: null, idx: p.idx, mat: 0 })));
+    const tb = Mx.fromParts([face([[-18, 8, -4], [18, 8, -4], [18, 8, 4], [-18, 8, 4]], [0, -1, 0], sawn, 0, false)].map(p => ({ pos: p.pos, nrm: p.nrm, uv: null, idx: p.idx, mat: 0 })));
+    const up = holed.T.every(t => { const [A, B, C] = t.v.map(i => holed.P[i]); return (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]) > 0; });
+    const tbDown = tb.T.every(t => { const [A, B, C] = t.v.map(i => tb.P[i]); return (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]) < 0; });
+    check(up && tbDown && Mx.dropHidden([tb, holed]) === 0 && tb.T.length === 2, 'dropHidden: a tablet bottom over a hole in the base top is kept');
+    const whole = Mx.fromParts([face([[-24, 8, 7], [24, 8, 7], [24, 8, -7], [-24, 8, -7]], [0, 1, 0], sawn, 1, false)].map(p => ({ pos: p.pos, nrm: p.nrm, uv: null, idx: p.idx, mat: 0 })));
+    const tb2 = Mx.fromParts([face([[-18, 8, -4], [18, 8, -4], [18, 8, 4], [-18, 8, 4]], [0, -1, 0], sawn, 0, false)].map(p => ({ pos: p.pos, nrm: p.nrm, uv: null, idx: p.idx, mat: 0 })));
+    check(Mx.dropHidden([tb2, whole]) === 2, 'dropHidden: the same bottom on a whole base top goes');
+  }
+}
+
 const html = fs.readFileSync(path.join(ui, 'proof3d.html'), 'utf8');
 for (const m of html.matchAll(/<script src="([^"]+)"/g)) check(fs.existsSync(path.join(ui, m[1])), 'proof3d.html names a missing script: ' + m[1]);
+{ const at = n => html.indexOf('<script src="proof3d/' + n + '"'); check(at('p3-mesh.js') > 0 && at('p3-mesh.js') < at('p3-export.js'), 'proof3d.html loads p3-mesh.js before p3-export.js'); }
 check(/data-view="reset"/.test(html) && (html.match(/class="primary"/g) || []).length === 1, 'one navy button and a Reset View');
 
 // the dress checks above finish a moment later (promises): said once they are done

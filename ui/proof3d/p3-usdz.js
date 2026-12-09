@@ -6,7 +6,9 @@
  *   P3Usdz.read(bytes)                       // [{ name, at, data, crc, crcOk }] (throws when it is not a zip like that)
  *   P3Usdz.check(bytes)                      // null when good, else what is wrong (the add-on checks again: Proof3DFiles.CheckUsdz)
  *   P3Usdz.crc32(bytes)                      // crc32("123456789") = 0xCBF43926
- * The scene is the one P3Glb takes (colors linear; uv as three.js has it, v up, which is USD's st too).
+ * The scene is the one P3Glb takes (colors linear; uv as three.js has it, v up, which is USD's st too). A stone (owner,
+ * 2026-12-09) is one Mesh named after it, its points shared, normals and st per corner (faceVarying, so a finish's edge
+ * stays sharp), drawn from the front only, with one GeomSubset per finish bound to its material.
  */
 (function (root) {
   'use strict';
@@ -71,11 +73,14 @@
       L.push('        }');
     });
     L.push('    }');
+    const used = new Set();
     (scene.meshes || []).forEach((m, i) => {
       const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
       for (let k = 0; k < m.pos.length; k += 3) for (let j = 0; j < 3; j++) { mn[j] = Math.min(mn[j], m.pos[k + j]); mx[j] = Math.max(mx[j], m.pos[k + j]); }
       const mat = m.mat != null && scene.materials && scene.materials[m.mat] ? scene.materials[m.mat] : null;
-      L.push('    def Mesh "Stone' + i + '" (', '        prepend apiSchemas = ["MaterialBindingAPI"]', '    )', '    {');
+      const name = primName(m.name || 'Stone' + i, used);
+      if (m.groups) { stone(L, m, name, mn, mx, scene); return; }
+      L.push('    def Mesh "' + name + '" (', '        prepend apiSchemas = ["MaterialBindingAPI"]', '    )', '    {');
       L.push('        uniform bool doubleSided = ' + (mat && mat.double ? 1 : 0));
       L.push('        float3[] extent = [' + tuple(mn, 6) + ', ' + tuple(mx, 6) + ']');
       L.push('        int[] faceVertexCounts = [' + new Array(m.idx.length / 3).fill(3).join(', ') + ']');
@@ -89,6 +94,36 @@
     });
     L.push('}', '');
     return L.join('\n');
+  }
+
+  // a prim name USD takes (letters, digits, _; not starting with a digit), never used twice
+  function primName(n, used) {
+    let s = String(n || 'Stone').replace(/[^A-Za-z0-9_]/g, '_'); if (!/^[A-Za-z_]/.test(s)) s = '_' + s;
+    let out = s, k = 2; while (used.has(out)) out = s + '_' + k++;
+    used.add(out); return out;
+  }
+  function stone(L, m, name, mn, mx, scene) {
+    const nt = m.idx.length / 3;
+    L.push('    def Mesh "' + name + '" (', '        prepend apiSchemas = ["MaterialBindingAPI"]', '    )', '    {');
+    L.push('        uniform bool doubleSided = 0');
+    L.push('        float3[] extent = [' + tuple(mn, 6) + ', ' + tuple(mx, 6) + ']');
+    L.push('        int[] faceVertexCounts = [' + new Array(nt).fill(3).join(', ') + ']');
+    L.push('        int[] faceVertexIndices = ' + list(m.idx, 1));
+    L.push('        point3f[] points = ' + list(m.pos, 3, 6));
+    L.push('        normal3f[] normals = ' + list(m.cnrm, 3, 4) + ' (', '            interpolation = "faceVarying"', '        )');
+    const tex = m.cuv && m.groups.some(g => scene.materials && scene.materials[g.mat] && scene.materials[g.mat].tex);
+    if (tex) L.push('        texCoord2f[] primvars:st = ' + list(m.cuv, 2, 5) + ' (', '            interpolation = "faceVarying"', '        )');
+    L.push('        uniform token subdivisionScheme = "none"');
+    L.push('        uniform token subsetFamily:materialBind:familyType = "partition"');
+    m.groups.filter(g => g.count > 0).forEach(g => {
+      L.push('', '        def GeomSubset "M' + g.mat + '" (', '            prepend apiSchemas = ["MaterialBindingAPI"]', '        )', '        {');
+      L.push('            uniform token elementType = "face"', '            uniform token familyName = "materialBind"');
+      const ix = []; for (let t = g.start; t < g.start + g.count; t++) ix.push(t);
+      L.push('            int[] indices = [' + ix.join(', ') + ']');
+      if (scene.materials && scene.materials[g.mat]) L.push('            rel material:binding = </Root/Materials/M' + g.mat + '>');
+      L.push('        }');
+    });
+    L.push('    }');
   }
 
   // a zip with every entry stored and its data at a multiple of 64 bytes (the .usdz rule), padded in the extra field
@@ -172,8 +207,33 @@
       }
       const text = new TextDecoder().decode(e[0].data);
       if (!/^#usda 1\.0/.test(text) || text.indexOf('metersPerUnit = 1') < 0 || text.indexOf('upAxis = "Y"') < 0) return 'the .usda has no meters or no Y up';
-      return null;
+      return meshCheck(text);
     } catch (err) { return 'unreadable: ' + err.message; }
+  }
+
+  // owner, 2026-12-09: each Mesh's counts agree (faceVarying arrays one per corner, subset faces within the mesh)
+  function meshCheck(text) {
+    const count = s => s ? (s.match(/\(/g) || []).length : 0;
+    for (const m of text.matchAll(/def Mesh "(\w+)"[\s\S]*?\n    \}/g)) {
+      const b = m[0], name = m[1], cut = b.indexOf('def GeomSubset'), own = cut >= 0 ? b.slice(0, cut) : b;
+      const fc = (own.match(/int\[\] faceVertexCounts = \[([^\]]*)\]/) || [])[1], fi = (own.match(/int\[\] faceVertexIndices = \[([^\]]*)\]/) || [])[1];
+      const pts = count((own.match(/point3f\[\] points = \[([^\]]*)\]/) || [])[1]);
+      if (fc == null || fi == null || !pts) return name + ' has no faces or points';
+      const faces = fc.split(',').length, idx = fi.split(',').map(Number);
+      const corners = fc.split(',').reduce((a, v) => a + +v, 0);
+      if (idx.length !== corners) return name + ': the face corners and indices do not agree';
+      if (idx.some(v => !(v >= 0 && v < pts))) return name + ': an index is past its points';
+      for (const [k, re] of [['normals', /normal3f\[\] normals = \[([^\]]*)\]\s*\(\s*interpolation = "(\w+)"/], ['st', /texCoord2f\[\] primvars:st = \[([^\]]*)\]\s*\(\s*interpolation = "(\w+)"/]]) {
+        const a = own.match(re); if (!a) continue;
+        const want = a[2] === 'faceVarying' ? corners : a[2] === 'vertex' ? pts : a[2] === 'uniform' ? faces : 1;
+        if (count(a[1]) !== want) return name + ': the ' + k + ' count is not one per ' + (a[2] === 'faceVarying' ? 'corner' : 'point');
+      }
+      const seen = new Set();
+      for (const sm of b.slice(Math.max(0, cut)).matchAll(/int\[\] indices = \[([^\]]*)\]/g)) {
+        for (const f of sm[1].split(',').map(Number)) { if (!(f >= 0 && f < faces)) return name + ': a finish names a face that is not there'; if (seen.has(f)) return name + ': a face is in two finishes'; seen.add(f); }
+      }
+    }
+    return null;
   }
 
   root.P3Usdz = { usda, write, read, check, crc32, zip };

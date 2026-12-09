@@ -3,7 +3,10 @@
  *   const bytes = P3Glb.write(scene);   // Uint8Array; scene from P3Export (meters, y up, front +z)
  *   const g = P3Glb.read(bytes);        // { json, bin } (throws when it is not a .glb)
  *   P3Glb.check(bytes)                  // null when good, else what is wrong
- * scene = { meshes: [{ pos: Float32Array, nrm: Float32Array, uv: Float32Array | null, idx: Uint32Array, mat }],
+ * scene = { meshes: [{ pos: Float32Array, nrm: Float32Array, uv: Float32Array | null, idx: Uint32Array, mat, name }
+ *                    | { name, kind: 'stone', pos (shared points), idx, cnrm (3 per corner), cuv (2 per corner) | null,
+ *                        groups: [{ mat, start, count }] (triangles) }],   a stone (owner, 2026-12-09): one node, one primitive
+ *                                                                          per finish, its corners shared within the finish
  *           materials: [{ color: [r, g, b], alpha, emissive: [r, g, b], rough, tex: { image, wrap: 'repeat' | 'clamp' } | null,
  *                         blend, double }],
  *           images: [{ mime: 'image/png' | 'image/jpeg', bytes: Uint8Array }] }
@@ -64,7 +67,44 @@
     });
 
     const meshes = [], nodes = [];
+    function primitive(pos, nrm, uv, idx, mat, n) {
+      const attributes = { POSITION: accessor(pos, 'VEC3', FLOAT, ARRAY, true) };
+      if (nrm) attributes.NORMAL = accessor(nrm, 'VEC3', FLOAT, ARRAY);
+      if (uv) {
+        const u = new Float32Array(uv.length);
+        for (let k = 0; k < u.length; k += 2) { u[k] = uv[k]; u[k + 1] = 1 - uv[k + 1]; }
+        attributes.TEXCOORD_0 = accessor(u, 'VEC2', FLOAT, ARRAY);
+      }
+      const ix = n < 65536 ? Uint16Array.from(idx) : Uint32Array.from(idx);
+      const prim = { attributes, indices: accessor(ix, 'SCALAR', n < 65536 ? USHORT : UINT, ELEMENTS), mode: 4 };
+      if (mat != null && materials[mat]) prim.material = mat;
+      return prim;
+    }
+    // a stone's finish: its own corners, one per point, normal and uv (so a finish's edge stays sharp and its picture its own)
+    function group(m, g) {
+      const map = new Map(), pos = [], nrm = [], uv = [], idx = [], q = v => Math.round(v * 1e4), qu = v => Math.round(v * 1e6);
+      for (let t = g.start; t < g.start + g.count; t++) for (let c = 0; c < 3; c++) {
+        const k = t * 3 + c, p = m.idx[k];
+        const n = [m.cnrm[k * 3], m.cnrm[k * 3 + 1], m.cnrm[k * 3 + 2]], u = m.cuv ? [m.cuv[k * 2], m.cuv[k * 2 + 1]] : null;
+        const key = p + '|' + q(n[0]) + ',' + q(n[1]) + ',' + q(n[2]) + (u ? '|' + qu(u[0]) + ',' + qu(u[1]) : '');
+        let j = map.get(key);
+        if (j === undefined) {
+          j = pos.length / 3; map.set(key, j);
+          pos.push(m.pos[p * 3], m.pos[p * 3 + 1], m.pos[p * 3 + 2]); nrm.push(n[0], n[1], n[2]); if (u) uv.push(u[0], u[1]);
+        }
+        idx.push(j);
+      }
+      const tex = m.cuv && materials[g.mat] && materials[g.mat].pbrMetallicRoughness.baseColorTexture;
+      return primitive(new Float32Array(pos), new Float32Array(nrm), tex ? new Float32Array(uv) : null, idx, g.mat, pos.length / 3);
+    }
     (scene.meshes || []).forEach((m, i) => {
+      if (m.groups) {
+        const prims = m.groups.filter(g => g.count > 0).map(g => group(m, g));
+        if (!prims.length) return;
+        meshes.push({ name: m.name || 'Stone' + i, primitives: prims });
+        nodes.push({ name: m.name || 'Stone' + i, mesh: meshes.length - 1 });
+        return;
+      }
       const attributes = { POSITION: accessor(m.pos, 'VEC3', FLOAT, ARRAY, true) };
       if (m.nrm) attributes.NORMAL = accessor(m.nrm, 'VEC3', FLOAT, ARRAY);
       if (m.uv) {
@@ -76,8 +116,8 @@
       const idx = n < 65536 ? Uint16Array.from(m.idx) : Uint32Array.from(m.idx);
       const prim = { attributes, indices: accessor(idx, 'SCALAR', n < 65536 ? USHORT : UINT, ELEMENTS), mode: 4 };
       if (m.mat != null && materials[m.mat]) prim.material = m.mat;
-      meshes.push({ name: 'Stone' + i, primitives: [prim] });
-      nodes.push({ name: 'Stone' + i, mesh: meshes.length - 1 });
+      meshes.push({ name: m.name || 'Stone' + i, primitives: [prim] });
+      nodes.push({ name: m.name || 'Stone' + i, mesh: meshes.length - 1 });
     });
 
     const json = { asset: { version: '2.0', generator: 'DeepCarve 3D Proof' }, scene: 0, scenes: [{ name: 'Proof', nodes: nodes.map((_, i) => i) }], nodes, meshes };
@@ -129,10 +169,19 @@
       if (!g.json.asset || g.json.asset.version !== '2.0') return 'the asset version is not 2.0';
       for (const v of g.json.bufferViews || []) if ((v.byteOffset || 0) % 4 || (v.byteOffset || 0) + v.byteLength > g.binLength) return 'a buffer view is outside the BIN chunk';
       if (!(g.json.meshes || []).length) return 'no mesh';
-      for (const m of g.json.meshes) for (const p of m.primitives) {
-        const a = g.json.accessors[p.attributes.POSITION];
+      const acc = g.json.accessors || [], mats = g.json.materials || [];
+      for (const m of g.json.meshes) for (const p of m.primitives || []) {
+        const a = acc[p.attributes.POSITION];
         if (!a || !a.min || !a.max) return 'a POSITION has no min and max';
+        // owner, 2026-12-09 (a stone has a primitive per finish): each one's material, counts and index range
+        if (p.material != null && !mats[p.material]) return 'a primitive names a material that is not there';
+        for (const k of Object.keys(p.attributes)) { const b = acc[p.attributes[k]]; if (!b || b.count !== a.count) return 'the ' + k + ' count of a primitive is not its POSITION count'; }
+        if (p.indices != null) {
+          const ia = acc[p.indices]; if (!ia || ia.count % 3) return 'the indices of a primitive are not whole triangles';
+          const ix = values(g, p.indices); for (const v of ix) if (v >= a.count) return 'an index of a primitive is past its points';
+        }
       }
+      for (const n of g.json.nodes || []) if (n.mesh != null && !g.json.meshes[n.mesh]) return 'a node names a mesh that is not there';
       return null;
     } catch (e) { return 'unreadable: ' + e.message; }
   }
