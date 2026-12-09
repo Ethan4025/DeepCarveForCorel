@@ -623,7 +623,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             var lists = new Dictionary<int, JToken>();
             for (int i = 0; i < items.Count && i < ids.Count; i++)
             {
-                if ((!have.TryGetValue(ids[i], out var bySvc) || bySvc.Count == 0) && !SbArt.Any(found?.Art, ids[i], ids)) continue;
+                // owner, 2026-12-09: also a piece whose sandblast is more than its family name, or that has an etching (SbBlast)
+                if ((!have.TryGetValue(ids[i], out var bySvc) || bySvc.Count == 0) && !SbArt.Any(found?.Art, ids[i], ids)
+                    && !SbBlast.WantsList(found?.Blast, found?.Art, found?.ArtUnmarked, ids[i], ids)) continue;
                 var cell = i < cells.Count ? cells[i] : null;
                 var got = cell?.StoneId == null ? null : await SbPricing.GetAsync(SbPricing.Paths["services"], SbPricing.LineQuery(cell.StoneId, dcIdOf?.Invoke(i)), false);
                 lists[i] = got?.Data;
@@ -632,6 +634,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             var plan = SbServices.Put(items, ids, names, have, i => lists.TryGetValue(i, out var l) ? l : null, i => i < cells.Count ? cells[i]?.BracketId : null, CheckTotal, map);
             // round 11: the marked sandblast designs (other faces) and etchings, after the Starburst rows (SbArt)
             SbArt.Put(items, ids, names, dcNameOf, found?.Art, i => lists.TryGetValue(i, out var l) ? l : null, i => i < cells.Count ? cells[i]?.BracketId : null, CheckTotal, plan, artConfig ?? new SbArt.Config());
+            // owner, 2026-12-09: the sandblast by the square foot ($151, minimum $280 said in the note) and the Custom Corner
+            // ($350 said in the note) once per piece with an etching; DeepCarve prices both rows
+            SbBlast.Put(items, ids, names, found?.Blast, found?.Art, found?.ArtUnmarked, i => lists.TryGetValue(i, out var l) ? l : null, i => i < cells.Count ? cells[i]?.BracketId : null, CheckTotal, plan, artConfig ?? new SbArt.Config());
             plan.Said.AddRange(SbArt.Unmarked(found?.ArtUnmarked, ids.Take(items.Count).ToList(), names));
             plan.Said.AddRange(SbArt.Skipped(found?.ArtSkipped, ids.Take(items.Count).ToList(), names));   // inside a PowerClip or hidden (round 11 review)
             var problems = SbServices.Problems(clipped, have, unplaced, ids.Take(items.Count).ToList(), names, clippedLost);

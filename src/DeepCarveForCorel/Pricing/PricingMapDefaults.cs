@@ -445,11 +445,14 @@ namespace DeepCarve.Corel.Pricing
             return new List<(string, string, string)>
             {
                 ("starburst", "Starburst", "Starburst"),
-                ("sandblast", "Sandblast design on other faces", c.Sandblast),
+                // owner, 2026-12-09: sandblast by the square foot (lettering, designs and panels; not a family name alone)
+                ("sandblast", "Sandblast (square feet)", c.Sandblast),
                 ("etch-corner", "Corner etching", c.Corner),
                 ("etch-scene-small", "Premade etched scene, small", c.SceneSmall),
                 ("etch-scene-large", "Premade etched scene, large", c.SceneLarge),
-                ("etch-custom", "Custom etching", c.Custom)
+                ("etch-custom", "Custom etching", c.Custom),
+                // owner, 2026-12-09: once on each piece with an etching in its design
+                ("etch-custom-corner", "Etching in the design (once per piece)", c.CustomCorner)
             };
         }
     }

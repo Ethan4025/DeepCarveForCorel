@@ -209,9 +209,12 @@ namespace DeepCarve.Corel.Pricing
         {
             var names = copy?.ServiceNames();
             var rows = new List<JObject>();
-            foreach (var s in PricingMapDefaults.Services(SbArt.Config.FromSettings()))
+            var config = SbArt.Config.FromSettings();
+            foreach (var s in PricingMapDefaults.Services(config))
             {
                 var r = Row("services", null, s.Key, s.Name, "service");
+                var info = ShopInfo(s.Key, config);
+                if (info != null) r["info"] = info;
                 var m = map.Rows.FirstOrDefault(x => x.Tab == "services" && x.Key == s.Key);
                 if (m != null) Confirmed(r, m);
                 else if (!string.IsNullOrWhiteSpace(s.BuiltIn) && (names == null || names.Any(n => SbSiteBook.SameName(n, s.BuiltIn)))) { r["state"] = "builtin"; r["dcName"] = s.BuiltIn; }
@@ -219,6 +222,25 @@ namespace DeepCarve.Corel.Pricing
                 rows.Add(r);
             }
             return rows;
+        }
+
+        /// <summary>
+        /// The shop's own price of a services row, read only (owner, 2026-12-09: sandblast $151 a square foot, minimum $280;
+        /// an etching in the design $350). It is set in Settings and only said in the quote note: DeepCarve's price wins. Pure.
+        /// </summary>
+        internal static string ShopInfo(string key, SbArt.Config c)
+        {
+            c = c ?? new SbArt.Config();
+            string D(double v) => "$" + v.ToString("#,0.##", System.Globalization.CultureInfo.InvariantCulture);
+            switch (key)
+            {
+                case "sandblast":
+                    return "Shop rate (read only, Settings): " + D(c.SandblastRate) + " a square foot, minimum " + D(c.SandblastMin) +
+                           " a piece; a piece with only a family name keeps the family name's price. Said in the quote note; DeepCarve's own price wins";
+                case "etch-custom-corner":
+                    return "Shop price (read only, Settings): " + D(c.CustomCornerPrice) + " a piece with an etching. Said in the quote note; DeepCarve's own price wins";
+                default: return null;
+            }
         }
 
         // ------------------------------------------------------------------ options (DeepCarve's names only)

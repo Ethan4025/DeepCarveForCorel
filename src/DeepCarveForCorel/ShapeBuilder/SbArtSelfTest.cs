@@ -75,10 +75,9 @@ namespace DeepCarve.Corel.Tools
             {
                 var marks = new List<SbArt.Mark>
                 {
-                    M("main", "front", SbArt.Sandblast, 10, 10),     // included: never sent
-                    M("main", "back", SbArt.Sandblast, 6, 4),        // 24 sq in
-                    M("main", "back", SbArt.Sandblast, 2, 3),        // 6 sq in
-                    M("main", "left", SbArt.Sandblast, 1.5, 2),      // 3 sq in
+                    // owner, 2026-12-09: sandblast designs are measured by SbBlast (square feet), never a row from here
+                    M("main", "front", SbArt.Sandblast, 10, 10),
+                    M("main", "back", SbArt.Sandblast, 6, 4),
                     M("main", "front", SbArt.Corner, 4, 4), M("main", "front", SbArt.Corner, 4, 4),
                     M("main", "back", SbArt.Scene, 30, 12),          // small (30 <= 31)
                     M("main", "back", SbArt.Scene, 12, 36),          // large (36 > 31)
@@ -86,24 +85,17 @@ namespace DeepCarve.Corel.Tools
                 };
                 var needs = SbArt.Needs(marks, "Tablet", cfg, out var unknown);
                 Check(unknown.Count == 0, "every face known");
-                Check(needs.Count == 5, "five rows: sandblast, corner, small scene, large scene, custom (" + needs.Count + ")");
-                var sb = needs.FirstOrDefault(n => n.Service == cfg.Sandblast);
-                Check(sb != null && Is(sb.Qty, 33) && sb.Words.Contains("2 other faces"), "sandblast: 33 sq in on the back and left, the front left out (" + sb?.Qty + ", " + sb?.Words + ")");
+                Check(needs.Count == 4, "four rows: corner, small scene, large scene, custom (" + needs.Count + ")");
+                Check(!needs.Any(n => n.Service == cfg.Sandblast), "no sandblast row from the marks (owner, 2026-12-09: SbBlast)");
                 Check(needs.Any(n => n.Service == cfg.Corner && Is(n.Qty, 2)), "two corner etchings: quantity 2");
                 Check(needs.Any(n => n.Service == cfg.SceneSmall && Is(n.Qty, 1)) && needs.Any(n => n.Service == cfg.SceneLarge && Is(n.Qty, 1)), "one small and one large premade scene");
                 Check(needs.Any(n => n.Service == cfg.Custom && Is(n.Qty, 1) && n.Words == "1 custom etching, 27.5 sq in"), "custom etching: one scene, its 27.5 sq in in the words (round 11 review)");
                 var two = SbArt.Needs(new[] { M("main", "front", SbArt.Custom, 10, 12), M("main", "back", SbArt.Custom, 2, 2) }, "Tablet", cfg, out _);
                 Check(two.Count == 1 && Is(two[0].Qty, 2) && two[0].Words == "2 custom etchings, 124 sq in", "two custom etchings: quantity 2, never 124 (" + (two.Count > 0 ? two[0].Qty + ", " + two[0].Words : "none") + ")");
-                Check(SbArt.SandblastWords(marks, "Tablet", " on Die") == "Sandblast design on Die: 100 sq in on the front (included) and 33 sq in on 2 other faces.",
-                      "the sandblast sentence gives the front and the other faces (" + SbArt.SandblastWords(marks, "Tablet", " on Die") + ")");
-                Check(SbArt.SandblastWords(new[] { M("main", "front", SbArt.Sandblast, 20, 15) }, "Tablet", "") == "Sandblast design: 300 sq in on the front (included).", "front only: the front figure is said");
-                Check(SbArt.SandblastWords(new[] { M("main", "", SbArt.Sandblast, 2, 2), M("main", "front", SbArt.Corner, 2, 2) }, "Tablet", "") == null, "no sandblast on a known face: no sentence");
-                var front = SbArt.Needs(new[] { M("main", "front", SbArt.Sandblast, 20, 10) }, "Tablet", cfg, out _);
-                Check(front.Count == 0, "sandblast on the front only: nothing to send (included)");
-                var slant = SbArt.Needs(new[] { M("main", "face", SbArt.Sandblast, 20, 10), M("main", "back", SbArt.Sandblast, 2, 2) }, "Slant", cfg, out _);
-                Check(slant.Count == 1 && Is(slant[0].Qty, 4), "a slant: its face included, its back sent");
-                var noFace = SbArt.Needs(new[] { M("main", "", SbArt.Sandblast, 2, 2) }, "Tablet", cfg, out var unk2);
-                Check(noFace.Count == 0 && unk2.Count == 1, "sandblast on a page whose face is not known: not billed, said");
+                var blastOnly = SbArt.Needs(new[] { M("main", "face", SbArt.Sandblast, 20, 10), M("main", "", SbArt.Sandblast, 2, 2) }, "Slant", cfg, out var unk2);
+                Check(blastOnly.Count == 0 && unk2.Count == 0, "sandblast designs only: nothing from here, nothing said (SbBlast measures them)");
+                Check(cfg.Sandblast == "Sandblast" && Is(cfg.SandblastRate, 151) && Is(cfg.SandblastMin, 280) && cfg.CustomCorner == "Laser Etching - Custom Corner" && Is(cfg.CustomCornerPrice, 350),
+                      "owner, 2026-12-09: the Sandblast square-foot service, $151, minimum $280; Custom Corner $350");
                 var same = new SbArt.Config { SceneSmall = cfg.Corner };
                 var merged = SbArt.Needs(new[] { M("main", "front", SbArt.Corner, 1, 1), M("main", "front", SbArt.Scene, 10, 10) }, "Tablet", same, out _);
                 Check(merged.Count == 1 && Is(merged[0].Qty, 2), "two kinds on the same service add up");
@@ -131,12 +123,10 @@ namespace DeepCarve.Corel.Tools
                 Check((string)die[1]["service_type_name"] == "Laser Etching - Corner Artwork" && Is((double)die[1]["quantity"], 2) && Is((double)die[1]["total_price"], -1)
                       && (long)die[1]["fk_service_rate_group_id"] == 146 && (long)die[1]["fk_service_rate_price_id"] == 3146, "corner etching: DeepCarve's ids, quantity 2, total -1");
                 Check((string)die[2]["service_type_name"] == "Laser Etching - Full Scene (30\" or Less)" && Is((double)die[2]["quantity"], 1), "a 20 in scene is the small one");
-                Check(plan.Said.Any(s => s.Contains("DeepCarve has no Sandblast - Additional Face service yet") && s.Contains("20 sq in of sandblast on 1 other face on Die")),
-                      "the sandblast placeholder: not sent, said with its square inches");
+                Check(!plan.Said.Any(s => s.IndexOf("sandblast", StringComparison.OrdinalIgnoreCase) >= 0 && !s.Contains("belongs to no piece")), "no sandblast words from SbArt any more (SbBlast)");
                 var bas = (JArray)items[1]["service"];
                 Check(plan.Count[1] == 1 && (string)bas[0]["service_type_name"] == "Laser Etching - Custom Scene" && Is((double)bas[0]["quantity"], 1), "base: one custom etching (quantity 1, not its 9 sq in)");
                 Check(plan.Said.Any(s => s == "Laser Etching - Custom Scene (1 custom etching, 9 sq in) on Base is on the quote."), "the custom etching's square inches are in the note (" + string.Join(" | ", plan.Said) + ")");
-                Check(plan.Said.Any(s => s == "Sandblast design on Die: 20 sq in on 1 other face."), "the die's sandblast sentence");
                 Check(plan.Said.Any(s => s.Contains("belongs to no piece of this stone")), "a mark on another piece's page is said");
                 Check(SbQuote.SafeCheckBody(items), "the body is still a safe price check (every total -1)");
                 var sigs = SbServices.Sigs(items, plan);
@@ -166,8 +156,7 @@ namespace DeepCarve.Corel.Tools
                 Check(p2.NoList.Contains(0) && p2.Said.Any(s => s.Contains("could not be read")), "no services list: nothing sent, said");
                 var p3 = new SbServices.Plan { Count = new int[1] };
                 SbArt.Put(Lines(1), new[] { "main" }, null, "Tablet", new[] { M("main", "front", SbArt.Sandblast, 20, 20) }, i => { throw new InvalidOperationException("never read"); }, i => null, -1, p3, cfg);
-                Check(p3.Said.Count == 1 && p3.Said[0] == "Sandblast design: 400 sq in on the front (included)." && p3.NoList.Count == 0,
-                      "front sandblast only: no list read, only its square inches said (" + string.Join(" | ", p3.Said) + ")");
+                Check(p3.Said.Count == 0 && p3.NoList.Count == 0, "a sandblast design only: no list read, nothing said here (" + string.Join(" | ", p3.Said) + ")");
                 Check(SbArt.Any(new[] { M("x", "back", SbArt.Corner, 1, 1) }, "main", new[] { "main" }) && !SbArt.Any(new[] { M("x", "back", SbArt.Corner, 1, 1) }, "die", new[] { "die", "base" }),
                       "a mark on an unknown page: the only piece's, else none");
                 var un = SbArt.Unmarked(new[] { M("die", "front", null, 4, 4), M("die", "back", null, 4, 4) }, new[] { "die", "base" }, new[] { "Die", "Base" });

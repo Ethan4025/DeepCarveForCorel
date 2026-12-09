@@ -75,6 +75,7 @@ namespace DeepCarve.Corel.Pricing
                     m.Rows.Add(new Row { Tab = "services", Key = (string)r["builder"], Name = (string)r["builderName"], DcName = (string)r["dcName"], DcId = (string)r["dcId"],
                                          NotSent = (bool?)r["notSent"] == true });
                 m.Rows.RemoveAll(r => string.IsNullOrWhiteSpace(r.Key) || (!r.NotSent && string.IsNullOrWhiteSpace(r.DcName)));
+                if (m.Rows.RemoveAll(OldSandblast) > 0) Log.Write("pricing: round 11's sandblast match left out (sandblast is now by the square foot)");
             }
             catch (Exception ex)
             {
@@ -83,6 +84,19 @@ namespace DeepCarve.Corel.Pricing
             }
             return m;
         }
+
+        /// <summary>Round 11's row label for the sandblast service (square inches on faces other than the front).</summary>
+        internal const string OldSandblastLabel = "Sandblast design on other faces";
+
+        /// <summary>
+        /// Review (owner, 2026-12-09): a services "sandblast" row matched or set to Not sent for round 11's meaning (its label
+        /// "Sandblast design on other faces", or the placeholder service "Sandblast - Additional Face") is left out, so the
+        /// square-foot rule uses DeepCarve's "Sandblast" until the shop matches the row again. Pure.
+        /// </summary>
+        internal static bool OldSandblast(Row r)
+            => r != null && r.Tab == "services" && Norm(r.Key) == "sandblast"
+               && (string.Equals(Norm(r.Name), OldSandblastLabel, StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(Norm(r.DcName), SbArt.Config.OldSandblast, StringComparison.OrdinalIgnoreCase));
 
         internal JObject ToJson(string updatedUtc)
         {
@@ -178,7 +192,8 @@ namespace DeepCarve.Corel.Pricing
             return HitOf(r);
         }
 
-        /// <summary>A services row by our key (starburst, sandblast, etch-corner, etch-scene-small, etch-scene-large, etch-custom).</summary>
+        /// <summary>A services row by our key (starburst, sandblast, etch-corner, etch-scene-small, etch-scene-large, etch-custom,
+        /// etch-custom-corner).</summary>
         internal Hit Service(string key) => HitOf(Find("services", null, key));
 
         /// <summary>The services row of a DeepCarve service name as the built-in rules call it (e.g. "Starburst").</summary>
@@ -194,13 +209,14 @@ namespace DeepCarve.Corel.Pricing
         internal SbArt.Config Apply(SbArt.Config c)
         {
             c = c ?? new SbArt.Config();
-            var o = new SbArt.Config { Sandblast = c.Sandblast, Corner = c.Corner, SceneSmall = c.SceneSmall, SceneLarge = c.SceneLarge, Custom = c.Custom, SceneLimit = c.SceneLimit, Markers = c.Markers };
+            var o = c.Copy();   // the shop's prices (owner, 2026-12-09) come along unchanged: the map never holds a price
             string Of(string key, string had) { var h = Service(key); return h == null ? had : h.NotSent ? "" : h.Name; }
             o.Sandblast = Of("sandblast", o.Sandblast);
             o.Corner = Of("etch-corner", o.Corner);
             o.SceneSmall = Of("etch-scene-small", o.SceneSmall);
             o.SceneLarge = Of("etch-scene-large", o.SceneLarge);
             o.Custom = Of("etch-custom", o.Custom);
+            o.CustomCorner = Of("etch-custom-corner", o.CustomCorner);
             return o;
         }
 

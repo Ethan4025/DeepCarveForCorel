@@ -72,6 +72,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             public List<SbArt.Mark> ArtUnmarked = new List<SbArt.Mark>();
             /// <summary>Round 11 review: marks and etched panels inside a PowerClip or hidden (said, not sent).</summary>
             public List<SbArt.Mark> ArtSkipped = new List<SbArt.Mark>();
+            /// <summary>Owner, 2026-12-09: the lettering, marked sandblast designs and panels on the face pages, measured for
+            /// the square-foot sandblast (SbBlast).</summary>
+            public List<SbBlast.Item> Blast = new List<SbBlast.Item>();
         }
 
         // the shapes a face page shows: top-level shapes of its visible, printable layers (not "Notes", not master, guides or
@@ -162,9 +165,11 @@ namespace DeepCarve.Corel.ShapeBuilder
                     catch (Exception ex) { Log.Write("shape builder: a face page was not read for services: " + ex.GetType().Name); continue; }
                     result.Parts.Add(part);
                     // round 11: the sandblast designs and etchings marked for the quote on this page (SbArt), read only
-                    int a0 = result.Art.Count, u0 = result.ArtUnmarked.Count, s0 = result.ArtSkipped.Count;
-                    try { SbArt.Collect(entry.Page, part, SbArt.FaceOf(entry.Mark), result.Art, result.ArtUnmarked, result.ArtSkipped); }
+                    int a0 = result.Art.Count, u0 = result.ArtUnmarked.Count, s0 = result.ArtSkipped.Count, b0 = result.Blast.Count;
+                    try { SbArt.Collect(entry.Page, part, SbArt.FaceOf(entry.Mark), result.Art, result.ArtUnmarked, result.ArtSkipped, result.Blast); }
                     catch (Exception ex) { Log.Write("shape builder: a face page was not read for sandblast and etching: " + ex.GetType().Name); }
+                    // review (owner, 2026-12-09): a family name typed with no role tag is guessed as the letter count guesses it
+                    SbBlast.GuessFamily(result.Blast.Skip(b0).ToList());
                     // owner, 2026-12-08: the face Shape Builder imported first is the primary face (the page mark says it)
                     var prim = entry.Mark?["primary"];
                     bool? primary = prim != null && prim.Type == JTokenType.Boolean ? (bool?)(bool)prim : null;
@@ -426,6 +431,11 @@ namespace DeepCarve.Corel.ShapeBuilder
             public List<(int Line, string Service, string Said)> Added = new List<(int, string, string)>();
             /// <summary>The lines whose DeepCarve services list could not be read, so nothing was put on them (round 7 review).</summary>
             public HashSet<int> NoList = new HashSet<int>();
+            /// <summary>Owner, 2026-12-09: the shop's own price lines per line (SbBlast: "Sandblast: 3.47 sq ft x $151 = $523.97
+            /// (minimum $280)", "Laser Etching - Custom Corner: $350"), written under each piece in the quote note.</summary>
+            public List<(int Line, string Text)> Shop = new List<(int, string)>();
+            /// <summary>The sentences of Said that repeat a Shop line (left out of the note's general words).</summary>
+            public HashSet<string> ShopSaid = new HashSet<string>(StringComparer.Ordinal);
             public string Note => Said.Count == 0 ? "" : string.Join(" ", Said) + " ";
         }
 
