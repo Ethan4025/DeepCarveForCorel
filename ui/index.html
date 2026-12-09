@@ -159,11 +159,53 @@
     <p id="fNote" class="note cmd-note" hidden></p>
     <div id="fileList" class="outlet"></div>
   </section>
+  <!-- Library tab: the shop library of monument templates and emblems (ui/orders-library.js, Docker\LibraryBridge.cs;
+       owner, 2026-12-09), then Import Monu-Cad as before -->
   <section class="module placeholder lib" id="mod-library" hidden>
-    <h2>Library</h2>
+    <div class="lib-top">
+      <div class="seg" role="group" aria-label="Monuments or emblems">
+        <button type="button" data-lib="kind" data-kind="monument" aria-pressed="true">Monuments</button>
+        <button type="button" data-lib="kind" data-kind="emblem" aria-pressed="false">Emblems</button>
+      </div>
+      <span class="spacer"></span>
+      <button type="button" class="btn-sec small" data-lib="refresh" title="Read the shop library folder again">Refresh</button>
+    </div>
+    <div class="field lib-search"><input id="libQ" type="search" placeholder="Search number, name or tags" aria-label="Search the shop library" autocomplete="off"/></div>
+    <p id="libWhere" class="lib-where"></p>
+    <div id="libFolders" class="lib-folders" aria-label="Folders"></div>
+    <div id="libGrid" class="lib-grid" aria-label="Designs"></div>
+    <div id="libDetail" class="lib-detail" hidden></div>
+    <p id="libNote" class="lib-msg" role="status" hidden></p>
+
+    <h3 class="lib-h">Save the selection</h3>
+    <p class="ph-acts lib-acts">
+      <button type="button" class="btn-sec small" data-lib="saveForm" data-kind="monument" title="Saves the selected stone (its pieces, lettering and art) as a monument template. Your drawing is not changed. DeepCarve admins only.">Save selection as template</button>
+      <button type="button" class="btn-sec small" data-lib="saveForm" data-kind="emblem" title="Saves the selection as an emblem. Emblems from Monu-Cad are marked Shop only and never synced. DeepCarve admins only.">Save selection as emblem</button>
+    </p>
+    <form id="libSave" class="lib-form" hidden autocomplete="off">
+      <p id="libSaveTitle" class="lib-form-h"></p>
+      <label class="field"><span class="f-label">Design number</span><input id="libNum" type="text" maxlength="80"/>
+        <span class="f-hint">The file name in the library. Filled in from the file the design came from: type over it if needed.</span></label>
+      <label class="field"><span class="f-label">Name</span><input id="libName" type="text" maxlength="120"/></label>
+      <label class="field"><span class="f-label">Folder</span><select id="libFolder"></select></label>
+      <label class="field"><span class="f-label">Tags</span><input id="libTags" type="text" maxlength="200"/>
+        <span class="f-hint">Words to search by, with commas between them.</span></label>
+      <p id="libShopOnly" class="f-hint" hidden>It came from Monu-Cad, so it is marked Shop only: it stays in this shop and is never synced.</p>
+      <p class="lib-acts"><button type="submit" id="libSaveBtn" class="btn-navy">Save</button> <button type="button" class="btn-sec" data-lib="saveCancel">Cancel</button></p>
+    </form>
+
+    <h3 class="lib-h">Resize template</h3>
+    <p class="lib-hint">Select a placed template and type the new size of its main piece. Lettering and panels keep their size; emblems keep their size on a smaller stone and grow on a larger one.</p>
+    <div class="lib-resize">
+      <label class="field"><span class="f-label">Width (in)</span><input id="libW" type="number" min="0.5" max="400" step="0.125"/></label>
+      <label class="field"><span class="f-label">Height (in)</span><input id="libH" type="number" min="0.5" max="400" step="0.125"/></label>
+      <button type="button" id="libResizeBtn" class="btn-sec" data-lib="resize">Resize</button>
+    </div>
+
+    <h3 class="lib-h">Monu-Cad</h3>
     <p class="ph-acts"><button id="libImport" class="btn-navy" data-act="importMonuCad" title="One Monu-Cad file at a time: a drawing (.mcd) comes in as granite pieces with its lettering and art, an emblem (.mcc) as one group.">Import Monu-Cad</button></p>
     <p id="libMsg" class="lib-msg" role="status" hidden></p>
-    <p class="ph-acts"><button class="link" data-act="libHelp">How it works</button> <button class="link" data-act="libFonts">Monu-Cad fonts folder</button></p>
+    <p class="ph-acts"><button class="link" data-lib="help">How the library works</button> <button class="link" data-act="libHelp">Import Monu-Cad help</button> <button class="link" data-act="libFonts">Folders on this PC</button></p>
   </section>
   <section class="module placeholder" id="mod-tools" hidden>
     <h2>Design tools</h2>
@@ -403,6 +445,7 @@
   <script src="common/page-kit.js"></script>
   <script src="common/change-request.js"></script>
   <script src="orders-slots.js"></script>
+  <script src="orders-library.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -80,6 +80,7 @@ namespace DeepCarve.Corel.Tools
             "shapebuilder.admin",       // this PC shows the developer DeepCarve window checks (no Shape Builder rights since Q11)
             "files.local-folder",       // DeepCarve Files' local documents folder on this PC (StorageSettings)
             "library.monucad-fonts",    // the customer's own Monu-Cad Fonts folder on this PC (LibraryTools; only read)
+            "library.folder",           // the shop library folder as this PC reaches it (LibraryStore; owner, 2026-12-09)
             "lettering.role-date-format", // this PC's date format for Names and dates and Format dates (round 11, owner answer 4)
         };
 

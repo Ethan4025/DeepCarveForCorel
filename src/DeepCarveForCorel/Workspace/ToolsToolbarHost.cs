@@ -42,7 +42,7 @@ namespace DeepCarve.Corel.Workspace
                 case "Shapes": return "Shape tools: granite pieces, 3-D look, reflection and arcs, moldings, vases, benches and the sundial.";
                 case "Effects": return "Effects tools: chisel bevel (V-cut look), remove bevels, and hide or show the drop shadows, inner shadows, chisel bevels and plain see-through of the drawing.";
                 case "Design": return "Design tools: band section box and build band.";
-                case "Library": return "Library: import a Monu-Cad drawing (.mcd) or emblem (.mcc).";
+                case "Library": return "Library: the shop library of monument templates and emblems (place, save, replace an emblem, resize a template) and Import Monu-Cad.";
                 case "Lines": return "Line tools: stroke widths, contour, Stroke to Shape, checks and clean-up.";
                 case "Plot": return "Plot tools: gray design from outlines and make cuttable, plot pages and marks, exports (PDF, AI, PLT, picture), quick print, proof, size and area.";
                 case "Arrange": return "Arrange tools: mirror copy, true size, scale to line, and layers.";

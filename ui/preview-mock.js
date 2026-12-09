@@ -36,9 +36,39 @@ window.DCMock = (function () {
       if (action === "placeInscription") return { error: "Sign in to DeepCarve first. The inscription comes from the order on DeepCarve (sample orders have none to place)." };
       // Library tab: a made-up answer of Import Monu-Cad (nothing is read or drawn in the preview)
       if (action === "library.importMonuCad") return { ok: true, message: "Check the lettering before cutting: Monu-Cad's letter spacing may have shifted in the import. Check the spacing of every line against the Monu-Cad drawing. The words are on the hidden LETTERING_TEXT layer.\n\n1 granite piece marked (use Not a granite piece for any that is not granite), 3 lettering lines, 1 emblem." };
+      var ml = mockLibrary(action, payload); if (ml) return ml;
       var mp = mockProof(action, payload); if (mp) return mp;
       var ms = mockSettings(action, payload); if (ms) return ms;
       return { error: "Not available in preview" };
+    }
+    // the browser preview's stand-in for the shop library (Library tab, round 3, owner 2026-12-09): made-up designs with
+    // the starting folders, no pictures, nothing read or saved on disk and nothing drawn
+    var libMock = null;
+    function mockLibrary(action, payload) {
+      if (action.indexOf("library.") !== 0 || action === "library.importMonuCad") return null;
+      if (!libMock) libMock = {
+        monument: { folders: ["Benches", "Bevels", "Companions", "Cremation", "Flats", "Infants", "Monu-Cad", "Singles", "Slants", "Uprights"],
+          items: [
+            { kind: "monument", number: "U-101", name: "Serp top upright", folder: "Uprights", tags: ["serp", "roses"], width: 36, height: 34,
+              main: { w: 36, h: 24 }, pieces: 2, emblems: 1, lettering: [{ role: "family", words: "SAMPLE" }], source: "drawn", shopOnly: false, version: 2, saved: "2026-12-09T10:00:00", thumb: false },
+            { kind: "monument", number: "FE01", name: "", folder: "Monu-Cad", tags: [], width: 42, height: 30, main: { w: 42, h: 22 }, pieces: 2, emblems: 0,
+              lettering: [], source: "monucad", sourceFile: "FE01.mcd", shopOnly: true, version: 1, saved: "2026-12-09T10:05:00", thumb: false }
+          ] },
+        emblem: { folders: ["Animals", "Borders & Panels", "Floral", "Hobbies", "Military", "Monu-Cad", "Patriotic", "Religious"],
+          items: [
+            { kind: "emblem", number: "R-12", name: "Praying hands", folder: "Religious", tags: ["hands"], width: 5, height: 6, pieces: 0, emblems: 1,
+              lettering: [], source: "drawn", shopOnly: false, version: 1, saved: "2026-12-09T10:10:00", thumb: false }
+          ] }
+      };
+      var kind = payload.kind === "emblem" ? "emblem" : "monument", lib = libMock[kind];
+      if (action === "library.list") return { folder: "C:\\Users\\(you)\\Documents\\DeepCarve\\Library", reachable: true, admin: true, folders: lib.folders.slice(), items: lib.items.slice() };
+      if (action === "library.thumb") return { png: null };
+      if (action === "library.suggest") return { number: "", folder: null, shopOnly: false, selected: 0 };
+      if (action === "library.delete") {
+        lib.items = lib.items.filter(function (it) { return !(it.folder === payload.folder && it.number === payload.number); });
+        return { ok: true, message: "Moved " + payload.number + " to the Deleted folder (preview only)." };
+      }
+      return { error: "Not available in the browser preview: this works in CorelDRAW." };
     }
     // the browser preview's stand-in for the pictures: the choices only (the slots and their ids are the host's table,
     // PictureSlots.Table), nothing saved on disk and nothing uploaded

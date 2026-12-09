@@ -195,6 +195,8 @@
   var slotKit = DCOrders.slots({ $: $, el: el, closest: closest, send: send, helpEl: helpEl, fmtStamp: fmtStamp, copy: copy,
     copyFailed: function () { return COPY_FAILED; }, files: FILES, hasHost: hasHost });
   var ttAct = slotKit.ttAct, ttUpdate = slotKit.ttUpdate;
+  // ---- the Library tab's shop library: ui/orders-library.js (DCOrders.library, loaded before this file; owner, 2026-12-09) ----
+  var libKit = FILES ? null : DCOrders.library({ $: $, el: el, closest: closest, send: send });
   var facets = { org: [], type: [] };          // every organization / item type present in the data
   function narrowed(list, allKeys) { return list.length > 0 && list.length < allKeys.length; }
   function filtersActive() {
@@ -1890,6 +1892,7 @@
     if (tab === "proofs") renderProofList();
     if (tab === "plot") renderPlotList();
     if (tab === "files") renderFiles();
+    if (tab === "library" && libKit) libKit.show();
   }
   function backToModule() {
     $("mod-" + S.tab).hidden = false;
