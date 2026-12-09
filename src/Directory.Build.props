@@ -4,7 +4,7 @@
        DeepCarveSetup.exe). MSBuild reads this file by itself before each .csproj; tools\check-build.ps1 imports it
        into its private check projects, so the check compiles with the same versions. -->
   <PropertyGroup>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <LangVersion>9.0</LangVersion>
     <DcWebView2Version>1.0.2957.106</DcWebView2Version>
     <DcNewtonsoftJsonVersion>13.0.3</DcNewtonsoftJsonVersion>
