@@ -558,7 +558,7 @@ namespace DeepCarve.Corel.Proof3D
             // crash review 2026-12-09: a marker left by a run CorelDRAW did not survive turns its step off first
             Proof3DSteps.Begin((who ?? ForProof) + "-" + (method ?? (fresh ? "fresh" : "auto")));
             notes.AddRange(Proof3DSteps.Notes());
-            try { if (app != null && app.EventsEnabled) { app.EventsEnabled = false; eventsOff = true; } } catch { }
+            Proof3DSteps.Step("events-off", "", () => { try { if (app != null && app.EventsEnabled) { app.EventsEnabled = false; eventsOff = true; } } catch { } });
             int shown = 0, made = 0, carved = 0;
             bool capped = false;
             // owner, 2026-12-09: lettering and panels carved into the stone by their type (Settings > Proofs > 3D carving);
@@ -579,7 +579,8 @@ namespace DeepCarve.Corel.Proof3D
             }
             try
             {
-                foreach (var fm in marks ?? Proof3DStone.FaceMarks(d, stones))
+                var allMarks = Proof3DSteps.Step("read-marks", "", () => marks ?? Proof3DStone.FaceMarks(d, stones));
+                foreach (var fm in allMarks)
                 {
                     var face = fm.Face; var page = fm.Page; var mark = fm.Mark;
                     asked.Add(face.Key);
@@ -592,12 +593,13 @@ namespace DeepCarve.Corel.Proof3D
                         skipText.Add(face.Key + " (over " + MaxFaces + ")");
                         continue;
                     }
-                    var design = Design(page);
+                    // crash 2026-12-09 (0.1.4, no marker left): every read of the face page is a marked step too
+                    var design = Proof3DSteps.Step("read-design", face.Key, () => Design(page));
                     why = SkipReason(true, design.Count, double.NaN, double.NaN);
                     if (why != null) { Skip(face, why); continue; }
-                    var outline = Outline(page, face.Key);
+                    var outline = Proof3DSteps.Step("read-outline", face.Key, () => Outline(page, face.Key));
                     if (outline == null) { skipText.Add(face.Key + " (no face outline)"); notes.Add("The " + face.Label + " page has no face outline, so its design is left off."); continue; }
-                    var box = FaceBox(Boxes(outline), face.W, face.H);
+                    var box = Proof3DSteps.Step("read-boxes", face.Key, () => FaceBox(Boxes(outline), face.W, face.H));
                     if (box == null)
                     {
                         skipText.Add(face.Key + " (page does not fit its face)");
@@ -632,10 +634,12 @@ namespace DeepCarve.Corel.Proof3D
                         // only page active). Crash review 2026-12-09: still 0 there, it is skipped with a note (ZeroSizeAction);
                         // the face page is never put in front from here
                         Captured cap = null;
-                        bool wasActive = IsActive(d, page);
+                        bool wasActive = Proof3DSteps.Step("read-active", face.Key, () => IsActive(d, page));
                         // what the page itself says (read only): the log line below, and with the page in front the check
                         // that the design alone copied keeps its coordinates
-                        double[] onPage = wasActive || !_toldInactive ? DesignBox(design, face.Label) : null;
+                        // crash 2026-12-09: measuring shapes on a page that is not in front only ever gave 0 x 0 and is the suspect of the
+                        // crash (the last call before it), so it is measured on the page only when the page is in front
+                        double[] onPage = wasActive ? Proof3DSteps.Step("measure-page", face.Key, () => DesignBox(design, face.Label)) : null;
                         try
                         {
                             cap = Capture(d, page, design, outline, face, box, ow, oh, file, maskName == null ? null : Path.Combine(folder, maskName),
