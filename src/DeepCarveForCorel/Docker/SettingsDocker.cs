@@ -53,7 +53,12 @@ namespace DeepCarve.Corel
             _status = new TextBlock { Text = "Loading DeepCarve Settings…", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80)) };
             Content = _status;
             FloatKeeper.Watch(this, "settings");   // floating: kept inside CorelDRAW's window (never docked ones)
-            Loaded += async (s, e) => { _newest = this; if (_started) { Flush(); return; } await StartAsync(); };
+            CrashGuard.Watch(this);   // crash review 2026-12-09: the safety net's note shows over this docker
+            Loaded += async (s, e) =>
+            {
+                try { _newest = this; if (_started) { Flush(); return; } await StartAsync(); }
+                catch (Exception ex) { CrashGuard.Caught("settings: opening the docker", ex, this); }
+            };
         }
 
         /// <summary>
@@ -93,6 +98,7 @@ namespace DeepCarve.Corel
                 var env = await WebHost.CreateAsync(userData);
                 await _web.EnsureCoreWebView2Async(env);
                 var core = _web.CoreWebView2;
+                CrashGuard.WatchWeb(core, "settings");
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 core.SetVirtualHostNameToFolderMapping("deepcarve.local", Path.Combine(folder, "ui"), CoreWebView2HostResourceAccessKind.Allow);
                 // only our own pages: links elsewhere are not followed

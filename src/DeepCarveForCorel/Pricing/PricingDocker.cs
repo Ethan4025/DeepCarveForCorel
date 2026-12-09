@@ -43,7 +43,12 @@ namespace DeepCarve.Corel.Pricing
             _status = new TextBlock { Text = "Loading DeepCarve Pricing", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80)) };
             Content = _status;
             FloatKeeper.Watch(this, "pricing");   // floating: kept inside CorelDRAW's window (never docked ones)
-            Loaded += async (s, e) => { if (!_started) await StartAsync(); };
+            CrashGuard.Watch(this);                // crash review 2026-12-09: the safety net's note shows over this docker
+            Loaded += async (s, e) =>
+            {
+                try { if (!_started) await StartAsync(); }
+                catch (Exception ex) { CrashGuard.Caught("pricing: opening the docker", ex, this); }
+            };
         }
 
         /// <summary>Opens the Pricing docker (DeepCarve &gt; Pricing).</summary>
@@ -67,6 +72,7 @@ namespace DeepCarve.Corel.Pricing
                 var env = await WebHost.CreateAsync(userData);
                 await _web.EnsureCoreWebView2Async(env);
                 var core = _web.CoreWebView2;
+                CrashGuard.WatchWeb(core, "pricing");
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 core.SetVirtualHostNameToFolderMapping("deepcarve.local", Path.Combine(folder, "ui"), CoreWebView2HostResourceAccessKind.Allow);
                 core.NavigationStarting += (s, e) =>
@@ -95,8 +101,15 @@ namespace DeepCarve.Corel.Pricing
             }
         }
 
-        // {type:"call", id, panel:"pr", action, args} -> {type:"reply", id, ok, result | error, stop}
+        // crash review 2026-12-09 (0.1.5): the page's message runs whole inside one catch, so no error in it can end CorelDRAW
         private async void Handle(string text)
+        {
+            try { await HandleAsync(text); }
+            catch (Exception ex) { CrashGuard.Caught("pricing: a page message", ex, this); }
+        }
+
+        // {type:"call", id, panel:"pr", action, args} -> {type:"reply", id, ok, result | error, stop}
+        private async Task HandleAsync(string text)
         {
             JObject msg;
             try { msg = PricingSync.Parse(text); } catch { return; }
@@ -134,12 +147,16 @@ namespace DeepCarve.Corel.Pricing
 
         private void Post(object o)
         {
-            var json = JsonConvert.SerializeObject(o);
-            Dispatcher.BeginInvoke(new Action(() =>
+            try
             {
-                try { _web?.CoreWebView2?.PostWebMessageAsString(json); }
-                catch (Exception ex) { Log.Write("pricing: post failed: " + ex.Message); }
-            }));
+                var json = JsonConvert.SerializeObject(o);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { _web?.CoreWebView2?.PostWebMessageAsString(json); }
+                    catch (Exception ex) { Log.Write("pricing: post failed: " + ex.Message); }
+                }));
+            }
+            catch (Exception ex) { Log.Write("pricing: message not made for the page: " + ex.Message); }
         }
     }
 }

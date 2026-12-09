@@ -69,6 +69,17 @@ namespace DeepCarve.Corel.Tools
                 var trip = Proof3DSteps.TripFor(Proof3DSteps.Format("mask-export", "main.back", "sb-user", DateTime.UtcNow));
                 Check(trip != null && trip.Value.Switch == Proof3DSteps.SafeCarve && trip.Value.Marker.Face == "main.back", "switch: a leftover mask marker trips the carving");
                 Check(Proof3DSteps.TripFor("") == null && Proof3DSteps.TripFor("junk") == null && Proof3DSteps.TripFor(null) == null, "switch: no marker or a garbled one trips nothing");
+                // review 2026-12-09: two CorelDRAWs at once never trip each other's switches
+                var other = Proof3DSteps.Format("after-export", "main.front", "sb-auto", DateTime.UtcNow, 4321);
+                var pm = Proof3DSteps.Parse(other);
+                Check(pm != null && pm.Pid == 4321 && pm.Step == "after-export" && Proof3DSteps.Parse(Proof3DSteps.Format("copy", "k", "m", DateTime.UtcNow))?.Pid == 0, "pid: written and read back (0 without one)");
+                Check(Proof3DSteps.Parse("copy|x|y|2026-12-09T00:00:00Z|0") == null && Proof3DSteps.Parse("copy|x|y|2026-12-09T00:00:00Z|-3") == null, "pid: a bad process id is garbled");
+                var live = Proof3DSteps.TripFor(other, 100, p => p == 4321, out var leave);
+                Check(live == null && leave, "pid: the marker of another CorelDRAW still running is its live step: left alone");
+                var dead = Proof3DSteps.TripFor(other, 100, p => false, out leave);
+                Check(dead != null && !leave && dead.Value.Switch == Proof3DSteps.SafeAutoArt, "pid: the marker of a CorelDRAW that is gone is a crash");
+                var reused = Proof3DSteps.TripFor(other, 4321, p => true, out leave);
+                Check(reused != null && !leave, "pid: this process's id on a line it did not write (an id come round again) is a crash");
             });
 
             Try("switches and notes", () =>
@@ -143,14 +154,25 @@ namespace DeepCarve.Corel.Tools
                     Proof3DSteps.Mark("mask-curves", "main.front");
                     var t = Proof3DSteps.ReadMarker();
                     Check(t != null && Proof3DSteps.Parse(t)?.Step == "mask-curves", "file: the marker is on the disk before the step");
+                    // crash review 2026-12-09 (0.1.5): after a step the marker says "after-" it (a crash between two steps
+                    // is named and turns the general switch off), and it is this process's own while CorelDRAW lives
                     Proof3DSteps.Clear();
-                    Check(File.Exists(file) && new FileInfo(file).Length == 0 && Proof3DSteps.TripFor(Proof3DSteps.ReadMarker()) == null, "file: emptied after the step (no crash)");
+                    var after = Proof3DSteps.ReadMarker();
+                    Check(Proof3DSteps.Parse(after)?.Step == "after-mask-curves" && Proof3DSteps.OwnMarker(after, Proof3DSteps.LastWritten), "file: after the step it says after-mask-curves, this process's own");
+                    Check(Proof3DSteps.TripFor(after)?.Switch == Proof3DSteps.SafeAutoArt, "file: a crash after a step (not in the mask) turns the automatic refresh off, not the carving");
                     int r = Proof3DSteps.Step("measure", "k", () => 7);
-                    Check(r == 7 && Proof3DSteps.TripFor(Proof3DSteps.ReadMarker()) == null, "file: a step that ends leaves no crash");
+                    Check(r == 7 && Proof3DSteps.Parse(Proof3DSteps.ReadMarker())?.Step == "after-measure" && Proof3DSteps.OwnMarker(Proof3DSteps.ReadMarker(), Proof3DSteps.LastWritten), "file: a step that ends leaves after-measure, its own");
                     try { Proof3DSteps.Step("export", "k", () => { throw new InvalidOperationException("x"); }); } catch (InvalidOperationException) { }
-                    Check(Proof3DSteps.TripFor(Proof3DSteps.ReadMarker()) == null, "file: a step that throws leaves no crash (the process lived)");
+                    Check(Proof3DSteps.Parse(Proof3DSteps.ReadMarker())?.Step == "after-export", "file: a step that throws leaves after-export (the process lived)");
                     Proof3DSteps.End();
                     Check(!File.Exists(file), "file: deleted at the end");
+                    Proof3DSteps.Clear();
+                    Check(Proof3DSteps.ReadMarker() == null, "file: nothing written after the end (no step marked)");
+                    Check(Proof3DSteps.AfterStep("copy") == "after-copy" && Proof3DSteps.AfterStep("after-copy") == "after-copy" && Proof3DSteps.AfterStep(null) == null
+                        && Proof3DSteps.AfterStep(new string('x', 60)).Length <= 40 && Proof3DSteps.Parse(Proof3DSteps.Format(Proof3DSteps.AfterStep("export-carved"), "k", "sb-user", DateTime.UtcNow)) != null,
+                        "file: after- names are valid marker steps");
+                    Check(Proof3DSteps.SwitchOf("after-mask-export", "sb-user") == Proof3DSteps.SafeArt && Proof3DSteps.SwitchOf("sb-marks", "sb-auto") == Proof3DSteps.SafeAutoArt,
+                        "file: between steps and the builder's face read turn the general switch off");
                     Check(!string.Equals(Path.GetFullPath(dir).TrimEnd('\\'), Path.GetFullPath(keep ?? ".").TrimEnd('\\'), StringComparison.OrdinalIgnoreCase), "file: the test never writes the real folder");
                 }
                 finally

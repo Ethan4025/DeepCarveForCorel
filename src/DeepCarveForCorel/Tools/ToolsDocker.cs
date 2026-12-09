@@ -43,11 +43,16 @@ namespace DeepCarve.Corel.Tools
             _status = new TextBlock { Text = "Loading DeepCarve Tools…", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80)) };
             Content = _status;
             FloatKeeper.Watch(this, "tools");   // floating: kept inside CorelDRAW's window (never docked ones)
+            CrashGuard.Watch(this);               // crash review 2026-12-09: the safety net's note shows over this docker
             Loaded += async (s, e) =>
             {
-                _newest = this;
-                if (_started) { Rehook(); Flush(); return; }
-                await StartAsync();
+                try
+                {
+                    _newest = this;
+                    if (_started) { Rehook(); Flush(); return; }
+                    await StartAsync();
+                }
+                catch (Exception ex) { CrashGuard.Caught("tools: opening the docker", ex, this); }
             };
             // closed or moved: CorelDRAW's and the add-on's news are no longer heard (an older control is then let go)
             Unloaded += (s, e) => Unhook();
@@ -220,6 +225,7 @@ namespace DeepCarve.Corel.Tools
                 var env = await WebHost.CreateAsync(userData);
                 await _web.EnsureCoreWebView2Async(env);
                 var core = _web.CoreWebView2;
+                CrashGuard.WatchWeb(core, "tools");
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 core.SetVirtualHostNameToFolderMapping("deepcarve.local", Path.Combine(folder, "ui"), CoreWebView2HostResourceAccessKind.Allow);
                 // the DeepCarve folder (granite thumbnails)

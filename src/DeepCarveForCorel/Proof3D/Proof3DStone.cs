@@ -291,7 +291,7 @@ namespace DeepCarve.Corel.Proof3D
         /// <summary>A face page, its own mark, and whether it has a design (DesignText is empty only when there is none).</summary>
         public sealed class FaceMark { public Proof3DArt.FaceSeen Face; public Page Page; public string Mark; public bool HasDesign; }
 
-        /// <summary>The design on a face page as text for its mark: each shape's id, type, box, text and fill (read only).</summary>
+        /// <summary>The design on a face page as text for its mark: each shape's id, type, placing, text and fill (read only; no size is read).</summary>
         internal static string DesignText(Page page)
         {
             var text = new System.Text.StringBuilder();
@@ -310,9 +310,11 @@ namespace DeepCarve.Corel.Proof3D
             try
             {
                 text.Append('[').Append(s.StaticID.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(((int)s.Type).ToString(CultureInfo.InvariantCulture));
-                s.GetBoundingBox(out var x, out var y, out var w, out var h);
-                text.Append(' ').Append(Math.Round(x, 3).ToString(CultureInfo.InvariantCulture)).Append(',').Append(Math.Round(y, 3).ToString(CultureInfo.InvariantCulture))
-                    .Append(',').Append(Math.Round(w, 3).ToString(CultureInfo.InvariantCulture)).Append(',').Append(Math.Round(h, 3).ToString(CultureInfo.InvariantCulture));
+                // crash review 2026-12-09 (0.1.5): no size is read here any more. This runs on every face page, which is
+                // almost never the page in front, on every faceArt (the cheap "unchanged" look too), and a size read on such
+                // a page was the last call before the 0.1.4 crash (and only ever gave 0 x 0 there). The shape's placing
+                // (its matrix below) and a curve's node count still change the mark when the design is moved, scaled or
+                // edited; Update (fresh) makes every picture again in any case.
                 try
                 {
                     var ft = s.Fill.Type;
@@ -339,9 +341,8 @@ namespace DeepCarve.Corel.Proof3D
                     var v = ToolKit.GetTag(s, tag);
                     if (!string.IsNullOrEmpty(v)) text.Append(" #").Append(v.Length > 80 ? Fnv(v) : v);
                 }
-                // review 2026-12-09: the box above is 0 x 0 for a page not in front (Proof3DArt.Capture), so a design moved or
-                // scaled there must still change the mark: the shape's own placing (its matrix) and, for a curve, the box of its
-                // nodes, which are kept with the shape and read the same on any page
+                // review 2026-12-09: a design moved or scaled on a page not in front must still change the mark: the shape's
+                // own placing (its matrix), kept with the shape and read the same on any page
                 try
                 {
                     s.GetMatrix(out double d11, out double d12, out double d21, out double d22, out double tx, out double ty);
@@ -350,13 +351,8 @@ namespace DeepCarve.Corel.Proof3D
                 catch { }
                 if (s.Type == cdrShapeType.cdrCurveShape)
                 {
-                    try { text.Append(" n").Append(s.Curve.Nodes.Count.ToString(CultureInfo.InvariantCulture)).Append('/').Append(Math.Round(s.Curve.Length, 3).ToString(CultureInfo.InvariantCulture)); } catch { }
-                    try
-                    {
-                        var cb = s.Curve.BoundingBox;
-                        text.Append(" cb").Append(string.Join(",", new[] { cb.Left, cb.Bottom, cb.Width, cb.Height }.Select(v => Math.Round(v, 3).ToString(CultureInfo.InvariantCulture))));
-                    }
-                    catch { }
+                    // crash review 2026-12-09 (0.1.5): the node count only (no length or box: both measure the curve)
+                    try { text.Append(" n").Append(s.Curve.Nodes.Count.ToString(CultureInfo.InvariantCulture)); } catch { }
                 }
                 try
                 {

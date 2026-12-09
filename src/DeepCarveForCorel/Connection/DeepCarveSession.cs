@@ -412,13 +412,19 @@ namespace DeepCarve.Corel.Connection
                 bool signedIn = false;
                 try { signedIn = await RefreshAsync().ConfigureAwait(false); }
                 catch (Exception ex) { Log.Write("session: sign-in check failed: " + ex.GetType().Name); }
-                var _ = ui.BeginInvoke(new Action(() =>
+                // crash review 2026-12-09: this lambda is async void and runs on in the background here, where an error
+                // nobody catches ends CorelDRAW
+                try
                 {
-                    checking = false;
-                    if (!signedIn || closed) return;
-                    done.TrySetResult(true);
-                    try { win.Close(); } catch { /* already closing */ }
-                }));
+                    var _ = ui.BeginInvoke(new Action(() =>
+                    {
+                        checking = false;
+                        if (!signedIn || closed) return;
+                        done.TrySetResult(true);
+                        try { win.Close(); } catch { /* already closing */ }
+                    }));
+                }
+                catch (Exception ex) { checking = false; Log.Write("session: sign-in check not finished: " + ex.GetType().Name); }
             };
             var timer = new DispatcherTimer(DispatcherPriority.Background, ui) { Interval = TimeSpan.FromMilliseconds(1500) };
             timer.Tick += (s, e) => check();
@@ -429,6 +435,7 @@ namespace DeepCarve.Corel.Connection
                 {
                     await web.EnsureCoreWebView2Async(_env);
                     var core = web.CoreWebView2;
+                    Tools.CrashGuard.WatchWeb(core, "sign-in window");
                     core.Settings.AreDevToolsEnabled = false;
                     // Only DeepCarve's own pages open here, and never in another window.
                     core.NewWindowRequested += (s2, e2) =>

@@ -76,7 +76,8 @@ namespace DeepCarve.Corel
             IntPtr Handle() { try { return new WindowInteropHelper(w).Handle; } catch { return IntPtr.Zero; } }
             void Manual() { if (w.SizeToContent != SizeToContent.Manual) w.SizeToContent = SizeToContent.Manual; }
             void Keep() => Track(w, Handle, Min(w.MinWidth), Min(w.MinHeight), true, name, null, Manual);
-            void Fit(string why) { Keep(); FitNow(w, why); }
+            // crash review 2026-12-09: runs inside the window's own messages (moved, shown): never an error out of it
+            void Fit(string why) { try { Keep(); FitNow(w, why); } catch (Exception ex) { Log.Write("fit: " + name + " not fitted: " + ex.Message); } }
             w.SourceInitialized += (s, e) =>
             {
                 try
@@ -94,8 +95,12 @@ namespace DeepCarve.Corel
             w.ContentRendered += (s, e) => Fit("shown");
             w.IsVisibleChanged += (s, e) =>
             {
-                if (w.IsVisible) Keep();
-                else Untrack(w);
+                try
+                {
+                    if (w.IsVisible) Keep();
+                    else Untrack(w);
+                }
+                catch (Exception ex) { Log.Write("fit: " + name + " not watched: " + ex.Message); }
             };
             w.Closed += (s, e) => Untrack(w);
         }

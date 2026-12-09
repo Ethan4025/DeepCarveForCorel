@@ -57,19 +57,25 @@ namespace DeepCarve.Corel.ShapeBuilder
             _status = new TextBlock { Text = "Loading the Shape Builder…", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80)) };
             Content = _status;
             FloatKeeper.Watch(this, "shape builder");   // floating: kept inside CorelDRAW's window (never docked ones)
+            CrashGuard.Watch(this);                       // crash review 2026-12-09: the safety net's note shows over this docker
             Loaded += async (s, e) =>
             {
-                _newest = this;
-                PlaceOnce();
-                if (_started)
+                // crash review 2026-12-09: nothing here may end CorelDRAW (an async void handler's error has no catcher)
+                try
                 {
-                    // shown again (or moved between docked and floating): the sign-in may use this browser again
-                    if (_core != null && _env != null) AttachSession(_core, _env);
-                    Rehook();
-                    Flush();
-                    return;
+                    _newest = this;
+                    PlaceOnce();
+                    if (_started)
+                    {
+                        // shown again (or moved between docked and floating): the sign-in may use this browser again
+                        if (_core != null && _env != null) AttachSession(_core, _env);
+                        Rehook();
+                        Flush();
+                        return;
+                    }
+                    await StartAsync();
                 }
-                await StartAsync();
+                catch (Exception ex) { CrashGuard.Caught("shape builder: opening the docker", ex, this); }
             };
             // closed or moved: the DeepCarve session must not keep reading cookies through this browser (it may be gone),
             // and CorelDRAW's and the add-on's news are no longer heard (the settings timer stops too)
@@ -137,6 +143,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var env = await WebHost.CreateAsync(userData);
                 await _web.EnsureCoreWebView2Async(env);
                 var core = _web.CoreWebView2;
+                CrashGuard.WatchWeb(core, "shape builder");
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 core.SetVirtualHostNameToFolderMapping("deepcarve.local", Path.Combine(folder, "ui"), CoreWebView2HostResourceAccessKind.Allow);
                 MapLibraries(core);
@@ -370,7 +377,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (force) _projectForce = true;
             if (_projectQueued) return;
             _projectQueued = true;
-            Dispatcher.BeginInvoke(new Action(() =>
+            Dispatcher.BeginInvoke(new Action(() => CrashGuard.Safe("shape builder: project news", () =>
             {
                 _projectQueued = false;
                 if (!_ready || _newest != this) return;
@@ -391,7 +398,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 _projectDoc = d;
                 try { Post(new { type = "event", panel = "sb", name = "project", payload = SbProject.PageEvent(d) }); }
                 catch (Exception ex) { Log.Write("shape builder: project not sent to the page: " + ex.Message); }
-            }), DispatcherPriority.Background);
+            })), DispatcherPriority.Background);
         }
         private DispatcherTimer _projectRetry;
         private bool _projectRetryLogged;
@@ -401,15 +408,20 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (_projectRetry == null)
             {
                 _projectRetry = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(400) };
-                _projectRetry.Tick += (s, e) => { _projectRetry.Stop(); if (_ready && _newest == this) ProjectSoon(false); };
+                _projectRetry.Tick += (s, e) => CrashGuard.Safe("shape builder: project read again", () => { _projectRetry.Stop(); if (_ready && _newest == this) ProjectSoon(false); });
             }
             _projectRetry.Stop();
             _projectRetry.Start();
         }
         private void OnClosing(global::Corel.Interop.VGCore.Document d) => Dispatcher.BeginInvoke(new Action(OrderMaybeChanged), DispatcherPriority.Background);
-        private void OnConnection(object s, EventArgs e) => Dispatcher.BeginInvoke(new Action(SignInMaybeChanged));
+        // crash review 2026-12-09: the sign-in news may come on any thread; what it sets off runs on CorelDRAW's, guarded
+        private void OnConnection(object s, EventArgs e)
+        {
+            try { Dispatcher.BeginInvoke(new Action(() => CrashGuard.Safe("shape builder: sign-in news", SignInMaybeChanged))); }
+            catch (Exception ex) { Log.Write("shape builder: sign-in news not taken: " + ex.Message); }
+        }
         // the subscription lock changed: the page is told with the same signin event (it carries locked)
-        private void OnSubscription() => Dispatcher.BeginInvoke(new Action(() => { _lastSignedIn = null; SignInMaybeChanged(); }));
+        private void OnSubscription() => Dispatcher.BeginInvoke(new Action(() => CrashGuard.Safe("shape builder: subscription news", () => { _lastSignedIn = null; SignInMaybeChanged(); })));
         private void OnStore(string coll) { if (_newest == this) Post(new { type = "event", panel = "sb", name = "store", payload = new { coll } }); }
 
         // a folder changed on the Settings page: the granite roots and the library address follow it
@@ -473,12 +485,23 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (_ready) Post(new { type = "event", panel = "sb", name = "signin", payload = new { signedIn = SbPricing.SignedIn, admin = now, locked = !SubscriptionLock.IsOpen } });
         }
 
-        // {type:"call", id, panel, action, args} -> {type:"reply", id, ok, result | error, stop}
+        // crash review 2026-12-09 (0.1.5): the page's message runs whole inside one catch, so no error in it (before or
+        // after the call itself: a setting read, a cast of the page's message, a window resize) can end CorelDRAW
         private async void Handle(string text)
+        {
+            try { await HandleAsync(text); }
+            catch (Exception ex) { CrashGuard.Caught("shape builder: a page message", ex, this); }
+        }
+
+        // a drawing action of the page is running (SbHost.TouchesDrawing): a second one is not started inside it
+        private bool _drawingCall;
+
+        // {type:"call", id, panel, action, args} -> {type:"reply", id, ok, result | error, stop}
+        private async Task HandleAsync(string text)
         {
             JObject msg;
             try { msg = JObject.Parse(text); } catch { return; }
-            var type = (string)msg["type"];
+            var type = msg["type"]?.Type == JTokenType.String ? (string)msg["type"] : null;
             switch (type)
             {
                 case "ready":
@@ -511,9 +534,11 @@ namespace DeepCarve.Corel.ShapeBuilder
                 default:
                     return;
             }
-            var id = (string)msg["id"];
-            var panel = (string)msg["panel"] ?? "sb";
-            var action = (string)msg["action"] ?? "";
+            // the page's own words only when they are words (a number or an object there never throws a cast)
+            string Text(string key) => msg[key]?.Type == JTokenType.String ? (string)msg[key] : null;
+            var id = Text("id");
+            var panel = Text("panel") ?? "sb";
+            var action = Text("action") ?? "";
             var args = msg["args"] as JObject ?? new JObject();
             // The Shape Builder needs an active DeepCarve subscription: only "hello" is answered when locked (it says so
             // with locked: true); every other action is refused with the plain message. Opening the docker stays allowed.
@@ -522,6 +547,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 Post(new { type = "reply", id, ok = false, error = why, stop = true, locked = true });
                 return;
             }
+            IDisposable trail = null;
+            bool drawing = panel != "sb" || SbHost.TouchesDrawing(action), mine = false;
             try
             {
                 object result;
@@ -531,6 +558,20 @@ namespace DeepCarve.Corel.ShapeBuilder
                 // handled), then SbHost.FaceArt checks Proof3DSteps.RunGate
                 if (panel == "sb" && action == "faceArt")
                     await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                // crash review 2026-12-09 (0.1.5): one drawing action at a time. A dialog or a CorelDRAW call that lets
+                // messages run (Update's question, Export 3D's save window) must not start a second Update, link or 3D read
+                // inside the first; a faceArt then answers busy (the page asks again), anything else a plain note
+                if (drawing && _drawingCall)
+                {
+                    Log.Write("shape builder: " + action + " not started inside another drawing action");
+                    if (panel == "sb" && action == "faceArt") { Post(new { type = "reply", id, ok = true, result = new { busy = true, wait = "busy" } }); return; }
+                    throw new ToolStop("DeepCarve is still busy with the last step. Try again in a moment.");
+                }
+                if (drawing) { _drawingCall = true; mine = true; }
+                // crash review 2026-12-09 (0.1.5): the action is kept (CrashGuard: one log line, last-action-<pid>.txt), so
+                // the next start can say what DeepCarve was doing if CorelDRAW closes; after the busy check (review
+                // 2026-12-09): a refused action is not one that ran
+                trail = CrashGuard.Begin("shape builder", panel == "sb" ? action : panel + "." + action);
                 if (panel == "sb") result = await SbHost.Call(action, args);
                 else
                 {
@@ -547,16 +588,25 @@ namespace DeepCarve.Corel.ShapeBuilder
                 if (!(inner is ToolStop)) { Log.Write("shape builder: " + action + " failed: " + inner); ToolKit.Redraw(); }
                 Post(new { type = "reply", id, ok = false, error = inner is ToolStop ? inner.Message : "This did not work (details in the log). Try again.", stop = inner is ToolStop });
             }
+            finally
+            {
+                if (mine) _drawingCall = false;
+                trail?.Dispose();
+            }
         }
 
         private void Post(object o)
         {
-            var json = JsonConvert.SerializeObject(o);
-            Dispatcher.BeginInvoke(new Action(() =>
+            try
             {
-                try { _web?.CoreWebView2?.PostWebMessageAsString(json); }
-                catch (Exception ex) { Log.Write("shape builder: post failed: " + ex.Message); }
-            }));
+                var json = JsonConvert.SerializeObject(o);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { _web?.CoreWebView2?.PostWebMessageAsString(json); }
+                    catch (Exception ex) { Log.Write("shape builder: post failed: " + ex.Message); }
+                }));
+            }
+            catch (Exception ex) { Log.Write("shape builder: message not made for the page: " + ex.Message); }
         }
 
         // ------------------------------------------------------------------ floating and large, the first time

@@ -69,6 +69,23 @@ namespace DeepCarve.Corel.ShapeBuilder
             }
         }
 
+        /// <summary>
+        /// The actions that work on the drawing (draw, link, read the face pages, the 3D pictures, the save dialog of Export
+        /// 3D): crash review 2026-12-09 (owner: "after I added a base and then a polish margin on the base it crashed"), one
+        /// at a time. A dialog or a CorelDRAW call that lets messages run could otherwise start a second one inside the first
+        /// (ShapeBuilderDocker refuses it with a plain note, a faceArt answers busy). Pure (CrashGuardSelfTest).
+        /// </summary>
+        internal static bool TouchesDrawing(string action)
+        {
+            switch (action ?? "")
+            {
+                case "insert": case "faceArt": case "linkFaces": case "facesToPages": case "export3d":
+                case "readSelection": case "project.read": case "project.forget": case "change.compare":
+                    return true;
+                default: return false;
+            }
+        }
+
         /// <summary>log { text }: one line "shape builder: ..." in the add-on's log, at most 400 characters, on one line
         /// (owner, 2026-12-08). -> {}</summary>
         private static object LogLine(JObject args)
@@ -117,11 +134,18 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (gate != null) return new { busy = true, wait = gate };
             // CorelDRAW closed while making a picture last time: an automatic refresh makes no new pictures on this PC (the
             // pictures shown stay; with none shown yet it answers busy, so the page keeps what it has: Update makes them)
+            // crash review 2026-12-09 (0.1.5): a marker left by the face pages' read below (sb-read) or by a picture turns its
+            // switch off now, before anything of the drawing is read
+            Proof3DSteps.CheckLastRun();
             if (!asked && !Proof3DSteps.On(Proof3DSteps.SafeAutoArt))
             {
                 if (!string.IsNullOrEmpty(was)) return new { same = true, mark = was };
                 return new { busy = true, wait = "busy" };
             }
+            // CorelDRAW closed while reading or making a face picture the user asked for: on this PC the face pages are not
+            // read at all (the note says so and where to turn it back on), so the same click cannot close CorelDRAW again
+            if (!Proof3DSteps.On(Proof3DSteps.SafeArt))
+                return new { token = (string)null, faces = new object[0], notes = Proof3DSteps.Notes().ToArray(), mark = was, asked = new string[0] };
             return ToolKit.Look<object>(d =>
             {
                 // review, owner 2026-12-08: the owner at work is checked FIRST, so an automatic look while the Text tool is in hand
@@ -132,11 +156,26 @@ namespace DeepCarve.Corel.ShapeBuilder
                 // (fresh, the stone just opened from the builder, counts as the user's own request)
                 var wait = DrawingWatch.ArtWaitNow(d, asked);
                 if (wait != null) return new { busy = true, wait };
-                var marks = Proof3DStone.FaceMarks(d, new List<string> { stone });
-                // another drawing in front (no face page of this stone and the stone not in it): the pictures already shown
-                // stay, instead of the designs dropping off until the stone's own drawing is in front again
-                if (marks.Count == 0 && !string.IsNullOrEmpty(was) && SbLinks.MainPage(d, stone) == null) return new { same = true, mark = was };
-                var now = ArtMark(d, stone, marks);
+                // crash review 2026-12-09 (0.1.5, owner: "after I added a base and then a polish margin on the base it
+                // crashed", no marker left): the face pages' designs are read on every faceArt, the cheap "unchanged" one
+                // too, before any picture is made, so that read is a marked step of its own (a crash in it is named at the
+                // next start and turns the automatic look, or for the user's own request the face pictures, off on this PC)
+                List<Proof3DStone.FaceMark> marks;
+                string now;
+                // review 2026-12-09: ONE marker for the whole read (written once, deleted by End), not one per part: this
+                // runs on every automatic look while the owner edits, and each marker is written through to the disk
+                Proof3DSteps.Begin(asked ? "sb-user" : "sb-auto");
+                try
+                {
+                    Proof3DSteps.Mark("sb-read", stone);
+                    marks = Proof3DStone.FaceMarks(d, new List<string> { stone });
+                    // another drawing in front (no face page of this stone and the stone not in it): the pictures already shown
+                    // stay, instead of the designs dropping off until the stone's own drawing is in front again
+                    if (marks.Count == 0 && !string.IsNullOrEmpty(was) && SbLinks.MainPage(d, stone) == null)
+                        return new { same = true, mark = was };
+                    now = ArtMark(d, stone, marks);
+                }
+                finally { Proof3DSteps.End(); }
                 if (!fresh && !string.IsNullOrEmpty(was) && was == now) return new { same = true, mark = now };
                 if (marks.Count == 0)
                 {
@@ -189,6 +228,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             bool faces = !string.IsNullOrEmpty(stone) && ((bool?)args["updateFaces"] ?? false) && args["faces"] is JArray arr && arr.Count > 0;
             // Update clicked while a face page is in front: the stone is looked for on the active page only, so its main
             // page comes to the front first (else a second stone would be drawn on the face page)
+            // crash review 2026-12-09: Busy is put back as it was (not to false), so an update never ends the hold of a link
+            // or a 3D picture export that is still running around it
+            bool wasBusy = SbLinks.Busy;
             var cameFrom = ToStonePage(stone);
             if (!faces)
             {
@@ -218,7 +260,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                         try { ToolKit.Look(d => { SbLinks.End(d, true); return 0; }); }
                         catch (Exception ex) { SbLinks.Abandon(); Log.Write("shape builder: face links not noted after the stone: " + ex.Message); }
                     }
-                    BackTo(cameFrom); SbLinks.Busy = false;
+                    BackTo(cameFrom); SbLinks.Busy = wasBusy;
                 }
             }
             SbLinks.Busy = true;
@@ -261,7 +303,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 try { ToolKit.Look(d => { SbLinks.End(d, noted); return 0; }); }
                 catch (Exception ex) { if (noted) SbLinks.Abandon(); Log.Write("shape builder: face links not noted after the update: " + ex.Message); }
                 BackTo(cameFrom);
-                SbLinks.Busy = false;
+                SbLinks.Busy = wasBusy;
             }
         }
 
@@ -296,9 +338,10 @@ namespace DeepCarve.Corel.ShapeBuilder
                 if (page == null || SbLinks.Mark(page) == null) return null;
                 var main = SbLinks.MainPage(d, stone);
                 if (main == null) return null;
+                bool was = SbLinks.Busy;
                 SbLinks.Busy = true;
                 try { main.Activate(); }
-                finally { SbLinks.Busy = false; }
+                finally { SbLinks.Busy = was; }
                 return page;
             }
             catch (Exception ex) { Log.Write("shape builder: the stone's page was not brought to the front: " + ex.Message); return null; }

@@ -14,8 +14,9 @@ namespace DeepCarve.Corel.Proof3D
     /// model and put something on the artboard and open the 3D model the application crashes"; CorelDRAW itself closed, with
     /// no .NET exception in the log, the first time a face page had a real design).
     /// Before each risky CorelDRAW step of <see cref="Proof3DArt"/> (copy, measure, export, shadows, mask-*, close) one line
-    /// "step|faceKey|method|utc" is written to %LOCALAPPDATA%\DeepCarveForCorel\3d-step.txt (written through to the disk) and
-    /// the file is emptied after the step. A line still there at the next start means CorelDRAW closed during that step: it is
+    /// "step|faceKey|method|utc|pid" is written to %LOCALAPPDATA%\DeepCarveForCorel\3d-step.txt (written through to the disk); after
+    /// the step it says "after-" the step (crash review 2026-12-09, 0.1.5: a crash between two steps is named too), and the
+    /// file is deleted when the pictures are done. A line still there at the next start means CorelDRAW closed during that step: it is
     /// logged and the step's switch is turned off on this PC (<see cref="TripFor"/>), with a note shown under the 3D views
     /// until Settings &gt; Proofs turns it back on.
     /// The rules are pure (<see cref="RunGate"/>, <see cref="Parse"/>, <see cref="SwitchOf"/>, <see cref="NotesOf"/>),
@@ -203,13 +204,17 @@ namespace DeepCarve.Corel.Proof3D
         {
             public string Step, Face, Method;
             public DateTime Utc;
+            /// <summary>The CorelDRAW that wrote it (0: a marker without one).</summary>
+            public int Pid;
         }
 
         private static string Clean(string s) => new string((s ?? "").Select(c => c == '|' || char.IsControl(c) ? ' ' : c).ToArray()).Trim();
 
-        /// <summary>The marker line "step|faceKey|method|utc" (pure).</summary>
-        public static string Format(string step, string face, string method, DateTime utc)
-            => Clean(step) + "|" + Clean(face) + "|" + Clean(method) + "|" + utc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+        /// <summary>The marker line "step|faceKey|method|utc|pid" (pure; no "|pid" when <paramref name="pid"/> is 0). Review
+        /// 2026-12-09: the process id, so a second CorelDRAW never reads the live marker of one still running as a crash.</summary>
+        public static string Format(string step, string face, string method, DateTime utc, int pid = 0)
+            => Clean(step) + "|" + Clean(face) + "|" + Clean(method) + "|" + utc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)
+               + (pid > 0 ? "|" + pid.ToString(CultureInfo.InvariantCulture) : "");
 
         /// <summary>A marker read back (pure): null when empty, cut short or garbled (no crash then).</summary>
         public static Marker Parse(string text)
@@ -218,23 +223,56 @@ namespace DeepCarve.Corel.Proof3D
             var line = text.Trim();
             if (line.IndexOf('\n') >= 0 || line.IndexOf('\r') >= 0) return null;
             var p = line.Split('|');
-            if (p.Length != 4) return null;
+            if (p.Length != 4 && p.Length != 5) return null;
+            int pid = 0;
+            if (p.Length == 5 && (!int.TryParse(p[4].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out pid) || pid <= 0)) return null;
             var step = p[0].Trim();
             if (step.Length == 0 || step.Length > 40 || !step.All(c => (c >= 'a' && c <= 'z') || c == '-')) return null;
             if (!DateTime.TryParse(p[3].Trim(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var utc)) return null;
-            return new Marker { Step = step, Face = p[1].Trim(), Method = p[2].Trim(), Utc = utc.ToUniversalTime() };
+            return new Marker { Step = step, Face = p[1].Trim(), Method = p[2].Trim(), Utc = utc.ToUniversalTime(), Pid = pid };
         }
 
         private static string _method = "";
+        private static int _pid = -1;
+        /// <summary>This CorelDRAW's process id (written in each marker; 0 when unknown).</summary>
+        internal static int Pid
+        {
+            get
+            {
+                if (_pid < 0) { try { using (var p = System.Diagnostics.Process.GetCurrentProcess()) _pid = p.Id; } catch { _pid = 0; } }
+                return _pid;
+            }
+        }
         private static bool _markerBroken, _clearTold;
         // the last line written by THIS process (a marker still holding it was left by a step this process lived through,
         // e.g. when emptying it failed: never read as a crash)
         private static string _lastWritten;
+        /// <summary>The last line this process wrote (OwnMarker; the self-test).</summary>
+        internal static string LastWritten => _lastWritten;
+        // the step marked last, for the "after-" marker Clear leaves
+        private static string _lastStep, _lastFace;
+
+        /// <summary>
+        /// The marker left once a step has ended (pure): "after-" and the step, at most 40 characters ("after-copy"; a step
+        /// already "after-..." stays as it is). Crash review 2026-12-09 (0.1.5): CorelDRAW closed during an export between
+        /// two marked steps and left an empty marker, so nothing was named or turned off; a marker is never empty while the
+        /// pictures are being made now: a crash between steps says which step ended last, and turns the general switch off
+        /// (the automatic refresh, or the face pictures for the user's own request: <see cref="SwitchOf"/>). Null for no step.
+        /// </summary>
+        public static string AfterStep(string step)
+        {
+            var s = new string((step ?? "").Where(c => (c >= 'a' && c <= 'z') || c == '-').ToArray()).Trim('-');
+            if (s.Length == 0) return null;
+            if (!s.StartsWith("after-", StringComparison.Ordinal)) s = "after-" + s;
+            if (s.Length > 40) s = s.Substring(0, 40).TrimEnd('-');
+            return s;
+        }
 
         /// <summary>The caller of the pictures now ("sb-auto", "sb-user", "p3" ...), written in each marker.</summary>
         public static void Begin(string method)
         {
             _method = method ?? "";
+            _lastStep = null; _lastFace = null;
             CheckLastRun(true);
         }
 
@@ -243,28 +281,34 @@ namespace DeepCarve.Corel.Proof3D
         {
             var f = FilePath;
             if (f == null || _markerBroken) return;
-            try
-            {
-                Directory.CreateDirectory(Folder);
-                var line = Format(step, face, _method, DateTime.UtcNow);
-                var bytes = Encoding.UTF8.GetBytes(line);
-                _lastWritten = line;
-                using (var fs = new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough))
-                {
-                    fs.Write(bytes, 0, bytes.Length);
-                    fs.Flush(true);
-                }
-            }
+            _lastStep = step; _lastFace = face;
+            try { WriteLine(f, Format(step, face, _method, DateTime.UtcNow, Pid)); }
             catch (Exception ex) { _markerBroken = true; Log.Write("3d proof: the step marker was not written (" + ex.GetType().Name + "); no more this session"); }
         }
 
-        /// <summary>Empties the marker (the step ended, the process is alive).</summary>
+        // one marker line, written through to the disk
+        private static void WriteLine(string f, string line)
+        {
+            Directory.CreateDirectory(Folder);
+            var bytes = Encoding.UTF8.GetBytes(line);
+            _lastWritten = line;
+            using (var fs = new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(true);
+            }
+        }
+
+        /// <summary>The step ended (the process is alive): the marker says "after-" the step (<see cref="AfterStep"/>) until
+        /// the next step or <see cref="End"/>; with no step marked it is emptied.</summary>
         public static void Clear()
         {
             var f = FilePath;
             if (f == null || _markerBroken) return;
             try
             {
+                var after = AfterStep(_lastStep);
+                if (after != null) { WriteLine(f, Format(after, _lastFace, _method, DateTime.UtcNow, Pid)); return; }
                 if (!File.Exists(f)) return;
                 using (var fs = new FileStream(f, FileMode.Truncate, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough)) fs.Flush(true);
             }
@@ -278,6 +322,7 @@ namespace DeepCarve.Corel.Proof3D
         /// <summary>Deletes the marker (the pictures are done); tried twice (a virus scanner may hold it a moment).</summary>
         public static void End()
         {
+            _lastStep = null; _lastFace = null;
             var f = FilePath;
             if (f == null) return;
             for (int i = 0; i < 2; i++)
@@ -289,6 +334,9 @@ namespace DeepCarve.Corel.Proof3D
                     else System.Threading.Thread.Sleep(50);
                 }
             }
+            // not deleted: emptied instead, so the "after-" marker of a run that ended well is never read as a crash later
+            try { using (var fs = new FileStream(f, FileMode.Truncate, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough)) fs.Flush(true); }
+            catch { }
         }
 
         /// <summary>Runs one risky step with its marker written before and emptied after (also when it throws).</summary>
@@ -313,10 +361,20 @@ namespace DeepCarve.Corel.Proof3D
         /// What a marker left from the last run means (pure): null when there is no crash, else the step and the switch to
         /// turn off.
         /// </summary>
-        public static (Marker Marker, string Switch)? TripFor(string markerText)
+        public static (Marker Marker, string Switch)? TripFor(string markerText) => TripFor(markerText, 0, null, out _);
+
+        /// <summary>
+        /// The same, for the CorelDRAW that reads it (pure; review 2026-12-09): a marker written by another CorelDRAW
+        /// (not <paramref name="myPid"/>) that is still running (<paramref name="alive"/>) is that one's live step, no crash,
+        /// and must be left alone (<paramref name="leave"/>). This process's own lines are OwnMarker's (a marker with this
+        /// process id that it did not write is an older CorelDRAW's whose id came round again: a crash).
+        /// </summary>
+        public static (Marker Marker, string Switch)? TripFor(string markerText, int myPid, Func<int, bool> alive, out bool leave)
         {
+            leave = false;
             var m = Parse(markerText);
             if (m == null) return null;
+            if (m.Pid > 0 && m.Pid != myPid && alive != null && alive(m.Pid)) { leave = true; return null; }
             return (m, SwitchOf(m.Step, m.Method));
         }
 
@@ -342,7 +400,9 @@ namespace DeepCarve.Corel.Proof3D
                 var text = ReadMarker();
                 if (text == null) return;
                 if (OwnMarker(text, _lastWritten)) { End(); return; }
-                var trip = TripFor(text);
+                var trip = TripFor(text, Pid, CrashGuard.Alive, out var leave);
+                // written by another CorelDRAW still running: its live step, never deleted or read as a crash here
+                if (leave) return;
                 End();
                 if (trip == null) return;
                 var (m, sw) = trip.Value;

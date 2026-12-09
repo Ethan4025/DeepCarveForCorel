@@ -31,9 +31,16 @@ namespace DeepCarve.Corel
     {
         public static void Handle(WindowDocker w, string text)
         {
+            // crash review 2026-12-09 (0.1.5): the page's message runs whole inside one catch, so no error in it can end CorelDRAW
+            try { HandleNow(w, text); }
+            catch (Exception ex) { CrashGuard.Caught("window: a page message", ex, w); }
+        }
+
+        private static void HandleNow(WindowDocker w, string text)
+        {
             JObject msg;
             try { msg = JObject.Parse(text); } catch { return; }
-            switch ((string)msg["type"])
+            switch (msg["type"]?.Type == JTokenType.String ? (string)msg["type"] : null)
             {
                 case "ready": w.PageReady(); return;
                 case "tab": w.PageTab((string)msg["kind"], (string)msg["tab"]); return;
@@ -56,6 +63,12 @@ namespace DeepCarve.Corel
 
         private static async void Call(WindowDocker w, JObject msg)
         {
+            try { await CallAsync(w, msg); }
+            catch (Exception ex) { CrashGuard.Caught("window: a page call", ex, w); }
+        }
+
+        private static async Task CallAsync(WindowDocker w, JObject msg)
+        {
             var id = (string)msg["id"];
             var panelName = (string)msg["panel"];
             var action = (string)msg["action"];
@@ -67,6 +80,7 @@ namespace DeepCarve.Corel
             bool thisPcOnly = anyTime && ThisPcOnly(args);
             bool own = false;
             IDisposable active = null;
+            IDisposable trail = null;
             try
             {
                 if (panelName != "win" && !WindowAllow.IsPanelAction(panelName, action))
@@ -87,6 +101,9 @@ namespace DeepCarve.Corel
                     if (WindowPanel.TouchesSelection(panelName, action, args) && WindowRead.SelectionLocked())
                         throw new ToolStop(LockedWords);
                     own = true;
+                    // crash review 2026-12-09 (0.1.5): the change is kept (CrashGuard: one log line, last-action-<pid>.txt);
+                    // after the busy checks (review 2026-12-09): a refused change is not one that ran
+                    trail = CrashGuard.Begin("window", panelName + "." + action);
                     w.CallRunning = true;
                     w.Busy = true;
                     WindowWatch.BeginOwn();
@@ -118,6 +135,7 @@ namespace DeepCarve.Corel
             finally
             {
                 active?.Dispose();
+                trail?.Dispose();
                 if (own)
                 {
                     w.CallRunning = false;

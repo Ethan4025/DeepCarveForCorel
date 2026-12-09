@@ -729,7 +729,12 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var head = packed.Header; head["rev"] = rev; head["at"] = p["at"]; head["set"] = set;
                 ToolKit.SetDocTag(d, HeaderKey, head.ToString(Formatting.None));
                 if (hadHeader && oldSet != set) ClearChunks(d, oldSet, 0, oldN);
-                Log.Write("shape builder: project rev " + rev + " kept in the drawing (" + ((JArray)p["stones"]).Count + " stones, " + packed.Chunks.Count + " part" + (packed.Chunks.Count == 1 ? "" : "s") + ", " + head["enc"] + ")");
+                // crash review 2026-12-09 (owner's log "1 stones, 1 part" after a base was added): "part" was the number of
+                // stored chunks, not of the stone's parts; the line now names both, so a base that was drawn shows as a part
+                var stonesArr = (JArray)p["stones"];
+                int drawnParts = stonesArr.OfType<JObject>().Sum(s => (s["parts"] as JArray)?.Count ?? 0);
+                Log.Write("shape builder: project rev " + rev + " kept in the drawing (" + stonesArr.Count + " stone" + (stonesArr.Count == 1 ? "" : "s")
+                    + ", " + drawnParts + " drawn part" + (drawnParts == 1 ? "" : "s") + ", stored in " + packed.Chunks.Count + " chunk" + (packed.Chunks.Count == 1 ? "" : "s") + ", " + head["enc"] + ")");
                 return true;
             }
             catch (Exception ex) { Log.Write("shape builder: project not kept in the drawing: " + ex.Message); return false; }

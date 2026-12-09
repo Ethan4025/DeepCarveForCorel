@@ -40,7 +40,15 @@ namespace DeepCarve.Corel.Connection
             Session.Changed += (s, e) =>
             {
                 lock (_gate) { _orders = null; _generation++; }        // orders never carry over to another user
-                ConnectionChanged?.Invoke(this, EventArgs.Empty);
+                // crash review 2026-12-09 (0.1.5): each listener on its own, guarded: this news may come on a background
+                // thread, where an error nobody catches ends CorelDRAW
+                var listeners = ConnectionChanged;
+                if (listeners == null) return;
+                foreach (EventHandler h in listeners.GetInvocationList())
+                {
+                    try { h(this, EventArgs.Empty); }
+                    catch (Exception ex) { Log.Write("session: a sign-in listener failed: " + ex); }
+                }
             };
         }
 

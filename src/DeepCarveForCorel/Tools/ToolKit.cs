@@ -29,6 +29,8 @@ namespace DeepCarve.Corel.Tools
             var app = corelApp as Application;
             if (app == null || _app != null) return;
             _app = app;
+            // crash review 2026-12-09 (0.1.5): the safety net, once per CorelDRAW, before anything else of the add-on runs
+            CrashGuard.Start(app);
             DocumentEvents.Start(app);
         }
 

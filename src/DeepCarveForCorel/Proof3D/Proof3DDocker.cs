@@ -57,12 +57,17 @@ namespace DeepCarve.Corel.Proof3D
             _status = new TextBlock { Text = "Loading the 3D Proof", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80)) };
             Content = _status;
             FloatKeeper.Watch(this, "3d proof");   // floating: kept inside CorelDRAW's window (never docked ones)
+            CrashGuard.Watch(this);                  // crash review 2026-12-09: the safety net's note shows over this docker
             Loaded += async (s, e) =>
             {
-                _newest = this;
-                Listen(true);
-                if (_started) { Flush(); return; }
-                await StartAsync();
+                try
+                {
+                    _newest = this;
+                    Listen(true);
+                    if (_started) { Flush(); return; }
+                    await StartAsync();
+                }
+                catch (Exception ex) { CrashGuard.Caught("3d proof: opening the docker", ex, this); }
             };
             Unloaded += (s, e) => Listen(false);
         }
@@ -124,6 +129,7 @@ namespace DeepCarve.Corel.Proof3D
                 var env = await WebHost.CreateAsync(userData);
                 await _web.EnsureCoreWebView2Async(env);
                 var core = _web.CoreWebView2;
+                CrashGuard.WatchWeb(core, "3d proof");
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 var ui = Path.Combine(folder, "ui");
                 core.SetVirtualHostNameToFolderMapping("deepcarve.local", ui, CoreWebView2HostResourceAccessKind.Allow);
@@ -209,12 +215,19 @@ namespace DeepCarve.Corel.Proof3D
 
         // ------------------------------------------------------------------ the page's messages
 
-        // {type:"call", id, panel:"p3", action, args} -> {type:"reply", id, ok, result | error, stop}
+        // crash review 2026-12-09 (0.1.5): the page's message runs whole inside one catch, so no error in it can end CorelDRAW
         private async void Handle(string text)
+        {
+            try { await HandleAsync(text); }
+            catch (Exception ex) { CrashGuard.Caught("3d proof: a page message", ex, this); }
+        }
+
+        // {type:"call", id, panel:"p3", action, args} -> {type:"reply", id, ok, result | error, stop}
+        private async Task HandleAsync(string text)
         {
             JObject msg;
             try { msg = JObject.Parse(text); } catch { return; }
-            switch ((string)msg["type"])
+            switch (msg["type"]?.Type == JTokenType.String ? (string)msg["type"] : null)
             {
                 case "ready":
                     // the page reads the drawing by itself when it opens; hello tells it whether the opening was the
@@ -232,9 +245,10 @@ namespace DeepCarve.Corel.Proof3D
                 default:
                     return;
             }
-            var id = (string)msg["id"];
-            var panel = (string)msg["panel"];
-            var action = (string)msg["action"] ?? "";
+            string Text(string key) => msg[key]?.Type == JTokenType.String ? (string)msg[key] : null;
+            var id = Text("id");
+            var panel = Text("panel");
+            var action = Text("action") ?? "";
             var args = msg["args"] as JObject ?? new JObject();
             if (panel != "p3") { Post(new { type = "reply", id, ok = false, error = Proof3DHost.OnlyShows, stop = true }); return; }
             // the same subscription lock as the Shape Builder: only hello is answered when locked (it says locked: true)
@@ -243,6 +257,8 @@ namespace DeepCarve.Corel.Proof3D
                 Post(new { type = "reply", id, ok = false, error = why, stop = true, locked = true });
                 return;
             }
+            // crash review 2026-12-09 (0.1.5): the last action is kept (CrashGuard: one log line, last-action-<pid>.txt)
+            var trail = CrashGuard.Begin("3d proof", action);
             try
             {
                 if (action == "readStone")
@@ -271,16 +287,21 @@ namespace DeepCarve.Corel.Proof3D
                 if (!(inner is ToolStop)) Log.Write("3d proof: " + action + " failed: " + inner);
                 Post(new { type = "reply", id, ok = false, error = inner is ToolStop ? inner.Message : "This did not work (details in the log). Try again.", stop = inner is ToolStop });
             }
+            finally { trail?.Dispose(); }
         }
 
         private void Post(object o)
         {
-            var json = JsonConvert.SerializeObject(o);
-            Dispatcher.BeginInvoke(new Action(() =>
+            try
             {
-                try { _web?.CoreWebView2?.PostWebMessageAsString(json); }
-                catch (Exception ex) { Log.Write("3d proof: post failed: " + ex.Message); }
-            }));
+                var json = JsonConvert.SerializeObject(o);
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { _web?.CoreWebView2?.PostWebMessageAsString(json); }
+                    catch (Exception ex) { Log.Write("3d proof: post failed: " + ex.Message); }
+                }));
+            }
+            catch (Exception ex) { Log.Write("3d proof: message not made for the page: " + ex.Message); }
         }
     }
 }

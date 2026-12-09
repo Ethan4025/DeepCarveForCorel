@@ -88,18 +88,23 @@ namespace DeepCarve.Corel
             HorizontalAlignment = HorizontalAlignment.Stretch; VerticalAlignment = VerticalAlignment.Stretch;
             _status = new TextBlock { Text = "Loading DeepCarve…", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80)) };
             Content = _status;
+            CrashGuard.Watch(this);   // crash review 2026-12-09: the safety net's note shows over this window
             Loaded += async (s, e) =>
             {
-                var older = _newest;
-                _newest = this;
-                // an older control CorelDRAW left (unloaded before this one came): its browser is let go
-                if (older != null && older != this && !older.IsLoaded) older.DisposeWeb();
-                WindowWatch.Target = () => _newest;
-                WindowWatch.Start(Dispatcher);
-                Hook();
-                RaiseVisible();
-                if (_started) { WindowWatch.Shown(); return; }
-                await StartAsync();
+                try
+                {
+                    var older = _newest;
+                    _newest = this;
+                    // an older control CorelDRAW left (unloaded before this one came): its browser is let go
+                    if (older != null && older != this && !older.IsLoaded) older.DisposeWeb();
+                    WindowWatch.Target = () => _newest;
+                    WindowWatch.Start(Dispatcher);
+                    Hook();
+                    RaiseVisible();
+                    if (_started) { WindowWatch.Shown(); return; }
+                    await StartAsync();
+                }
+                catch (Exception ex) { CrashGuard.Caught("window: opening it", ex, this); }
             };
             Unloaded += (s, e) =>
             {
@@ -254,6 +259,7 @@ namespace DeepCarve.Corel
                 await web.EnsureCoreWebView2Async(env);
                 if (_web != web) return;
                 var core = web.CoreWebView2;
+                CrashGuard.WatchWeb(core, "window");
                 core.Settings.AreDefaultContextMenusEnabled = false;
                 core.Settings.IsZoomControlEnabled = false;
                 core.SetVirtualHostNameToFolderMapping("deepcarve.local", Path.Combine(folder, "ui"), CoreWebView2HostResourceAccessKind.Allow);

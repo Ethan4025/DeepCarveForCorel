@@ -107,6 +107,10 @@ namespace DeepCarve.Corel.ShapeBuilder
             return list;
         }
 
+        /// <summary>Whether a band's box (w x h inches) is given its granite picture (pure; CrashGuardSelfTest): not a sliver
+        /// under 0.05" either way (crash review 2026-12-09), which shows its finish shade instead.</summary>
+        internal static bool BandPictureFits(double w, double h) => w >= 0.05 && h >= 0.05 && !double.IsNaN(w) && !double.IsNaN(h);
+
         /// <summary>The hairline of a band (pure; FaceLinksSelfTest): dark on a polished band, light on any other, as the
         /// builder's 2D view draws it. Returns the percent black.</summary>
         internal static int BandLineK(string look) => string.Equals((look ?? "").Trim(), "polished", StringComparison.OrdinalIgnoreCase) ? 90 : 6;
@@ -642,7 +646,9 @@ namespace DeepCarve.Corel.ShapeBuilder
                     if (!line)
                     {
                         var f = MapFinish(b.Finish, b.Look);
-                        if (string.IsNullOrWhiteSpace(p.Granite)) bs.Fill.ApplyUniformFill(ToolKit.Shade(FillsFinish.K(f)));
+                        // crash review 2026-12-09 (0.1.5, a base's polished margin): a sliver under 0.05" is never given a
+                        // granite picture (a picture fill sized to almost nothing); it shows its finish shade
+                        if (string.IsNullOrWhiteSpace(p.Granite) || !BandPictureFits(b.Path.Width, b.Path.Height)) bs.Fill.ApplyUniformFill(ToolKit.Shade(FillsFinish.K(f)));
                         else FillPiece(bs, p.Granite, f, p.Name + " " + b.Name, notes);
                     }
                     else { try { bs.Fill.ApplyNoFill(); } catch { } }

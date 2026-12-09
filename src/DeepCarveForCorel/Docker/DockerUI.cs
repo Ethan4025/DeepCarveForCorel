@@ -73,11 +73,16 @@ namespace DeepCarve.Corel
             };
             Content = _status;
             FloatKeeper.Watch(this, "orders");   // floating: kept inside CorelDRAW's window (never docked ones)
+            Tools.CrashGuard.Watch(this);   // crash review 2026-12-09: the safety net's note shows over this docker
             Loaded += async (s, e) =>
             {
-                // shown again after it was closed: a toolbar click that reopened it is waiting
-                if (_started) { Workspace.DeepCarveCommands.Shown(PostToPage); return; }
-                await StartAsync();
+                try
+                {
+                    // shown again after it was closed: a toolbar click that reopened it is waiting
+                    if (_started) { Workspace.DeepCarveCommands.Shown(PostToPage); return; }
+                    await StartAsync();
+                }
+                catch (Exception ex) { Tools.CrashGuard.Caught("orders: opening the docker", ex, this); }
             };
         }
 
@@ -102,6 +107,7 @@ namespace DeepCarve.Corel
 
                 var env = await WebHost.CreateAsync(userData);
                 await _web.EnsureCoreWebView2Async(env);
+                Tools.CrashGuard.WatchWeb(_web.CoreWebView2, "orders");
 
                 // The DeepCarve sign-in lives in this browser's data folder: reading it starts now.
                 AddonRuntime.Session.Attach(_web.CoreWebView2, env, OwnerWindow);

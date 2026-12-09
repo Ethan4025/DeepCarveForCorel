@@ -193,18 +193,23 @@ namespace DeepCarve.Corel
 
         private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (msg == 0x0232 /* WM_EXITSIZEMOVE */)
+            // crash review 2026-12-09: inside the window's own messages: never an error out of here
+            try
             {
-                // a move or resize ended: that is the wanted place now; back inside CorelDRAW's window (below its title
-                // bar, above the taskbar), then the wanted place is remembered
-                if (!FloatKeeper.FitNow(this, "moved"))
+                if (msg == 0x0232 /* WM_EXITSIZEMOVE */)
                 {
-                    _want = null;
-                    WindowFitNative.FitWindow(hwnd, MinWidth, MinHeight, "DeepCarve window moved");
+                    // a move or resize ended: that is the wanted place now; back inside CorelDRAW's window (below its title
+                    // bar, above the taskbar), then the wanted place is remembered
+                    if (!FloatKeeper.FitNow(this, "moved"))
+                    {
+                        _want = null;
+                        WindowFitNative.FitWindow(hwnd, MinWidth, MinHeight, "DeepCarve window moved");
+                    }
+                    SavePlace();
                 }
-                SavePlace();
+                else if (msg == 0x0002 /* WM_DESTROY */) _ended = true;   // before the page's own visibility news
             }
-            else if (msg == 0x0002 /* WM_DESTROY */) _ended = true;   // before the page's own visibility news
+            catch (Exception ex) { Log.Write("window: a move was not followed: " + ex.Message); }
             return IntPtr.Zero;
         }
 

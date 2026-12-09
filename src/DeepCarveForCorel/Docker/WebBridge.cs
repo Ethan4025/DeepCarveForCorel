@@ -200,6 +200,8 @@ namespace DeepCarve.Corel
                                PictureActions.Handles(action) ||        // pictures: files and DeepCarve only, never CorelDRAW
                                LibraryBridge.FilesOnly(action));       // the Library tab's list, pictures and Delete: the library folder only
             var hold = usesCorel ? _artboards.Hold() : null;
+            // crash review 2026-12-09 (0.1.5): the last action is kept (CrashGuard: one log line, last-action-<pid>.txt)
+            var trail = Tools.CrashGuard.Begin("orders", action);
             try
             {
                 switch (action)
@@ -585,7 +587,7 @@ namespace DeepCarve.Corel
             {
                 result = new { error = ex.Message };
             }
-            finally { hold?.Dispose(); }
+            finally { hold?.Dispose(); trail?.Dispose(); }
             _postToPage(JsonConvert.SerializeObject(new { id, payload = result }, Json));
         }
     }

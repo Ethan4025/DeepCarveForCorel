@@ -543,9 +543,9 @@ namespace DeepCarve.Corel.Proof3D
 
             var faces = new List<object>();
             var notes = new List<string>();
+            // the selection is read once the crash marker is on (below: read-selection)
             ShapeRange selected = null;
-            try { selected = d.SelectionRange; } catch { }
-            var before = Ids(selected);
+            HashSet<int> before = null;
             int n = 0;
             // CorelDRAW's events are off while the temporary copies are made and closed (up to MaxFaces documents), and
             // the Shape Builder's automatic face link is held (SbLinks.Busy), so no listener of ours acts on them: no face
@@ -558,6 +558,9 @@ namespace DeepCarve.Corel.Proof3D
             // crash review 2026-12-09: a marker left by a run CorelDRAW did not survive turns its step off first
             Proof3DSteps.Begin((who ?? ForProof) + "-" + (method ?? (fresh ? "fresh" : "auto")));
             notes.AddRange(Proof3DSteps.Notes());
+            // crash review 2026-12-09 (0.1.5: CorelDRAW closed during an export, between two marked steps): every CorelDRAW
+            // call of the export is a marked step now, the selection read and the clean-up in the finally too
+            Proof3DSteps.Step("read-selection", "", () => { try { selected = d.SelectionRange; } catch { } before = Ids(selected); });
             Proof3DSteps.Step("events-off", "", () => { try { if (app != null && app.EventsEnabled) { app.EventsEnabled = false; eventsOff = true; } } catch { } });
             int shown = 0, made = 0, carved = 0;
             bool capped = false;
@@ -716,19 +719,32 @@ namespace DeepCarve.Corel.Proof3D
             {
                 // crash review 2026-12-09: the drawing is put in front only when another document is, and its page is
                 // left as it is (nothing here changes it any more)
-                FrontAgain(d);
+                try { Proof3DSteps.Step("front-again", "", () => FrontAgain(d)); } catch { }
                 try
                 {
-                    // put back when the selected shapes are not the same ones (not only when their number changed)
-                    if (selected != null && before != null && !before.SetEquals(Ids(d.SelectionRange) ?? new HashSet<int>()))
+                    Proof3DSteps.Step("selection-back", "", () =>
                     {
-                        if (before.Count == 0) d.ClearSelection(); else selected.CreateSelection();
-                    }
+                        // put back when the selected shapes are not the same ones (not only when their number changed)
+                        if (selected != null && before != null && !before.SetEquals(Ids(d.SelectionRange) ?? new HashSet<int>()))
+                        {
+                            if (before.Count == 0) d.ClearSelection(); else selected.CreateSelection();
+                        }
+                    });
+                }
+                catch { }
+                // crash review 2026-12-09 (0.1.5): CorelDRAW's events come back on (and the screen is redrawn) while the face
+                // link hold and Exporting are still set, so news of the export's own document and page switches that arrives
+                // then is not taken for the owner's edit (no face link copy, no new picture look set off by the export itself)
+                try
+                {
+                    Proof3DSteps.Step("events-on", "", () =>
+                    {
+                        if (eventsOff) ToolKit.Redraw();   // events back on, screen redrawn
+                        else { try { app?.Refresh(); } catch { } try { app?.ActiveWindow?.Refresh(); } catch { } }
+                    });
                 }
                 catch { }
                 SbLinks.Busy = wasBusy;
-                if (eventsOff) ToolKit.Redraw();   // events back on, screen redrawn
-                else { try { app?.Refresh(); } catch { } try { app?.ActiveWindow?.Refresh(); } catch { } }
                 ExportEnded = Environment.TickCount;
                 Exporting = false;
                 Proof3DSteps.End();
@@ -859,11 +875,16 @@ namespace DeepCarve.Corel.Proof3D
             var rel = new List<object>();
             T Keep<T>(T o) where T : class { if (o != null) rel.Add(o); return o; }
             var key = face.Key;
-            var range = ToolKit.App.CreateShapeRange();
-            foreach (var s in design) range.Add(s);
-            bool withOutline = outline != null;
-            if (withOutline) range.Add(outline);
-            bool tagged = withOutline && ToolKit.GetTag(outline, SbLinks.OutlineTag) != null;
+            // crash review 2026-12-09 (0.1.5): gathering the face page's shapes (a page not in front) is a marked step too
+            ShapeRange range = null;
+            bool withOutline = outline != null, tagged = false;
+            Proof3DSteps.Step("copy-prepare", key, () =>
+            {
+                range = ToolKit.App.CreateShapeRange();
+                foreach (var s in design) range.Add(s);
+                if (withOutline) range.Add(outline);
+                tagged = withOutline && ToolKit.GetTag(outline, SbLinks.OutlineTag) != null;
+            });
             Document tmp = null;
             string carvedFile = maskFile == null ? null : file + ".carved.png";
             try
@@ -954,8 +975,9 @@ namespace DeepCarve.Corel.Proof3D
                 try { if (carvedFile != null && File.Exists(carvedFile)) File.Delete(carvedFile); } catch { }
                 // the temporary copy's own objects are let go before it closes (none is used after), then it is closed
                 // unsaved; the user's drawing is put in front again only when it is not (no page of it is activated)
-                for (int i = rel.Count - 1; i >= 0; i--) Release(rel[i]);
-                rel.Clear();
+                // crash review 2026-12-09 (0.1.5): each of these is a marked step too (CorelDRAW closed during an export
+                // with no step marked; the letting go of a closed copy and the switch back were not marked)
+                try { Proof3DSteps.Step("let-go", key, () => { for (int i = rel.Count - 1; i >= 0; i--) Release(rel[i]); rel.Clear(); }); } catch { }
                 if (tmp != null)
                 {
                     var c = tmp;
@@ -964,10 +986,10 @@ namespace DeepCarve.Corel.Proof3D
                     {
                         try { c.Dirty = false; c.Close(); } catch (Exception ex) { Log.Write("3d proof: temporary copy not closed: " + ex.Message); }
                     });
-                    Release(c);
+                    try { Proof3DSteps.Step("let-go-copy", key, () => Release(c)); } catch { }
                 }
-                Release(range);
-                FrontAgain(doc);
+                try { Proof3DSteps.Step("let-go-range", key, () => Release(range)); } catch { }
+                try { Proof3DSteps.Step("front-again", key, () => FrontAgain(doc)); } catch { }
             }
         }
 

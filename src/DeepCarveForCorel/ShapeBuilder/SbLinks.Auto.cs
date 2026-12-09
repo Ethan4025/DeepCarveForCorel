@@ -251,9 +251,10 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         // an edit: only noted here (CorelDRAW's event; nothing of the drawing is read), the link runs on the timer
-        private static void OnEdit(Document d, bool toolEnd = false)
+        private static void OnEdit(Document d, bool toolEnd = false, bool retry = false)
         {
-            if (Busy || d == null) return;
+            // crash review 2026-12-09 (0.1.5): never news of the 3D face pictures' own temporary documents and page switches
+            if (Busy || d == null || (!retry && Proof3D.Proof3DArt.Exporting)) return;
             try
             {
                 bool undoKeys = UndoKeysDown();
@@ -310,6 +311,9 @@ namespace DeepCarve.Corel.ShapeBuilder
 
         private static void OnPage(Document d, Page now)
         {
+            // crash review 2026-12-09 (0.1.5): the 3D face pictures switch documents and pages while they are made; those
+            // switches are not the owner's (and the page left is still the one the owner was on)
+            if (Proof3D.Proof3DArt.Exporting) return;
             try
             {
                 var left = _lastDoc != null && DocumentEvents.Same(_lastDoc, d) ? _lastPage : null;
@@ -426,7 +430,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (failed && ++_retries > 3) { Log.Write("shape builder: face links failed 3 times in a row; the next edit or page switch tries again"); _retries = 0; return; }
             bool was = Busy;
             Busy = false;
-            try { OnEdit(d); } finally { Busy = was; }
+            try { OnEdit(d, false, true); } finally { Busy = was; }
         }
     }
 }
