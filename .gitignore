@@ -6,6 +6,7 @@ obj/
 *.user
 *.suo
 src/DeepCarveSetup/payload.zip
+src/DeepCarveSetup/payload.sha256
 
 # Customer and order data never goes to GitHub
 docs/proofs-folder-mapping.csv

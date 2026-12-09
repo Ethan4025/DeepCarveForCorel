@@ -57,12 +57,17 @@ namespace DeepCarve.Corel
                 _noticeHandler = (s, text) => { if (!string.IsNullOrWhiteSpace(text)) _postToPage(NoteEvent(text)); };
                 SubscriptionLock.Changed += _lockHandler;
                 DeepCarve.Shared.Subscription.Notice += _noticeHandler;
+                // a new DeepCarve is ready: one note per CorelDRAW session (owner, 2026-12-09); the DeepCarve window has the buttons
+                if (_updateHandler != null) Updates.UpdateService.StateChanged -= _updateHandler;
+                _updateHandler = s => { var text = Updates.UpdateService.ToastOnce(s); if (text != null) _postToPage(NoteEvent(text)); };
+                Updates.UpdateService.StateChanged += _updateHandler;
             }
         }
 
         private static readonly object HookGate = new object();
         private static Action _lockHandler;                          // the newest bridge's; replaced by the next one
         private static EventHandler<string> _noticeHandler;
+        private static Action<Updates.UpdateState> _updateHandler;
 
         // ---- the subscription lock (SubscriptionLock), shared with DeepCarve Files ----------------------
 

@@ -91,6 +91,9 @@
     { "id": "my-buttons", "title": "My buttons and dates", "group": "Settings and tips", "file": "my-buttons.md",
       "summary": "Choose your own buttons for the DeepCarve Tools toolbar, the Family name, Names and dates and Epitaph text tools, and how dates are written.",
       "keywords": "my buttons choose buttons toolbar button picker pick buttons own buttons favorite tools one row family name text names and dates text epitaph text date dates date format format dates october oct month day year two-digit year year only 10-8-26 reformat" },
+    { "id": "updates", "title": "Updates", "group": "Settings and tips", "file": "updates.md",
+      "summary": "The update note in the DeepCarve window, install on close, the update log and turning the check off.",
+      "keywords": "update updates new version upgrade download install on close later what's new cancel update check now check for updates when coreldraw opens up to date ready not set up update server update log backup about version beta" },
     { "id": "tips", "title": "Tips and shortcuts", "group": "Settings and tips", "file": "tips.md",
       "summary": "Alt+drag to select what a box touches, Ctrl and Shift on tools, undo, units, the DeepCarve menu.",
       "keywords": "tips shortcut alt drag select touch ctrl shift undo units inches mm fractions decimals typing sizes menu does nothing" }

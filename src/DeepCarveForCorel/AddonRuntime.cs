@@ -28,6 +28,8 @@ namespace DeepCarve.Corel
                 Pricing.PricingSync.Watch(Connection);
                 var _ = Connection.StartAsync();
             }
+            // the update check (owner, 2026-12-09); only inside CorelDRAW, once per process, never blocking
+            Updates.UpdateService.EnsureStarted();
         }
     }
 }

@@ -17,6 +17,8 @@ namespace DeepCarve.Corel
     ///        panel "fills" | "panels": the Tools docker's panels, only the actions on WindowAllow's list
     ///   {type:"signIn"}
     ///   {type:"focus", on}                               -> the page got / lost the keyboard (WindowWatch refresh)
+    ///   {type:"update", act}                             -> the update note: install | later | notes | cancel (UpdateService)
+    /// Host to page also: {type:"update", state, version, notes, message, percent} (owner, 2026-12-09)
     ///
     /// Every change: the subscription must be open (else "Locked"), args.seq must not be for other shapes than the newest
     /// view shows or than are selected now (else "Selection changed; not applied"), no other change may be running (else
@@ -39,6 +41,8 @@ namespace DeepCarve.Corel
                 // the page got or lost the keyboard: while it has it, the window refreshes even with the Text tool in hand
                 case "focus": w.PageHasKeyboard = msg["on"]?.Type == JTokenType.Boolean && (bool)msg["on"]; if (w.PageHasKeyboard) WindowWatch.Wake(); return;
                 case "call": Call(w, msg); return;
+                // the update note's buttons (owner, 2026-12-09): Update, Later, What's new, Cancel update
+                case "update": Updates.UpdateService.PageAction((string)msg["act"]); return;
             }
         }
 

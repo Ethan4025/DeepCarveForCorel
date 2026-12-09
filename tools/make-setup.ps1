@@ -29,6 +29,10 @@ if ($fontCount -eq 0 -and -not $NoFonts) {
   throw "No MLC fonts found in $MlcFonts. Put the fonts there, give their folder with -MlcFonts <folder>, or add -NoFonts to build a setup without them."
 }
 
+# 0b. the read-only update key (owner, 2026-12-09): tools\update-key.txt -> src\DeepCarveForCorel\obj\update.key, which
+# the add-on build embeds. Without the key file the setup is built with updates off. Never prints the key.
+& (Join-Path $PSScriptRoot 'make-update-key.ps1')
+
 # 1. the add-on, as it is in the source now, and DeepCarve Files (DeepCarveFiles.exe) beside it
 # (a DeepCarve Files started from dist keeps DeepCarve.dll open, and the build could not replace it)
 $open = Get-Process -Name 'DeepCarveFiles' -ErrorAction SilentlyContinue |
@@ -91,6 +95,9 @@ try {
   }
   [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $PSScriptRoot 'make-workspace.ps1'), 'make-workspace.ps1', 'Optimal')
 } finally { $zip.Dispose() }
+# 2b. payload.zip's SHA-256, embedded beside it: setup checks its own files before installing (owner, 2026-12-09)
+$payloadSha = (Get-FileHash -LiteralPath $zipFile -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText((Join-Path $setup 'payload.sha256'), $payloadSha)
 
 # 3. the setup program
 $out = Join-Path $root 'dist\setup-build'

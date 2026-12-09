@@ -56,7 +56,7 @@ param([string]$Dll, [string]$Src, [string]$Root, [string]$Dir)
 $ErrorActionPreference = 'Stop'
 $asm = [Reflection.Assembly]::LoadFrom($Dll)
 $bad = 0
-foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest') {
+foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest','UpdateSelfTest') {
   try {
     $t = $asm.GetType('DeepCarve.Corel.Tools.' + $n, $true)
     $m = $t.GetMethod('SelfTest', [Reflection.BindingFlags]'Public,NonPublic,Static', $null, [Type[]]@(), $null)
@@ -237,6 +237,8 @@ $setupProj = @"
     <Compile Include="$root\src\Shared\ShopSetupFileStore.cs" Condition="Exists('$root\src\Shared\ShopSetupFile.cs')" />
     <Compile Include="$root\src\Shared\ShopSetupApply.cs" Condition="Exists('$root\src\Shared\ShopSetupFile.cs')" />
     <Compile Include="$root\src\Shared\ShopSetupSelfTest.cs" Condition="Exists('$root\src\Shared\ShopSetupFile.cs')" />
+    <!-- setup's update mode (/waitpid /quiet /log, owner 2026-12-09), shared with the add-on -->
+    <Compile Include="$root\src\Shared\UpdateArgs.cs" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
     <PackageReference Include="Newtonsoft.Json" Version="`$(DcNewtonsoftJsonVersion)" ExcludeAssets="runtime" />

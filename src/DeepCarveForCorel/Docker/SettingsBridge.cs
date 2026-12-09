@@ -51,7 +51,8 @@ namespace DeepCarve.Corel
             }
             object engraving = null;
             try { engraving = EngravingByColor.Meta(); } catch (Exception ex) { Log.Write("settings: engraving types not read: " + ex.Message); }
-            return new { groups, settings, shop = ShopInfo(), sections = SettingSections.List(), engraving, shopSetup = ShopSetupInfo() };
+            return new { groups, settings, shop = ShopInfo(), sections = SettingSections.List(), engraving, shopSetup = ShopSetupInfo(),
+                         updates = Updates.UpdateService.Status() };   // About and updates (owner, 2026-12-09)
         }
 
         /// <summary>Every folder the list shows a word for is looked at together first (one 2 s wait in all, answers kept

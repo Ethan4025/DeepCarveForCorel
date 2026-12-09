@@ -174,6 +174,7 @@ namespace DeepCarve.Corel
             _hooked = true;
             SubscriptionLock.Changed += OnSubscription;
             ToolPaths.FoldersChanged += OnFolders;
+            Updates.UpdateService.StateChanged += OnUpdate;   // the update note (owner, 2026-12-09)
         }
 
         private void Unhook()
@@ -182,6 +183,25 @@ namespace DeepCarve.Corel
             _hooked = false;
             SubscriptionLock.Changed -= OnSubscription;
             ToolPaths.FoldersChanged -= OnFolders;
+            Updates.UpdateService.StateChanged -= OnUpdate;
+        }
+
+        /// <summary>The update note changed (from a background thread): posted on CorelDRAW's thread by Post.</summary>
+        private void OnUpdate(Updates.UpdateState s)
+        {
+            if (_newest != this || !_ready) return;
+            Post(UpdateMessage(s));
+        }
+
+        /// <summary>{type:"update", state, version, notes, message, percent} (owner, 2026-12-09).</summary>
+        internal static JObject UpdateMessage(Updates.UpdateState s)
+        {
+            s = s ?? new Updates.UpdateState();
+            return new JObject
+            {
+                ["type"] = "update", ["state"] = s.State ?? "none", ["version"] = s.Version ?? "", ["notes"] = s.Notes ?? "",
+                ["message"] = s.Message ?? "", ["percent"] = s.Percent
+            };
         }
 
         private void OnSubscription()
@@ -273,6 +293,7 @@ namespace DeepCarve.Corel
             catch (Exception ex) { Log.Write("window: start lists not sent: " + ex.Message); }
             Post(Subscription());
             PostBusy();
+            Post(UpdateMessage(Updates.UpdateService.Current));   // a note already there (the check ran before the window)
             WindowWatch.Now();
         }
 

@@ -189,11 +189,7 @@ namespace DeepCarve.Corel.Workspace
         internal static void About()
         {
             var asm = typeof(DeepCarveMenu).Assembly;
-            string version = null;
-            try { version = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion; } catch { }
-            if (string.IsNullOrEmpty(version)) version = asm.GetName().Version?.ToString(3) ?? "unknown";
-            var plus = version.IndexOf('+');                     // "0.1.0+abc123" -> "0.1.0"
-            if (plus > 0) version = version.Substring(0, plus);
+            var version = Updates.UpdateVersion.Current();       // one version for About and the updater (owner, 2026-12-09)
             string built = "unknown";
             try { built = File.GetLastWriteTime(asm.Location).ToString("MMMM d, yyyy"); } catch { }
             ToolDialogs.Info("About DeepCarve",

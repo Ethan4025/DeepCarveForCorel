@@ -27,6 +27,15 @@ button, input, select { font: inherit; color: inherit; }
 .wnote { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 11.5px; border-bottom: 1px solid var(--line); background: #fff; }
 .wnote .grow { flex: 1; min-width: 0; }
 .wnote.busy { background: var(--navy-soft); color: var(--navy); font-weight: 600; }
+/* the update note (owner, 2026-12-09; update-note.js) */
+.wnote.upd { display: block; background: var(--navy-soft); color: var(--navy); }
+.wnote.upd.bad { background: var(--bad-bg); color: var(--bad); }
+.wnote.upd .urow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wnote.upd .urow .grow { font-weight: 600; }
+.wnote.upd .btn { height: 22px; font-size: 11.5px; padding: 0 8px; }
+.wnote.upd .btn.x { border: 0; background: transparent; font-size: 15px; padding: 0 4px; color: inherit; }
+.wnote.upd .umsg { margin: 4px 0 0; color: var(--ink); }
+.wnote.upd .unotes { margin: 6px 0 0; padding: 6px 8px; background: #fff; border: 1px solid var(--line); border-radius: 3px; color: var(--ink); white-space: pre-wrap; max-height: 160px; overflow: auto; }
 
 /* tabs */
 .tabs { flex: none; display: flex; border-bottom: 1px solid var(--line); background: #f3f5f8; }

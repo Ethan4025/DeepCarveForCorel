@@ -14,7 +14,8 @@
      settings.shopSetup.load {} -> { cancelled } | { token, file, date, count, changes?, shopWide?, notes? };
      settings.shopSetup.apply { token } -> { applied, date, backupDate, backup, note? }; settings.shopSetup.undo {} -> { restored, note? }.
    - Parts in files of their own (window.DCSettings, loaded before this file): settings-layout.js (LAYOUT), settings-ebc.js
-     (the color table) and settings-shop-setup.js (the shop setup file rows). */
+     (the color table), settings-shop-setup.js (the shop setup file rows) and settings-updates.js (About and updates:
+     updates.status, updates.checkNow, updates.set { checkOnStart }; toolSettings.list also gives updates). */
 (function () {
   "use strict";
 
@@ -745,6 +746,7 @@
       case "graniteLibrary": return graniteLibraryRow(ctx);
       case "graniteSwitches": return graniteSwitchRows(ctx);
       case "link": return linkRow(ctx, def);
+      case "updates": return UPDATES.rows(ctx);   // About and updates (owner, 2026-12-09): ui/settings-updates.js
     }
     return null;
   }
@@ -839,6 +841,8 @@
               endEl: endEl, findText: findText, updateReset: updateReset, rowError: rowError, flashOk: flashOk,
               filterIfSearching: filterIfSearching };
   var SHOP_SETUP = NS.shopSetup(KIT), shopSetupRows = SHOP_SETUP.shopSetupRows;
+  // About and updates (owner, 2026-12-09): ui/settings-updates.js
+  var UPDATES = NS.updates(KIT);
 
   // ---- Granite: library folders and the questions -------------------------------------------------
   var GRANITE_SWITCH = {
@@ -999,6 +1003,7 @@
       case "setupApply": SHOP_SETUP.setupApply(); return;
       case "setupCancel": SHOP_SETUP.setupCancel(); return;
       case "setupUndo": SHOP_SETUP.setupUndo(); return;
+      case "updCheck": UPDATES.checkNow(); return;
       case "helpBtn": send("openTools", { panel: "help/settings" }); return;
       case "qClear": $("q").value = ""; filter(); $("q").focus(); return;
     }
@@ -1008,6 +1013,7 @@
     var t = e.target;
     if (ebcChange(t)) return;
     if (t.id === "shopFolder") { saveShopFolder(); return; }
+    if (t.id === "updOnStart") { UPDATES.setOnStart(t.checked); return; }
     if (t.hasAttribute("data-gswitch")) { graniteSwitch(t.getAttribute("data-gswitch"), t.checked, t); return; }
     if (t.hasAttribute("data-ts")) saveSetting(t);
   });
