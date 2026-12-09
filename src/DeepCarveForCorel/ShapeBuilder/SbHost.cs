@@ -107,6 +107,21 @@ namespace DeepCarve.Corel.ShapeBuilder
             var was = (string)args?["mark"];
             try { if (ToolKit.Doc == null) throw new ToolStop(Proof3DStone.NoDrawing); }
             catch (ToolStop) { throw new ToolStop("Open the drawing with this stone first."); }
+            // crash review (owner 2026-12-09: CorelDRAW closed right after a face link copy): never re-entrant, never inside
+            // a face link, another export, another tool's step or a command group, never while the owner types or drags, and
+            // not until 1500 ms after the last edit and the last face link copy (Proof3DSteps.RunGate). The user's own request
+            // (switch to 3D, Update; fresh counts as one) is never held back by the Text tool, an edit or a link copy just
+            // made (review 2026-12-09); it too runs only once CorelDRAW is idle (ShapeBuilderDocker defers every faceArt).
+            bool asked = user || fresh;
+            var gate = Proof3DSteps.GateNow(asked);
+            if (gate != null) return new { busy = true, wait = gate };
+            // CorelDRAW closed while making a picture last time: an automatic refresh makes no new pictures on this PC (the
+            // pictures shown stay; with none shown yet it answers busy, so the page keeps what it has: Update makes them)
+            if (!asked && !Proof3DSteps.On(Proof3DSteps.SafeAutoArt))
+            {
+                if (!string.IsNullOrEmpty(was)) return new { same = true, mark = was };
+                return new { busy = true, wait = "busy" };
+            }
             return ToolKit.Look<object>(d =>
             {
                 // review, owner 2026-12-08: the owner at work is checked FIRST, so an automatic look while the Text tool is in hand
@@ -115,7 +130,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 // button down still waits (the pictures switch documents, which would end the edit), and the reason goes back
                 // so the note says what to do (DrawingWatch.ArtWait)
                 // (fresh, the stone just opened from the builder, counts as the user's own request)
-                var wait = DrawingWatch.ArtWaitNow(d, user || fresh);
+                var wait = DrawingWatch.ArtWaitNow(d, asked);
                 if (wait != null) return new { busy = true, wait };
                 var marks = Proof3DStone.FaceMarks(d, new List<string> { stone });
                 // another drawing in front (no face page of this stone and the stone not in it): the pictures already shown
@@ -129,7 +144,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                     Log.Write("shape builder 3d: no face page of stone " + stone + " in this drawing");
                     return new { token = (string)null, faces = new object[0], notes = new[] { NoFacePages }, mark = now, asked = new string[0] };
                 }
-                var r = JObject.FromObject(Proof3DArt.Export(d, new List<string> { stone }, fresh, marks, Proof3DArt.ForBuilder));
+                var r = JObject.FromObject(Proof3DArt.Export(d, new List<string> { stone }, fresh, marks, Proof3DArt.ForBuilder, asked ? "user" : "auto"));
                 r["mark"] = now;
                 return r;
             });

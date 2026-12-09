@@ -414,10 +414,21 @@ namespace DeepCarve.Corel.Proof3D
         /// mask covers exactly the picture's box, then saved as a PNG of pw x ph with no anti-aliasing. -> the face's classes,
         /// or throws (the caller shows the design flat).
         /// </summary>
-        internal static Ids Mask(Document tmp, double x, double y, double w, double h, string file, int pw, int ph, int ppi, string label)
+        internal static Ids Mask(Document tmp, double x, double y, double w, double h, string file, int pw, int ph, int ppi, string label, string faceKey = null)
+        {
+            // the marker is emptied whatever happens (a marker left while CorelDRAW lives would be read as a crash)
+            try { return MaskIn(tmp, x, y, w, h, file, pw, ph, ppi, label, faceKey); }
+            finally { Proof3DSteps.Clear(); }
+        }
+
+        private static Ids MaskIn(Document tmp, double x, double y, double w, double h, string file, int pw, int ph, int ppi, string label, string faceKey)
         {
             var said = new Said(label);
-            var inherit = Unfold(tmp, said);
+            // crash review 2026-12-09: each CorelDRAW step leaves a crash marker (Proof3DSteps); CorelDRAW closing in one turns
+            // the carving off on this PC at the next start
+            var key = faceKey ?? label;
+            var inherit = Proof3DSteps.Step("mask-unfold", key, () => Unfold(tmp, said));
+            Proof3DSteps.Mark("mask-recolour", key);
             var leaves = new List<(Shape Leaf, List<Shape> Chain)>();
             var effects = new List<Shape>();
             foreach (Shape s in tmp.ActivePage.Shapes.All()) Leaves(s, new List<Shape>(), leaves, effects);
@@ -444,6 +455,9 @@ namespace DeepCarve.Corel.Proof3D
                 plan.Add((leaf, chain, ids.Of(c.Value.Cls, c.Value.Metal), facts.IsBitmap));
             }
             int left = 0;
+            // review 2026-12-09: the marker says "mask-curves" from the first shape made into curves on (written once, not
+            // twice per shape: each write goes through to the disk); both steps turn the carving off alike
+            bool curvesMarked = false;
             foreach (var (leaf, chain, id, bitmap) in plan)
             {
                 var col = Gray(id, out _);
@@ -452,22 +466,29 @@ namespace DeepCarve.Corel.Proof3D
                 if (why == null) continue;
                 // a shape that takes no colour (an odd kind): as curves it does; else it is left off the carving (the face)
                 string why2 = "not tried";
+                if (!curvesMarked) { Proof3DSteps.Mark("mask-curves", key); curvesMarked = true; }
                 try { leaf.ConvertToCurves(); why2 = Recolour(leaf, col); } catch (Exception ex) { why2 = ex.GetType().Name; }
                 if (why2 == null) continue;
                 left++;
                 said.Once("a shape (" + TypeName(leaf) + ") took no class colour (" + why + "; as curves: " + why2 + "); left off its carving");
                 try { leaf.Delete(); } catch (Exception ex) { said.Once("a shape that took no class colour was not taken off its carving", ex); }
             }
+            Proof3DSteps.Clear();
             if (left > 0) Log.Write("3d carve: the " + label + " design has " + left + " shape(s) left off its carving (shown as the face)");
             // the frame: the mask's box is the picture's box
-            var frame = tmp.ActiveLayer.CreateRectangle2(x, y, w, h);
-            frame.Fill.ApplyNoFill(); frame.Outline.SetNoOutline();
-            tmp.ClearSelection();
-            tmp.ActivePage.Shapes.All().CreateSelection();
-            var f = tmp.ExportBitmap(file, cdrFilter.cdrPNG, cdrExportRange.cdrSelection, cdrImageType.cdrRGBColorImage,
-                pw, ph, ppi, ppi, cdrAntiAliasingType.cdrNoAntiAliasing, false, true, false, false,
-                cdrCompressionType.cdrCompressionNone, null, null);
-            f.Finish();
+            Proof3DSteps.Step("mask-export", key, () =>
+            {
+                var frame = tmp.ActiveLayer.CreateRectangle2(x, y, w, h);
+                frame.Fill.ApplyNoFill(); frame.Outline.SetNoOutline();
+                tmp.ClearSelection();
+                var all = tmp.ActivePage.Shapes.All();
+                all.CreateSelection();
+                var f = tmp.ExportBitmap(file, cdrFilter.cdrPNG, cdrExportRange.cdrSelection, cdrImageType.cdrRGBColorImage,
+                    pw, ph, ppi, ppi, cdrAntiAliasingType.cdrNoAntiAliasing, false, true, false, false,
+                    cdrCompressionType.cdrCompressionNone, null, null);
+                try { f.Finish(); }
+                finally { Proof3DArt.Release(f); Proof3DArt.Release(all); Proof3DArt.Release(frame); }
+            });
             if (!File.Exists(file)) throw new InvalidOperationException("CorelDRAW wrote no mask");
             var got = Proof3DArt.PngSize(file);
             if (got == null || Math.Abs(got[0] - pw) > 2 || Math.Abs(got[1] - ph) > 2)

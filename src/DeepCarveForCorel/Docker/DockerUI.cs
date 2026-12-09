@@ -182,6 +182,8 @@ namespace DeepCarve.Corel
 #endif
                 _web.CoreWebView2.Navigate("https://deepcarve.local/index.html");
                 Log.Write("WebView2 started, runtime " + env.BrowserVersionString);
+                // crash review 2026-12-09: a 3D picture step CorelDRAW did not survive last time is logged and turned off on this PC
+                try { DeepCarve.Corel.Proof3D.Proof3DSteps.CheckLastRun(); } catch (Exception ex) { Log.Write("3d proof: last run not checked: " + ex.Message); }
             }
             catch (Exception ex)
             {

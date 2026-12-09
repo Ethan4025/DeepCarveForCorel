@@ -39,6 +39,11 @@ namespace DeepCarve.Corel
         private CDoc _doc;
         private int _waits;
 
+        /// <summary>Environment.TickCount of the last edit heard by any DrawingWatch (0: none yet; our own exports and
+        /// Shape Builder actions are not edits). The face pictures wait 1500 ms after it (crash review 2026-12-09,
+        /// Proof3DSteps.RunGate).</summary>
+        internal static int LastEditTick;
+
         /// <param name="dispatcher">the docker's own dispatcher (the timer runs there)</param>
         /// <param name="ready">whether the docker's page can be told now (else the wait ends quietly)</param>
         /// <param name="changed">called on the docker's thread when the drawing changed and nothing is at work</param>
@@ -112,6 +117,8 @@ namespace DeepCarve.Corel
             // round 14 review: an event that arrives just after one of our own exports is its late echo (the export
             // switches pages and documents), not the owner's edit; it must not start the timer again
             if (Proof3DArt.ExportEnded != 0 && unchecked(Environment.TickCount - Proof3DArt.ExportEnded) < QuietMs) return;
+            LastEditTick = Environment.TickCount;
+            if (LastEditTick == 0) LastEditTick = 1;
             try
             {
                 _dispatcher.BeginInvoke(new Action(() =>

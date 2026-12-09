@@ -1,0 +1,166 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DeepCarve.Corel.Proof3D;
+
+namespace DeepCarve.Corel.Tools
+{
+    /// <summary>
+    /// The 3D face pictures' crash safety without CorelDRAW (tools\check-build.ps1 runs it: 'Proof3DStepsSelfTest' is in its
+    /// list): the crash marker's format, a leftover marker -> the switch it turns off, the switches' notes, when the pictures
+    /// may be made (Proof3DSteps.RunGate) and the 0 x 0 design never activating a page. The marker is written in a temp
+    /// folder only (deleted after); the real %LOCALAPPDATA% and tools.json are never touched.
+    /// </summary>
+    internal static class Proof3DStepsSelfTest
+    {
+        internal static List<string> SelfTest()
+        {
+            var fails = new List<string>();
+            void Check(bool ok, string what) { if (!ok) fails.Add(what); }
+            void Try(string what, Action a) { try { a(); } catch (Exception ex) { fails.Add(what + ": " + ex.Message); } }
+
+            Try("marker format", () =>
+            {
+                var at = new DateTime(2026, 12, 9, 18, 13, 49, DateTimeKind.Utc);
+                var line = Proof3DSteps.Format("mask-recolour", "main.front", "sb-auto", at);
+                var m = Proof3DSteps.Parse(line);
+                Check(m != null && m.Step == "mask-recolour" && m.Face == "main.front" && m.Method == "sb-auto" && m.Utc == at, "marker: the line reads back as written");
+                var odd = Proof3DSteps.Parse(Proof3DSteps.Format("copy", "a|b\nc", "x|y", at));
+                Check(odd != null && odd.Step == "copy" && odd.Face == "a b c" && odd.Method == "x y", "marker: a | or a line break in a face key cannot break the line");
+                Check(Proof3DSteps.Parse(null) == null && Proof3DSteps.Parse("") == null && Proof3DSteps.Parse("  \r\n") == null, "marker: an empty file is no crash");
+                Check(Proof3DSteps.Parse(line.Substring(0, line.Length - 12)) == null || Proof3DSteps.Parse(line.Substring(0, line.Length - 12)).Step == "mask-recolour",
+                      "marker: a line cut in its time is no crash or still names its step");
+                Check(Proof3DSteps.Parse("mask-recolour|main.fr") == null && Proof3DSteps.Parse("mask") == null, "marker: a line cut short is no crash");
+                Check(Proof3DSteps.Parse("\u0000\u0000\u0000\u0000") == null && Proof3DSteps.Parse("Copy!|x|y|2026-12-09T00:00:00Z") == null
+                      && Proof3DSteps.Parse("copy|x|y|not a time") == null && Proof3DSteps.Parse("copy|x|y|2026-12-09T00:00:00Z|more") == null
+                      && Proof3DSteps.Parse("copy|x|y|2026-12-09T00:00:00Z\ncopy|x|y|2026-12-09T00:00:00Z") == null, "marker: a garbled file is no crash");
+            });
+
+            Try("leftover marker to switch", () =>
+            {
+                var steps = new[] { "copy", "copy-outline", "measure", "export", "shadows", "export-carved", "mask-unfold", "mask-recolour", "mask-curves", "mask-export", "close" };
+                foreach (var s in steps)
+                {
+                    var sw = Proof3DSteps.SwitchOf(s);
+                    Check(Proof3DSteps.Switches.Count(x => x == sw) == 1, "switch: step " + s + " maps to exactly one switch");
+                }
+                Check(steps.Where(s => s.StartsWith("mask")).All(s => Proof3DSteps.SwitchOf(s) == Proof3DSteps.SafeCarve), "switch: every mask step turns the carving off");
+                Check(Proof3DSteps.SwitchOf("shadows") == Proof3DSteps.SafeShadowPass && Proof3DSteps.SwitchOf("export-carved") == Proof3DSteps.SafeShadowPass, "switch: the shadow pass its own");
+                Check(Proof3DSteps.SwitchOf("copy-outline") == Proof3DSteps.SafeCopyOutline, "switch: the copy with the outline its own");
+                Check(new[] { "copy", "measure", "export", "close" }.All(s => Proof3DSteps.SwitchOf(s) == Proof3DSteps.SafeAutoArt), "switch: copy, measure, export and close turn the automatic refresh off");
+                // review 2026-12-09: a crash in the user's own request turns the face pictures off (else the same click closes
+                // CorelDRAW every time); the carving, shadow and outline steps keep their own switch whoever asked
+                foreach (var um in new[] { "sb-user", "sb-fresh", "p3-fresh" })
+                {
+                    Check(new[] { "copy", "measure", "export", "close" }.All(s => Proof3DSteps.SwitchOf(s, um) == Proof3DSteps.SafeArt), "switch: a crash in the user's request (" + um + ") turns the face pictures off");
+                    Check(Proof3DSteps.SwitchOf("mask-export", um) == Proof3DSteps.SafeCarve && Proof3DSteps.SwitchOf("shadows", um) == Proof3DSteps.SafeShadowPass
+                          && Proof3DSteps.SwitchOf("copy-outline", um) == Proof3DSteps.SafeCopyOutline, "switch: the own switches whoever asked (" + um + ")");
+                }
+                foreach (var am in new[] { "sb-auto", "p3-auto", "", null, "user" })
+                    Check(Proof3DSteps.SwitchOf("export", am) == Proof3DSteps.SafeAutoArt, "switch: an automatic (or unknown) caller turns only the automatic refresh off (" + (am ?? "null") + ")");
+                var tripUser = Proof3DSteps.TripFor(Proof3DSteps.Format("export", "main.front", "sb-user", DateTime.UtcNow));
+                Check(tripUser != null && tripUser.Value.Switch == Proof3DSteps.SafeArt, "switch: a leftover marker of the user's request trips the face pictures");
+                var own = Proof3DSteps.Format("export", "main.front", "sb-user", DateTime.UtcNow);
+                Check(Proof3DSteps.OwnMarker(own + "\r\n", own) && !Proof3DSteps.OwnMarker(own, null) && !Proof3DSteps.OwnMarker(null, own)
+                      && !Proof3DSteps.OwnMarker(Proof3DSteps.Format("copy", "main.front", "sb-user", DateTime.UtcNow.AddSeconds(-5)), own),
+                      "switch: a marker this process wrote itself is no crash, any other is");
+                Check(Proof3DSteps.SwitchOf("something-new") == Proof3DSteps.SafeAutoArt && Proof3DSteps.SwitchOf(null) == Proof3DSteps.SafeAutoArt, "switch: an unknown step turns the automatic refresh off");
+                var trip = Proof3DSteps.TripFor(Proof3DSteps.Format("mask-export", "main.back", "sb-user", DateTime.UtcNow));
+                Check(trip != null && trip.Value.Switch == Proof3DSteps.SafeCarve && trip.Value.Marker.Face == "main.back", "switch: a leftover mask marker trips the carving");
+                Check(Proof3DSteps.TripFor("") == null && Proof3DSteps.TripFor("junk") == null && Proof3DSteps.TripFor(null) == null, "switch: no marker or a garbled one trips nothing");
+            });
+
+            Try("switches and notes", () =>
+            {
+                var on = Proof3DSteps.Switches.ToDictionary(s => s, s => true);
+                var note = new Dictionary<string, string>();
+                List<string> Now() => Proof3DSteps.NotesOf(s => on[s], s => note.TryGetValue(s, out var n) ? n : null);
+                Check(Now().Count == 0, "notes: none while every switch is on");
+                // a crash in a mask step: the carving switch off with its note
+                on[Proof3DSteps.SafeCarve] = false; note[Proof3DSteps.SafeCarve] = Proof3DSteps.NoteOf(Proof3DSteps.SafeCarve);
+                var n1 = Now();
+                Check(n1.Count == 1 && n1[0].StartsWith("CorelDRAW closed while making the carved 3D picture last time, so carving is off on this PC.") && n1[0].Contains("Settings > Proofs"),
+                      "notes: a tripped carving switch says so and where to turn it back on");
+                // turned back on: no note, even with the old note still saved
+                on[Proof3DSteps.SafeCarve] = true;
+                Check(Now().Count == 0, "notes: a switch turned back on shows no note");
+                // turned off by hand (no note saved): no note
+                on[Proof3DSteps.SafeShadowPass] = false;
+                Check(Now().Count == 0, "notes: a switch turned off by hand shows no note");
+                Check(Proof3DSteps.Switches.Select(Proof3DSteps.NoteOf).Distinct().Count() == Proof3DSteps.Switches.Length, "notes: each switch has its own note");
+                Check(Proof3DSteps.Switches.All(s => Proof3DSteps.NoteKey(s) != s && Proof3DSteps.NoteKey(s).StartsWith(s)), "notes: each note has its own key");
+                var defs = Proof3DSteps.Settings().ToList();
+                Check(defs.Count == Proof3DSteps.Switches.Length && defs.All(d => Proof3DSteps.Switches.Contains(d.Key) && d.Section == "proofs" && d.Unit == "on/off" && d.Default == 1),
+                      "settings: every switch is an on/off setting on the Proofs tab, on by default");
+                Check(Proof3DSteps.Switches.All(ToolSettings.PerPcKeys.Contains), "settings: the switches are kept on this PC only");
+                Check(Proof3DSteps.Switches.All(s => !s.StartsWith(Proof3DCarve.KeyPrefix)), "settings: no switch looks like a carving depth");
+            });
+
+            Try("run gate", () =>
+            {
+                string G(bool busy = false, bool exporting = false, bool running = false, bool events = true, bool typing = false, bool tool = false,
+                    bool mouse = false, int edit = int.MaxValue, int link = int.MaxValue, bool user = false)
+                    => Proof3DSteps.RunGate(busy, exporting, running, events, typing, tool, mouse, edit, link, user);
+                Check(G() == null && G(user: true) == null, "gate: nothing at work runs");
+                Check(G(busy: true) == "busy" && G(busy: true, user: true) == "busy", "gate: a face link or Shape Builder action waits, also for the user");
+                Check(G(exporting: true) == "busy" && G(exporting: true, user: true) == "busy", "gate: never nested in another export");
+                Check(G(running: true) == "busy" && G(running: true, user: true) == "busy", "gate: another DeepCarve tool at work waits");
+                Check(G(events: false) == "busy" && G(events: false, user: true) == null, "gate: events off (a command group, Optimization) waits for an automatic refresh only");
+                Check(G(events: false, running: true, user: true) == "busy" && G(events: false, exporting: true, user: true) == "busy", "gate: events off while something of ours works waits also for the user");
+                Check(G(typing: true) == "typing" && G(typing: true, user: true) == "typing", "gate: text being typed waits, also for the user");
+                Check(G(mouse: true) == "mouse" && G(mouse: true, user: true) == "mouse", "gate: a mouse button down waits, also for the user");
+                Check(G(tool: true) == "tool" && G(tool: true, user: true) == null, "gate: the Text tool in hand waits only for an automatic refresh");
+                Check(G(edit: 0) == "edit" && G(edit: 1499) == "edit" && G(edit: 1500) == null, "gate: 1500 ms after the last edit");
+                Check(G(link: 0) == "link" && G(link: 1499) == "link" && G(link: 1500) == null, "gate: 1500 ms after the last face link copy");
+                Check(G(edit: 0, user: true) == null && G(link: 0, user: true) == null && G(edit: 0, link: 0, tool: true, user: true) == null,
+                      "gate: the user's own Update or 3D switch is never held back by an edit, a link copy or the Text tool");
+                Check(G(busy: true, typing: true) == "busy" && G(typing: true, mouse: true) == "typing", "gate: busy first, then typing");
+                Check(Proof3DSteps.Since(0) == int.MaxValue && Proof3DSteps.Since(Environment.TickCount) < 1000, "gate: never is long ago, now is now");
+            });
+
+            Try("a design with no size", () =>
+            {
+                foreach (var front in new[] { false, true })
+                    foreach (var user in new[] { false, true })
+                    {
+                        var z = Proof3DArt.ZeroSizeAction("Front", front, user);
+                        Check(z.Action == "skip", "zero size: skipped, never a page put in front (front=" + front + ", user=" + user + ")");
+                        Check(z.Note == "The Front design could not be measured; click Update with its face page in front.", "zero size: the note says what to do");
+                    }
+                Check(Proof3DArt.ZeroSizeAction(null, false, false).Note.StartsWith("The face design"), "zero size: a face with no label");
+            });
+
+            Try("marker file (temp folder only)", () =>
+            {
+                var keep = Proof3DSteps.Folder;
+                var dir = Path.Combine(Path.GetTempPath(), "dc-3dsteps-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                try
+                {
+                    Proof3DSteps.Folder = dir;
+                    var file = Path.Combine(dir, Proof3DSteps.FileName);
+                    Check(Proof3DSteps.ReadMarker() == null, "file: none at first");
+                    Proof3DSteps.Mark("mask-curves", "main.front");
+                    var t = Proof3DSteps.ReadMarker();
+                    Check(t != null && Proof3DSteps.Parse(t)?.Step == "mask-curves", "file: the marker is on the disk before the step");
+                    Proof3DSteps.Clear();
+                    Check(File.Exists(file) && new FileInfo(file).Length == 0 && Proof3DSteps.TripFor(Proof3DSteps.ReadMarker()) == null, "file: emptied after the step (no crash)");
+                    int r = Proof3DSteps.Step("measure", "k", () => 7);
+                    Check(r == 7 && Proof3DSteps.TripFor(Proof3DSteps.ReadMarker()) == null, "file: a step that ends leaves no crash");
+                    try { Proof3DSteps.Step("export", "k", () => { throw new InvalidOperationException("x"); }); } catch (InvalidOperationException) { }
+                    Check(Proof3DSteps.TripFor(Proof3DSteps.ReadMarker()) == null, "file: a step that throws leaves no crash (the process lived)");
+                    Proof3DSteps.End();
+                    Check(!File.Exists(file), "file: deleted at the end");
+                    Check(!string.Equals(Path.GetFullPath(dir).TrimEnd('\\'), Path.GetFullPath(keep ?? ".").TrimEnd('\\'), StringComparison.OrdinalIgnoreCase), "file: the test never writes the real folder");
+                }
+                finally
+                {
+                    Proof3DSteps.Folder = keep;
+                    try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+                }
+            });
+
+            return fails;
+        }
+    }
+}

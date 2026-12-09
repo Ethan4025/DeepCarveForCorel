@@ -197,8 +197,15 @@ namespace DeepCarve.Corel.ShapeBuilder
             // a link on its own is one step of its own (Undo / Redo of it is followed); inside a bigger command (import,
             // stone update) that command's step record is used
             bool opened = Begin(d);
-            try { return SyncNow(d, stone, prefer, forceFace, notes); }
-            finally { End(d, opened); }
+            int n = 0;
+            try { return n = SyncNow(d, stone, prefer, forceFace, notes); }
+            finally
+            {
+                End(d, opened);
+                // review 2026-12-09: every face link copy (automatic, manual, adopt) holds the 3D face pictures back
+                // 1500 ms (Proof3DSteps.RunGate)
+                if (n > 0) StampCopy();
+            }
         }
 
         private static int SyncNow(Document d, string stone, Page prefer, ISet<string> forceFace, List<string> notes)
@@ -238,6 +245,13 @@ namespace DeepCarve.Corel.ShapeBuilder
             }
             if (n > 0) Log.Write("shape builder: " + n + " face designs copied between the face pages and the stone (" + shapes + " shapes copied): " + FacesLine(done));
             return n;
+        }
+
+        /// <summary><see cref="LastCopyTick"/> set to now (never 0, which means "none yet").</summary>
+        internal static void StampCopy()
+        {
+            var t = Environment.TickCount;
+            LastCopyTick = t == 0 ? 1 : t;
         }
 
         /// <summary>True when <see cref="Sync"/> would copy something (a look only, no undo step).</summary>

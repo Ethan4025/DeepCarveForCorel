@@ -251,6 +251,9 @@ namespace DeepCarve.Corel.Proof3D
                     FillRoots();
                     try { if (_core != null) WebHost.MapOwnFolder(_core, ref _mappedOwn); } catch { }
                 }
+                // crash review 2026-12-09: the face pictures are made only once CorelDRAW is idle (every message before
+                // them handled), never inside another dispatch; Proof3DHost.FaceArt then checks Proof3DSteps.RunGate
+                if (action == "faceArt") await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                 // Save Picture waits for the upload to DeepCarve (the docker stays free meanwhile)
                 var result = Proof3DHost.IsAsync(action) ? await Proof3DHost.CallAsync(action, args) : Proof3DHost.Call(action, args);
                 if (action == "hello")

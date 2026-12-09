@@ -238,6 +238,14 @@ namespace DeepCarve.Corel.Proof3D
                          ?? new List<string>();
             if (wanted.Count == 0) return new { token = (string)null, faces = new object[0], notes = new string[0] };
             var drawing = (string)args?["drawing"];
+            bool fresh = args?["fresh"] != null && args["fresh"].Type == JTokenType.Boolean && (bool)args["fresh"];
+            // review 2026-12-09 (owner: CorelDRAW closed right after a face link copy): an automatic reload waits like the
+            // Shape Builder's (Proof3DSteps.RunGate: nothing of ours at work, no typing or drag, 1500 ms after an edit or a
+            // face link copy), and makes no pictures on a PC where one closed CorelDRAW (SafeAutoArt), with the
+            // changed-drawing words the page already retries on; the user's own click goes on (it waits only while
+            // something is at work)
+            var gate = Proof3DSteps.GateNow(fresh);
+            if (gate != null || (!fresh && !Proof3DSteps.On(Proof3DSteps.SafeAutoArt))) throw new ToolStop(DrawingChanged);
             return ToolKit.Look(d =>
             {
                 var p = Proof3DStone.Pick(Proof3DStone.Read(d));
@@ -249,12 +257,13 @@ namespace DeepCarve.Corel.Proof3D
                 if (p.Refusal != null || string.IsNullOrEmpty(drawing) || now != drawing) throw new ToolStop(DrawingChanged);
                 var known = new HashSet<string>(p.Stones.Select(s => s.Stone), StringComparer.Ordinal);
                 var take = new HashSet<string>(wanted.Where(known.Contains), StringComparer.Ordinal);
-                bool fresh = args?["fresh"] != null && args["fresh"].Type == JTokenType.Boolean && (bool)args["fresh"];
                 // round 14 review: an automatic reload (not fresh) can get here after the owner started typing or dragging,
                 // since the docker's timer fired. Making the pictures activates other documents and pages, so it is refused
                 // with the changed-drawing words the page already retries on; the docker says "changed" again once the
                 // owner is done
                 if (!fresh && Proof3DDocker.OwnerAtWork(d)) throw new ToolStop(DrawingChanged);
+                // crash review 2026-12-09: never nested in another export (the page retries on these words)
+                if (Proof3DArt.Exporting) throw new ToolStop(DrawingChanged);
                 return Proof3DArt.Export(d, take.ToList(), fresh, marks?.Where(m => take.Contains(m.Face.Stone)).ToList());
             });
         }

@@ -15,7 +15,7 @@ namespace DeepCarve.Corel.Proof3D
     /// The face page designs for the 3D Proof (batch p3b, docs\Proof3D.md). Only when the user asks (Load Again, or
     /// DeepCarve &gt; 3D Proof): each face page's design is copied into a TEMPORARY document (as the Plot export does),
     /// saved there as a transparent PNG, and the temporary document is closed unsaved. The drawing is only read
-    /// (ToolKit.Look: no undo step); its active page and selection are put back if CorelDRAW moved them.
+    /// (ToolKit.Look: no undo step); its selection is put back if CorelDRAW moved it, and none of its pages is ever activated.
     /// Where the picture sits on the face is measured from the face OUTLINE on the face page (the shape SbFaces tagged
     /// <see cref="SbLinks.OutlineTag"/>): its box is the face's (0,0)-(w,h), in inches, y up, as the Shape Builder lays
     /// the face flat (sb-app.js facesSVG), so a moved page or outline still lines up.
@@ -524,9 +524,14 @@ namespace DeepCarve.Corel.Proof3D
             => Export(d, stones, fresh, marks, ForProof);
 
         /// <summary>Export for one caller (<paramref name="who"/>: <see cref="ForProof"/> or <see cref="ForBuilder"/>, owner
-        /// 2026-12-08): its own cache and folders, so the 3D Proof and the Shape Builder's 3D view never delete each other's.</summary>
-        public static object Export(Document d, ICollection<string> stones, bool fresh, List<Proof3DStone.FaceMark> marks, string who)
+        /// 2026-12-08): its own cache and folders, so the 3D Proof and the Shape Builder's 3D view never delete each other's.
+        /// <paramref name="method"/>: who asked, for the crash marker ("sb-auto", "sb-user" ...; Proof3DSteps).
+        /// Crash review (owner 2026-12-09, CorelDRAW closed): never nested (an export already running answers { busy: true,
+        /// wait: "busy" }), never activates a page of the user's drawing, and every CorelDRAW step leaves a crash marker.</summary>
+        public static object Export(Document d, ICollection<string> stones, bool fresh, List<Proof3DStone.FaceMark> marks, string who, string method = null)
         {
+            // a message pump inside ExportBitmap or CreateDocumentFrom could bring another request here: never nested
+            if (Exporting) return new { busy = true, wait = "busy" };
             var me = OwnerOf(who);
             var token = Guid.NewGuid().ToString("N").Substring(0, 8);
             var root = Root;
@@ -538,25 +543,29 @@ namespace DeepCarve.Corel.Proof3D
 
             var faces = new List<object>();
             var notes = new List<string>();
-            Page active = null;
             ShapeRange selected = null;
-            try { active = d.ActivePage; } catch { }
             try { selected = d.SelectionRange; } catch { }
             var before = Ids(selected);
             int n = 0;
             // CorelDRAW's events are off while the temporary copies are made and closed (up to MaxFaces documents), and
             // the Shape Builder's automatic face link is held (SbLinks.Busy), so no listener of ours acts on them: no face
-            // link on a page switch, no order time committed per closed copy. Both are put back in the finally, after the
-            // page and the selection are (ToolKit.Redraw turns the events back on).
+            // link on a document switch, no order time committed per closed copy. Both are put back in the finally, after
+            // the selection is (ToolKit.Redraw turns the events back on).
             var app = ToolKit.App;
             bool wasBusy = SbLinks.Busy, eventsOff = false;
             SbLinks.Busy = true;
             Exporting = true;
+            // crash review 2026-12-09: a marker left by a run CorelDRAW did not survive turns its step off first
+            Proof3DSteps.Begin((who ?? ForProof) + "-" + (method ?? (fresh ? "fresh" : "auto")));
+            notes.AddRange(Proof3DSteps.Notes());
             try { if (app != null && app.EventsEnabled) { app.EventsEnabled = false; eventsOff = true; } } catch { }
             int shown = 0, made = 0, carved = 0;
             bool capped = false;
-            // owner, 2026-12-09: lettering and panels carved into the stone by their type (Settings > Proofs > 3D carving)
-            bool carveOn = Proof3DCarve.On;
+            // owner, 2026-12-09: lettering and panels carved into the stone by their type (Settings > Proofs > 3D carving);
+            // off on this PC after CorelDRAW closed while making a mask (Proof3DSteps.SafeCarve)
+            bool carveOn = Proof3DCarve.On && Proof3DSteps.On(Proof3DSteps.SafeCarve);
+            bool shadowPass = Proof3DSteps.On(Proof3DSteps.SafeShadowPass);
+            bool artOn = Proof3DSteps.On(Proof3DSteps.SafeArt);
             if (carveOn) Proof3DCarve.LogAssumptions();
             // owner, 2026-12-09 ("I do not have a note"): every face asked and every face skipped is said, never a silent skip
             var asked = new List<string>();
@@ -606,6 +615,13 @@ namespace DeepCarve.Corel.Proof3D
                         art = was;
                         me.Live.Add(was.Token);
                     }
+                    else if (!artOn)
+                    {
+                        // review 2026-12-09: CorelDRAW closed while making a picture the user asked for; on this PC no new
+                        // picture is made (the note says so and where to turn it back on)
+                        skipText.Add(face.Key + " (face pictures off on this PC)");
+                        continue;
+                    }
                     else
                     {
                         var name = (n + 1).ToString(CultureInfo.InvariantCulture) + ".png";
@@ -613,26 +629,28 @@ namespace DeepCarve.Corel.Proof3D
                         var file = Path.Combine(folder, name);
                         // owner 2026-12-09 ("a design with no size"): CorelDRAW gives every shape on a page that is not the
                         // page in front a size of 0 (no error), so the design is measured in its temporary copy (in front, its
-                        // only page active); still 0 there: the face page is put in front for a moment (events are off, the
-                        // user's page comes back in the finally) and it is tried again
+                        // only page active). Crash review 2026-12-09: still 0 there, it is skipped with a note (ZeroSizeAction);
+                        // the face page is never put in front from here
                         Captured cap = null;
-                        bool wasActive = IsActive(d, page), retried = false;
-                        // what the page itself says (read only; only for the log line below)
-                        double[] onPage = wasActive || _toldInactive ? null : DesignBox(design, face.Label);
+                        bool wasActive = IsActive(d, page);
+                        // what the page itself says (read only): the log line below, and with the page in front the check
+                        // that the design alone copied keeps its coordinates
+                        double[] onPage = wasActive || !_toldInactive ? DesignBox(design, face.Label) : null;
                         try
                         {
-                            cap = Capture(d, page, design, outline, face, ow, oh, file, maskName == null ? null : Path.Combine(folder, maskName));
-                            if (cap == null && !wasActive)
-                            {
-                                retried = true;
-                                try { d.Activate(); page.Activate(); } catch (Exception ex) { Log.Write("3d proof: the " + face.Label + " page was not put in front: " + ex.GetType().Name); }
-                                cap = Capture(d, page, design, outline, face, ow, oh, file, maskName == null ? null : Path.Combine(folder, maskName));
-                            }
+                            cap = Capture(d, page, design, outline, face, box, ow, oh, file, maskName == null ? null : Path.Combine(folder, maskName),
+                                wasActive ? onPage : null, shadowPass);
                         }
                         catch (OutlineCopyMissing ex)
                         {
                             Log.Write("3d proof: the " + face.Label + " design was not exported: " + ex.Message + " (outline copy not found)");
                             skipText.Add(face.Key + " (outline copy not found)"); notes.Add("The " + face.Label + " design could not be made into a picture (details in the log), so it is left off.");
+                            continue;
+                        }
+                        catch (PlaceUnsure ex)
+                        {
+                            Log.Write("3d proof: the " + face.Label + " design was not placed: " + ex.Message);
+                            skipText.Add(face.Key + " (place not sure)"); notes.Add("The " + face.Label + " design could not be placed on its face (details in the log), so it is left off.");
                             continue;
                         }
                         catch (Exception ex)
@@ -643,12 +661,14 @@ namespace DeepCarve.Corel.Proof3D
                         }
                         if (cap == null)
                         {
-                            Log.Write("3d proof: the " + face.Label + " design measured 0 x 0 in its temporary copy" + (retried ? " and with its page in front" : "")
-                                + " (" + design.Count + " shapes, first " + TypeOf(design[0]) + ", page active=" + (wasActive ? "yes" : "no") + ")");
+                            var zero = ZeroSizeAction(face.Label, wasActive, fresh);
+                            Log.Write("3d proof: the " + face.Label + " design measured 0 x 0 in its temporary copy"
+                                + " (" + design.Count + " shapes, first " + TypeOf(design[0]) + ", page active=" + (wasActive ? "yes" : "no") + "); " + zero.Action);
                             Skip(face, "design has no size");
+                            notes.Add(zero.Note);
                             continue;
                         }
-                        if (onPage != null && cap.Size != null)
+                        if (!wasActive && onPage != null && cap.Size != null)
                         {
                             _toldInactive = true;
                             Log.Write("3d proof: the " + face.Label + " design (page not in front) measures " + Math.Round(onPage[2], 3) + " x " + Math.Round(onPage[3], 3)
@@ -690,8 +710,9 @@ namespace DeepCarve.Corel.Proof3D
             }
             finally
             {
-                try { d.Activate(); } catch { }
-                try { if (active != null && d.ActivePage.Index != active.Index) active.Activate(); } catch { }
+                // crash review 2026-12-09: the drawing is put in front only when another document is, and its page is
+                // left as it is (nothing here changes it any more)
+                FrontAgain(d);
                 try
                 {
                     // put back when the selected shapes are not the same ones (not only when their number changed)
@@ -706,6 +727,7 @@ namespace DeepCarve.Corel.Proof3D
                 else { try { app?.Refresh(); } catch { } try { app?.ActiveWindow?.Refresh(); } catch { } }
                 ExportEnded = Environment.TickCount;
                 Exporting = false;
+                Proof3DSteps.End();
             }
             // only the pictures this export shows are kept (the cache never grows past one drawing's faces), with their folders
             me.Cache = used;
@@ -780,72 +802,138 @@ namespace DeepCarve.Corel.Proof3D
             public OutlineCopyMissing() : base("the face outline's copy was not found in the temporary copy") { }
         }
 
-        /// <summary>
-        /// The design and its face outline copied into a temporary document (as PlotExport.OnCopy does): the copy is in front
-        /// and its only page is active, so its shapes have their real size (owner 2026-12-09: a page not in front measured
-        /// 0 x 0). The design's place on the face is measured there against the outline's copy (found as the outline was on
-        /// the page: by its outline tag when it had one, only then by the largest face shape; then deleted), the design is
-        /// saved as a transparent PNG of exactly pw x ph, and with <paramref name="maskFile"/> its carving mask is made in the
-        /// same copy (Proof3DCarve.Mask). Review 2026-12-09: the sunk panels' drawn shadows are taken off the picture only when
-        /// the mask is made (the carving's own shading takes their place); a mask that fails keeps the picture with them.
-        /// The copy is closed unsaved.
-        /// -> null when the design still measures 0 x 0 (the caller puts the page in front and tries again); throws
-        /// <see cref="OutlineCopyMissing"/> when the outline's copy is not found.
-        /// </summary>
-        private static Captured Capture(Document doc, Page page, List<Shape> design, Shape outline, FaceSeen face, double ow, double oh,
-            string file, string maskFile)
+        /// <summary>The design's copy could not be placed on its face for sure (the temporary page or its origin differs from
+        /// the face page's, and the copy with the face outline is off on this PC).</summary>
+        internal sealed class PlaceUnsure : Exception
         {
+            public PlaceUnsure(string why) : base(why) { }
+        }
+
+        /// <summary>
+        /// What Export does with a design that measures 0 x 0 in its temporary copy (pure; Proof3DStepsSelfTest). Owner,
+        /// 2026-12-09 (CorelDRAW closed): the face page is NEVER put in front from here any more (that activated the user's
+        /// pages from an automatic refresh); the design is skipped with a note that says what to do, whoever asked and
+        /// whichever page is in front. -> ("skip", note).
+        /// </summary>
+        internal static (string Action, string Note) ZeroSizeAction(string label, bool pageInFront, bool user)
+            => ("skip", "The " + (string.IsNullOrEmpty(label) ? "face" : label) + " design could not be measured; click Update with its face page in front.");
+
+        /// <summary>
+        /// The design copied into a temporary document (as PlotExport.OnCopy does): the copy is in front and its only page is
+        /// active, so its shapes have their real size (owner 2026-12-09: a page not in front measured 0 x 0). Review
+        /// 2026-12-09: the design ALONE (its place on the face taken from the face box measured on the face page,
+        /// <paramref name="pageBox"/>) is copied first only when that can be checked: its face page is in front
+        /// (<paramref name="pageDesign"/>, the design's box there, must be the copy's) and the temporary page has the face
+        /// page's size and drawing origin; otherwise the design is copied WITH its face outline and measured against the
+        /// outline's copy, as before. When the copy with the outline is off on this PC (Proof3DSteps.SafeCopyOutline; the
+        /// outline's granite fill is a suspect) the design alone is copied in every case, on the size and origin check only. The design is saved as a transparent PNG of exactly pw x ph, and with <paramref name="maskFile"/> its
+        /// carving mask is made in the same copy (Proof3DCarve.Mask). Every CorelDRAW step runs through Proof3DSteps.Step (a
+        /// crash marker). The copy is closed unsaved, its COM objects released first and none used after.
+        /// -> null when the design still measures 0 x 0; throws <see cref="OutlineCopyMissing"/> or <see cref="PlaceUnsure"/>.
+        /// </summary>
+        private static Captured Capture(Document doc, Page page, List<Shape> design, Shape outline, FaceSeen face, double[] pageBox, double ow, double oh,
+            string file, string maskFile, double[] pageDesign, bool shadowPass)
+        {
+            bool outlineOn = Proof3DSteps.On(Proof3DSteps.SafeCopyOutline);
+            // the face page not in front: the design alone could not be checked against the page, so the copy with the
+            // outline (the way that placed designs before) is used while it is on
+            bool checkable = pageDesign != null && pageDesign.Length >= 4 && pageDesign[2] > 0.001 && pageDesign[3] > 0.001;
+            if (outlineOn && !checkable)
+                return CaptureOnce(doc, page, design, outline, face, pageBox, ow, oh, file, maskFile, null, shadowPass, out _);
+            var first = CaptureOnce(doc, page, design, null, face, pageBox, ow, oh, file, maskFile, pageDesign, shadowPass, out var unsure);
+            if (unsure == null) return first;
+            if (!outlineOn) throw new PlaceUnsure(unsure + "; the copy with the face outline is off on this PC");
+            Log.Write("3d proof: the " + face.Label + " design is copied again with its face outline (" + unsure + ")");
+            return CaptureOnce(doc, page, design, outline, face, pageBox, ow, oh, file, maskFile, pageDesign, shadowPass, out _);
+        }
+
+        // one copy: the design alone (outline null; unsure: why its place is not sure, nothing made) or with its outline
+        private static Captured CaptureOnce(Document doc, Page page, List<Shape> design, Shape outline, FaceSeen face, double[] pageBox, double ow, double oh,
+            string file, string maskFile, double[] pageDesign, bool shadowPass, out string unsure)
+        {
+            unsure = null;
+            var rel = new List<object>();
+            T Keep<T>(T o) where T : class { if (o != null) rel.Add(o); return o; }
+            var key = face.Key;
             var range = ToolKit.App.CreateShapeRange();
             foreach (var s in design) range.Add(s);
-            range.Add(outline);
-            bool tagged = ToolKit.GetTag(outline, SbLinks.OutlineTag) != null;
+            bool withOutline = outline != null;
+            if (withOutline) range.Add(outline);
+            bool tagged = withOutline && ToolKit.GetTag(outline, SbLinks.OutlineTag) != null;
             Document tmp = null;
             string carvedFile = maskFile == null ? null : file + ".carved.png";
             try
             {
-                tmp = range.CreateDocumentFrom(true);
+                tmp = Proof3DSteps.Step(withOutline ? "copy-outline" : "copy", key, () => range.CreateDocumentFrom(true));
                 if (tmp == null) throw new InvalidOperationException("CorelDRAW made no temporary copy");
+                var t = tmp;
                 tmp.Unit = cdrUnit.cdrInch;
-                // the outline's copy: the face's (0, 0) in the copy's own frame
-                Shape oc = tagged ? OutlineByTag(tmp.ActivePage, face.Key) : Outline(tmp.ActivePage, face.Key);
-                if (oc == null) throw new OutlineCopyMissing();
-                var fb = FaceBox(Boxes(oc), face.W, face.H) ?? FaceBox(Boxes(oc), ow, oh);
-                if (fb == null) throw new InvalidOperationException("the face outline's copy does not fit its face");
-                double ox = fb[0], oy = fb[1];
-                oc.Delete();
-                var all = tmp.ActivePage.Shapes.All();
+                var tpage = Keep(tmp.ActivePage);
+                double ox, oy;
+                if (withOutline)
+                {
+                    // the outline's copy: the face's (0, 0) in the copy's own frame
+                    Shape oc = Keep(tagged ? OutlineByTag(tpage, key) : Outline(tpage, key));
+                    if (oc == null) throw new OutlineCopyMissing();
+                    var fb = FaceBox(Boxes(oc), face.W, face.H) ?? FaceBox(Boxes(oc), ow, oh);
+                    if (fb == null) throw new InvalidOperationException("the face outline's copy does not fit its face");
+                    ox = fb[0]; oy = fb[1];
+                    oc.Delete();
+                }
+                else
+                {
+                    // the design alone: its coordinates are the face page's only when the temporary page has the same size
+                    // and the same drawing origin
+                    unsure = SameFrame(doc, page, tmp, tpage);
+                    if (unsure != null) return null;
+                    ox = pageBox[0]; oy = pageBox[1];
+                }
+                var all = Keep(tpage.Shapes.All());
                 var list = new List<Shape>();
-                foreach (Shape s in all) list.Add(s);
+                foreach (Shape s in all) list.Add(Keep(s));
                 if (list.Count == 0) return null;
-                double x, y, w, h;
-                all.GetBoundingBox(out x, out y, out w, out h, true);
-                if (w <= 0.001 || h <= 0.001) { var b = DesignBox(list, face.Label); x = b[0]; y = b[1]; w = b[2]; h = b[3]; }
-                if (w <= 0.001 || h <= 0.001) { var b = CurveBox(list, face.Label); x = b[0]; y = b[1]; w = b[2]; h = b[3]; }
+                double x = 0, y = 0, w = 0, h = 0;
+                Proof3DSteps.Step("measure", key, () =>
+                {
+                    all.GetBoundingBox(out x, out y, out w, out h, true);
+                    if (w <= 0.001 || h <= 0.001) { var b = DesignBox(list, face.Label); x = b[0]; y = b[1]; w = b[2]; h = b[3]; }
+                    if (w <= 0.001 || h <= 0.001) { var b = CurveBox(list, face.Label); x = b[0]; y = b[1]; w = b[2]; h = b[3]; }
+                });
                 if (w <= 0.001 || h <= 0.001) return null;
+                // the design alone with its face page in front: its box there must be the copy's (else the frames differ)
+                if (!withOutline && pageDesign != null && pageDesign[2] > 0.001 && pageDesign[3] > 0.001
+                    && (Math.Abs(pageDesign[0] - x) > SizeTol || Math.Abs(pageDesign[1] - y) > SizeTol))
+                {
+                    unsure = "the copy is not where the design is on its page";
+                    return null;
+                }
                 var rect = ArtRect(ox, oy, x, y, w, h);
                 int ppi = ArtPpi(ow, oh, w, h);
                 int pw = Math.Max(1, (int)Math.Round(w * ppi)), ph = Math.Max(1, (int)Math.Round(h * ppi));
                 // the colour picture as drawn (with the sunk panels' shadows: the picture a design shown flat keeps)
-                ExportPicture(tmp, all, file, pw, ph, ppi);
+                Proof3DSteps.Step("export", key, () => ExportPicture(t, all, file, pw, ph, ppi));
                 Proof3DCarve.Ids classes = null;
                 if (maskFile != null)
                 {
                     try
                     {
-                        // carving: the picture again without the drawn shadows (only when there are some), then the mask;
-                        // the carved picture takes the place of the first only when the mask was made
-                        bool shadows = Proof3DCarve.Shadows(all).Count > 0;
+                        // carving: the picture again without the drawn shadows (only when there are some, and only while that
+                        // pass is on on this PC), then the mask; the carved picture takes the place of the first only when the
+                        // mask was made
+                        bool shadows = shadowPass && Proof3DSteps.Step("shadows", key, () => Proof3DCarve.Shadows(all).Count > 0);
                         if (shadows)
                         {
-                            Proof3DCarve.DropShadows(all, face.Label);
-                            var frame = tmp.ActiveLayer.CreateRectangle2(x, y, w, h);
-                            frame.Fill.ApplyNoFill(); frame.Outline.SetNoOutline();
-                            ExportPicture(tmp, tmp.ActivePage.Shapes.All(), carvedFile, pw, ph, ppi);
-                            frame.Delete();
+                            Proof3DSteps.Step("shadows", key, () =>
+                            {
+                                Proof3DCarve.DropShadows(all, face.Label);
+                                var frame = Keep(t.ActiveLayer.CreateRectangle2(x, y, w, h));
+                                frame.Fill.ApplyNoFill(); frame.Outline.SetNoOutline();
+                            });
+                            Proof3DSteps.Step("export-carved", key, () => ExportPicture(t, Keep(tpage.Shapes.All()), carvedFile, pw, ph, ppi));
                             var cg = PngSize(carvedFile);
                             if (cg == null || Math.Abs(cg[0] - pw) > 2 || Math.Abs(cg[1] - ph) > 2) throw new InvalidOperationException("the picture without its drawn shadows is not " + pw + "x" + ph);
                         }
-                        classes = Proof3DCarve.Mask(tmp, x, y, w, h, maskFile, pw, ph, ppi, face.Label);
+                        classes = Proof3DCarve.Mask(tmp, x, y, w, h, maskFile, pw, ph, ppi, face.Label, key);
                         if (shadows) { File.Delete(file); File.Move(carvedFile, file); }
                     }
                     catch (Exception ex)
@@ -860,12 +948,57 @@ namespace DeepCarve.Corel.Proof3D
             finally
             {
                 try { if (carvedFile != null && File.Exists(carvedFile)) File.Delete(carvedFile); } catch { }
-                if (tmp != null) { try { tmp.Dirty = false; tmp.Close(); } catch (Exception ex) { Log.Write("3d proof: temporary copy not closed: " + ex.Message); } }
-                try { doc.Activate(); } catch { }
+                // the temporary copy's own objects are let go before it closes (none is used after), then it is closed
+                // unsaved; the user's drawing is put in front again only when it is not (no page of it is activated)
+                for (int i = rel.Count - 1; i >= 0; i--) Release(rel[i]);
+                rel.Clear();
+                if (tmp != null)
+                {
+                    var c = tmp;
+                    tmp = null;
+                    Proof3DSteps.Step("close", key, () =>
+                    {
+                        try { c.Dirty = false; c.Close(); } catch (Exception ex) { Log.Write("3d proof: temporary copy not closed: " + ex.Message); }
+                    });
+                    Release(c);
+                }
+                Release(range);
+                FrontAgain(doc);
             }
         }
 
-        // the shapes given, saved as a transparent PNG of exactly pw x ph (anti-aliased)
+        /// <summary>Why the temporary page's coordinates may not be the face page's (its size or drawing origin differs), or null.</summary>
+        private static string SameFrame(Document doc, Page page, Document tmp, Page tpage)
+        {
+            try
+            {
+                double pw = page.SizeWidth, ph = page.SizeHeight, tw = tpage.SizeWidth, th = tpage.SizeHeight;
+                if (Math.Abs(pw - tw) > 0.01 || Math.Abs(ph - th) > 0.01) return "the temporary page is not the face page's size";
+                if (Math.Abs(doc.DrawingOriginX - tmp.DrawingOriginX) > 0.01 || Math.Abs(doc.DrawingOriginY - tmp.DrawingOriginY) > 0.01)
+                    return "the temporary page's origin is not the drawing's";
+                return null;
+            }
+            catch (Exception ex) { return "the pages were not compared (" + ex.GetType().Name + ")"; }
+        }
+
+        /// <summary>The user's drawing put in front again, only when another document is (no page of it is activated).</summary>
+        internal static void FrontAgain(Document doc)
+        {
+            try
+            {
+                var app = ToolKit.App;
+                if (doc != null && app != null && !DocumentEvents.Same(app.ActiveDocument, doc)) doc.Activate();
+            }
+            catch { }
+        }
+
+        /// <summary>A COM object of a temporary copy let go now (never one of the user's drawing).</summary>
+        internal static void Release(object o)
+        {
+            try { if (o != null && System.Runtime.InteropServices.Marshal.IsComObject(o)) System.Runtime.InteropServices.Marshal.ReleaseComObject(o); } catch { }
+        }
+
+        // the shapes given, saved as a transparent PNG of exactly pw x ph (anti-aliased); the export filter is let go at once
         private static void ExportPicture(Document tmp, ShapeRange shapes, string file, int pw, int ph, int ppi)
         {
             tmp.ClearSelection();
@@ -873,7 +1006,8 @@ namespace DeepCarve.Corel.Proof3D
             var f = tmp.ExportBitmap(file, cdrFilter.cdrPNG, cdrExportRange.cdrSelection, cdrImageType.cdrRGBColorImage,
                 pw, ph, ppi, ppi, cdrAntiAliasingType.cdrNormalAntiAliasing, false, true, true, false,
                 cdrCompressionType.cdrCompressionNone, null, null);
-            f.Finish();
+            try { f.Finish(); }
+            finally { Release(f); }
             if (!File.Exists(file)) throw new InvalidOperationException("CorelDRAW wrote no picture");
         }
 

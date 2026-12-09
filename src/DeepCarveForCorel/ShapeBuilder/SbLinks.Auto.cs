@@ -62,6 +62,11 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// <summary>True while a Shape Builder action runs (its own page switches and edits never set off a sync).</summary>
         internal static bool Busy;
 
+        /// <summary>Environment.TickCount when the last face link copy ended (0: none yet; set by Sync when it copied, and
+        /// after each automatic link). An automatic 3D refresh waits 1500 ms after it (crash review 2026-12-09,
+        /// Proof3DSteps.RunGate).</summary>
+        internal static int LastCopyTick;
+
         /// <summary>What an automatic link does now (pure; FaceLinksSelfTest).</summary>
         internal enum Live { Skip, Wait, Go }
 
@@ -399,7 +404,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var notes = new List<string>();
                 Busy = true;
                 try { ToolKit.Run("Link face designs", x => Sync(x, null, prefer, null, notes)); }
-                finally { Busy = false; }
+                finally { Busy = false; StampCopy(); }
                 _retries = 0;
                 // the link's own new step has just cleared Redo. Looked at once CorelDRAW is idle (it may only update its
                 // menu states then), and only two wrong readings in a row turn the Edit menu check off (links after an edit

@@ -525,6 +525,12 @@ namespace DeepCarve.Corel.ShapeBuilder
             try
             {
                 object result;
+                // crash review (owner 2026-12-09: CorelDRAW closed when the 3D view read a face design just after a face link
+                // copy): no faceArt, automatic or the user's own (switch to 3D, Update; review 2026-12-09), runs inside the
+                // dispatch that carried the page's message; it waits until CorelDRAW is idle (every message before it
+                // handled), then SbHost.FaceArt checks Proof3DSteps.RunGate
+                if (panel == "sb" && action == "faceArt")
+                    await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                 if (panel == "sb") result = await SbHost.Call(action, args);
                 else
                 {
