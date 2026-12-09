@@ -138,7 +138,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 core.SetVirtualHostNameToFolderMapping("deepcarve.local", Path.Combine(folder, "ui"), CoreWebView2HostResourceAccessKind.Allow);
                 MapLibraries(core);
                 FillRoots();
-                // the granite pictures the drawing is filled with, same origin as the page so the 3D view can use them
+                // the granite pictures the drawing is filled with (owner, 2026-12-09: on dcart.local, a host NOT mapped to a
+                // folder, or WebView2 never asks this handler; sent with CORS so the 3D view can use them)
                 core.AddWebResourceRequestedFilter(SbGranites.FillsPrefix + "*", CoreWebView2WebResourceContext.All);
                 // owner, 2026-12-08: the face pages' design pictures for the builder's own 3D view (Proof3DArt, read only)
                 core.AddWebResourceRequestedFilter(Proof3D.Proof3DArt.UrlPrefix + "*", CoreWebView2WebResourceContext.All);
@@ -195,7 +196,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         /// <summary>
-        /// Bridge 3.12: https://deepcarve.local/fills/{dc|textures}/{folder}/{file} streams one granite picture (.fil, a JPEG)
+        /// Bridge 3.12: https://dcart.local/fills/{dc|textures}/{folder}/{file} streams one granite picture (.fil, a JPEG)
         /// from DeepCarve's own granite library or the Granite Textures folder, read only (SbGranites.FillFile checks the path
         /// stays inside those folders and is a finish picture). Anything else under /fills/ is 404.
         /// </summary>
@@ -231,9 +232,9 @@ namespace DeepCarve.Corel.ShapeBuilder
                 });
                 if (_web == null || _core == null) return;
                 e.Response = bytes == null
-                    ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
+                    ? env.CreateWebResourceResponse(null, 404, "Not Found", Proof3D.Proof3DArt.AllowPage)
                     : env.CreateWebResourceResponse(new MemoryStream(bytes, false), 200, "OK",
-                        "Content-Type: image/jpeg\r\nCache-Control: max-age=3600\r\nX-Content-Type-Options: nosniff");
+                        SbGranites.FillHeaders);
             }
             catch (Exception ex)
             {

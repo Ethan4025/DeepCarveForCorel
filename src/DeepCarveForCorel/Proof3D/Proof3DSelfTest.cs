@@ -211,10 +211,39 @@ namespace DeepCarve.Corel.Tools
                     Check(Proof3DArt.ArtFile(Proof3DArt.UrlPrefix + tok + "/12.png?x=1", root, tok) == Path.Combine(root, tok, "12.png"), "a query is ignored");
                     foreach (var bad in new[] { tok + "/../1.png", tok + "/..%2F1.png", "ffffffff/1.png", tok + "/a.png", tok + "/1.jpg", tok + "/1234.png", tok + "/1.png/x", tok, "", tok + "\\1.png" })
                         Check(Proof3DArt.ArtFile(Proof3DArt.UrlPrefix + bad, root, tok) == null, "refused: " + bad);
-                    Check(Proof3DArt.ArtFile("https://deepcarve.local/fills/" + tok + "/1.png", root, tok) == null && Proof3DArt.ArtFile(Proof3DArt.UrlPrefix + tok + "/1.png", root, null) == null
+                    Check(Proof3DArt.ArtFile(DeepCarve.Corel.ShapeBuilder.SbGranites.FillsPrefix + tok + "/1.png", root, tok) == null && Proof3DArt.ArtFile(Proof3DArt.UrlPrefix + tok + "/1.png", root, null) == null
                           && Proof3DArt.ArtFile(Proof3DArt.UrlPrefix + "../x/1.png", root, "../x") == null, "other addresses, no export yet, a bad token: refused");
+                    // the old address on the page's own (folder-mapped) host is not ours any more
+                    Check(Proof3DArt.ArtFile("https://deepcarve.local/p3art/" + tok + "/1.png", root, tok) == null, "the old deepcarve.local address is refused");
+                    Check(Proof3DArt.TokenOf(Proof3DArt.UrlPrefix + tok + "/1.png") == tok && Proof3DArt.TokenOf(Proof3DArt.UrlPrefix + "../1.png") == null
+                          && Proof3DArt.TokenOf("https://deepcarve.local/p3art/" + tok + "/1.png") == null, "a picture address's folder token");
                 }
                 finally { try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { } }
+            });
+
+            // owner, 2026-12-09 ("the engraving does not show ... NO yellow note"): the pictures are served from a host that
+            // is not the page's folder-mapped host, with CORS for the page; and a skipped face is always said
+            Try("pictures from an unmapped host, with CORS", () =>
+            {
+                Check(Proof3DArt.ArtHost != "deepcarve.local" && Proof3DArt.ArtHost != DeepCarve.Corel.WebHost.LibraryHost,
+                      "the pictures' host is not a folder-mapped host");
+                Check(Proof3DArt.UrlPrefix.StartsWith("https://" + Proof3DArt.ArtHost + "/") && DeepCarve.Corel.ShapeBuilder.SbGranites.FillsPrefix.StartsWith("https://" + Proof3DArt.ArtHost + "/"),
+                      "face pictures and granite pictures use that host");
+                Check(Proof3DArt.ArtHeaders.Contains("Access-Control-Allow-Origin: https://deepcarve.local") && Proof3DArt.ArtHeaders.Contains("Content-Type: image/png"),
+                      "face pictures are readable by the page (CORS)");
+                Check(DeepCarve.Corel.ShapeBuilder.SbGranites.FillHeaders.Contains("Access-Control-Allow-Origin: https://deepcarve.local") && DeepCarve.Corel.ShapeBuilder.SbGranites.FillHeaders.Contains("image/jpeg"),
+                      "granite pictures are readable by the page (CORS)");
+                Check(!Proof3DArt.ArtHeaders.Contains("\n\n") && !Proof3DArt.ArtHeaders.EndsWith("\n"), "the headers are well formed");
+            });
+
+            Try("a skipped face is said", () =>
+            {
+                Check(Proof3DArt.SkipReason(false, -1, double.NaN, double.NaN) == "has no design", "a page with no design");
+                Check(Proof3DArt.SkipReason(true, 0, double.NaN, double.NaN) == "has no design", "a design that is not read (no shapes)");
+                Check(Proof3DArt.SkipReason(true, 3, 0, 2) == "design has no size" && Proof3DArt.SkipReason(true, 3, 2, 0.0005) == "design has no size", "a design with no size");
+                Check(Proof3DArt.SkipReason(true, -1, double.NaN, double.NaN) == null && Proof3DArt.SkipReason(true, 2, 4, 1) == null, "a design with a size is made");
+                Check(Proof3DArt.SkipNoteText("Front", "has no design") == "The Front page has no design on it."
+                      && Proof3DArt.SkipNoteText("Back", "design has no size") == "The Back page has a design with no size.", "the skip notes");
             });
 
             Try("face art call", () =>

@@ -90,14 +90,17 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// own 3D view (owner, 2026-12-08: "I did link it and the text is still not showing up on the 3D model"). The same
         /// pictures as the 3D Proof's (Proof3DArt.Export), kept in the builder's own cache so neither docker deletes the
         /// other's. -> { token, faces, notes, mark }; { same: true, mark } when the face pages did not change since
-        /// <c>mark</c> (nothing is made); { busy: true } when the owner is at work in the drawing (an automatic look
-        /// waits: making the pictures switches documents and pages). fresh: every picture is made again.
+        /// <c>mark</c> (nothing is made); { busy: true, wait } when the owner is at work in the drawing (an automatic look
+        /// waits: making the pictures switches documents and pages). fresh: every picture is made again. user: the user
+        /// asked for it just now (switched to the 3D view, or clicked Update), so it is not put off for the owner at work
+        /// (owner, 2026-12-09: "the engraving does not show ... and NO yellow note": a look put off and never retried).
         /// </summary>
         private static object FaceArt(JObject args)
         {
             var stone = ((string)args?["stone"] ?? "").Trim();
             if (stone.Length == 0) return new { token = (string)null, faces = new object[0], notes = new string[0], mark = (string)null };
             bool fresh = args?["fresh"] != null && args["fresh"].Type == JTokenType.Boolean && (bool)args["fresh"];
+            bool user = args?["user"] != null && args["user"].Type == JTokenType.Boolean && (bool)args["user"];
             var was = (string)args?["mark"];
             try { if (ToolKit.Doc == null) throw new ToolStop(Proof3DStone.NoDrawing); }
             catch (ToolStop) { throw new ToolStop("Open the drawing with this stone first."); }
@@ -105,19 +108,32 @@ namespace DeepCarve.Corel.ShapeBuilder
             {
                 // review, owner 2026-12-08: the owner at work is checked FIRST, so an automatic look while the Text tool is in hand
                 // never reads every face page's design on CorelDRAW's thread (it only answers busy)
-                if (!fresh && DrawingWatch.OwnerAtWork(d)) return new { busy = true };
+                // review, owner 2026-12-09: the user's own request skips only the Text tool in hand; text being typed or a mouse
+                // button down still waits (the pictures switch documents, which would end the edit), and the reason goes back
+                // so the note says what to do (DrawingWatch.ArtWait)
+                // (fresh, the stone just opened from the builder, counts as the user's own request)
+                var wait = DrawingWatch.ArtWaitNow(d, user || fresh);
+                if (wait != null) return new { busy = true, wait };
                 var marks = Proof3DStone.FaceMarks(d, new List<string> { stone });
                 // another drawing in front (no face page of this stone and the stone not in it): the pictures already shown
                 // stay, instead of the designs dropping off until the stone's own drawing is in front again
                 if (marks.Count == 0 && !string.IsNullOrEmpty(was) && SbLinks.MainPage(d, stone) == null) return new { same = true, mark = was };
                 var now = ArtMark(d, stone, marks);
                 if (!fresh && !string.IsNullOrEmpty(was) && was == now) return new { same = true, mark = now };
-                if (marks.Count == 0) return new { token = (string)null, faces = new object[0], notes = new string[0], mark = now };
+                if (marks.Count == 0)
+                {
+                    // owner, 2026-12-09: never silent; said under the 3D view and in the log
+                    Log.Write("shape builder 3d: no face page of stone " + stone + " in this drawing");
+                    return new { token = (string)null, faces = new object[0], notes = new[] { NoFacePages }, mark = now, asked = new string[0] };
+                }
                 var r = JObject.FromObject(Proof3DArt.Export(d, new List<string> { stone }, fresh, marks, Proof3DArt.ForBuilder));
                 r["mark"] = now;
                 return r;
             });
         }
+
+        /// <summary>The note under the 3D view when the drawing has no face page of the stone being edited.</summary>
+        internal const string NoFacePages = "No face page of this stone was found in this drawing.";
 
         // the face pages' own mark for one stone (the drawing's words and each face page's mark; Proof3DStone.DrawingMarkOf)
         private static string ArtMark(global::Corel.Interop.VGCore.Document d, string stone, List<Proof3DStone.FaceMark> marks)

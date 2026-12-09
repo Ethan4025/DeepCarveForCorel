@@ -184,7 +184,7 @@ namespace DeepCarve.Corel.Proof3D
             try { _fillTextures = SbGranites.TexturesFolder; } catch { _fillTextures = null; }
         }
 
-        /// <summary>https://deepcarve.local/fills/... : one granite library picture, read only (copied from ShapeBuilderDocker.ServeFill).</summary>
+        /// <summary>https://dcart.local/fills/... : one granite library picture, read only (copied from ShapeBuilderDocker.ServeFill).</summary>
         private async void ServeFill(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment env)
         {
             CoreWebView2Deferral wait = null;
@@ -215,9 +215,9 @@ namespace DeepCarve.Corel.Proof3D
                 });
                 if (_web == null || _core == null) return;
                 e.Response = bytes == null
-                    ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
+                    ? env.CreateWebResourceResponse(null, 404, "Not Found", Proof3D.Proof3DArt.AllowPage)
                     : env.CreateWebResourceResponse(new MemoryStream(bytes, false), 200, "OK",
-                        "Content-Type: image/jpeg\r\nCache-Control: max-age=3600\r\nX-Content-Type-Options: nosniff");
+                        SbGranites.FillHeaders);
             }
             catch (Exception ex)
             {

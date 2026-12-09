@@ -219,5 +219,104 @@ if (B && B.LAST) {
     "sb-corel.js sends chunk, export3d and log, and each face's engrave flag");
 }
 
+// owner, 2026-12-09 ("the engraving does not show on the 3D tablet ... NO yellow note"): (A) the face design and granite
+// pictures were served on deepcarve.local, the host the dockers map to the ui folder, so WebView2 never asked the add-on for
+// them and every one was a 404. Their host must never be a folder-mapped host, must be allowed in the pages' img-src, and the
+// pages must read them with CORS. (B) a 3D view with no design always says why.
+{
+  const fs = require('fs'), ui = path.dirname(__dirname), src = path.join(ui, '..', 'src', 'DeepCarveForCorel');
+  const corel = fs.readFileSync(path.join(__dirname, 'sb-corel.js'), 'utf8');
+  if (fs.existsSync(src)) {
+    const read = f => fs.readFileSync(path.join(src, f), 'utf8');
+    const art = read('Proof3D/Proof3DArt.cs'), gran = read('ShapeBuilder/SbGranites.cs');
+    const host = (art.match(/const string ArtHost = "([^"]+)"/) || [])[1];
+    check(!!host, 'Proof3DArt.ArtHost not found');
+    check(/const string ArtOrigin = "https:\/\/" \+ ArtHost;/.test(art) && /const string UrlPrefix = ArtOrigin \+ "\/p3art\/";/.test(art),
+      'Proof3DArt.UrlPrefix is not on ArtHost');
+    check(/const string FillsPrefix = Proof3D\.Proof3DArt\.ArtOrigin \+ "\/fills\/";/.test(gran), 'SbGranites.FillsPrefix is not on Proof3DArt.ArtOrigin');
+    // every host any docker maps to a folder (a literal, or WebHost.LibraryHost)
+    const mapped = new Set();
+    const walk = d => fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (!/^(bin|obj)$/i.test(e.name)) walk(p); return; }
+      if (!/\.cs$/i.test(e.name)) return;
+      const t = fs.readFileSync(p, 'utf8');
+      for (const m of t.matchAll(/SetVirtualHostNameToFolderMapping\(\s*"([^"]+)"/g)) mapped.add(m[1].toLowerCase());
+      for (const m of t.matchAll(/const string LibraryHost = "([^"]+)"/g)) mapped.add(m[1].toLowerCase());
+    });
+    walk(src);
+    check(mapped.has('deepcarve.local'), 'the folder-mapped hosts were not found in the add-on source');
+    check(host && !mapped.has(host.toLowerCase()), 'the pictures\' host ' + host + ' is mapped to a folder: WebView2 would never ask the add-on for them');
+    for (const f of ['Proof3D/Proof3DDocker.cs', 'ShapeBuilder/ShapeBuilderDocker.cs']) {
+      const t = read(f);
+      check(/AddWebResourceRequestedFilter\(SbGranites\.FillsPrefix/.test(t) && /AddWebResourceRequestedFilter\((Proof3D\.)?Proof3DArt\.UrlPrefix/.test(t), f + ' does not ask for the picture addresses');
+      check(/SbGranites\.FillHeaders/.test(t) && !/"Content-Type: image\/jpeg/.test(t), f + ' serves granite pictures without the CORS headers');
+    }
+    check(/AllowPage = "Access-Control-Allow-Origin: https:\/\/deepcarve\.local"/.test(art) && /ArtHeaders = "Content-Type: image\/png[^;]*\+ AllowPage;/.test(art)
+      && /\+ Proof3D\.Proof3DArt\.AllowPage;/.test(gran), 'the picture headers do not allow the page (CORS)');
+    for (const h of ['shapebuilder.html', 'proof3d.html']) {
+      const csp = (fs.readFileSync(path.join(ui, h), 'utf8').match(/img-src ([^;]+);/) || [])[1] || '';
+      check(host && csp.split(/\s+/).includes('https://' + host), h + ': img-src does not allow https://' + host);
+    }
+    check(host && corel.includes("const ART_ORIGIN = 'https://" + host + "'"), 'sb-corel.js ART_ORIGIN is not https://' + host);
+  }
+  // the pictures are read with CORS: crossOrigin set before src (sb-corel.js artImage and fillImg, sb-3d.js tex)
+  const before = (text, fn) => { const i = text.indexOf(fn); const seg = i < 0 ? '' : text.slice(i, i + 900); const a = seg.indexOf("crossOrigin = 'anonymous'"), b = seg.search(/\.src = /); return i >= 0 && a >= 0 && b > a; };
+  check(before(corel, 'function artImage(url)'), 'sb-corel.js artImage: crossOrigin is not set before src');
+  check(before(corel, 'function fillImg(url)'), 'sb-corel.js fillImg: crossOrigin is not set before src');
+  const s3 = fs.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8'), ti = s3.indexOf('function tex(g)'), seg3 = s3.slice(ti, ti + 900);
+  check(ti >= 0 && seg3.indexOf("img.crossOrigin='anonymous'") >= 0 && seg3.indexOf("img.crossOrigin='anonymous'") < seg3.indexOf('img.src='), 'sb-3d.js tex: crossOrigin is not set before src');
+  // P3Map.loadImage (the 3D Proof's reader) with a stub Image: crossOrigin before src
+  {
+    const order = [], was = globalThis.Image;
+    globalThis.Image = class { set crossOrigin(v) { order.push('co:' + v); } set src(v) { order.push('src'); } };
+    require(path.join(ui, 'proof3d', 'p3-map.js')).loadImage('https://dcart.local/p3art/0a1b2c3d/1.png').catch(() => { });
+    globalThis.Image = was;
+    check(order.join() === 'co:anonymous,src', 'P3Map.loadImage: crossOrigin is not set before src: ' + order.join());
+  }
+
+  // (B) the note under the 3D view and the log line: pure functions of sb-corel.js, taken from its text
+  const fnOf = name => {
+    const i = corel.indexOf('function ' + name + '(');
+    if (i < 0) return null;
+    let depth = 0, j = corel.indexOf('{', i);
+    for (let k = j; k < corel.length; k++) { if (corel[k] === '{') depth++; else if (corel[k] === '}' && --depth === 0) return new Function('return (' + corel.slice(i, k + 1) + ')')(); }
+    return null;
+  };
+  const lines = fnOf('artNoteLines'), logText = fnOf('artLogText');
+  check(typeof lines === 'function' && typeof logText === 'function', 'sb-corel.js artNoteLines / artLogText not found');
+  if (lines && logText) {
+    const pic = 'Front design not shown: its picture could not be read (not loaded: dcart.local).';
+    const a = lines({ answered: true, faces: 0, hostNotes: [], skipped: [], drawNotes: [pic] });
+    check(a.length === 2 && a[0] === "No design was found on this stone's face pages." && a[1] === pic, 'note: a 0-face answer after a failed picture keeps the picture note: ' + JSON.stringify(a));
+    const b = lines({ busy: true, answered: false, faces: 0, hostNotes: [], drawNotes: [] });
+    check(b.length === 1 && /Waiting for CorelDRAW/.test(b[0]), 'note: busy is said: ' + JSON.stringify(b));
+    // review, owner 2026-12-09: busy says what to do
+    const bt = lines({ busy: 'typing', answered: true, faces: 0, hostNotes: [], drawNotes: [] });
+    check(bt.length === 1 && /Finish typing in CorelDRAW \(press Esc\)/.test(bt[0]), 'note: text being typed says press Esc: ' + JSON.stringify(bt));
+    const bl = lines({ busy: 'tool', answered: true, faces: 0, hostNotes: [], drawNotes: [] });
+    check(bl.length === 1 && /Pick the Pick tool/.test(bl[0]), 'note: the Text tool in hand says pick the Pick tool: ' + JSON.stringify(bl));
+    const c = lines({ answered: true, faces: 0, hostNotes: [], skipped: [{ key: 'main.front', label: 'Front', reason: 'has no design' }, { key: 'main.back', label: 'Back', reason: 'design has no size' }], drawNotes: [] });
+    check(c.length === 2 && c[0] === 'The Front page has no design on it.' && c[1] === 'The Back page has a design with no size.', 'note: each face skipped by the add-on is listed: ' + JSON.stringify(c));
+    const d = lines({ answered: true, faces: 0, hostNotes: ['No face page of this stone was found in this drawing.'], skipped: [], drawNotes: [] });
+    check(d.length === 1 && /No face page/.test(d[0]), 'note: no face pages is said: ' + JSON.stringify(d));
+    const e = lines({ error: 'boom', answered: true, faces: 0, hostNotes: [], drawNotes: [] });
+    check(e.length === 1 && /could not be read from the drawing \(boom\)/.test(e[0]), 'note: an error is said as before');
+    check(lines({ answered: true, faces: 2, hostNotes: [], drawNotes: [] }).length === 0, 'note: designs found and placed: no note');
+    check(lines({ answered: false, faces: 0, hostNotes: [], drawNotes: [] }).length === 0, 'note: nothing asked yet: no note');
+    const t = logText(['main.front', 'main.back', 'p2.e_front~top'], ['main.front'], [], [{ key: 'main.front', label: 'Front', reason: 'picture', detail: { error: 'not loaded: dcart.local' } }], ['x']);
+    check(/asked main\.front,main\.back,p2\.e_front~top/.test(t) && /found main\.front/.test(t) && /placed none/.test(t) && /Front: picture \(not loaded: dcart\.local\)/.test(t),
+      'log: the keys asked, found and placed, and why one was left off: ' + t);
+  }
+  check(/user: isUser/.test(corel) && /fetchArt\(false, switched\)/.test(corel) && /fetchArt\(false, true\)/.test(corel),
+    'sb-corel.js: switching to 3D and Update ask as the user (not put off for the owner at work)');
+  // review, owner 2026-12-09: a new answer drops the last draw's reasons (they were for the old designs); a busy retry
+  // stays the user's (or fresh) request; no unused state
+  const fa = (() => { const i = corel.indexOf('async function fetchArt('); return i < 0 ? '' : corel.slice(i, corel.indexOf('\n  }\n', i)); })();
+  check(/ART\.answered = true;[\s\S]{0,200}ART\.drawNotes = \[\];/.test(fa), 'sb-corel.js: a new answer clears the last draw notes');
+  check(/if \(isUser\) ART\.user = true;/.test(fa) && /if \(isFresh\) ART\.fresh = true;/.test(fa), 'sb-corel.js: a busy retry keeps the user / fresh request');
+  check(!/againUser/.test(corel) && /again: false, user: false/.test(corel), 'sb-corel.js: ART.user declared, againUser gone');
+}
+
 bad.forEach(b => console.log('sb-selftest: ' + b));
 if (bad.length) process.exitCode = 1;

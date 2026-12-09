@@ -344,6 +344,32 @@ const M = require(path.join(here, 'p3-map.js'));
       'dress: a size-mismatched face is dropped with reason size: ' + JSON.stringify(r.dropped));
     check(r.dropped[1].reason === 'gone' && r.notes.length === 2, 'dress: a page that is no face of the stone is dropped with reason gone');
   }).catch(e => check(false, 'dress (size) threw: ' + e.message));
+  // owner, 2026-12-09 ("the engraving does not show"): a picture that does not load is said (reason picture, with why) and
+  // nothing is put on the stone
+  const into2 = new T.Group();
+  M.dress(built, [{ key: 'h.front', label: 'Front', url: 'https://dcart.local/p3art/0a1b2c3d/1.png', rect: [0, 0, 24, 30], face: [24, 30] }],
+    { T, canvas: fakeCanvas, load: () => Promise.reject(new Error('not loaded: dcart.local')), into: into2 }).then(r => {
+    const d = r.dropped[0] || {};
+    check(r.placed.length === 0 && !r.placedKeys.length && into2.children.length === 0 && d.reason === 'picture' && d.detail && d.detail.error === 'not loaded: dcart.local',
+      'dress: a picture that does not load is dropped with reason picture and its error, nothing placed: ' + JSON.stringify(r.dropped));
+  }).catch(e => check(false, 'dress (picture) threw: ' + e.message));
+}
+
+// owner, 2026-12-09: the face pictures come from the add-on's own host (another origin): loadImage asks for them with CORS,
+// set before the address (else the canvas they are drawn on cannot be a texture), and a failed load says the host
+{
+  const order = [];
+  const was = globalThis.Image;
+  globalThis.Image = class {
+    set crossOrigin(v) { order.push('crossOrigin=' + v); this._co = v; }
+    get crossOrigin() { return this._co; }
+    set src(v) { order.push('src'); setTimeout(() => this.onerror && this.onerror(new Error('x')), 0); }
+  };
+  M.loadImage('https://dcart.local/p3art/0a1b2c3d/1.png').then(() => check(false, 'loadImage: a failed picture resolved'), e => {
+    check(order[0] === 'crossOrigin=anonymous' && order[1] === 'src', 'loadImage: crossOrigin is set before src: ' + order.join(','));
+    check(/dcart\.local/.test(e.message), 'loadImage: a failed load names the host: ' + e.message);
+  }).finally(() => { globalThis.Image = was; });
+  check(M.hostOf('https://dcart.local/p3art/x/1.png') === 'dcart.local' && M.hostOf('::bad') !== undefined, 'hostOf: a picture address\'s host');
 }
 
 // owner, 2026-12-08 (Shape Builder Export 3D): a lost granite picture gives its face the picture's mean color (or a gray), never

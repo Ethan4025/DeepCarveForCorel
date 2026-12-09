@@ -38,6 +38,16 @@ namespace DeepCarve.Corel.Tools
                 Check(SbLinks.Decide(f1, SbLinks.Empty, null, null, false, false) == SbLinks.Dir.FaceToMain, "no mark, a name typed on the face page: face to stone");
             });
 
+            // owner, 2026-12-09: an empty stone side never wipes the face page while the lettering sits off the face on the stone
+            Try("guard empty", () =>
+            {
+                Check(SbLinks.GuardEmpty(SbLinks.Dir.MainToFace, true, 2) == SbLinks.Dir.None, "stone side empty, its copies outside the face: face page left as is");
+                Check(SbLinks.GuardEmpty(SbLinks.Dir.MainToFace, true, 0) == SbLinks.Dir.MainToFace, "stone side empty, no copies anywhere (deleted): copied as before");
+                Check(SbLinks.GuardEmpty(SbLinks.Dir.MainToFace, false, 3) == SbLinks.Dir.MainToFace, "stone side not empty: copied as before");
+                Check(SbLinks.GuardEmpty(SbLinks.Dir.FaceToMain, true, 3) == SbLinks.Dir.FaceToMain && SbLinks.GuardEmpty(SbLinks.Dir.None, true, 3) == SbLinks.Dir.None,
+                      "other steps are kept");
+            });
+
             Try("assemblies in SbDraw (round 14, owner 2026-12-08)", () =>
             {
                 // roles: a sub-base is its own piece type; a base on it stays the first base
@@ -80,6 +90,12 @@ namespace DeepCarve.Corel.Tools
                 // disturbed the typing); it never gives up while only typing holds it, other waits still do
                 Check(SbLinks.LiveReady(false, true, false, false, true, false, true, true) == SbLinks.Live.Wait, "Text tool in hand, nothing edited: wait");
                 Check(SbLinks.LiveReady(false, false, false, false, true, false, true, true) == SbLinks.Live.Skip, "Text tool in hand, not linked: skip");
+                // review, owner 2026-12-09: the Shape Builder's face pictures (DrawingWatch.ArtWait)
+                Check(DrawingWatch.ArtWait(false, false, false, false) == null, "art: idle: read now");
+                Check(DrawingWatch.ArtWait(false, false, true, false) == "tool", "art: Text tool in hand, automatic look: wait (tool)");
+                Check(DrawingWatch.ArtWait(false, false, true, true) == null, "art: Text tool in hand, the user's own request: read now");
+                Check(DrawingWatch.ArtWait(false, true, true, true) == "typing", "art: text being typed waits even for the user's request");
+                Check(DrawingWatch.ArtWait(true, false, false, true) == "mouse", "art: mouse button down waits even for the user's request");
                 Check(!SbLinks.WaitCounts(false, false, true, true, true, false), "a wait only for typing is not counted");
                 Check(SbLinks.WaitCounts(false, false, true, true, true, true), "the tool could not be read: counted");
                 Check(SbLinks.WaitCounts(false, true, true, true, true, false), "typing and mouse down: counted");

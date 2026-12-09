@@ -237,11 +237,17 @@
 
   /* ------------------------------------------------------------ in the docker (three.js) */
 
+  // the host of a picture address, for a note (never the whole address)
+  function hostOf(url) { try { return new URL(url, (typeof location !== 'undefined' && location.href) || 'https://deepcarve.local/').host || '?'; } catch (e) { return '?'; } }
+
   function loadImage(url) {
     return new Promise((res, rej) => {
       const img = new Image();
+      // owner, 2026-12-09: the pictures come from the add-on's own host (https://dcart.local), another origin: read with
+      // CORS (set before src), or the canvas the design is drawn on could not be used as a texture
+      img.crossOrigin = 'anonymous';
       img.onload = () => res(img);
-      img.onerror = () => rej(new Error('picture not loaded'));
+      img.onerror = () => rej(new Error('not loaded: ' + hostOf(url)));
       img.src = url;
     });
   }
@@ -302,7 +308,7 @@
       }
       let img;
       try { img = await (opts.load || loadImage)(a.url); }
-      catch (e) { say('The ' + label + ' design picture could not be read, so it is left off.', 'picture'); continue; }
+      catch (e) { say('The ' + label + ' design picture could not be read, so it is left off.', 'picture', { error: String((e && e.message) || 'not loaded') }); continue; }
       const r = composeRect(fd, a.rect);
       const cv = opts.canvas();
       cv.width = r.cw; cv.height = r.ch;
@@ -332,6 +338,6 @@
     return { notes, placed, placedKeys, dropped };
   }
 
-  root.P3Map = { facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, PUSH, SIZE_TOL, ALIGN_TOL };
+  root.P3Map = { facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Map;
 })(typeof window !== 'undefined' ? window : globalThis);

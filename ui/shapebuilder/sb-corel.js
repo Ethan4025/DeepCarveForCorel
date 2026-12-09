@@ -506,9 +506,14 @@
      answer is asked again (the old one still shown meanwhile) when the docker gets the focus back, so a picture replaced in
      the library shows up. img[url] = Image | 'asking' | 'bad'; only the last IMG_KEEP loaded pictures are kept. */
   const FILL = { got: {}, img: {}, order: [], gen: 0, timer: null };
+  // the add-on's picture host (Proof3DArt.ArtOrigin): another origin, so its pictures are read with crossOrigin (CORS),
+  // or the 3D view could not use them (a canvas or WebGL refuses a picture from another origin without it)
+  const ART_ORIGIN = 'https://dcart.local';
   const FILL_RETRY = 30000, IMG_KEEP = 24;
-  // only the add-on's own picture address: the page's own origin (https://deepcarve.local in the docker), under /fills/
-  const fillUrlOk = u => { try { const x = new URL(u, location.href); return x.origin === location.origin && x.pathname.indexOf('/fills/') === 0; } catch (e) { return false; } };
+  /* only the add-on's own picture address, under /fills/: https://dcart.local (ART_ORIGIN), the host the add-on serves its
+     pictures from (owner, 2026-12-09: on the page's own folder-mapped host WebView2 never asked the add-on, so every picture
+     was a 404), or the page's own origin (an older add-on) */
+  const fillUrlOk = u => { try { const x = new URL(u, location.href); return (x.origin === ART_ORIGIN || x.origin === location.origin) && x.pathname.indexOf('/fills/') === 0; } catch (e) { return false; } };
   const fillWord = id => libraryKey(id) || C.GRANITE[id] || id;   // the granite word "insert" sends (SbDraw.GraniteWord)
   const fillSoon = () => { clearTimeout(FILL.timer); FILL.timer = setTimeout(() => C && C.quietRefresh(), 60); };
   window.addEventListener('focus', () => { FILL.gen++; if (C && window.SBHost.inHost && Object.keys(FILL.got).length) fillSoon(); });
@@ -556,6 +561,7 @@
     if (got === undefined) {
       FILL.img[url] = 'asking';
       const img = new Image();
+      img.crossOrigin = 'anonymous';   // set before src (Proof3DArt.ArtHeaders allows this page)
       img.onload = () => {
         FILL.img[url] = img; FILL.order = FILL.order.filter(u => u !== url).concat(url);
         while (FILL.order.length > IMG_KEEP) delete FILL.img[FILL.order.shift()];
@@ -674,7 +680,7 @@
       // the work is done: back to the small view, with a way to keep building (mockup B)
       setAway(true);
       window.SBHost.note((r && r.replaced ? 'Updated in CorelDRAW.' : 'Put in CorelDRAW.') + said, '', { label: 'Keep it open', onclick: () => setAway(false) });
-      askFacePages(); fetchArt(false);
+      askFacePages(); fetchArt(false, true);   // owner, 2026-12-09: the user's own click, never put off
       ST.updating = false;
       markClean(sentSig);                // the drawing now holds what was sent; a change made while it was sent shows again
       afterRefresh();
@@ -751,8 +757,12 @@
      the face pages are made or linked, and some time after the drawing was edited (the add-on's "drawing" news). Nothing is
      asked in the 3D Proof's hidden copy of this page (window.__p3) or outside CorelDRAW. A design whose face no longer has
      the stone's size (the stone was changed here and not put in CorelDRAW yet) is left off until it is. */
-  const ART = { stone: null, mark: '', arts: [], stale: true, fresh: false, asking: false, again: false, gen: 0, timer: null, group: null, imgs: new Map(), busyTries: 0,
-    hostNotes: [], drawNotes: [], logged: '' };
+  const ART = { stone: null, mark: '', arts: [], stale: true, fresh: false, asking: false, again: false, user: false, gen: 0, timer: null, group: null, imgs: new Map(), busyTries: 0,
+    hostNotes: [], drawNotes: [], logged: '',
+    // owner, 2026-12-09 ("the engraving does not show ... NO yellow note"): what the note under the 3D view is made of
+    // (artNoteLines): the last answer (answered, faces found, faces asked, faces skipped), busy, an error; was3d: the
+    // last refresh showed the 3D view (a switch from 2D asks again, as the user's own request)
+    answered: false, asked: [], skipped: [], busy: false, error: '', was3d: false };
   const artOn = () => !!(C && window.SBHost.inHost && !window.__p3 && ST.stone);
 
   /* owner, 2026-12-08 ("as for the text on the 3D view I want to see the engraving"): a design left off the 3D view used to
@@ -767,23 +777,54 @@
     if (d.reason === 'rock') return `${lab} design not shown: that face is Rock Pitch, which is never engraved.`;
     if (d.reason === 'edge') return `${lab} design not shown: it is on a rounded edge, which the 3D view does not show yet.`;
     if (d.reason === 'align') return `${lab} design not shown: it could not be lined up with the face exactly.`;
-    if (d.reason === 'picture') return `${lab} design not shown: its picture could not be read.`;
+    if (d.reason === 'picture') return `${lab} design not shown: its picture could not be read${x.error ? ' (' + x.error + ')' : ''}.`;
     return d.text || (lab + ' design not shown.');
   }
+  /* owner, 2026-12-09 ("I do not have a note"): the lines under the 3D view, never empty when no design could be shown.
+     Pure (sb-selftest.js). st: { error, busy, answered, faces (designs the add-on gave), hostNotes, skipped [{ key, label,
+     reason }], drawNotes (why designs were left off the model, kept until a draw places one) } */
+  function artNoteLines(st) {
+    st = st || {};
+    const host = (st.hostNotes || []).map(String).filter(Boolean), draw = (st.drawNotes || []).map(String).filter(Boolean);
+    let lines;
+    if (st.error) lines = ['The face designs could not be read from the drawing (' + st.error + ').'];
+    // review, owner 2026-12-09: busy says what to do (the add-on's reason: text being typed, the Text tool in hand)
+    else if (st.busy === 'typing') lines = ['Finish typing in CorelDRAW (press Esc) to see the face designs.'];
+    else if (st.busy === 'tool') lines = ['Pick the Pick tool in CorelDRAW (or click Update) to see the face designs.'];
+    else if (st.busy) lines = ['Waiting for CorelDRAW to be free to read the face designs…'];
+    else if (st.answered && !(st.faces > 0)) {
+      const skips = (st.skipped || []).map(k => 'The ' + (k.label || k.key) + ' page ' + (k.reason === 'design has no size' ? 'has a design with no size.' : 'has no design on it.'));
+      lines = host.length ? host : skips.length ? skips : ['No design was found on this stone\'s face pages.'];
+    } else lines = host;
+    return lines.concat(draw.filter(l => lines.indexOf(l) < 0));
+  }
+  const artState = () => ({ error: ART.error, busy: ART.busy, answered: ART.answered, faces: ART.arts.length, hostNotes: ART.hostNotes, skipped: ART.skipped, drawNotes: ART.drawNotes });
   function artNote() {
-    const box = $('#art3dNote'); if (!box) return;
-    const lines = ART.hostNotes.concat(ART.drawNotes);
+    const box = $('#art3dNote');
+    // a refresh outside the 3D view: the next time the 3D view shows is the user's own switch (art3D)
+    if (C && C.VIEW !== '3d') ART.was3d = false;
+    if (!box) return;
+    const lines = artOn() ? artNoteLines(artState()) : [];
     box.textContent = lines.join(' ');
     box.title = lines.join('\n');
     box.classList.toggle('gone', !lines.length || !C || C.VIEW !== '3d');
   }
-  function artLog(placed, dropped) {
-    const text = '3d: ' + (placed.length ? 'placed ' + placed.join(', ') : 'no design placed')
-      + (dropped.length ? '; left off ' + dropped.map(d => (d.label || d.key) + ': ' + d.reason).join(', ') : '')
-      + (ART.hostNotes.length ? '; notes: ' + ART.hostNotes.join(' ') : '');
+  // one line in the add-on's log ('log', contract C3), not twice in a row
+  function artLogLine(text) {
     if (text === ART.logged) return;
     ART.logged = text;
     if (window.SBHost.inHost) window.SBHost.call('log', { text: text.slice(0, 400) }).catch(() => { /* an older add-on: no log action */ });
+  }
+  /* the summary line of a draw (pure; sb-selftest.js): the face keys asked and found by the add-on, the keys placed on the
+     model, the designs left off and the notes */
+  function artLogText(asked, found, placedKeys, dropped, notes) {
+    const list = a => (a && a.length ? a.join(',') : 'none');
+    return '3d: asked ' + list(asked) + '; found ' + list(found) + '; placed ' + list(placedKeys)
+      + (dropped && dropped.length ? '; left off ' + dropped.map(d => (d.label || d.key) + ': ' + d.reason + (d.detail && d.detail.error ? ' (' + d.detail.error + ')' : '')).join(', ') : '')
+      + (notes && notes.length ? '; notes: ' + notes.join(' ') : '');
+  }
+  function artLog(placedKeys, dropped) {
+    artLogLine(artLogText(ART.asked, ART.arts.map(a => a.key), placedKeys, dropped, artNoteLines(artState())));
   }
 
   // the designs taken off the 3D view (their pictures, textures and shapes freed)
@@ -799,7 +840,7 @@
   function artClear() {
     ART.gen++; clearTimeout(ART.timer);
     ART.stone = null; ART.mark = ''; ART.arts = []; ART.stale = true; ART.fresh = false; ART.imgs.clear();
-    ART.hostNotes = []; ART.drawNotes = []; artNote();
+    ART.hostNotes = []; ART.drawNotes = []; ART.answered = false; ART.asked = []; ART.skipped = []; ART.busy = false; ART.error = ''; artNote();
     const T3 = C && C.T3;
     if (ART.group) { artFree(ART.group); if (T3 && T3.scene) T3.scene.remove(ART.group); ART.group = null; if (T3 && T3.ok && C.VIEW === '3d') C.render3D(); }
   }
@@ -809,8 +850,11 @@
     if (!ART.imgs.has(url)) {
       ART.imgs.set(url, new Promise((res, rej) => {
         const img = new Image();
+        // owner, 2026-12-09: the add-on's pictures come from https://dcart.local, another origin: read with CORS (set
+        // before src), or the canvas they are drawn on could not be a texture
+        img.crossOrigin = 'anonymous';
         img.onload = () => res(img);
-        img.onerror = () => { ART.imgs.delete(url); rej(new Error('picture not loaded')); };
+        img.onerror = () => { ART.imgs.delete(url); rej(new Error('not loaded: ' + ((window.P3Map && window.P3Map.hostOf) ? window.P3Map.hostOf(url) : '?'))); };
         img.src = url;
       }));
     }
@@ -819,38 +863,56 @@
 
   /* asks the add-on for the pictures. fresh: every picture is made again (the stone was just opened). Not in the 3D view:
      only noted, they are asked when it is opened. */
-  async function fetchArt(fresh) {
+  /* user: the user asked just now (switched to the 3D view, clicked Update): the add-on does not put it off for the owner
+     at work in the drawing (owner, 2026-12-09) */
+  async function fetchArt(fresh, user) {
     if (!artOn()) { if (C && !ST.stone && ART.stone) artClear(); return; }
     if (ART.stone && ART.stone !== ST.stone) artClear();
     ART.stale = true;
     if (fresh) ART.fresh = true;
+    if (user) ART.user = true;
     if (C.VIEW !== '3d') return;
     if (ART.asking) { ART.again = true; return; }
     ART.asking = true;
-    const stone = ST.stone, isFresh = ART.fresh;
-    ART.fresh = false;
+    const stone = ST.stone, isFresh = ART.fresh, isUser = !!ART.user;
+    ART.fresh = false; ART.user = false;
     try {
-      const r = await window.SBHost.call('faceArt', { stone, fresh: isFresh, mark: isFresh ? '' : ART.mark });
+      const r = await window.SBHost.call('faceArt', { stone, fresh: isFresh, mark: isFresh ? '' : ART.mark, user: isUser });
       if (ST.stone !== stone) return;
+      ART.error = '';
       // the owner is at work in the drawing (a mouse button down, text being typed): asked again shortly
       // (review, owner 2026-12-08: asked again less and less often, 2.5 s doubling up to 30 s; the add-on answers busy before it
       // reads any face page, and the drawing event asks again as soon as the owner is done)
-      if (r && r.busy) { const wait = Math.min(30000, 2500 * Math.pow(2, ART.busyTries++)); setTimeout(() => { if (ST.stone === stone && ART.stale) fetchArt(false); }, wait); return; }
-      ART.busyTries = 0;
+      if (r && r.busy) {
+        // owner, 2026-12-09: said under the 3D view and in the log (once), not only waited for
+        // review, owner 2026-12-09: the reason is kept for the note, and a fresh or user request stays one on the retry
+        ART.busy = (typeof r.wait === 'string' && r.wait) || true; artNote(); artLogLine('3d: busy' + (typeof r.wait === 'string' ? ' (' + r.wait + ')' : ''));
+        if (isFresh) ART.fresh = true;
+        if (isUser) ART.user = true;
+        const wait = Math.min(30000, 2500 * Math.pow(2, ART.busyTries++)); setTimeout(() => { if (ST.stone === stone && ART.stale) fetchArt(false); }, wait); return;
+      }
+      ART.busyTries = 0; ART.busy = false;
       ART.stone = stone; ART.stale = false;
-      if (r && r.same) { ART.mark = r.mark || ART.mark; return; }
+      if (r && r.same) { ART.mark = r.mark || ART.mark; artNote(); artLogLine('3d: unchanged mark'); return; }
       ART.mark = (r && r.mark) || '';
       ART.arts = r && Array.isArray(r.faces) ? r.faces : [];
+      ART.asked = r && Array.isArray(r.asked) ? r.asked.map(String) : ART.arts.map(a => a.key);
+      ART.skipped = r && Array.isArray(r.skipped) ? r.skipped.filter(k => k && typeof k === 'object') : [];
+      ART.answered = true;
+      // review, owner 2026-12-09: a new answer (not "unchanged"): the reasons of the last draw were for the old designs
+      ART.drawNotes = [];
       ART.imgs.clear();
       ((r && r.notes) || []).forEach(n => console.info('Shape Builder 3D: ' + n));
       ART.hostNotes = ((r && r.notes) || []).map(String);
+      artNote();
       artSoon();
     } catch (err) {
       // not asked again until the drawing changes (no loop on a refusal)
-      ART.stale = false; ART.stone = stone;
+      ART.stale = false; ART.stone = stone; ART.busy = false;
       console.warn('Shape Builder 3D: the face designs were not read', err && err.message);
       // review, owner 2026-12-08: said under the 3D view (and so by Export 3D), not only in the console
-      ART.hostNotes = ['The face designs could not be read from the drawing (' + ((err && err.message) || 'unknown error') + ').']; artNote();
+      ART.error = (err && err.message) || 'unknown error'; artNote();
+      artLogLine('3d: not read: ' + ART.error);
     } finally {
       ART.asking = false;
       if (ART.again) { ART.again = false; fetchArt(false); }
@@ -860,7 +922,10 @@
   // called by the builder after each 3D rebuild (sb-app.js refresh): the designs are put on again a moment later
   function art3D() {
     if (!artOn()) { if (ART.group) artClear(); return; }
-    if (ART.stale || ART.stone !== ST.stone) fetchArt(false);
+    // owner, 2026-12-09: switching from 2D to 3D always asks (the add-on answers "unchanged" cheaply), as the user's own
+    // request: never put off for the owner at work, so a look that was put off is never left unasked
+    const switched = !ART.was3d; ART.was3d = true;
+    if (switched || ART.stale || ART.stone !== ST.stone) fetchArt(false, switched);
     artSoon();
   }
   function artSoon() { clearTimeout(ART.timer); ART.timer = setTimeout(() => { artDraw().catch(err => {
@@ -876,7 +941,10 @@
     const old = ART.group;
     if (!ART.arts.length || ART.stone !== ST.stone) {
       if (old) { artFree(old); T3.scene.remove(old); ART.group = null; C.render3D(); }
-      ART.drawNotes = []; artNote();
+      // owner, 2026-12-09 ("I do not have a note"): the reasons stay (a picture that did not load is still said) and the
+      // note says why nothing is shown; always logged
+      artNote();
+      if (ART.stone === ST.stone && (ART.answered || ART.error)) artLog([], []);
       return;
     }
     // the faces laid flat as the 3D Proof reads them (an assembly: every piece's, in the stone's part ids), and each face's
@@ -892,9 +960,10 @@
     ART.group = into; T3.scene.add(into);
     ((r && r.notes) || []).forEach(n => console.info('Shape Builder 3D: ' + n));
     // owner, 2026-12-08: why a design is left off, shown under the 3D view and logged once
-    const dropped = (r && Array.isArray(r.dropped)) ? r.dropped : [];
-    ART.drawNotes = dropped.map(dropText);
-    artNote(); artLog((r && r.placed) || [], dropped);
+    // (2026-12-09: the reasons of the last draw stay until a draw places a design or has reasons of its own)
+    const dropped = (r && Array.isArray(r.dropped)) ? r.dropped : [], placedKeys = (r && r.placedKeys) || [];
+    if (placedKeys.length || dropped.length) ART.drawNotes = dropped.map(dropText);
+    artNote(); artLog(placedKeys, dropped);
     C.render3D();
   }
 
@@ -915,7 +984,7 @@
   function artMissing() {
     if (!artOn()) return '';
     if (ART.stale || ART.stone !== ST.stone) return 'Some face designs may be missing from it: CorelDRAW was busy and the designs could not be read just now. Try Export 3D again in a moment.';
-    const lines = ART.hostNotes.concat(ART.drawNotes);
+    const lines = (ART.error ? ['The face designs could not be read from the drawing (' + ART.error + ').'] : []).concat(ART.hostNotes, ART.drawNotes);
     return lines.length ? 'Some face designs were left out: ' + lines.join(' ') : '';
   }
   async function export3D() {

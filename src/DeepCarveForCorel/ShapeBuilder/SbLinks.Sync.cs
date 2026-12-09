@@ -41,6 +41,33 @@ namespace DeepCarve.Corel.ShapeBuilder
         // design on such a face page never reaches the stone)
         private static readonly HashSet<string> _noPartnerSaid = new HashSet<string>();
 
+        /// <summary>
+        /// Safeguard (owner, 2026-12-09, pure; SbLinksSelfTest): the stone side would be copied onto the face page while
+        /// the stone side is empty (mainEmpty) and the stone's page still holds linked copies of this face outside its
+        /// partner's box (strayTwins: the lettering was moved off the face on the stone, not deleted). Copying the empty
+        /// side would wipe the face page's design, so that step is not taken (Dir.None) and the face page is left as is.
+        /// Any other step is kept.
+        /// </summary>
+        internal static Dir GuardEmpty(Dir dir, bool mainEmpty, int strayTwins)
+            => dir == Dir.MainToFace && mainEmpty && strayTwins > 0 ? Dir.None : dir;
+
+        // faces whose empty stone side was not copied over the face page (said once per CorelDRAW session in the log)
+        private static readonly HashSet<string> _guardSaid = new HashSet<string>();
+
+        // the stone page's linked copies of this face that are not part of its design on the stone (outside the partner)
+        private static int StrayTwins(Link l, List<Shape> main)
+        {
+            if (l.MainPage == null) return 0;
+            var inside = new HashSet<int>();
+            foreach (var s in main ?? new List<Shape>()) { try { inside.Add(s.StaticID); } catch { } }
+            int n = 0;
+            foreach (var s in TopShapes(l.MainPage))
+            {
+                try { if (IsTwinOf(s, l) && !inside.Contains(s.StaticID)) n++; } catch { }
+            }
+            return n;
+        }
+
         // which side of each link is copied over the other
         private static List<Step> Plan(List<Link> links, Page prefer, ISet<string> forceFace)
         {
@@ -62,6 +89,16 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var sync = l.Mark["sync"] as JObject;
                 var dir = force ? Dir.FaceToMain : Decide(Hash(face, l.FX, l.FY), Hash(main, l.MOX, l.MOY), (string)sync?["f"], (string)sync?["m"],
                     prefer != null && l.MainPage != null && SamePage(prefer, l.MainPage), false);
+                if (dir == Dir.MainToFace && main.Count == 0)
+                {
+                    var kept = GuardEmpty(dir, true, StrayTwins(l, main));
+                    if (kept == Dir.None)
+                    {
+                        if (_guardSaid.Add(KeyOf(l)))
+                            Log.Write("shape builder: face " + l.Key + ": its lettering on the stone is outside the face; face page left as is");
+                        dir = kept;
+                    }
+                }
                 if (dir != Dir.None) steps.Add(new Step { L = l, D = dir, Force = force, Face = face, Main = main });
             }
             return steps;
@@ -91,10 +128,10 @@ namespace DeepCarve.Corel.ShapeBuilder
         {
             var links = Links(d, stone);
             if (links.Count == 0) return 0;
-            int n = 0;
+            int n = 0, shapes = 0;
             foreach (var st in Plan(links, prefer, forceFace))
             {
-                try { Copy(st); n++; }
+                try { shapes += Copy(st); n++; }
                 catch (Exception ex)
                 {
                     Log.Write("shape builder: face \"" + st.L.Key + "\" was not linked: " + ex.Message);
@@ -114,7 +151,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 l.Mark["sync"] = sync;
                 WriteMark(l.FacePage, l.Mark);
             }
-            if (n > 0) Log.Write("shape builder: " + n + " face designs copied between the face pages and the stone");
+            if (n > 0) Log.Write("shape builder: " + n + " face designs copied between the face pages and the stone (" + shapes + " shapes copied)");
             return n;
         }
 
@@ -204,7 +241,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             return t != null && (string)t["stone"] == l.Stone && (string)t["key"] == l.Key;
         }
 
-        private static void Copy(Step st)
+        // returns how many shapes were copied (to either side)
+        private static int Copy(Step st)
         {
             var l = st.L;
             bool toMain = st.D == Dir.FaceToMain;
@@ -225,13 +263,14 @@ namespace DeepCarve.Corel.ShapeBuilder
                 Gone(l, s);
                 try { s.Delete(); } catch (Exception ex) { Log.Write("shape builder: an old linked copy was not deleted: " + ex.Message); }
             }
-            CopyOver(l, from, toMain);
-            if (fresh.Count > 0) CopyOver(l, fresh, !toMain);
+            int copied = CopyOver(l, from, toMain);
+            if (fresh.Count > 0) copied += CopyOver(l, fresh, !toMain);
+            return copied;
         }
 
-        private static void CopyOver(Link l, List<Shape> from, bool toMain)
+        private static int CopyOver(Link l, List<Shape> from, bool toMain)
         {
-            if (from.Count == 0) return;
+            if (from.Count == 0) return 0;
             double dx = toMain ? l.MX - l.FX : l.FX - l.MX, dy = toMain ? l.MY - l.FY : l.FY - l.MY;
             var page = toMain ? l.MainPage : l.FacePage;
             Layer fallback = toMain ? LayerOf(l.Partner) : FaceLayer(l.FacePage);
@@ -259,6 +298,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 ToolKit.SetTag(c, TwinTag, text);
                 Made(l, c);
             }
+            return from.Count;
         }
 
         // one shape copied onto the layer (on top). Text fitted to a path or set inside another shape may refuse

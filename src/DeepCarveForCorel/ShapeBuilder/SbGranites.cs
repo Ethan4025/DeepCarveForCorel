@@ -253,8 +253,14 @@ namespace DeepCarve.Corel.ShapeBuilder
 
         // ------------------------------------------------------------------ the pictures the drawing is filled with
 
-        /// <summary>The docker's address of the granite pictures: https://deepcarve.local/fills/{dc|textures}/{folder}/{file}.</summary>
-        public const string FillsPrefix = "https://deepcarve.local/fills/";
+        /// <summary>
+        /// The docker's address of the granite pictures: https://dcart.local/fills/{dc|textures}/{folder}/{file}. Not on
+        /// deepcarve.local (owner, 2026-12-09): that host is mapped to the ui folder, so WebView2 never asked the add-on for
+        /// these and every one was a 404 (Proof3D.Proof3DArt.ArtHost says more). Served with <see cref="FillHeaders"/>.
+        /// </summary>
+        public const string FillsPrefix = Proof3D.Proof3DArt.ArtOrigin + "/fills/";
+        /// <summary>The headers of a granite picture (a JPEG, kept an hour), readable by the docker pages (CORS).</summary>
+        public const string FillHeaders = "Content-Type: image/jpeg\r\nCache-Control: max-age=3600\r\nX-Content-Type-Options: nosniff\r\n" + Proof3D.Proof3DArt.AllowPage;
 
         /// <summary>The root tokens of a picture address: DeepCarve's own granite library, the read-only Granite Textures.</summary>
         public const string DcRoot = "dc", TexturesRoot = "textures";
@@ -333,7 +339,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         /// <summary>
-        /// The file behind a https://deepcarve.local/fills/... address, or null. Only a granite picture (.fil named for a
+        /// The file behind a https://dcart.local/fills/... address, or null. Only a granite picture (.fil named for a
         /// finish) inside DeepCarve's own library (<paramref name="ownRoot"/>) or the Granite Textures folder
         /// (<paramref name="texturesRoot"/>, read only); nothing else is ever served.
         /// </summary>

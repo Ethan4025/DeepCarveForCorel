@@ -188,6 +188,34 @@ namespace DeepCarve.Corel
             return ChangeReady(false, false, false, MouseDown(), editing, true, true, textTool) == SbLinks.Live.Wait;
         }
 
+        /// <summary>
+        /// owner, 2026-12-09 (review of "the engraving does not show ... and NO yellow note"): why the Shape Builder's face
+        /// pictures wait right now, or null to read them now. Pure (SbLinksSelfTest). Text being typed or a mouse button down
+        /// always waits (making the pictures switches documents, which would end the edit). The Text tool in hand with nothing
+        /// edited waits only for an automatic look; the user's own request (switch to 3D, Update) reads anyway.
+        /// "typing", "mouse", "tool".
+        /// </summary>
+        internal static string ArtWait(bool mouseDown, bool editingText, bool textTool, bool user)
+        {
+            if (editingText) return "typing";
+            if (mouseDown) return "mouse";
+            if (textTool && !user) return "tool";
+            return null;
+        }
+
+        /// <summary><see cref="ArtWait"/> for this drawing now (the same reads as <see cref="OwnerAtWork"/>).</summary>
+        internal static string ArtWaitNow(CDoc d, bool user)
+        {
+            bool editing = false, textTool = false;
+            var app = ToolKit.App;
+            if (app != null && d != null)
+            {
+                try { textTool = app.ActiveTool == CTools.cdrToolDrawText; } catch { editing = true; }
+                try { editing = editing || d.SelectionInfo.IsEditingText; } catch { editing = true; }
+            }
+            return ArtWait(MouseDown(), editing, textTool, user);
+        }
+
         [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
         internal static bool MouseDown()
         {

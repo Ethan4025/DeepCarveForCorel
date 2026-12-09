@@ -17,6 +17,7 @@ const T3={ok:false,theta:0.62,phi:1.2,zoom:1,meshes:[],tex:{},lib:{},hover:null,
 function tex(g){
   if(T3.tex[g]){const t0=T3.tex[g];if(t0._tile!==tileIn(g)){t0._tile=tileIn(g);t0.repeat.set(1/tileIn(g),1/tileIn(g));}return t0;}
   const img=new Image(), t=new THREE.Texture(img); t._tile=tileIn(g);
+  img.crossOrigin='anonymous';   /* owner, 2026-12-09: a library picture from the add-on's own host (dcart.local) is another origin: WebGL needs CORS */
   t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(1/tileIn(g),1/tileIn(g)); t.encoding=THREE.sRGBEncoding;
   try{t.anisotropy=T3.r.capabilities.getMaxAnisotropy();}catch(err){}
   img.onload=()=>{t.needsUpdate=true;render3D();}; img.src=tileOf(g);

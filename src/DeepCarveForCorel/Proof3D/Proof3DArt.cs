@@ -20,14 +20,28 @@ namespace DeepCarve.Corel.Proof3D
     /// <see cref="SbLinks.OutlineTag"/>): its box is the face's (0,0)-(w,h), in inches, y up, as the Shape Builder lays
     /// the face flat (sb-app.js facesSVG), so a moved page or outline still lines up.
     /// The PNGs are kept in Documents\DeepCarve\Temp\3D Proof\&lt;token&gt; and served read only to the 3D Proof page as
-    /// https://deepcarve.local/p3art/&lt;token&gt;/&lt;n&gt;.png (<see cref="ArtFile"/>). The older folders are deleted
+    /// https://dcart.local/p3art/&lt;token&gt;/&lt;n&gt;.png (<see cref="ArtFile"/>). The older folders are deleted
     /// at the next export and when the docker starts.
     /// The rules are pure functions (<see cref="NewestFaces"/>, <see cref="ArtPpi"/>, <see cref="ArtRect"/>,
     /// <see cref="PngSize"/>, <see cref="ArtFile"/>), checked by Proof3DSelfTest without CorelDRAW.
     /// </summary>
     internal static class Proof3DArt
     {
-        public const string UrlPrefix = "https://deepcarve.local/p3art/";
+        /// <summary>
+        /// The host the add-on serves its pictures from (owner, 2026-12-09: "the engraving is not shown"). It must NOT be
+        /// deepcarve.local: WebView2 answers a host mapped to a folder (SetVirtualHostNameToFolderMapping) from that folder
+        /// and never calls WebResourceRequested for it, so every /p3art/ and /fills/ picture there was a 404 and no face
+        /// design ever reached the 3D view. dcart.local is mapped to no folder; the pictures come from another origin, so
+        /// they are sent with <see cref="ArtHeaders"/> (CORS for the page) and the pages read them with crossOrigin set.
+        /// sb-selftest.js checks this host is never mapped to a folder and is allowed in the pages' img-src.
+        /// </summary>
+        public const string ArtHost = "dcart.local";
+        public const string ArtOrigin = "https://" + ArtHost;
+        public const string UrlPrefix = ArtOrigin + "/p3art/";
+        /// <summary>The page origin allowed to read the pictures (canvas and WebGL need CORS for another origin's picture).</summary>
+        public const string AllowPage = "Access-Control-Allow-Origin: https://deepcarve.local";
+        /// <summary>The headers of a face design picture (PNG, never kept by the browser).</summary>
+        public const string ArtHeaders = "Content-Type: image/png\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n" + AllowPage;
         /// <summary>How far a face outline may be off the size saved in the page's mark (inches).</summary>
         public const double SizeTol = 0.02;
         /// <summary>The most face pictures made in one go.</summary>
@@ -199,7 +213,7 @@ namespace DeepCarve.Corel.Proof3D
         }
 
         /// <summary>
-        /// The file for a /p3art/ address: https://deepcarve.local/p3art/&lt;token&gt;/&lt;n&gt;.png under
+        /// The file for a /p3art/ address: https://dcart.local/p3art/&lt;token&gt;/&lt;n&gt;.png under
         /// <paramref name="root"/>, only for the token given (the newest export); anything else gives null (not found).
         /// </summary>
         public static string ArtFile(string uri, string root, string token)
@@ -282,7 +296,7 @@ namespace DeepCarve.Corel.Proof3D
         private const long MaxArtBytes = 64L * 1024 * 1024;
 
         /// <summary>
-        /// https://deepcarve.local/p3art/&lt;token&gt;/&lt;n&gt;.png : one face design picture still in use by the 3D Proof or the
+        /// https://dcart.local/p3art/&lt;token&gt;/&lt;n&gt;.png : one face design picture still in use by the 3D Proof or the
         /// Shape Builder's 3D view, read only (moved here from Proof3DDocker.ServeArt so both dockers serve it, owner
         /// 2026-12-08). Anything else is 404, a method other than GET 405.
         /// </summary>
@@ -295,23 +309,63 @@ namespace DeepCarve.Corel.Proof3D
                     e.Response = env.CreateWebResourceResponse(null, 405, "Method Not Allowed", "");
                     return;
                 }
-                var file = Serve(uri);
+                var live = AllLive();
+                var named = ArtFileIn(uri, Root, live);
+                var file = named != null && File.Exists(named) ? named : null;
                 byte[] bytes = null;
                 if (file != null)
                 {
                     var info = new FileInfo(file);
                     if (info.Length > 0 && info.Length <= MaxArtBytes) bytes = File.ReadAllBytes(file);
                 }
+                // owner, 2026-12-09: whether the pictures are served at all is in the log, once per folder
+                var token = TokenOf(uri);
+                if (bytes != null) LogOnce(token, "served");
+                else LogOnce(token, "not served (" + (named == null ? "not live" : file == null ? "file missing" : "empty or too big") + ")");
                 e.Response = bytes == null
-                    ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
-                    : env.CreateWebResourceResponse(new MemoryStream(bytes, false), 200, "OK",
-                        "Content-Type: image/png\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+                    ? env.CreateWebResourceResponse(null, 404, "Not Found", AllowPage)
+                    : env.CreateWebResourceResponse(new MemoryStream(bytes, false), 200, "OK", ArtHeaders);
             }
             catch (Exception ex)
             {
                 Log.Write("3d proof: face picture not served: " + ex.Message);
                 try { e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", ""); } catch { }
             }
+        }
+
+        private static readonly HashSet<string> _logged = new HashSet<string>(StringComparer.Ordinal);
+
+        // one log line per folder and outcome ("p3art served 1a2b3c4d", "p3art not served (not live) 1a2b3c4d")
+        private static void LogOnce(string token, string what)
+        {
+            lock (_logged)
+            {
+                if (_logged.Count > 500) _logged.Clear();
+                if (!_logged.Add((token ?? "?") + "|" + what)) return;
+            }
+            Log.Write("p3art " + what + " " + (token ?? "(bad address)"));
+        }
+
+        /// <summary>The folder token of a /p3art/ address (8 hex digits), or null. Pure.</summary>
+        internal static string TokenOf(string uri)
+        {
+            if (string.IsNullOrEmpty(uri) || !uri.StartsWith(UrlPrefix, StringComparison.OrdinalIgnoreCase)) return null;
+            var rest = uri.Substring(UrlPrefix.Length);
+            int slash = rest.IndexOf('/');
+            var t = slash < 0 ? rest : rest.Substring(0, slash);
+            return TokenRx.IsMatch(t) ? t : null;
+        }
+
+        /// <summary>
+        /// Why a face page's design is not made into a picture (owner, 2026-12-09: "I do not have a note"), or null when it
+        /// is made. Pure (Proof3DSelfTest): no design on the page, or a design with no size (dw/dh: its box, NaN when not
+        /// measured yet; count: its shapes, -1 when not read yet).
+        /// </summary>
+        internal static string SkipReason(bool hasDesign, int count, double dw, double dh)
+        {
+            if (!hasDesign || count == 0) return "has no design";
+            if (!double.IsNaN(dw) && !double.IsNaN(dh) && (dw <= 0.001 || dh <= 0.001)) return "design has no size";
+            return null;
         }
 
         // ------------------------------------------------------------------ the drawing (read only)
@@ -433,20 +487,41 @@ namespace DeepCarve.Corel.Proof3D
             Exporting = true;
             try { if (app != null && app.EventsEnabled) { app.EventsEnabled = false; eventsOff = true; } } catch { }
             int shown = 0, made = 0;
+            bool capped = false;
+            // owner, 2026-12-09 ("I do not have a note"): every face asked and every face skipped is said, never a silent skip
+            var asked = new List<string>();
+            var shownKeys = new List<string>();
+            var skipped = new List<SkipNote>();
+            var skipText = new List<string>();
+            void Skip(FaceSeen f, string why)
+            {
+                skipped.Add(new SkipNote { key = f.Key, label = f.Label, reason = why });
+                skipText.Add(f.Key + " (" + why + ")");
+            }
             try
             {
                 foreach (var fm in marks ?? Proof3DStone.FaceMarks(d, stones))
                 {
                     var face = fm.Face; var page = fm.Page; var mark = fm.Mark;
-                    if (!fm.HasDesign) continue;
-                    if (shown >= MaxFaces) { notes.Add("Only the first " + MaxFaces + " face designs are shown."); break; }
+                    asked.Add(face.Key);
+                    var why = SkipReason(fm.HasDesign, -1, double.NaN, double.NaN);
+                    if (why != null) { Skip(face, why); continue; }
+                    // review, owner 2026-12-09: every face is still listed as asked (no break), only its picture is not made
+                    if (shown >= MaxFaces)
+                    {
+                        if (!capped) { notes.Add("Only the first " + MaxFaces + " face designs are shown."); capped = true; }
+                        skipText.Add(face.Key + " (over " + MaxFaces + ")");
+                        continue;
+                    }
                     var design = Design(page);
-                    if (design.Count == 0) continue;
+                    why = SkipReason(true, design.Count, double.NaN, double.NaN);
+                    if (why != null) { Skip(face, why); continue; }
                     var outline = Outline(page, face.Key);
-                    if (outline == null) { notes.Add("The " + face.Label + " page has no face outline, so its design is left off."); continue; }
+                    if (outline == null) { skipText.Add(face.Key + " (no face outline)"); notes.Add("The " + face.Label + " page has no face outline, so its design is left off."); continue; }
                     var box = FaceBox(Boxes(outline), face.W, face.H);
                     if (box == null)
                     {
+                        skipText.Add(face.Key + " (page does not fit its face)");
                         notes.Add("The " + face.Label + " page no longer fits its face, so its design is left off. Update the face pages from the Shape Builder, then click Load Again.");
                         continue;
                     }
@@ -454,7 +529,8 @@ namespace DeepCarve.Corel.Proof3D
                     var range = ToolKit.App.CreateShapeRange();
                     foreach (var s in design) range.Add(s);
                     range.GetBoundingBox(out var dx, out var dy, out var dw, out var dh, true);
-                    if (dw <= 0.001 || dh <= 0.001) continue;
+                    why = SkipReason(true, design.Count, dw, dh);
+                    if (why != null) { Skip(face, why); continue; }
                     int ppi = ArtPpi(ow, oh, dw, dh);
                     int pw = Math.Max(1, (int)Math.Round(dw * ppi)), ph = Math.Max(1, (int)Math.Round(dh * ppi));
                     var artKey = ArtKey(face.Stone, face.Key, mark);
@@ -474,14 +550,14 @@ namespace DeepCarve.Corel.Proof3D
                         catch (Exception ex)
                         {
                             Log.Write("3d proof: the " + face.Label + " design was not exported: " + ex.Message);
-                            notes.Add("The " + face.Label + " design could not be made into a picture (details in the log), so it is left off.");
+                            skipText.Add(face.Key + " (picture not made)"); notes.Add("The " + face.Label + " design could not be made into a picture (details in the log), so it is left off.");
                             continue;
                         }
                         var got = PngSize(file);
                         if (got == null || Math.Abs(got[0] - pw) > 2 || Math.Abs(got[1] - ph) > 2)
                         {
                             Log.Write("3d proof: the " + face.Label + " picture is " + (got == null ? "not a PNG" : got[0] + "x" + got[1]) + ", not " + pw + "x" + ph);
-                            notes.Add("The " + face.Label + " design could not be made into a picture (details in the log), so it is left off.");
+                            skipText.Add(face.Key + " (picture not made)"); notes.Add("The " + face.Label + " design could not be made into a picture (details in the log), so it is left off.");
                             continue;
                         }
                         n++;
@@ -490,6 +566,7 @@ namespace DeepCarve.Corel.Proof3D
                         url = UrlPrefix + token + "/" + name;
                     }
                     shown++;
+                    shownKeys.Add(face.Key);
                     faces.Add(new
                     {
                         stone = face.Stone, key = face.Key, label = face.Label,
@@ -524,8 +601,30 @@ namespace DeepCarve.Corel.Proof3D
             var keep = KeepOf(token, used.Values);
             try { Clean(keep, who); } catch (Exception ex) { Log.Write("3d proof: old face pictures not cleaned: " + ex.Message); }
             me.Live = keep;
-            Log.Write((who == ForBuilder ? "shape builder 3d: " : "3d proof: ") + shown + " face design picture(s) shown, " + made + " made" + (shown > made ? ", " + (shown - made) + " unchanged" : ""));
-            return new { token, faces, notes };
+            // nothing to show: each face skipped is said under the Shape Builder's 3D view (with a design shown, an empty face is
+            // no news; the 3D Proof, which may show many stones with no design yet, has them in the log and in skipped)
+            if (shown == 0 && who == ForBuilder)
+                foreach (var s in skipped) notes.Add(SkipNoteText(s.label, s.reason));
+            Log.Write((who == ForBuilder ? "shape builder 3d: " : "3d proof: ") + shown + " face design picture(s) shown, " + made + " made" + (shown > made ? ", " + (shown - made) + " unchanged" : "")
+                + "; asked " + (asked.Count > 0 ? string.Join(",", asked) : "none")
+                + "; shown " + (shownKeys.Count > 0 ? string.Join(",", shownKeys) : "none")
+                + (skipText.Count > 0 ? "; skipped " + string.Join(", ", skipText) : "")
+                + (notes.Count > 0 ? "; notes " + Log1(string.Join(" ", notes)) : ""));
+            return new { token, faces, notes, asked, skipped };
+        }
+
+        /// <summary>A face skipped by Export: its key, label and why (SkipReason). Lower-case fields: sent to the page as they are.</summary>
+        internal sealed class SkipNote { public string key, label, reason; }
+
+        /// <summary>The note under the 3D view for a face skipped when no design is shown at all. Pure (Proof3DSelfTest).</summary>
+        internal static string SkipNoteText(string label, string reason)
+            => "The " + (string.IsNullOrEmpty(label) ? "face" : label) + " page " + (reason == "has no design" ? "has no design on it." : "has a design with no size.");
+
+        // a note made safe for one log line, at most 300 characters
+        private static string Log1(string s)
+        {
+            s = new string((s ?? "").Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+            return s.Length > 300 ? s.Substring(0, 300) + "…" : s;
         }
 
         // the selected shapes' StaticIDs (null when they could not be read)
