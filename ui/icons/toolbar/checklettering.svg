@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-  <!-- DeepCarve Quick row: Check lettering - a letter with a magnifier. Original drawing (owner, 2026-12-09). -->
-  <path d="M2.5 18 L7.5 5 L12.5 18 M4.5 13.5 H10.5" stroke="#173C79"/>
-  <circle cx="16.5" cy="14" r="3.5" stroke="#8E44AD"/>
-  <path d="M19 16.5 L21.5 19" stroke="#8E44AD"/>
+  <!-- DeepCarve Quick row: Check lettering - a big magnifier over a small letter. Original drawing (owner, 2026-12-09). -->
+  <circle cx="10.5" cy="10.5" r="7" stroke="#8E44AD" stroke-width="2.25"/>
+  <path d="M15.6 15.6 L21 21" stroke="#8E44AD" stroke-width="2.75"/>
+  <path d="M7.75 13.5 L10.5 6.75 L13.25 13.5 M8.9 11 H12.1" stroke="#173C79" stroke-width="1.5"/>
 </svg>

@@ -1,5 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-  <!-- DeepCarve Quick row: Grayscale - a circle half filled. Original drawing (owner, 2026-12-09). -->
-  <path d="M12 3.5 A8.5 8.5 0 0 1 12 20.5 Z" fill="#C98A0B" stroke="none"/>
+  <!-- DeepCarve Quick row: Grayscale - a circle in two greys, with a small granite dot. Original drawing (owner, 2026-12-09). -->
+  <path d="M12 3.5 A8.5 8.5 0 0 1 12 20.5 Z" fill="#6B7280" stroke="none"/>
+  <path d="M12 3.5 A8.5 8.5 0 0 0 12 20.5 Z" fill="#D1D5DB" stroke="none"/>
   <circle cx="12" cy="12" r="8.5" stroke="#173C79"/>
+  <circle cx="20.5" cy="20.5" r="1.6" fill="#C98A0B" stroke="none"/>
 </svg>

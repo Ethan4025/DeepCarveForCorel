@@ -6,7 +6,8 @@ wired in.
 
 - **See it:** open `docs\toolbar-preview.html` in a browser. It shows the row at real size, with tooltips and the menus.
 - **The icons:** `ui\icons\toolbar\<name>.svg` (31 drawings, all new and our own). PNG files at 16, 24, 32 and 48 px are
-  in `ui\icons\toolbar\png`, and a `.ico` for each (all four sizes) is in `ui\icons\toolbar\ico`.
+  in `ui\icons\toolbar\png`, and a `.ico` for each (all four sizes) is in `ui\icons\toolbar\ico`. The set for
+  CorelDRAW's dark theme is in `png-dark` and `ico-dark`.
 - **Remake them after a change:** `tools\make-toolbar-icons.ps1` (PNG and .ico) and `node tools\make-toolbar-preview.js`
   (the preview page). The list of buttons is in `ui\icons\toolbar\toolbar-plan.json`.
 
@@ -32,29 +33,42 @@ wired in.
 
 ### What is in each menu
 
-- **Monu-Cad library:** Monu-Cad drawing, Monu-Cad emblem. Shop use only (your answer 10). Templates and emblems go here
-  later.
-- **Build panel:** Fit to names, Panel kind, Check proportions, Split into lines, Swap polished and steeled.
-- **Shapes:** 3-D look, Reflection, Arc (top), Arc (bottom), Border, Vase, Isometric view.
-- **Add lettering:** Family name (the face), Names and dates, Epitaph, Lot number.
-- **Outlines:** Steeled (the face), Dusted, Shadow, Cut presets.
-- **Spacing:** Horizontal, Vertical, Between points.
-- **Font set:** Apply (the face), Font sizes, Edit font sets.
-- **Check lettering:** Letter count, Cut-type advisor, Merged letters.
-- **Granite:** Apply last granite (the face), Pieces, Finish swatch, Tile sample.
-- **Grayscale:** pressed = set grayscale; released = bring back the granite.
-- **Paint:** Paint or gold leaf (the face), Gold, Silver, Copper, Take paint off.
-- **Bevel:** Chisel (the face), V-cut look, Remove bevels.
-- **Etching picture:** makes the black-and-white etching picture from the selected photo (your answer 1b). Menu: Etched
-  portrait panel, Bas-relief look.
-- **Stroke width:** Match stencil, Contour.
-- **Line check:** Check for blastable lines (the face), Open lines, Stacked duplicates, Small pieces, Repair DXF, Extra
+Every split button is written the same way: **Face** is what a click on the button does, and **Menu** is what the
+corner triangle (or a right-click) opens. The face is also the first line of its menu. Flyouts have no face.
+
+- **Monu-Cad library** (flyout): Monu-Cad drawing, Monu-Cad emblem. Shop use only (your answer 10). Templates and
+  emblems go here later.
+- **Build panel:** Face: Build panel. Menu: Fit to names, Panel kind, Check proportions, Split into lines, Swap polished
+  and steeled.
+- **Shapes** (flyout): 3-D look, Reflection, Three click arc, Three circle arc, Border, Vase, Isometric view.
+- **Add lettering:** Face: Family name. Menu: Names and dates, Epitaph, Lot number.
+- **Outlines:** Face: Steeled outline. Menu: Dusted, Shadow, Cut presets (V sunk, Double outline (polished letter),
+  Double outline (dusted letter), Polished edge).
+- **Spacing** (flyout): Horizontal, Vertical, Between points.
+- **Font set:** Face: Apply font set. Menu: Font sizes, Edit font sets.
+- **Check lettering:** Face: Check lettering. Menu: Letter count, Cut-type advisor, Merged letters.
+- **Granite:** Face: Apply last granite. Menu: Pieces, Finish swatch, Tile sample.
+- **Grayscale** (toggle): pressed = set grayscale; released = bring back the granite.
+- **Paint:** Face: Paint or gold leaf. Menu: Gold, Silver, Copper, Take paint off.
+- **Bevel:** Face: Chisel bevel. Menu: V-cut look, Remove bevels.
+- **Effects** (toggle): hides or shows the proof-look effects (shadow, bevel, 3-D).
+- **Etching picture:** Face: makes the black-and-white etching picture from the selected photo (your answer 1b). Menu:
+  Etched portrait panel, Bas-relief look.
+- **Stroke width:** Face: Set stroke width. Menu: Match stencil, Contour.
+- **Line check:** Face: Check for blastable lines. Menu: Open lines, Stacked duplicates, Small pieces, Repair DXF, Extra
   nodes.
-- **Size and area:** the size and the square feet, which feed the sandblast price ($151 per sq ft, $280 minimum, your
-  answer 2). Menu: Preview proof info bar.
-- **Make cuttable:** Gray design from outlines.
-- **Marks:** Alignment marks (the face), Corner brackets, Cutting outline.
-- **Export:** PDF (the face), PLT, AI, JPEG, Quick print, Open exports folder.
+- **Size and area:** Face: shows the size and the square feet, which feed the sandblast price ($151 per sq ft, $280
+  minimum, your answer 2). Menu: Preview proof info bar.
+- **Make cuttable:** Face: Make cuttable. Menu: Gray design from outlines.
+- **Marks:** Face: Alignment marks. Menu: Corner brackets, Cutting outline.
+- **Export:** Face: Export PDF. Menu: PLT, AI, JPEG, Quick print, Open exports folder.
+
+### Toggles that follow the drawing
+
+Grayscale and Effects change the drawing itself. So when they are wired in, their pressed look is read from the open
+drawing every time it could change: after Undo, when a file is opened and when you switch to another drawing. The
+button never keeps its own memory of being on, so it cannot show the wrong state. (Orders, the DeepCarve window and
+Snap together are settings of CorelDRAW or the add-on, not of a drawing, so they keep their own state.)
 
 ## The four button types, and why
 
@@ -78,15 +92,45 @@ Splits show the menu by a corner triangle instead of a separate arrow strip, so 
   Epitaph. The picker stays for each shop's own extras. Shops that already have My buttons keep theirs.
 - **Stays:** the logo, Help, Settings, My buttons, the DeepCarve menu and Window > Dockers.
 - **The 11 drop-downs stay** for one release as the full list of every command. You decide later whether to remove them.
-- **Only in the drop-downs** (not on the new row): Forget granite, Add a granite, Black-and-white page, Save paint
-  palette, Panel styles, Bench, Sundial, Redraw joint lines, Engraving tools, Weld letters, Deselect lettering, Band
-  tools, Mirror, Reverse, True size, Scale to line, Own layers, Check layout, About.
+- **Only in the drop-downs.** Everything else stays in its drop-down, where it is today. These are not on the new row
+  (checked one by one against the add-on's own list of commands, owner, 2026-12-09):
+  - **Granite:** Forget granite, Make black-and-white page, Add a granite, Set piece type, Mark as granite piece, Not a
+    granite piece, Insert in another granite.
+  - **Paint:** Save paint palette.
+  - **Panels:** Mark for the quote. (Swap polished and steeled is on Build panel; its "this piece only" form stays here.)
+  - **Lettering:** Format dates, Lettering styles, Apply lettering style, Save lettering style, Edit font groups, Set
+    engraving type, Clear engraving type, Engraving by fill color, Show engraving types, Dusted outline letter, Polish
+    outline letter, Edit Outlined Letters, Weld letters, Deselect lettering.
+  - **Shapes:** Bench, Cremation bench, Sundial, Redraw joint lines.
+  - **Design:** Band section box, Build band.
+  - **Lines:** Break up brush strokes, Mark open lines.
+  - **Arrange:** Mirror copy, Reverse layout, True size from a line, Scale to line, Each object on its own layer, Merge
+    layers into one, Delete empty layers, Check layout.
+  - **DeepCarve menu:** DeepCarve Files, About DeepCarve.
+  - Effects, Library and Plot: everything in them is on the new row.
+  - The single finishes (Polished, Steeled, Sawn and so on) and "Which granite?" from the 2026-12-06 menu review are no
+    longer separate commands today, so they are on neither list.
 - **New tools later** go into an existing split or flyout first. A new group goes at the right-hand end, before Send.
 
 ## Icons
 
 - 31 new drawings on a 24 x 24 grid, 1.75 px round lines, navy #173C79 with one accent colour per group, on a clear
   background. Checked by eye at 16, 24, 32 and 48 px, on light and dark.
+- **Two sets, for CorelDRAW's light and dark themes** (owner, 2026-12-09). Navy lines nearly vanish on the dark theme's
+  grey, so there is a second set with pale blue lines (#C9D7EE) in `ui\icons\toolbar\png-dark` and `ico-dark`. The
+  group colours are the same in both. When the row is wired in, it uses the set that matches CorelDRAW's theme.
+- **Changed after the review of 2026-12-09:**
+  - Plot page is now a page with four corner marks; Plot file is a cut path with an arrow going out to the cutter. Make
+    proof keeps the page with the folded corner, so the three no longer look alike.
+  - Monu-Cad library is books on a shelf with a small stone, so it no longer looks like Shape Builder's stone.
+  - Outlines is an A with a second outline that follows the letter, not a triangle (it looked like a warning sign).
+  - The Lettering group leans less on "A": Letter size is an H with a big height arrow, Spacing is two letter stems with
+    an arrow between, Font set shows a small "a", and Check lettering is mostly a big magnifier. The purple parts are
+    bigger and thicker.
+  - Make cuttable is a stepped picture edge turning into a smooth cut line with nodes (scissors read as Windows "Cut").
+  - Grayscale is two greys, with amber only as a small dot.
+  - Bevel and 3D Proof use solid light fills like the other icons, and Stroke to Shape shows the result band in the
+    group colour.
 - Some reuse our own earlier drawings: the Granite drop, the Paint brush, the Build panel frame, the Plot cut path, and
   the old Orders list, Proof page and Files folder icons. No other company's icons, art or fonts were copied or looked at.
 - The menu items inside splits and flyouts do not have their own small icons yet (about 35 more). They come after you

@@ -35,7 +35,10 @@ const groupsHtml = plan.groups.map(g => {
   const buttons = g.buttons.map(b => {
     count++; counts[b.type]++;
     const menu = (b.menu || []).map(m => `<li>${esc(m)}</li>`).join('');
-    const tip = `${b.label}: ${b.tip}` + (b.native ? ' (works before the add-on loads)' : '');
+    // "state": "document" toggles change the drawing itself, so in CorelDRAW their pressed look is read from the open
+    // drawing (after Undo, opening a file or switching drawings), never remembered by the button (owner, 2026-12-09)
+    const tip = `${b.label}: ${b.tip}` + (b.native ? ' (works before the add-on loads)' : '') +
+      (b.state === 'document' ? ' (pressed or not follows the open drawing)' : '');
     return `<div class="btn ${b.type}" tabindex="0" data-id="${esc(b.id)}" data-tip="${esc(tip)}" data-type="${b.type}" aria-label="${esc(b.label)}">` +
       `${svgFor(b.id)}` +
       (b.type === 'split' || b.type === 'flyout' ? '<i class="tri"></i>' : '') +
@@ -116,6 +119,7 @@ The small coloured group names under the buttons are only for this page; in Core
 </ul>
 
 <h2>The icons at 16, 24, 32 and 48 px</h2>
+<p class="note muted">Top: the set for CorelDRAW's light theme (navy lines). Bottom: the set for the dark theme (pale blue lines, in png-dark and ico-dark). The group colours are the same in both.</p>
 <div class="sizes" id="sizes"></div>
 <div class="sizes dark" id="sizesDark" style="margin-top:6px"></div>
 
@@ -155,6 +159,8 @@ ${listHtml}
       var cell = document.createElement('div');
       [16, 24, 32, 48].forEach(function (s) {
         var svg = b.querySelector('svg').cloneNode(true);
+        // the dark row shows the light-line set (png-dark, ico-dark): navy lines become pale blue
+        if (pair[1]) svg.innerHTML = svg.innerHTML.split('${plan.navy}').join('${plan.navyDark}');
         svg.setAttribute('width', s); svg.setAttribute('height', s);
         svg.style.display = 'block'; svg.style.margin = '0 auto 4px';
         cell.appendChild(svg);

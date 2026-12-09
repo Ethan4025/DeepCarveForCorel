@@ -1,6 +1,7 @@
 {
-  "_note": "The planned DeepCarve Quick row, left to right (owner, 2026-12-09). Plan only: not wired into the workspace yet. tools/make-toolbar-preview.js turns this and the .svg files into docs/toolbar-preview.html.",
+  "_note": "The planned DeepCarve Quick row, left to right (owner, 2026-12-09). Plan only: not wired into the workspace yet. A state of document means the pressed look is read from the open drawing each time (after Undo, opening a file or switching drawings), never kept by the button itself. tools/make-toolbar-preview.js turns this and the .svg files into docs/toolbar-preview.html.",
   "navy": "#173C79",
+  "navyDark": "#C9D7EE",
   "groups": [
     { "id": "job", "name": "Job", "accent": "#0F8B8D", "buttons": [
       { "id": "orders", "label": "Orders", "type": "toggle", "native": true, "tip": "Show or hide the Orders list" },
@@ -10,8 +11,8 @@
     ]},
     { "id": "shape", "name": "Shape", "accent": "#2F6FDB", "buttons": [
       { "id": "shapebuilder", "label": "Shape Builder", "type": "plain", "tip": "Open Shape Builder to draw the stone" },
-      { "id": "buildpanel", "label": "Build panel", "type": "split", "tip": "Build a panel on the selected stone", "menu": ["Fit to names", "Panel kind", "Check proportions", "Split into lines", "Swap polished and steeled"] },
-      { "id": "shapes", "label": "Shapes", "type": "flyout", "tip": "Add a shape", "menu": ["3-D look", "Reflection", "Arc (top)", "Arc (bottom)", "Border", "Vase", "Isometric view"] },
+      { "id": "buildpanel", "label": "Build panel", "type": "split", "tip": "Build a panel on the selected stone", "menu": ["Build panel (default)", "Fit to names", "Panel kind", "Check proportions", "Split into lines", "Swap polished and steeled"] },
+      { "id": "shapes", "label": "Shapes", "type": "flyout", "tip": "Add a shape", "menu": ["3-D look", "Reflection", "Three click arc", "Three circle arc", "Border", "Vase", "Isometric view"] },
       { "id": "snap", "label": "Snap together", "type": "toggle", "tip": "Turn snapping pieces together on or off" }
     ]},
     { "id": "lettering", "name": "Lettering", "accent": "#8E44AD", "buttons": [
@@ -20,19 +21,19 @@
       { "id": "outlines", "label": "Outlines", "type": "split", "tip": "Add a steeled outline to the lettering", "menu": ["Steeled (default)", "Dusted", "Shadow", "Cut presets"] },
       { "id": "spacing", "label": "Spacing", "type": "flyout", "tip": "Space letters or lines", "menu": ["Horizontal", "Vertical", "Between points"] },
       { "id": "fontset", "label": "Font set", "type": "split", "tip": "Apply the font set", "menu": ["Apply (default)", "Font sizes", "Edit font sets"] },
-      { "id": "checklettering", "label": "Check lettering", "type": "split", "tip": "Check the lettering", "menu": ["Letter count", "Cut-type advisor", "Merged letters"] }
+      { "id": "checklettering", "label": "Check lettering", "type": "split", "tip": "Check the lettering", "menu": ["Check lettering (default)", "Letter count", "Cut-type advisor", "Merged letters"] }
     ]},
     { "id": "art", "name": "Art and finish", "accent": "#C98A0B", "buttons": [
       { "id": "granite", "label": "Granite", "type": "split", "tip": "Apply the last granite used", "menu": ["Apply last granite (default)", "Pieces", "Finish swatch", "Tile sample"] },
-      { "id": "grayscale", "label": "Grayscale", "type": "toggle", "tip": "Pressed: set grayscale. Released: bring back the granite" },
+      { "id": "grayscale", "label": "Grayscale", "type": "toggle", "tip": "Pressed: set grayscale. Released: bring back the granite", "state": "document" },
       { "id": "paint", "label": "Paint", "type": "split", "tip": "Paint or gold leaf the selection", "menu": ["Paint or gold leaf (default)", "Gold", "Silver", "Copper", "Take paint off"] },
       { "id": "bevel", "label": "Bevel", "type": "split", "tip": "Add a chisel bevel", "menu": ["Chisel (default)", "V-cut look", "Remove bevels"] },
-      { "id": "effects", "label": "Effects", "type": "toggle", "tip": "Hide or show effects" },
+      { "id": "effects", "label": "Effects", "type": "toggle", "tip": "Hide or show the proof-look effects (shadow, bevel, 3-D)", "state": "document" },
       { "id": "etching", "label": "Etching picture", "type": "split", "tip": "Make the black-and-white etching picture from the selected photo", "menu": ["Etching picture (default)", "Etched portrait panel", "Bas-relief look"] }
     ]},
     { "id": "clean", "name": "Clean lines", "accent": "#2E8B57", "buttons": [
       { "id": "stroketoshape", "label": "Stroke to Shape", "type": "plain", "tip": "Turn lines into cuttable shapes" },
-      { "id": "strokewidth", "label": "Stroke width", "type": "split", "tip": "Set the stroke width", "menu": ["Match stencil", "Contour"] },
+      { "id": "strokewidth", "label": "Stroke width", "type": "split", "tip": "Set the stroke width", "menu": ["Set stroke width (default)", "Match stencil", "Contour"] },
       { "id": "linecheck", "label": "Line check", "type": "split", "tip": "Check for lines that will not blast", "menu": ["Check for blastable lines (default)", "Open lines", "Stacked duplicates", "Small pieces", "Repair DXF", "Extra nodes"] }
     ]},
     { "id": "proof", "name": "Proof", "accent": "#C2185B", "buttons": [

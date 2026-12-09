@@ -6,14 +6,22 @@
 # No extra programs: it uses WPF, which comes with Windows. It reads only the simple SVG the icons are written in:
 # <path d>, <circle>, <rect>, <line> and <polyline>, with stroke, fill, stroke-width and fill-opacity, on a 24 x 24 grid.
 # Anything else in an .svg is skipped with a warning, so keep the drawings to those shapes.
+#
+# It also makes a light-line set for CorelDRAW's dark theme (owner, 2026-12-09): the same drawings with the navy lines
+# swapped for a pale blue ("navyDark" in toolbar-plan.json), in ui\icons\toolbar\png-dark and ui\icons\toolbar\ico-dark.
+# Navy on CorelDRAW's dark grey is too faint to see. The group colours stay the same in both sets.
 param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase
 $root  = Split-Path $PSScriptRoot -Parent
 $icons = Join-Path $root 'ui\icons\toolbar'
-$pngOut = Join-Path $icons 'png'
-$icoOut = Join-Path $icons 'ico'
-New-Item -ItemType Directory -Force $pngOut, $icoOut | Out-Null
+$plan  = Get-Content (Join-Path $icons 'toolbar-plan.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$themes = @(
+  [pscustomobject]@{ Name = 'light'; Png = (Join-Path $icons 'png');      Ico = (Join-Path $icons 'ico');      Swap = @{} },
+  [pscustomobject]@{ Name = 'dark';  Png = (Join-Path $icons 'png-dark'); Ico = (Join-Path $icons 'ico-dark'); Swap = @{ $plan.navy.ToUpperInvariant() = $plan.navyDark } }
+)
+foreach ($t in $themes) { New-Item -ItemType Directory -Force $t.Png, $t.Ico | Out-Null }
+$script:Swap = @{}
 $sizes = 16, 24, 32, 48
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -31,6 +39,7 @@ function Get-Attr($node, $root, $name, $default) {
 }
 function New-Brush([string]$colour, [double]$opacity) {
   if ([string]::IsNullOrEmpty($colour) -or $colour -eq 'none') { return $null }
+  if ($script:Swap.ContainsKey($colour.ToUpperInvariant())) { $colour = $script:Swap[$colour.ToUpperInvariant()] }
   $b = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.ColorConverter]::ConvertFromString($colour))
   $b.Opacity = $opacity
   $b.Freeze()
@@ -108,14 +117,17 @@ function Write-Ico([string]$path, $images) {
 
 $files = Get-ChildItem $icons -Filter *.svg | Sort-Object Name
 if ($Only) { $files = $files | Where-Object { $_.BaseName -eq $Only } }
-foreach ($f in $files) {
-  $drawing = Get-Drawing $f.FullName
-  $images = @()
-  foreach ($s in $sizes) {
-    $bytes = Get-PngBytes $drawing $s
-    [IO.File]::WriteAllBytes((Join-Path $pngOut ("{0}-{1}.png" -f $f.BaseName, $s)), $bytes)
-    $images += [pscustomobject]@{ Size = $s; Bytes = $bytes }
+foreach ($t in $themes) {
+  $script:Swap = $t.Swap
+  foreach ($f in $files) {
+    $drawing = Get-Drawing $f.FullName
+    $images = @()
+    foreach ($s in $sizes) {
+      $bytes = Get-PngBytes $drawing $s
+      [IO.File]::WriteAllBytes((Join-Path $t.Png ("{0}-{1}.png" -f $f.BaseName, $s)), $bytes)
+      $images += [pscustomobject]@{ Size = $s; Bytes = $bytes }
+    }
+    Write-Ico (Join-Path $t.Ico ($f.BaseName + '.ico')) $images
   }
-  Write-Ico (Join-Path $icoOut ($f.BaseName + '.ico')) $images
 }
-"made {0} icons: PNG at {1} px and a .ico each, in {2}" -f @($files).Count, ($sizes -join ', '), $icons
+"made {0} icons for the light and dark themes: PNG at {1} px and a .ico each, in {2}" -f @($files).Count, ($sizes -join ', '), $icons
