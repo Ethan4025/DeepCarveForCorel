@@ -17,3 +17,4 @@ their runs; new job quote rules (branch quoterules, ..\DC-quoterules, run wf_ed0
 Corner. Each is merged, build-checked, installed and pushed when it finishes, one install at a time.
 DONE 01:58: quote rules merged (7943959), build 7 OK, installed (284 files, 0 mismatched), pushed.
 DONE 02:00: update checker merged (54ca46b; check-build list conflict resolved), build 7 OK, installed (287 files, 0 mismatched), pushed. Off until the owner makes the read-only key (docs\Updates.md). Nothing published.
+DONE 02:15: small fixes (SEPT., Format dates, etching proof), templates library (3 rounds) and toolbar plan + icons merged; build 7 OK; installed (631 files: the new toolbar icon images ride along in ui\icons but are not wired in yet), pushed. Toolbar is a PLAN for the owner: open docs\toolbar-preview.html and docs\Toolbar-Plan.md (7 questions).
