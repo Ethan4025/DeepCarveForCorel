@@ -3,16 +3,38 @@ using System.Collections.Generic;
 namespace DeepCarve.Corel.Tools
 {
     /// <summary>
-    /// The Library drop-down's catalog entries (ToolCatalog adds them as "library"): Import Monu-Cad (one .mcd monument
-    /// or .mcc emblem at a time, <see cref="MonuCadImport.Run"/>) and the per-PC Monu-Cad fonts folder setting. The same
-    /// import is the navy button of the DeepCarve Orders docker's Library tab (WebBridge "library.importMonuCad").
+    /// The Library drop-down's catalog entries (ToolCatalog adds them as "library"): the shop library (owner, 2026-12-09:
+    /// Place from library, Save as template, Save as emblem; <see cref="LibraryPlace"/>, <see cref="LibrarySave"/>),
+    /// Import Monu-Cad (one .mcd monument or .mcc emblem at a time, <see cref="MonuCadImport.Run"/>), and the per-PC
+    /// settings: the shop library folder and the Monu-Cad fonts folder. The import is also the navy button of the
+    /// DeepCarve Orders docker's Library tab (WebBridge "library.importMonuCad").
     /// </summary>
     internal static class LibraryTools
     {
         internal const string ImportMonuCadId = "library.import-monucad";
+        internal const string PlaceId = "library.place", SaveTemplateId = "library.save-template", SaveEmblemId = "library.save-emblem";
 
         internal static IEnumerable<ToolDef> Tools()
         {
+            // the shop library (owner, 2026-12-09): monument templates and emblems in their own folder
+            yield return new ToolDef
+            {
+                Id = PlaceId, Group = "Library", Section = "Library", Caption = LibraryPlace.Title,
+                Tip = "Brings a monument template or an emblem from the shop library onto the page, centered and selected. The granite is gray until you pick one.",
+                Run = LibraryPlace.Run
+            };
+            yield return new ToolDef
+            {
+                Id = SaveTemplateId, Group = "Library", Section = "Library", Caption = LibrarySave.TemplateTitle,
+                Tip = "Saves the selected stone (its pieces, lettering and art) as a monument template in the shop library. Your drawing is not changed. DeepCarve admins only.",
+                Run = LibrarySave.Template
+            };
+            yield return new ToolDef
+            {
+                Id = SaveEmblemId, Group = "Library", Section = "Library", Caption = LibrarySave.EmblemTitle,
+                Tip = "Saves the selection as an emblem in the shop library. Emblems from Monu-Cad are marked Shop only and never synced. DeepCarve admins only.",
+                Run = LibrarySave.Emblem
+            };
             yield return new ToolDef
             {
                 Id = ImportMonuCadId, Group = "Library", Section = "Import", Caption = MonuCadImport.Title,
@@ -23,6 +45,12 @@ namespace DeepCarve.Corel.Tools
 
         internal static IEnumerable<SettingDef> Settings()
         {
+            yield return new SettingDef
+            {
+                Key = LibraryStore.FolderKey, Group = "Library", Section = "files", Kind = "folder", Unit = "", DefaultText = "",
+                Label = "Shop library folder",
+                Help = "Where your monument templates and emblems are kept. Use a shared network folder so every PC sees the same library. Set on each PC."
+            };
             yield return new SettingDef
             {
                 Key = MonuCadImport.FontsKey, Group = "Library", Section = "files", Kind = "folder", Unit = "", DefaultText = "",

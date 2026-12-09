@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace DeepCarve.Corel.Tools
+{
+    /// <summary>
+    /// Checks of the shop library's files without CorelDRAW (tools\check-build.ps1 runs <see cref="SelfTest"/>): starting
+    /// folders (made once, a removed one stays removed), safe names, the details file round trip, shop only staying on after
+    /// a re-save, the sync rules (shop-only items never sync; Waiting by version), and the Old versions and Deleted names.
+    /// Works in a new folder under the system's temporary folder and removes it; never the real library or
+    /// %LOCALAPPDATA%\DeepCarveForCorel.
+    /// </summary>
+    public static class LibrarySelfTest
+    {
+        public static List<string> SelfTest()
+        {
+            var bad = new List<string>();
+            void Check(bool ok, string what) { if (!ok) bad.Add(what); }
+            try { Names(Check); } catch (Exception ex) { bad.Add("names: " + ex.Message); }
+            try { Details(Check); } catch (Exception ex) { bad.Add("details: " + ex.Message); }
+            try { Sync(Check); } catch (Exception ex) { bad.Add("sync: " + ex.Message); }
+            var root = Path.Combine(Path.GetTempPath(), "deepcarve-library-selftest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try { Files(root, Check); } catch (Exception ex) { bad.Add("files: " + ex.Message); }
+            finally { try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { } }
+            return bad;
+        }
+
+        private static void Names(Action<bool, string> Check)
+        {
+            Check(LibraryStore.SafeName("A/B:C*D?\"E<F>G|H\\I") == "A-B-C-D--E-F-G-H-I", "safe name: Windows characters become -");
+            Check(LibraryStore.SafeName("  M-1024  ") == "M-1024", "safe name: trimmed");
+            Check(LibraryStore.SafeName("   ") == "" && LibraryStore.SafeName(null) == "", "safe name: empty stays empty");
+            Check(LibraryStore.SafeName(new string('x', 120)).Length == LibraryStore.MaxName, "safe name: at most 80 characters");
+            Check(LibraryStore.SafeName("con") == "con-" && LibraryStore.SafeName("NUL.txt") == "NUL-.txt", "safe name: device names get a -");
+            Check(LibraryStore.SafeName("Rose 2.") == "Rose 2", "safe name: no dot at the end");
+            Check(LibraryStore.OldVersionName("U-101", 3) == "U-101 v3", "old version name");
+            Check(LibraryStore.SuggestNumber("FE01.mcd", "Smith order") == "FE01", "number: Monu-Cad file name first");
+            Check(LibraryStore.SuggestNumber(null, "Smith order") == "Smith order", "number: else the drawing's name");
+            Check(LibraryStore.SuggestNumber("", "Untitled-1") == "", "number: an untitled drawing gives none");
+            var tags = LibraryStore.Tags(" rose, Cross ,, rose;heart ");
+            Check(tags.SequenceEqual(new[] { "rose", "Cross", "heart" }), "tags: clean comma list");
+            Check(LibraryEmblems.IsEmblemName("Emblem") && LibraryEmblems.IsEmblemName("Emblem ROSE") && !LibraryEmblems.IsEmblemName("Emblems")
+                  && !LibraryEmblems.IsEmblemName("Monu-Cad art"), "emblem names of Monu-Cad groups");
+            Check(LibraryEmblems.EmblemsBranchTag == "DeepCarveEmblem", "emblems branch tag name (change only at merge time)");
+        }
+
+        private static void Details(Action<bool, string> Check)
+        {
+            var it = new LibraryItem
+            {
+                Kind = LibraryItem.Emblem, Number = "E-7", Name = "Rose", Folder = "Floral", Tags = new List<string> { "rose" },
+                Width = 6.5, Height = 4.25, Emblems = 1, Source = "monucad", SourceFile = "ROSE", ShopOnly = true, Version = 3,
+                Letters = new List<LibraryItem.Lettering> { new LibraryItem.Lettering { Role = "names", Words = "JOHN" } },
+                Main = new LibraryItem.Size { W = 36, H = 24 }
+            };
+            var back = LibraryItem.FromJson(it.ToJson());
+            Check(back != null && back.Kind == "emblem" && back.Number == "E-7" && back.Name == "Rose" && back.Folder == "Floral"
+                  && back.Tags.SequenceEqual(new[] { "rose" }) && back.Width == 6.5 && back.Height == 4.25 && back.Emblems == 1
+                  && back.Source == "monucad" && back.SourceFile == "ROSE" && back.ShopOnly && back.Version == 3
+                  && back.Letters.Count == 1 && back.Letters[0].Role == "names" && back.Main.W == 36 && back.Main.H == 24,
+                  "details round trip");
+            Check(back != null && !back.Sync.Allowed, "a shop-only item read back may not sync");
+            var json = it.ToJson();
+            Check(json.Contains("\"shopOnly\"") && json.Contains("\"syncedVersion\"") && json.Contains("\"schema\": 1"), "details file names");
+            Check(!json.ToLowerInvariant().Contains("price") && !json.ToLowerInvariant().Contains("customer"), "no prices or customer data in the details");
+            var odd = LibraryItem.FromJson("{\"kind\":\"something\",\"version\":0}");
+            Check(odd != null && odd.Kind == "monument" && odd.Version == 1 && odd.Tags != null && odd.Sync != null, "details: odd values made safe");
+
+            var tag = LibraryPlacedTag.FromJson(new LibraryPlacedTag { Kind = "monument", Number = "U-1", Version = 2, Place = "abc" }.ToJson());
+            Check(tag != null && tag.Number == "U-1" && tag.Version == 2 && tag.Place == "abc", "library tag round trip");
+            Check(LibraryPlacedTag.FromJson("not json") == null && LibraryPlacedTag.FromJson(null) == null, "library tag: bad text is no tag");
+            Check(LibraryPlacedTag.NewPlace() != LibraryPlacedTag.NewPlace(), "library tag: a new place id each placing");
+        }
+
+        private static void Sync(Action<bool, string> Check)
+        {
+            var own = new LibraryItem { Number = "U-1", Version = 2 };
+            own.Sync.SyncedVersion = 1;
+            var same = new LibraryItem { Number = "U-2", Version = 1 };
+            same.Sync.SyncedVersion = 1;
+            var shop = new LibraryItem { Number = "MC-1", Version = 5, ShopOnly = true };
+            Check(LibrarySync.MaySync(own) && !LibrarySync.MaySync(shop), "shop-only items never sync");
+            shop.Sync.Allowed = true;
+            Check(!LibrarySync.MaySync(shop), "shop only wins over allowed");
+            var waiting = LibrarySync.Waiting(new[] { own, same, shop });
+            Check(waiting.Count == 1 && waiting[0] == own, "waiting: newer versions that may sync");
+            Check(LibrarySync.Target == null, "no sync target in this version (nothing is sent)");
+
+            // shop only is sticky: a re-save without the Monu-Cad tag keeps it, and it never may sync
+            var old = new LibraryItem { Number = "MC-1", Version = 2, ShopOnly = true };
+            old.Sync.Allowed = false;
+            old.Sync.SyncedVersion = 0;
+            var now = new LibraryItem { Number = "MC-1", ShopOnly = false };
+            LibraryStore.Merge(now, old);
+            Check(now.ShopOnly && !now.Sync.Allowed && now.Version == 3, "shop only kept after a re-save, version up");
+            var fresh = new LibraryItem { Number = "U-9" };
+            LibraryStore.Merge(fresh, null);
+            Check(fresh.Version == 1 && fresh.Sync.Allowed && !fresh.ShopOnly, "a first save: version 1, may sync");
+            var keep = new LibraryItem { Number = "U-1", Version = 4 };
+            keep.Sync.SyncedVersion = 4;
+            var again = new LibraryItem { Number = "U-1" };
+            LibraryStore.Merge(again, keep);
+            Check(again.Version == 5 && again.Sync.SyncedVersion == 4 && LibrarySync.Waiting(new[] { again }).Count == 1, "a re-save is waiting to sync again");
+        }
+
+        private static void Files(string root, Action<bool, string> Check)
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Etchings"));
+            Check(LibraryStore.EnsureStarting(root), "starting folders made");
+            var mons = LibraryStore.Folders(root, LibraryItem.Monument);
+            var embs = LibraryStore.Folders(root, LibraryItem.Emblem);
+            Check(mons.Count == LibraryStore.StartMonuments.Length && LibraryStore.StartMonuments.All(mons.Contains), "monument starting folders");
+            Check(embs.Count == LibraryStore.StartEmblems.Length && embs.Contains("Borders & Panels") && embs.Contains("Monu-Cad"), "emblem starting folders");
+            Check(!mons.Contains("Etchings") && !embs.Contains("Etchings"), "Etchings is never listed");
+
+            // a folder the owner removes stays removed
+            Directory.Delete(Path.Combine(LibraryStore.KindDir(root, LibraryItem.Monument), "Cremation"));
+            Check(!LibraryStore.EnsureStarting(root), "starting folders made only once");
+            Check(!LibraryStore.Folders(root, LibraryItem.Monument).Contains("Cremation"), "a removed folder stays removed");
+
+            // a save, then a re-save: the first files go to Old versions as "<number> v1"
+            var it = new LibraryItem { Kind = LibraryItem.Monument, Number = "U-101", Name = "Serp top", Folder = "Uprights" };
+            Save(root, it, null);
+            var dir = LibraryStore.FolderDir(root, it.Kind, it.Folder);
+            Check(File.Exists(Path.Combine(dir, "U-101.cdr")) && File.Exists(Path.Combine(dir, "U-101.json")) && File.Exists(Path.Combine(dir, "U-101.png")),
+                  "a save puts the three files in place");
+            Check(!Directory.GetFiles(dir).Any(f => f.Contains(".saving")), "no half-saved files left");
+            var list = LibraryStore.List(root, LibraryItem.Monument);
+            Check(list.Count == 1 && list[0].Number == "U-101" && list[0].Folder == "Uprights" && list[0].Version == 1, "the list reads the details");
+
+            var again = new LibraryItem { Kind = LibraryItem.Monument, Number = "U-101", Name = "Serp top 2", Folder = "Uprights" };
+            var old = LibraryStore.Read(LibraryStore.FileOf(root, again, ".json"));
+            LibraryStore.Merge(again, old);
+            Save(root, again, old);
+            var oldDir = Path.Combine(dir, LibraryStore.OldVersions);
+            Check(File.Exists(Path.Combine(oldDir, "U-101 v1.cdr")) && File.Exists(Path.Combine(oldDir, "U-101 v1.json")), "the old version is kept as U-101 v1");
+            list = LibraryStore.List(root, LibraryItem.Monument);
+            Check(list.Count == 1 && list[0].Version == 2 && list[0].Name == "Serp top 2", "the list shows only the new version");
+            Check(!LibraryStore.Folders(root, LibraryItem.Monument).Contains(LibraryStore.OldVersions), "Old versions is never listed as a folder");
+
+            // delete moves to Deleted, never listed
+            var gone = LibraryStore.Delete(root, list[0]);
+            Check(gone != null && File.Exists(gone + ".cdr") && gone.Contains(Path.Combine(LibraryStore.Deleted, "Monuments", "Uprights")), "delete moves to Deleted");
+            Check(LibraryStore.List(root, LibraryItem.Monument).Count == 0, "a deleted design is not listed");
+            Check(!LibraryStore.Folders(root, LibraryItem.Monument).Contains(LibraryStore.Deleted), "Deleted is never listed");
+        }
+
+        // the files a save writes, made up (no CorelDRAW): .saving files, then Commit
+        private static void Save(string root, LibraryItem it, LibraryItem old)
+        {
+            Directory.CreateDirectory(LibraryStore.FolderDir(root, it.Kind, it.Folder));
+            File.WriteAllText(LibraryStore.SavingFile(root, it, ".cdr"), "cdr v" + it.Version);
+            File.WriteAllText(LibraryStore.SavingFile(root, it, ".png"), "png v" + it.Version);
+            LibraryStore.Write(it, LibraryStore.SavingFile(root, it, ".json"));
+            LibraryStore.Commit(root, it, old?.Version ?? 1);
+        }
+    }
+}
