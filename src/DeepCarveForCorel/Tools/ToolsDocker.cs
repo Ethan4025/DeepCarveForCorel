@@ -42,6 +42,7 @@ namespace DeepCarve.Corel.Tools
             HorizontalAlignment = HorizontalAlignment.Stretch; VerticalAlignment = VerticalAlignment.Stretch;
             _status = new TextBlock { Text = "Loading DeepCarve Tools…", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80)) };
             Content = _status;
+            FloatKeeper.Watch(this, "tools");   // floating: kept inside CorelDRAW's window (never docked ones)
             Loaded += async (s, e) =>
             {
                 _newest = this;

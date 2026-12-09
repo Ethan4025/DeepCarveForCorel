@@ -72,6 +72,7 @@ namespace DeepCarve.Corel
                 Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80))
             };
             Content = _status;
+            FloatKeeper.Watch(this, "orders");   // floating: kept inside CorelDRAW's window (never docked ones)
             Loaded += async (s, e) =>
             {
                 // shown again after it was closed: a toolbar click that reopened it is waiting

@@ -379,7 +379,9 @@ namespace DeepCarve.Corel.Connection
             {
                 Title = "Sign in to DeepCarve",
                 Width = 520,
-                Height = Math.Max(420, Math.Min(720, SystemParameters.WorkArea.Height - 40)),
+                // as high as CorelDRAW's window area allows (its own monitor and scale); without CorelDRAW (DeepCarve Files)
+                // the main screen's usable height
+                Height = Math.Max(420, Math.Min(720, (WindowFitNative.CorelAreaHeightDip() ?? SystemParameters.WorkArea.Height) - 40)),
                 MinWidth = 360,
                 MinHeight = 420,
                 WindowStartupLocation = WindowStartupLocation.CenterScreen,
@@ -387,12 +389,15 @@ namespace DeepCarve.Corel.Connection
                 Background = Brushes.White,
                 Content = panel
             };
+            // inside CorelDRAW's window: below its title bar, above the taskbar (WindowFit)
+            FloatKeeper.KeepInside(win, "sign-in window");
             try
             {
                 var owner = _ownerWindow == null ? IntPtr.Zero : _ownerWindow();
                 if (owner != IntPtr.Zero)
                 {
                     new WindowInteropHelper(win).Owner = owner;
+                    win.WindowStartupLocation = WindowStartupLocation.CenterOwner;
                     // DeepCarve Files stays on top of other programs: its sign-in window must not open behind it.
                     if ((GetWindowLongPtr(owner, -20 /* GWL_EXSTYLE */).ToInt64() & 0x8 /* WS_EX_TOPMOST */) != 0) win.Topmost = true;
                 }

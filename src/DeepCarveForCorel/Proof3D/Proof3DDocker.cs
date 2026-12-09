@@ -56,6 +56,7 @@ namespace DeepCarve.Corel.Proof3D
             HorizontalAlignment = HorizontalAlignment.Stretch; VerticalAlignment = VerticalAlignment.Stretch;
             _status = new TextBlock { Text = "Loading the 3D Proof", Margin = new Thickness(16), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x6b, 0x72, 0x80)) };
             Content = _status;
+            FloatKeeper.Watch(this, "3d proof");   // floating: kept inside CorelDRAW's window (never docked ones)
             Loaded += async (s, e) =>
             {
                 _newest = this;

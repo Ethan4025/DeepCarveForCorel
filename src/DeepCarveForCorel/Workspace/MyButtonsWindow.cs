@@ -189,6 +189,7 @@ namespace DeepCarve.Corel.Workspace
                 var owner = ToolKit.MainWindow;
                 if (owner != IntPtr.Zero) new WindowInteropHelper(w).Owner = owner;
                 else w.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                FloatKeeper.KeepInside(w, "my buttons");   // inside CorelDRAW's window: below its title bar, above the taskbar
                 w.ShowDialog();
             }
             catch (Exception ex) { Log.Write("my buttons: window failed: " + ex.Message); }
