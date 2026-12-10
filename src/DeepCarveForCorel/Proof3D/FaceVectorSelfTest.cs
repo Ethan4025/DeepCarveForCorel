@@ -293,6 +293,53 @@ namespace DeepCarve.Corel.Tools
                 Check(p.SubPaths == 2 && Near(p.Width, 1.2842, 0.02), "glyphs: the path data reads back");
             });
 
+            // owner, 2026-12-09: a font's outlines asked of Windows by its name (GdiGlyphs, the last way): Arial's "HH" as from its file
+            Try("text glyphs from Windows (Arial)", () =>
+            {
+                if (!System.IO.File.Exists(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf"))) return;
+                var info = GdiGlyphs.Describe("Arial", false, false);
+                Check(info != null && info.Em == 2048 && info.Family == "Arial" && LetteringFonts.SameFont("Arial", info.Family, info.Face, info.Full),
+                      "gdi: Windows says Arial is Arial with an em of 2048: " + (info == null ? "nothing" : info.Family + " / " + info.Full + " / " + info.Em));
+                var other = GdiGlyphs.Describe("No Such Font 9q7", false, false);
+                Check(other == null || !LetteringFonts.SameFont("No Such Font 9q7", other.Family, other.Face, other.Full), "gdi: a font Windows does not have is never taken for it");
+                var f = GdiGlyphs.Font("Arial", false, false, out _);
+                Check(f != null && Near(f.Space, 569.0 / 2048, 0.005) && f.Height > 1 && f.Height < 1.3, "gdi: Arial's space advance and height: " + (f == null ? "none" : f.Space + ", " + f.Height));
+                if (f == null) return;
+                var line = new FaceText.Line { Align = 0 };
+                line.Runs.Add(new FaceText.Run { Text = "HH", GlyphOf = f.GlyphOf, Size = 1 });
+                var pts = FaceText.Layout(new[] { line }, 1, out var miss);
+                var b = FaceText.Box(pts);
+                Check(miss == 0 && b != null && Near(b[2] - b[0], 1.2842, 0.01) && Near(b[3] - b[1], 0.7163, 0.01) && Near(b[1], 0, 0.005),
+                      "gdi: Arial HH from Windows is 1.284 x 0.716 at an em of 1: " + (b == null ? "none" : string.Join(",", b.Select(v => Math.Round(v, 4)))));
+                Check(pts.Count(e => e.Kind == S) == 2 && pts.All(e => e.Closed), "gdi: two closed outlines");
+                var o = FaceText.Box(FaceText.Layout(new[] { new FaceText.Line { Runs = { new FaceText.Run { Text = "o", GlyphOf = f.GlyphOf, Size = 1 } } } }, 1, out _));
+                Check(o != null && o[3] - o[1] > 0.5 && pts.Count > 0, "gdi: a round letter (curves) has its height");
+                Check(f.GlyphOf('￾') == null || f.GlyphOf('￾').Path.Count == 0, "gdi: a character not in the font has no outline");
+            });
+
+            // the GGO_NATIVE outline buffer parsed (pure): a square of lines, and a quadratic spline of three points
+            Try("gdi outline parsing", () =>
+            {
+                var buf = new List<byte>();
+                void I32(int v) => buf.AddRange(BitConverter.GetBytes(v));
+                void U16(int v) => buf.AddRange(BitConverter.GetBytes((ushort)v));
+                void Fx(double v) { int whole = (int)Math.Floor(v); U16((int)Math.Round((v - whole) * 65536)); buf.AddRange(BitConverter.GetBytes((short)whole)); }
+                // contour 1: start (0,0), lines to (10,0) (10,10) (0,10)
+                I32(16 + 4 + 3 * 8); I32(24); Fx(0); Fx(0);
+                U16(1); U16(3); Fx(10); Fx(0); Fx(10); Fx(10); Fx(0); Fx(10);
+                // contour 2: start (20,0), a qspline with controls (20,10) (30,10) ending at (30,0)
+                I32(16 + 4 + 3 * 8); I32(24); Fx(20); Fx(0);
+                U16(2); U16(3); Fx(20); Fx(10); Fx(30); Fx(10); Fx(30); Fx(0);
+                var els = GdiGlyphs.Parse(buf.ToArray(), buf.Count, 10);
+                Check(els.Count(e => e.Kind == S) == 2 && els.All(e => e.Closed), "gdi parse: two closed contours: " + els.Count);
+                var sq = FaceText.Box(els.Take(4).ToList());
+                Check(sq != null && Near(sq[0], 0) && Near(sq[2], 1) && Near(sq[3], 1), "gdi parse: the square is 1 x 1 at an em of 10");
+                Check(els.Count(e => e.Kind == FaceVectorPure.Curve) == 2 && Near(els.Last().X, 3) && Near(els.Last().Y, 0), "gdi parse: the spline is two curves ending at its last point");
+                var mid = els.Where(e => e.Kind == FaceVectorPure.Curve).First();
+                Check(Near(mid.X, 2.5) && Near(mid.Y, 1), "gdi parse: the first spline piece ends half way between its two controls: " + mid.X + ", " + mid.Y);
+                Check(GdiGlyphs.Parse(new byte[] { 1, 2, 3 }, 3, 1).Count == 0 && GdiGlyphs.Parse(null, 0, 1).Count == 0, "gdi parse: a broken buffer gives nothing");
+            });
+
             Try("old way refusal", () =>
             {
                 var behind = Proof3DArt.OldWayRefusal("Back", false, new double[] { 0, 0, 2, 1 });

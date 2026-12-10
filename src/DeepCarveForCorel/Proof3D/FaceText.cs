@@ -259,6 +259,30 @@ namespace DeepCarve.Corel.Proof3D
 
         // ------------------------------------------------------------------ the glyphs (WPF, no CorelDRAW)
 
+        /// <summary>
+        /// A font's letters for the 3D view (owner, 2026-12-09): from its font file in Windows' own font folders
+        /// (<see cref="OfFace"/>, WPF), or asked of Windows by its name (GdiGlyphs.Font) when no file could be matched to the
+        /// name CorelDRAW gives. GlyphOf: a character's glyph at an em of 1 (null: not in the font); Space: a space's advance
+        /// (em); Height: the font's line height (em); Name: for the log.
+        /// </summary>
+        internal sealed class Font
+        {
+            public Func<char, Glyph> GlyphOf;
+            public double Space = 0.25, Height = 1.2;
+            public string Name;
+        }
+
+        /// <summary>A font file's letters as a <see cref="Font"/>, or null.</summary>
+        public static Font OfFace(GlyphTypeface face)
+        {
+            if (face == null) return null;
+            double h = 1.2;
+            try { h = face.Height > 0 ? face.Height : 1.2; } catch { }
+            string name = null;
+            try { name = System.IO.Path.GetFileName(face.FontUri.LocalPath); } catch { }
+            return new Font { GlyphOf = GlyphOf(face), Space = SpaceAdvance(face), Height = h, Name = name };
+        }
+
         private static readonly Dictionary<string, Glyph> Glyphs = new Dictionary<string, Glyph>(StringComparer.Ordinal);
         private static readonly object Gate = new object();
 

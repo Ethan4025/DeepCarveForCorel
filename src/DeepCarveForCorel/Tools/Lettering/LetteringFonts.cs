@@ -285,15 +285,22 @@ namespace DeepCarve.Corel.Tools
             }
         }
 
-        // the font files the registry lists for a font, in the order Face tries them (none opened here)
-        private static IEnumerable<string> FilesFor(string font, bool bold, bool italic)
+        // the font files the registry lists for a font, in the order Face tries them (none opened here). Owner, 2026-12-09
+        // ("MLC Broad Double Outline CR Outlined" shown flat): when no listed name is the font, a name cut to 31 characters
+        // by Windows ("MLC Broad Double Outline CR Out") is the start of an installed name, and the font files' own names
+        // (FontNames: family, full, PostScript, typographic family and style) are matched too. prefer: the name Windows
+        // itself gives the font (GdiGlyphs.Describe), whose files go first when several match a cut name.
+        private static List<string> FilesFor(string font, bool bold, bool italic, string prefer = null)
         {
+            var found = new List<string>();
+            void Add(string file) { if (!string.IsNullOrEmpty(file) && File.Exists(file) && !found.Contains(file, StringComparer.OrdinalIgnoreCase)) found.Add(file); }
             var tries = new List<string>();
             if (bold && italic) tries.Add(font + " Bold Italic");
             if (bold) tries.Add(font + " Bold");
             if (italic) tries.Add(font + " Italic");
             tries.Add(font);
-            tries.Add(font + " Regular");
+            // owner, 2026-12-09: "Regular" only when the name names no other style ("... Outlined" has no "... Outlined Regular")
+            if (!NamesStyle(font)) tries.Add(font + " Regular");
             foreach (var t in tries)
             {
                 // owner, 2026-12-08: by the compare key too ("MLC Roman Bold SS" is the file of "MLCRomanBoldSS-Regular")
@@ -305,9 +312,185 @@ namespace DeepCarve.Corel.Tools
                     lock (Gate) cf = _compactFiles;
                     if (cf == null || !cf.TryGetValue(Compact(t), out file)) continue;
                 }
-                if (!File.Exists(file)) continue;
-                yield return file;
+                Add(file);
             }
+            if (found.Count > 0) return found;
+            // a cut name (or one the registry does not list): the registry's names that start with it, then the files' own names
+            var hits = new List<(string File, int Rank, bool Preferred)>();
+            bool Prefers(string n) { if (prefer == null) return false; int pr = NameMatch(prefer, n); return pr >= 0 && pr <= 1; }
+            foreach (var kv in Files)
+            {
+                int r = NameMatch(font, kv.Key);
+                if (r >= 0) hits.Add((kv.Value, r * 10, Prefers(kv.Key)));
+            }
+            foreach (var e in FontNames())
+            {
+                int r = e.Names.Select(n => NameMatch(font, n)).Where(x => x >= 0).DefaultIfEmpty(-1).Min();
+                if (r < 0) continue;
+                // the style asked: a bold or italic text takes the file whose style says so first
+                int style = (StyleHas(e.Style, "bold") == bold ? 0 : 1) + (StyleHas(e.Style, "italic", "oblique") == italic ? 0 : 1);
+                hits.Add((e.File, r * 10 + style, e.Names.Any(Prefers)));
+            }
+            foreach (var h in hits.OrderBy(x => x.Preferred ? 0 : 1).ThenBy(x => x.Rank).ThenBy(x => x.File, StringComparer.OrdinalIgnoreCase)) Add(h.File);
+            return found;
+        }
+
+        private static bool StyleHas(string style, params string[] words) => words.Any(w => (style ?? "").IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0);
+
+        // ------------------------------------------------------------ names cut by Windows (owner, 2026-12-09)
+
+        /// <summary>The most characters Windows keeps of a font's name (LOGFONT's face name: 32 with its end), and so CorelDRAW's
+        /// text font name: "MLC Broad Double Outline CR Outlined" comes as "MLC Broad Double Outline CR Out".</summary>
+        internal const int CutAt = 31;
+
+        /// <summary>Whether a font name may have been cut by Windows (pure): 31 characters, or 30 when the cut fell on a
+        /// space (trimmed).</summary>
+        internal static bool MaybeCut(string name)
+        {
+            var n = (name ?? "").Trim();
+            return n.Length >= CutAt - 1 && n.Length <= CutAt;
+        }
+
+        private static readonly Regex OtherStyle = new Regex(@"(^|[\s-])(Outlined|Outline|Shadow|Inline|Bold|Italic|Oblique|Light|Medium|Black|Heavy|Thin|Condensed|Narrow|Semibold|Demi)$", RegexOptions.IgnoreCase);
+
+        /// <summary>Whether a font name ends in a style other than Regular ("... Outlined", "... Bold"; pure): such a name is
+        /// never matched to the font's Regular file.</summary>
+        internal static bool NamesStyle(string name) => OtherStyle.IsMatch((name ?? "").Trim());
+
+        /// <summary>
+        /// How well an installed name (registry, or a font file's own) names CorelDRAW's font (pure): 0 the same name, 1 the
+        /// same compare key (<see cref="Compact"/>), 2 CorelDRAW's name was cut by Windows (<see cref="MaybeCut"/>) and is the
+        /// start of this one, 3 the same with only their letters and digits; -1 not this font.
+        /// </summary>
+        internal static int NameMatch(string corel, string installed)
+        {
+            if (string.IsNullOrWhiteSpace(corel) || string.IsNullOrWhiteSpace(installed)) return -1;
+            var c = corel.Trim();
+            var n = installed.Trim();
+            if (string.Equals(c, n, StringComparison.OrdinalIgnoreCase)) return 0;
+            var kc = Compact(c);
+            if (kc.Length > 0 && kc == Compact(n)) return 1;
+            if (!MaybeCut(c) || n.Length <= c.Length) return -1;
+            if (n.StartsWith(c, StringComparison.OrdinalIgnoreCase)) return 2;
+            // only letters and digits ("MLCBroadDoubleOutlineCR-Outlined"), "-Regular" kept so a cut name still lines up
+            var rc = new string(c.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+            var rn = new string(n.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+            if (rc.Length >= 8 && rn.Length > rc.Length && rn.StartsWith(rc, StringComparison.Ordinal)) return 3;
+            return -1;
+        }
+
+        /// <summary>The names of a list that are CorelDRAW's font, best first (<see cref="NameMatch"/>; pure).</summary>
+        internal static List<string> Matching(string corel, IEnumerable<string> names)
+            => (names ?? Enumerable.Empty<string>()).Select(n => (N: n, R: NameMatch(corel, n))).Where(x => x.R >= 0)
+                .OrderBy(x => x.R).ThenBy(x => x.N, StringComparer.OrdinalIgnoreCase).Select(x => x.N).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        /// <summary>
+        /// Whether the font Windows gives for a name is that font (pure; GdiGlyphs.Describe): Windows quietly gives another
+        /// font (Arial) for a name it does not know, so its family, face or full name must be the name asked, or start with
+        /// it when the name was cut.
+        /// </summary>
+        internal static bool SameFont(string asked, params string[] given)
+            => (given ?? new string[0]).Any(g => NameMatch(asked, g) >= 0);
+
+        /// <summary>Whether a name is an installed font's, by the registry's names and the font files' own (Windows' own
+        /// folders only; <see cref="NameMatch"/>). For the 3D view's last way (GdiGlyphs): only installed fonts.</summary>
+        internal static bool InstalledInWindows(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            foreach (var kv in Files) if (NameMatch(name, kv.Key) >= 0 && InWindowsFonts(kv.Value)) return true;
+            return FontNames().Any(e => e.Names.Any(n => NameMatch(name, n) >= 0));
+        }
+
+        private static List<(string File, List<string> Names, string Style)> _fontNames;
+
+        /// <summary>
+        /// Every font file in Windows' own font folders (the machine's and this Windows user's, top level only, as
+        /// <see cref="InWindowsFonts"/>) with its own names (<see cref="FontNameTable"/>): family, full, PostScript, typographic
+        /// family, and those with their style ("MLC Broad Double Outline CR" + "Outlined"). Read once, only when a font name
+        /// is not found otherwise. No other folder is ever read.
+        /// </summary>
+        internal static List<(string File, List<string> Names, string Style)> FontNames()
+        {
+            lock (Gate) { if (_fontNames != null) return _fontNames; }
+            var list = new List<(string, List<string>, string)>();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var dir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Fonts),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Fonts") })
+            {
+                try
+                {
+                    if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                    foreach (var file in Directory.EnumerateFiles(dir))
+                    {
+                        var ext = Path.GetExtension(file).ToLowerInvariant();
+                        if (ext != ".ttf" && ext != ".otf" && ext != ".ttc") continue;
+                        if (!InWindowsFonts(file)) continue;
+                        var names = FontNameTable.ReadFile(file);
+                        if (names.Count == 0) continue;
+                        list.Add((file, NamesOf(names, out var style), style));
+                    }
+                }
+                catch (Exception ex) { Log.Write("lettering: font names not read in " + dir + ": " + ex.Message); }
+            }
+            Log.Write("lettering: the names of " + list.Count + " font files read in " + sw.ElapsedMilliseconds + " ms");
+            lock (Gate) { _fontNames = list; }
+            return list;
+        }
+
+        /// <summary>The names a font file answers to (pure): ids 1, 4, 6, 16, and 16 + 17 and 1 + 2 joined by a space; style:
+        /// its subfamily (17, else 2).</summary>
+        internal static List<string> NamesOf(IList<(int Id, string Text)> table, out string style)
+        {
+            string Get(int id) => table?.Where(x => x.Id == id).Select(x => x.Text).FirstOrDefault();
+            var names = new List<string>();
+            void Add(string n) { n = (n ?? "").Trim(); if (n.Length > 0 && !names.Contains(n, StringComparer.OrdinalIgnoreCase)) names.Add(n); }
+            string fam = Get(1), sub = Get(2), full = Get(4), ps = Get(6), tfam = Get(16), tsub = Get(17);
+            Add(fam); Add(full); Add(ps); Add(tfam);
+            if (tfam != null && tsub != null) Add(tfam + " " + tsub);
+            if (fam != null && sub != null && !string.Equals(sub, "Regular", StringComparison.OrdinalIgnoreCase)) Add(fam + " " + sub);
+            style = tsub ?? sub ?? "";
+            return names;
+        }
+
+        /// <summary>Owner, 2026-12-09: font names cut by Windows and a font's own names (pure but for Arial's file).</summary>
+        internal static List<string> SelfTestCut()
+        {
+            var bad = new List<string>();
+            const string cut = "MLC Broad Double Outline CR Out";
+            if (cut.Length != CutAt || !MaybeCut(cut)) bad.Add("fonts: the owner's cut name is not taken for a cut name");
+            if (MaybeCut("MLC Roman Bold SS")) bad.Add("fonts: a short name is taken for a cut one");
+            // the registry of the owner's PC (2026-12-09): the exact name, and the file-style name
+            var reg = new[] { "MLC Broad Double Outline CR Outlined", "MLCBroadDoubleOutlineCR-Outlined", "MLC Broad Double Outline CR", "MLCBroadDoubleOutlineCR-Regular", "MLC Roman Bold SS", "Arial" };
+            var m = Matching(cut, reg);
+            if (m.Count != 2 || m[0] != "MLC Broad Double Outline CR Outlined" || m[1] != "MLCBroadDoubleOutlineCR-Outlined")
+                bad.Add("fonts: the cut name does not find the Outlined font first, and only it: " + string.Join(" | ", m));
+            if (Matching(cut, new[] { "MLCBroadDoubleOutlineCR-Outlined" }).Count != 1) bad.Add("fonts: the cut name does not find the file-style name");
+            if (NameMatch("MLC Broad Double Outline CR", "MLC Broad Double Outline CR Outlined") >= 0) bad.Add("fonts: an uncut name matched a longer one");
+            if (NameMatch("MLC Roman Bold SS", "MLCRomanBoldSS-Regular") != 1) bad.Add("fonts: MLC Roman Bold SS no longer finds its file-style name");
+            if (NameMatch("MLC Broad Double Outline CR Outlined", "MLCBroadDoubleOutlineCR-Outlined") != 1) bad.Add("fonts: the full name does not find the file-style name");
+            // two fonts whose names are the same for 31 characters: both found (Windows then says which, GdiGlyphs.Describe)
+            var two = Matching("MLC Double Outline SKS 2in-3.5i", new[] { "MLC Double Outline SKS 2in-3.5in Outlined", "MLC Double Outline SKS 2in-3.5in Regular", "MLC Double Outline SKS 1.25in-1.75in Outlined" });
+            if (two.Count != 2) bad.Add("fonts: a cut name shared by two fonts gives " + two.Count);
+            if (!NamesStyle("MLC Broad Double Outline CR Outlined") || NamesStyle("MLC Roman Bold SS") || !NamesStyle("Helvetica Bold")) bad.Add("fonts: a style at the end of a name");
+            // the font file's own name table, as read from the owner's font on 2026-12-09
+            var table = FontNameTable.Parse(FontNameTable.Build(new[] { (1, "MLC Broad Double Outline CR Outlined"), (2, "Regular"), (4, "MLC Broad Double Outline CR Outlined"),
+                (6, "MLCBroadDoubleOutlineCR-Outlined"), (16, "MLC Broad Double Outline CR"), (17, "Outlined"), (5, "Version 1.0") }));
+            var names = NamesOf(table, out var style);
+            if (table.Count != 6 || style != "Outlined") bad.Add("fonts: the name table read back: " + table.Count + " names, style " + style);
+            if (!names.Contains("MLC Broad Double Outline CR Outlined") || !names.Contains("MLCBroadDoubleOutlineCR-Outlined") || !names.Contains("MLC Broad Double Outline CR"))
+                bad.Add("fonts: a font's own names: " + string.Join(" | ", names));
+            if (Matching(cut, names).Count == 0) bad.Add("fonts: the cut name does not find the font by its own names");
+            if (!SameFont(cut, "Arial", "MLC Broad Double Outline CR Outlined") || SameFont(cut, "Arial", "Arial Regular") || SameFont("MLC Roman Bold SS", "Arial"))
+                bad.Add("fonts: Windows' answer for a name is not checked against it");
+            if (FontNameTable.Parse(new byte[] { 0, 0, 0 }).Count != 0 || FontNameTable.Parse(null).Count != 0) bad.Add("fonts: a broken name table gives names");
+            // a real font in Windows' own folder: Arial names itself Arial
+            var arial = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf");
+            if (File.Exists(arial))
+            {
+                var an = NamesOf(FontNameTable.ReadFile(arial), out _);
+                if (!an.Contains("Arial") || !an.Contains("ArialMT")) bad.Add("fonts: Arial's own names: " + string.Join(" | ", an));
+            }
+            return bad;
         }
 
         /// <summary>
@@ -336,23 +519,49 @@ namespace DeepCarve.Corel.Tools
         /// lookup (that opens a file of unknown place). Null when none: <paramref name="elsewhere"/> says whether the font is
         /// installed only outside Windows' folders. The lettering tool's own <see cref="Face"/> is unchanged.
         /// </summary>
-        internal static GlyphTypeface WindowsFace(string font, bool bold, bool italic, out bool elsewhere)
+        internal static GlyphTypeface WindowsFace(string font, bool bold, bool italic, out bool elsewhere) => WindowsFace(font, bold, italic, out elsewhere, out _);
+
+        /// <summary>As <see cref="WindowsFace(string, bool, bool, out bool)"/>; file: the font file used (for the log).
+        /// Owner, 2026-12-09: a name Windows cut to 31 characters may start two installed names; Windows itself is asked
+        /// which font it gives for it (GdiGlyphs.Describe: its full family name, no file opened), and that font's files go
+        /// first.</summary>
+        internal static GlyphTypeface WindowsFace(string font, bool bold, bool italic, out bool elsewhere, out string file)
         {
-            elsewhere = false;
+            elsewhere = false; file = null;
             if (string.IsNullOrWhiteSpace(font)) return null;
             font = font.Trim();
-            var files = WindowsFiles(FilesFor(font, bold, italic), InWindowsFonts, out elsewhere);
             var key = font + "|" + bold + "|" + italic;
-            lock (Gate) { if (WinFaces.TryGetValue(key, out var known)) return known; }
-            GlyphTypeface face = null;
-            foreach (var file in files)
+            lock (Gate)
             {
-                try { face = new GlyphTypeface(new Uri(file)); break; }
-                catch (Exception ex) { Log.Write("lettering: font file not read " + Path.GetFileName(file) + ": " + ex.Message); }
+                if (WinFaces.TryGetValue(key, out var known))
+                {
+                    WinElsewhere.TryGetValue(key, out elsewhere);
+                    try { file = known?.FontUri.LocalPath; } catch { }
+                    return known;
+                }
             }
-            lock (Gate) { WinFaces[key] = face; }
+            string prefer = null;
+            if (MaybeCut(font))
+            {
+                try
+                {
+                    var info = DeepCarve.Corel.Proof3D.GdiGlyphs.Describe(font, bold, italic);
+                    if (info != null && SameFont(font, info.Family, info.Face, info.Full)) prefer = info.Family;
+                }
+                catch (Exception ex) { Log.Write("lettering: Windows was not asked which font " + font + " is: " + ex.Message); }
+            }
+            var files = WindowsFiles(FilesFor(font, bold, italic, prefer), InWindowsFonts, out elsewhere);
+            GlyphTypeface face = null;
+            foreach (var f in files)
+            {
+                try { face = new GlyphTypeface(new Uri(f)); file = f; break; }
+                catch (Exception ex) { Log.Write("lettering: font file not read " + Path.GetFileName(f) + ": " + ex.Message); }
+            }
+            lock (Gate) { WinFaces[key] = face; WinElsewhere[key] = elsewhere; }
             return face;
         }
+
+        private static readonly Dictionary<string, bool> WinElsewhere = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Whether a font file is in one of Windows' own font folders (the machine's, or this Windows user's). Owner rule

@@ -566,15 +566,14 @@ namespace DeepCarve.Corel.Proof3D
                                 if (gf == null) { kind = "textfont"; return null; }
                                 double em = r.Size / 72.0 / k;
                                 if (!(em > 0)) { kind = "text"; why = "its size was not read"; return null; }
-                                double space = FaceText.SpaceAdvance(gf) * em;
+                                double space = gf.Space * em;
                                 line.Runs.Add(new FaceText.Run
                                 {
-                                    Text = words, GlyphOf = FaceText.GlyphOf(gf), Size = em,
+                                    Text = words, GlyphOf = gf.GlyphOf, Size = em,
                                     CharExtra = r.CharSpacing / 100.0 * space, WordExtra = (r.WordSpacing - 100) / 100.0 * space
                                 });
                                 maxEm = Math.Max(maxEm, em);
-                                double h = 1.2;
-                                try { h = gf.Height > 0 ? gf.Height : 1.2; } catch { }
+                                double h = gf.Height > 0 ? gf.Height : 1.2;
                                 charH = Math.Max(charH, h * em);
                             }
                             finally { Rel(r); }
@@ -596,25 +595,61 @@ namespace DeepCarve.Corel.Proof3D
         }
 
         /// <summary>
-        /// A font's glyphs, only from Windows' own font folders (owner rule: never another vendor's font file is opened).
-        /// Correctness review 2026-12-09: the listed files are filtered before any is opened (LetteringFonts.WindowsFace),
-        /// so a font with no file there, or none listed at all, is refused without opening anything.
+        /// A font's letters for the 3D view. First from its font file, only in Windows' own font folders (owner rule: never
+        /// another vendor's font file is opened; correctness review 2026-12-09: the listed files are filtered before any is
+        /// opened, LetteringFonts.WindowsFace). Owner, 2026-12-09 ("MLC Broad Double Outline CR Outlined" went flat):
+        /// CorelDRAW gives a name cut to 31 characters, matched now to the installed names that start with it and to the font
+        /// files' own names; as the last way, for a font installed in Windows only, its outlines are asked of Windows by name
+        /// (GdiGlyphs: no file opened by DeepCarve). One log line per font and style per session says which way, or why not.
         /// </summary>
-        private static System.Windows.Media.GlyphTypeface FontFace(string font, bool bold, bool italic, out string why)
+        private static FaceText.Font FontFace(string font, bool bold, bool italic, out string why)
         {
             why = null;
             if (string.IsNullOrWhiteSpace(font)) { why = "its font has no name"; return null; }
-            var gf = LetteringFonts.WindowsFace(font, bold, italic, out var elsewhere);
-            if (gf == null)
-            {
-                why = elsewhere ? "its font (" + font + ") is not installed in Windows' own font folders" : "its font (" + font + ") was not found in Windows' own font folders";
-                return null;
-            }
+            var key = font.Trim() + "|" + bold + "|" + italic;
+            lock (FontsSeen) { if (FontsSeen.TryGetValue(key, out var seen)) { why = seen.Why; return seen.Font; } }
+            FaceText.Font found = null;
+            string how;
+            var gf = LetteringFonts.WindowsFace(font, bold, italic, out var elsewhere, out var file);
             string path = null;
-            try { path = gf.FontUri.LocalPath; } catch { }
-            if (path != null && !LetteringFonts.InWindowsFonts(path)) { why = "its font (" + font + ") is not in Windows' own font folders"; return null; }
-            return gf;
+            try { path = gf?.FontUri.LocalPath; } catch { }
+            if (gf != null && (path == null || LetteringFonts.InWindowsFonts(path)))
+            {
+                found = FaceText.OfFace(gf);
+                how = "-> " + System.IO.Path.GetFileName(file ?? path ?? "?") + (LetteringFonts.MaybeCut(font) ? " (a name Windows cut to 31 characters)" : "");
+            }
+            else
+            {
+                string tried = elsewhere ? "its file is only outside Windows' own font folders" : "no font file in Windows' own font folders has this name"
+                    + (LetteringFonts.MaybeCut(font) ? " or starts with it" : "");
+                // the last way: Windows' own outlines by the font's name, only for a font installed in Windows
+                bool installed = false;
+                try { installed = !elsewhere && LetteringFonts.InstalledInWindows(font); } catch { }
+                if (installed)
+                {
+                    try
+                    {
+                        found = GdiGlyphs.Font(font, bold, italic, out var info);
+                        if (found != null && !LetteringFonts.SameFont(font, info?.Family, info?.Face, info?.Full))
+                        {
+                            tried += "; Windows gave " + (info?.Full ?? info?.Family ?? "another font") + " for it";
+                            found = null;
+                        }
+                    }
+                    catch (Exception ex) { tried += "; Windows did not give its outlines (" + ex.Message + ")"; found = null; }
+                }
+                else if (!elsewhere) tried += "; it is not an installed Windows font";
+                how = found != null ? "-> its outlines from Windows by name (" + tried + ")" : "not used: " + tried;
+                if (found == null)
+                    why = elsewhere ? "its font (" + font + ") is not installed in Windows' own font folders" : "its font (" + font + ") could not be matched to an installed Windows font";
+            }
+            Log.Write("3d vectors: font \"" + font + "\"" + (bold ? " bold" : "") + (italic ? " italic" : "") + " " + how);
+            lock (FontsSeen) { FontsSeen[key] = (found, why); }
+            return found;
         }
+
+        // the fonts looked up this session (one log line each)
+        private static readonly Dictionary<string, (FaceText.Font Font, string Why)> FontsSeen = new Dictionary<string, (FaceText.Font, string)>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// The letters laid out and put through the text's matrix (or the matrix without its scale), moved onto CorelDRAW's
