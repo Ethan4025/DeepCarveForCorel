@@ -221,6 +221,31 @@ function rockCap(poly,holes,map3,nrm,seed){
 }
 const faceGeo=(look,poly,holes,map3,nrm,seed)=>look==='rock'&&poly.length>2?rockCap(poly,holes,map3,nrm,seed):capGeo(poly,holes,map3,nrm);
 const tv=(t,i)=>Array.isArray(t)?t[i]:t;
+/* a crown top (ridge, apex): over each stretch of its front line, the slope down to the front edge, the slope down to the
+   back edge, and the top itself between them. zF, zB: the front and back edge; map(x,h,z) gives the point in the view. */
+function crownGeo(cr,zF,zB,map){
+  const pos=[],uv=[],idx=[], X=q=>cr.xa+(cr.xb-cr.xa)*q.x;
+  const quad=(P,up)=>{
+    const a=P[0],b=P[1],c=P[2],d=P[3], u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], v=[d[0]-a[0],d[1]-a[1],d[2]-a[2]], w=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+    const n1=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]], n2=[w[1]*v[2]-w[2]*v[1],w[2]*v[0]-w[0]*v[2],w[0]*v[1]-w[1]*v[0]];
+    const n=[n1[0]+n2[0],n1[1]+n2[1],n1[2]+n2[2]]; if(Math.hypot(n[0],n[1],n[2])<1e-7) return;
+    const i=pos.length/3, flip=n[0]*up[0]+n[1]*up[1]+n[2]*up[2]<0;
+    P.forEach(p=>{const m=map(p[0],p[1],p[2]);pos.push(m[0],m[1],m[2]);uv.push(p[0],p[2]);});
+    if(flip) idx.push(i,i+2,i+1,i,i+3,i+2); else idx.push(i,i+1,i+2,i,i+2,i+3);
+  };
+  const S=cr.sil, R=cr.R;
+  for(let k=0;k<S.length-1;k++){
+    const x0=X(S[k]), x1=X(S[k+1]), s0=S[k].s, s1=S[k+1].s; if(Math.abs(x1-x0)<1e-6) continue;
+    [zF,zB].forEach(zE=>{
+      const z0=zE*(1-s0), z1=zE*(1-s1);
+      quad([[x0,0,zE],[x1,0,zE],[x1,s1*R,z1],[x0,s0*R,z0]],[0,1,zE>0?0.001:-0.001]);
+      quad([[x0,s0*R,z0],[x1,s1*R,z1],[x1,s1*R,0],[x0,s0*R,0]],[0,1,0]);
+    });
+  }
+  /* an end that does not come down to the shoulder is closed with an upright end */
+  [[S[0],-1],[S[S.length-1],1]].forEach(([q,dir])=>{if(q.s<1e-6)return;const x=X(q);[zF,zB].forEach(zE=>quad([[x,0,zE],[x,q.s*R,zE*(1-q.s)],[x,q.s*R,0],[x,0,0]],[dir,0,0]));});
+  const g=geoFrom(pos,uv,idx); g.userData.smooth=false; return g;
+}
 function wallGeo(pl,across,outv,t0,t1,rock,seed,span){
   if(!rock){
     const nr=normals(pl).map(n=>mul(n,-1)), pos=[],uv=[],idx=[]; let s=0;
@@ -513,7 +538,9 @@ function rebuild3DMesh(e,parts,name){
           if(rb.has) addMesh(rb.ed?rb.ed.key:key,ringLoft(rb,'back',pB),rb.ed?rb.ed.look:look);
           if(np>1&&(r.has||cF[nx].has)){const g=cornerPatch(r,cF[nx],'front',pF), own=r.ed||cF[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
           if(np>1&&(rb.has||cB[nx].has)){const g=cornerPatch(rb,cB[nx],'back',pB), own=rb.ed||cB[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
-          addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
+          const crn=r.tag==='top'?pt.front.crown:null;
+          if(crn) addMesh(key,crownGeo(crn,W/2-Math.max(...r.D),-W/2+Math.max(...rb.D),(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]),look);
+          else addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
         });
       } else
       pt.front.pieces.forEach((pc,i)=>{

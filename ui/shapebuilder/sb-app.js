@@ -315,18 +315,23 @@ const RULES=window.SBRules.create({
    sb-corel.js from hello and signin; unknown (no answer) tries as before. */
 async function rulesSync(full){if(SBHost.admin===false)return;try{await RULES.sync(full);}catch(err){}}
 
+/* a size that follows the piece: {from:'length'|'width'|'height', minus, label}. sizeOf gives its inches on a part. */
+const sizeRule=v=>!!v&&typeof v==='object'&&['length','width','height'].includes(v.from);
+const sizeOf=(v,pt,minus)=>sizeRule(v)?Math.max(0.05,(+((pt&&pt.dims)||{})[v.from]||0)-(minus!=null&&isFinite(+minus)&&+minus>=0?+minus:(+v.minus||0))):(+v||0);
+const edgeRule=t=>t&&t.def?(sizeRule(t.def.h)?t.def.h:sizeRule(t.def.w)?t.def.w:null):null;
+const edgeDefSize=t=>{const d=(t&&t.def)||{}, w=sizeRule(d.w)?0:+d.w||0, hh=sizeRule(d.h)?0:+d.h||0;return Math.max(w,hh)||1;};
 function decodeType(r){
   if(!r||!KIND_NAME[r.kind]||!Array.isArray(r.nodes)||r.nodes.length<2) return null;
   const num=v=>typeof v==='number'&&isFinite(v)?v:0, str=v=>typeof v==='string'?v.slice(0,60):'', hh=v=>v&&typeof v==='object'?[num(v.dx),num(v.dy)]:null;
-  const def={}; if(r.def&&typeof r.def==='object') Object.keys(r.def).slice(0,8).forEach(k=>{def[k]=num(r.def[k]);});
+  const def={}; if(r.def&&typeof r.def==='object') Object.keys(r.def).slice(0,8).forEach(k=>{const v=r.def[k];def[k]=sizeRule(v)?{from:v.from,minus:num(v.minus),label:str(v.label)}:num(v);});
   return {id:'c:'+r.id,kind:r.kind,name:str(r.name)||'Untitled',sizing:r.sizing==='radius'?'radius':(r.kind==='corner'?'wd':null),group:str(r.group),add:num(r.add),
     set:str(r.set),tags:Array.isArray(r.tags)?r.tags.map(str).filter(Boolean).slice(0,12):[],drawnFor:str(r.drawnFor),appl:Array.isArray(r.appl)&&r.appl.length?r.appl.map(str):null,items:Array.isArray(r.items)&&r.items.length?r.items.map(str).slice(0,80):null,flip:r.flip!==false,
-    def,noAmount:!!r.noAmount,status:'approved',lineage:str(r.lineage)||r.id,ver:num(r.ver)||1,
+    def,crown:!!r.crown,noAmount:!!r.noAmount,status:'approved',lineage:str(r.lineage)||r.id,ver:num(r.ver)||1,
     place:str(r.place)||'any',inset:num(r.inset),depth:str(r.depth)||'through',recess:num(r.recess),
     nodes:r.nodes.slice(0,400).map(n=>({x:num(n&&n.x),y:num(n&&n.y),smooth:!!(n&&n.s),hi:hh(n&&n.hi),ho:hh(n&&n.ho)}))};
 }
 function encodeType(t){return {kind:t.kind,name:t.name,sizing:t.sizing||null,group:t.group||'',add:t.add||0,set:t.set||'',tags:t.tags||[],drawnFor:t.drawnFor||'',appl:t.appl||[],items:t.items||[],flip:t.flip!==false,
-  def:t.def||{},noAmount:!!t.noAmount,status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1,place:t.place||'any',inset:t.inset||0,depth:t.depth||'through',recess:t.recess||0,
+  def:t.def||{},crown:!!t.crown,noAmount:!!t.noAmount,status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1,place:t.place||'any',inset:t.inset||0,depth:t.depth||'through',recess:t.recess||0,
   nodes:(t.nodes||[]).map(n=>({x:n.x,y:n.y,s:!!n.smooth,hi:n.hi?{dx:n.hi[0],dy:n.hi[1]}:null,ho:n.ho?{dx:n.ho[0],dy:n.ho[1]}:null}))};}
 const jobTypes={}; let jobCount=0;
 const customTypes=()=>S.types.map(decodeType).filter(Boolean);
@@ -339,7 +344,7 @@ const customTypes=()=>S.types.map(decodeType).filter(Boolean);
    colors by a color record {cat:'color', rid, name, code, family, origin, note} (file color-<id>.json; the pattern size
    stays in its own granite record). Each change record keeps only the fields that differ from the shipped item, so a
    later release's corrections to the other fields still come through. Back to standard deletes the record. */
-const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','noAmount','place','inset','depth','recess'];
+const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','crown','noAmount','place','inset','depth','recess'];
 function stdMerge(b,r){
   const pts=!!r.points&&Array.isArray(r.nodes)&&r.nodes.length>=2;
   const d=decodeType(Object.assign({},r,{id:'x',kind:b.kind,nodes:pts?r.nodes:[{x:0,y:0},{x:1,y:0}]}));
@@ -788,9 +793,14 @@ function edgeGet(e,pt,a,b){
   const t=typeOf(ed.type,'edge'); if(!t||t.id!==ed.type||!t.nodes) return null;
   const d=t.def&&t.def.w?t.def:{w:1,h:1}, m=String(ed.size||'').split('x').map(parseFloat); let w,hh;
   if(m.length>1&&m[0]>0&&m[1]>0){w=m[0];hh=m[1];}
+  else if(edgeRule(t)){
+    /* a ruled size follows the piece; the size typed is the other one (the Bevel Front: how far it is set in) */
+    const rw=sizeRule(d.w), fix=rw?d.h:d.w, got=m[0]>0?m[0]:(+fix||1), run=sizeOf(rw?d.w:d.h,pt,ed.minus);
+    w=rw?run:got; hh=rw?got:run;
+  }
   else{const big=Math.max(d.w,d.h||d.w), sc=(m[0]>0?m[0]:big)/big;w=d.w*sc;hh=(d.h||d.w)*sc;}
   const p1=pRank(pt,a)<=pRank(pt,b)?a:b, p2=p1===a?b:a, on={}, fin=ed.finish||'polished'; on[p1]=w; on[p2]=hh;
-  return {t,mem:memberOf(t.group),size:ed.size||'',fin,look:lookOf(fin),id,key:pt.id+'.e_'+id,on,p1,p2,taper:!!t.taper,fade:ed.fade||'auto'};
+  return {t,mem:memberOf(t.group),size:ed.size||'',fin,look:lookOf(fin),id,key:pt.id+'.e_'+id,on,p1,p2,taper:!!t.taper,fade:ed.fade||'auto',minus:edgeRule(t)?(ed.minus!=null?+ed.minus:+edgeRule(t).minus||0):null};
 }
 const CORNER_EDGE={tl:'top~left',tr:'top~right',bl:'bottom~left',br:'bottom~right'};
 const cornerOfEdge=id=>Object.keys(CORNER_EDGE).find(c=>CORNER_EDGE[c]===id)||null;
@@ -808,9 +818,11 @@ function cutProfile(pr,pt,e){
   const cuts=src.map((pc,i)=>{
     const nx=src[(i+1)%n]; if(pc.tag===nx.tag) return null;
     const ed=edgeGet(e,pt,pc.tag,nx.tag); if(!ed) return null;
-    return {ed,da:Math.min(ed.on[pc.tag],plen(pc.p)*0.45),db:Math.min(ed.on[nx.tag],plen(nx.p)*0.45),C:pc.p[pc.p.length-1]};
+    return {ed,da:ed.on[pc.tag],db:ed.on[nx.tag],C:pc.p[pc.p.length-1]};
   });
   if(!cuts.some(Boolean)) return pr;
+  src.forEach((pc,i)=>{const c=cuts[i], cp=cuts[(i-1+n)%n], len=plen(pc.p), a=c?c.da:0, b=cp?cp.db:0, room=len*(c&&cp?0.9:0.97);
+    if(a+b>room){const k=room/(a+b);if(c)c.da=a*k;if(cp)cp.db=b*k;}});
   pcs.forEach((pc,i)=>{const c=cuts[i], cp=cuts[(i-1+n)%n];if(c)pc.p=cutEnd(pc.p,c.da);if(cp)pc.p=cutStart(pc.p,cp.db);});
   const out=[];
   pcs.forEach((pc,i)=>{
@@ -919,18 +931,27 @@ function specialOutline(e,L,H){
   tagRun(pts.slice().reverse(),(n,m)=>n.x>0.7?'right':n.x<-0.7?'left':n.y>=0?'top':(m.x<L/2?'left':'right'),pieces);
   return Object.assign(closeOutline(pieces),{shoulder:H});
 }
+/* a crown top (ridge, apex): how high it rises and its line seen from the front, s 0 at the shoulder to 1 at the ridge */
+function crownOf(e,H){
+  if(e.outlineMode==='special') return null;
+  const t=typeOf(e.top,'top'); if(!t||!t.crown||!t.nodes) return null;
+  let tn=t.nodes; if(e.flip&&!isSym(tn,'top')) tn=mirrorPath(tn,'top');
+  const S=sampleNodes(tn,p=>p), maxY=Math.max(...S.map(p=>p.y)), R=Math.max(0,Math.min(+e.rise||0,H-1));
+  if(maxY<0.001||R<=0.001) return null;
+  return {R,sil:S.map(p=>({x:Math.max(0,Math.min(1,p.x)),s:Math.max(0,p.y)/maxY}))};
+}
 function rectProf(W,H){return Object.assign(closeOutline([{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,H)]},{tag:'top',p:[V(W,H),V(0,H)]},{tag:'front',p:[V(0,H),V(0,0)]}]),{faces:FD.rect});}
 function profileOf(e,W,H){
   const t=typeOf(e.profile,'profile');
-  if(t.gen==='rect') return rectProf(W,H);
-  if(t.gen==='slant'){
-    const tn=Math.max(0,Math.min(e.prof.topNosing,W-1)), fn=Math.max(0,Math.min(e.prof.frontNosing,H-1));
-    const pcs=[{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,H)]},tn>0&&{tag:'topNosing',p:[V(W,H),V(W-tn,H)]},{tag:'face',p:[V(W-tn,H),V(0,fn)]},fn>0&&{tag:'frontNosing',p:[V(0,fn),V(0,0)]}].filter(Boolean);
-    return Object.assign(closeOutline(pcs),{faces:FD.slant,frontTop:tn>0?'topNosing':'face',frontFace:'face'});
-  }
-  if(t.gen==='bevel'){
-    const dr=Math.max(0,Math.min(e.prof.drop,H-1));
-    return Object.assign(closeOutline([{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,H)]},{tag:'top',p:[V(W,H),V(0,H-dr)]},{tag:'front',p:[V(0,H-dr),V(0,0)]}]),{faces:FD.bevel,frontFace:'top'});
+  /* a section kept as data (sb-data.js): rectangle, slant, bevel and any other with a sect */
+  if(Array.isArray(t.sect)&&t.sect.length>2){
+    const pv={W,H}; (t.params||[]).forEach(p=>{pv[p.id]=Math.max(0,Math.min(+((e.prof||{})[p.id])||0,(p.room==='W'?W:H)-1));});
+    const val=c=>typeof c==='number'?c:Object.keys(c||{}).reduce((s,k)=>s+(+c[k]||0)*(+pv[k]||0),0);
+    const Q=t.sect.map(r=>V(val(r[1]),val(r[2])));
+    const pcs=t.sect.map((r,i)=>({tag:r[0],p:[Q[i],Q[(i+1)%Q.length]]})).filter(pc=>Math.hypot(pc.p[1].x-pc.p[0].x,pc.p[1].y-pc.p[0].y)>1e-9);
+    const ex={faces:FD[t.faces]||FD.rect}, ft=(t.frontTop||[]).find(g=>pcs.some(pc=>pc.tag===g));
+    if(ft) ex.frontTop=ft; if(t.frontFace) ex.frontFace=t.frontFace;
+    return Object.assign(closeOutline(pcs),ex);
   }
   const pts=sampleNodes(t.nodes,p=>V(Math.min(1,Math.max(0,p.x))*W,Math.max(0,p.y)*H));
   pts[0]=V(0,0); pts[pts.length-1]=V(W,0);
@@ -954,7 +975,7 @@ function topLift(e,L,W,H){
   const section=gen==='slant'
     ?hh=>Object.assign(closeOutline([{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,hh)]},{tag:'topNosing',p:[V(W,hh),V(zf(hh),hh)]},{tag:'face',p:[V(zf(hh),hh),V(0,fn)]},fn>0&&{tag:'frontNosing',p:[V(0,fn),V(0,0)]}].filter(Boolean)),{faces:FD.slant})
     :hh=>Object.assign(closeOutline([{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,hh)]},{tag:'top',p:[V(W,hh),V(0,hh-dr)]},{tag:'front',p:[V(0,hh-dr),V(0,0)]}]),{faces:FD.bevel});
-  const cut=hh=>cutProfile(section(hh),{id:'main',kind:'profile'},e);
+  const cut=hh=>cutProfile(section(hh),{id:'main',kind:'profile',dims:e.dims},e);
   /* the height of the top at any point along the length */
   const hAt=x=>{let i=1;while(i<top.length-1&&top[i].x<x)i++;const a=top[i-1],b=top[i],k=(b.x-a.x)?Math.max(0,Math.min(1,(x-a.x)/(b.x-a.x))):0;return a.y+(b.y-a.y)*k;};
   return {gen,top,fn,dr,base,hL:top[0].y,hR:top[top.length-1].y,section:cut,hAt,topTag:gen==='slant'?'topNosing':'top'};
@@ -1023,10 +1044,13 @@ function buildParts(e){
     ];
   }
   if(it.family==='upright'){
-    const o=notchOutline(e.outlineMode==='special'?specialOutline(e,L,H):builtOutline(e,L,H),e);
+    const cr=crownOf(e,H);
+    const o=notchOutline(e.outlineMode==='special'?specialOutline(e,L,H):(cr?builtOutline(Object.assign({},e,{top:'top:flat'}),L,H-cr.R):builtOutline(e,L,H)),e);
+    if(cr){const tp=o.pieces.find(p=>p.tag==='top');
+      if(tp){const xs=tp.p.map(p=>p.x), xa=Math.min(...xs), xb=Math.max(...xs), y0=tp.p[0].y;cr.xa=xa;cr.xb=xb;cr.y0=y0;o.crown=cr;o.zlines=(o.zlines||[]).concat([cr.sil.map(q=>V(xa+(xb-xa)*q.x,y0+cr.R*q.s))]);}}
     return [{id:'main',name:it.name,kind:'upright',item:it,dims:d,pos:[0,0,0],front:o,prof:rectProf(W,H),fdefs:o.wings?FD.upright.concat(FD.wings.filter(f=>o.wings.polys.some(w=>w.key===f.id))):FD.upright,std:Object.assign({wingL:'polished',wingR:'polished'},it.std||STD_UP),holes:holesOf(e,L,H),flutes:flutesOf(e,L,H),extras:extrasOf(e)}];
   }
-  const pr0=profileOf(e,W,H), lift=topLift(e,L,W,H), pr=lift?pr0:cutProfile(pr0,{id:'main',kind:'profile'},e);
+  const pr0=profileOf(e,W,H), lift=topLift(e,L,W,H), pr=lift?pr0:cutProfile(pr0,{id:'main',kind:'profile',dims:e.dims},e);
   const front=lift?closeOutline([{tag:'bottom',p:[V(0,0),V(L,0)]},{tag:'right',p:[V(L,0),V(L,lift.hR)]},{tag:lift.topTag,p:lift.top.slice().reverse()},{tag:'left',p:[V(0,lift.hL),V(0,0)]}]):rectFront(L,H,pr);
   if(pr.faces===FD.slant){const fn=Math.max(0,Math.min(e.prof.frontNosing,H-1)), tn=Math.max(0,Math.min(e.prof.topNosing,W-1)), kf=(H-fn)/Math.max(0.001,Math.hypot(W-tn,H-fn));
     front.epairs={bottom:fn>0?['frontNosing','bottom',1]:['face','bottom',kf],topNosing:['face','topNosing',kf],face:['face','back',kf]};
@@ -1994,8 +2018,7 @@ function stepShape(box){
     const s=h('section',null,h('h2',{text:'End Profile'}),
       it.fixedProfile?h('div',{class:'sub',text:'This item type is always rectangular.'}):[tileHead('Profile','profile','profile'),typeTiles('profile',()=>P.profile,v=>P.profile=v,'End profile')],
       (t.gen==='slant'||t.gen==='bevel')?slantTopRows(t.gen):null,
-      t.gen==='slant'?[h('h3',{text:'Nosings'}),row('Top Nosing',numI(()=>P.prof.topNosing,v=>P.prof.topNosing=v)),row('Front Nosing',numI(()=>P.prof.frontNosing,v=>P.prof.frontNosing=v)),h('div',{class:'sub',text:'Set a nosing to 0 for a western or full-face slant. Nosings stay the same size when the slant stretches.'})]:null,
-      t.gen==='bevel'?[row('Drop',numI(()=>P.prof.drop,v=>P.prof.drop=v)),h('div',{class:'sub',text:'The drop from the back height to the front. It stays the same when the bevel stretches.'})]:null,
+      (t.params||[]).length?[t.paramsTitle?h('h3',{text:t.paramsTitle}):null,t.params.map(p=>row(p.name,numI(()=>+P.prof[p.id]||0,v=>P.prof[p.id]=v))),t.paramsNote?h('div',{class:'sub',text:t.paramsNote}):null]:null,
       (!t.gen)?h('div',{class:'sub',text:'A drawn profile stretches with width and height.'}):null);
     ap(box,s);
   } else {
@@ -2093,7 +2116,8 @@ function edgeRows(k,label){
     refresh(true);}},h('option',{value:''},'None'),typesFor('edge').map(x=>h('option',{value:x.id},x.name))))];
   if(t&&t.id===ed.type){
     if(mem&&mem.sizing==='sizes'&&(mem.sizes||[]).length) out.push(row('Size',selI(mem.sizes.map(z=>[z,sizeLabel(z)]),()=>mem.sizes.includes(ed.size)?ed.size:mem.sizes[0],v=>save(c=>{c.size=v;}),{label:k+' edge size'})));
-    else if(!mem||mem.sizing!=='fixed') out.push(row('Size',numI(()=>parseFloat(ed.size)||Math.max((t.def&&t.def.w)||1,(t.def&&t.def.h)||1),v=>save(c=>{c.size=String(v);}),{min:0.25,label:k+' edge size'})));
+    else if(!mem||mem.sizing!=='fixed') out.push(row(edgeRule(t)?'Set In':'Size',numI(()=>parseFloat(ed.size)||edgeDefSize(t),v=>save(c=>{c.size=String(v);}),{min:0.25,label:k+' edge size'})));
+    if(edgeRule(t)) out.push(row(edgeRule(t).label||'Left Over',numI(()=>ed.minus!=null?+ed.minus:+edgeRule(t).minus||0,v=>save(c=>{c.minus=Math.max(0,+v||0);}),{min:0,label:k+' edge '+(edgeRule(t).label||'left over')})));
     out.push(row('Finish',selI(finOpts(ed.finish).map(f=>[f,finOf(f).name]),()=>ed.finish,v=>save(c=>{c.finish=v;}),{label:k+' edge finish'})));
     if(t.taper){
       const pid=k.split('.')[0], pt=LAST.parts.find(p=>p.id===pid), x=pt&&partEdges(pt).find(z=>pid+'.'+z.id===k), ax=x?edgeAxis(pt,x):null;
@@ -2233,23 +2257,24 @@ function tabFinish(box){
   ap(box,sF);
 
   /* 2. edges */
-  const edges=partEdges(pt), groups={}, sigE=x=>x.type+'|'+(x.size||'')+'|'+(x.finish||'polished')+'|'+(x.fade||'auto');
-  edges.forEach(x=>{const ed=(e.edges||{})[pt.id+'.'+x.id];if(ed&&ed.type){const s=sigE(ed);(groups[s]=groups[s]||{type:ed.type,size:ed.size||'',finish:ed.finish||'polished',fade:ed.fade||'auto',ids:[]}).ids.push(x.id);}});
+  const edges=partEdges(pt), groups={}, sigE=x=>x.type+'|'+(x.size||'')+'|'+(x.finish||'polished')+'|'+(x.fade||'auto')+(x.minus!=null?'|'+x.minus:'');
+  edges.forEach(x=>{const ed=(e.edges||{})[pt.id+'.'+x.id];if(ed&&ed.type){const s=sigE(ed);(groups[s]=groups[s]||Object.assign({type:ed.type,size:ed.size||'',finish:ed.finish||'polished',fade:ed.fade||'auto',ids:[]},ed.minus!=null?{minus:ed.minus}:{})).ids.push(x.id);}});
   FUI.edges=FUI.edges.filter(d=>!(d.part===pt.id&&groups[sigE(d)]));
   const eOrd=FUI.eord[pt.id]||(FUI.eord[pt.id]=[]);
   const eRows=keepOrder(eOrd,Object.values(groups).concat(FUI.edges.filter(d=>d.part===pt.id).map(d=>Object.assign(d,{ids:[],draft:true}))),sigE);
   const sE=h('section',null,h('h2',{text:'Edge Finishes'}),h('div',{class:'sub',style:'margin:0 0 8px',text:'An edge is anywhere two faces meet. Choose the edge once, then tick every place it goes.'}));
   const edgeSizes=tid=>{const t=typeOf(tid,'edge'), m=t?memberOf(t.group):null;return m&&m.sizing==='sizes'&&(m.sizes||[]).length?m.sizes:null;};
   eRows.forEach((r,ri)=>{
-    const setAll=fn=>{const was=sigE(r), nv={type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'};fn(nv);
+    const setAll=fn=>{const was=sigE(r), nv=Object.assign({type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'},r.minus!=null?{minus:r.minus}:{});fn(nv);if(!edgeRule(typeOf(nv.type,'edge')))delete nv.minus;
       if(r.draft)Object.assign(r,nv);else r.ids.forEach(id=>{const k=symKey(pt.id+'.'+id);P.edges[k]=Object.assign({},nv);});
       const at=eOrd.indexOf(was);if(at>=0&&!eOrd.includes(sigE(nv)))eOrd[at]=sigE(nv);refresh(true);};
     const sizes=edgeSizes(r.type), keys=r.ids.map(id=>pt.id+'.e_'+id);
     ap(sE,h('div',{class:'frow'},h('div',{class:'fsel'},
         h('select',{value:r.type,'aria-label':'Edge shape '+(ri+1),onchange:ev=>setAll(o=>{o.type=ev.target.value;const z=edgeSizes(o.type);o.size=z?(z.includes(o.size)?o.size:z[0]):'';})},typesFor('edge').map(t=>h('option',{value:t.id},t.name))),
-        sizes?h('select',{value:sizes.includes(r.size)?r.size:sizes[0],'aria-label':'Edge size '+(ri+1),onchange:ev=>setAll(o=>{o.size=ev.target.value;})},sizes.map(z=>h('option',{value:z},sizeLabel(z)))):h('input',{type:'number',step:0.25,min:0.25,value:parseFloat(r.size)||1,'aria-label':'Edge size '+(ri+1),onchange:ev=>setAll(o=>{o.size=String(parseFloat(ev.target.value)||1);})}),
+        sizes?h('select',{value:sizes.includes(r.size)?r.size:sizes[0],'aria-label':'Edge size '+(ri+1),onchange:ev=>setAll(o=>{o.size=ev.target.value;})},sizes.map(z=>h('option',{value:z},sizeLabel(z)))):h('input',{type:'number',step:0.25,min:0.25,value:parseFloat(r.size)||edgeDefSize(typeOf(r.type,'edge')),title:edgeRule(typeOf(r.type,'edge'))?'How far it is set in':'Size','aria-label':'Edge size '+(ri+1),onchange:ev=>setAll(o=>{o.size=String(parseFloat(ev.target.value)||1);})}),
         h('select',{value:r.finish,'aria-label':'Edge finish '+(ri+1),onchange:ev=>setAll(o=>{o.finish=ev.target.value;})},finOpts(r.finish).map(f=>h('option',{value:f},finOf(f).name))),
         ),
+      edgeRule(typeOf(r.type,'edge'))?h('label',{class:'frun'},h('span',{text:edgeRule(typeOf(r.type,'edge')).label||'Left over'}),h('input',{type:'number',step:0.25,min:0,value:r.minus!=null?+r.minus:+edgeRule(typeOf(r.type,'edge')).minus||0,'aria-label':'Edge '+(edgeRule(typeOf(r.type,'edge')).label||'left over')+' '+(ri+1),onchange:ev=>setAll(o=>{o.minus=Math.max(0,parseFloat(ev.target.value)||0);})})):null,
       (typeOf(r.type,'edge')||{}).taper?h('label',{class:'frun'},h('span',{text:'Runs out'}),h('select',{value:r.fade||'auto','aria-label':'Edge runs out '+(ri+1),onchange:ev=>setAll(o=>{o.fade=ev.target.value;})},
         [['auto','Standard: bottom of an end, middle of a top'],['lo','Bottom, left or front'],['hi','Top, right or back'],['mid','Middle']].map(([v,n2])=>h('option',{value:v},n2)))):null,
       h('div',{class:'fhead'},h('span',{class:'fnote',text:r.ids.length?`On ${r.ids.length} ${r.ids.length===1?'edge':'edges'}`:'Tick where it goes'}),lineSum(keys),
@@ -2257,8 +2282,8 @@ function tabFinish(box){
       h('div',{class:'ticks'},edges.map(x=>{
         const locked=P.sym&&main&&x.id.split('~').includes('right'), on=r.ids.includes(x.id), k=pt.id+'.'+x.id;
         return tick(edgeTitle(pt,x.id),on,()=>{
-          if(on){delete P.edges[k];if(r.ids.filter(id=>!(P.sym&&main&&id.split('~').includes('right'))).length<=1&&!r.draft)FUI.edges.push({part:pt.id,type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'});}
-          else{P.edges[k]={type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'};const c=main?cornerOfEdge(x.id):null;if(c)P.corners[c].type='corner:sharp';}
+          if(on){delete P.edges[k];if(r.ids.filter(id=>!(P.sym&&main&&id.split('~').includes('right'))).length<=1&&!r.draft)FUI.edges.push(Object.assign({part:pt.id,type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'},r.minus!=null?{minus:r.minus}:{}));}
+          else{P.edges[k]=Object.assign({type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'},r.minus!=null?{minus:r.minus}:{});const c=main?cornerOfEdge(x.id):null;if(c)P.corners[c].type='corner:sharp';}
           SEL=on?null:pt.id+'.e_'+x.id; QUIET=true; refresh(true);},{disabled:locked});
       }))));
   });

@@ -168,6 +168,8 @@ namespace DeepCarve.Corel.Pricing
                 {
                     var side = Other("top");
                     if (side != "front" && side != "back" && side != "left" && side != "right") return "Only the top edges have a DeepCarve edge group";
+                    // owner, 2026-12-10: the Bevel Front edge (2" in, down to a nosing) is DeepCarve's Bevel Front on a base
+                    if (IsEdge(ask, "edge:bevelfront", "e_bevelfront")) { if (type != "Base") return "Only a base has a DeepCarve Bevel Front group"; group(side, new[] { "Bevel Front" }); return null; }
                     if (margin && TwoInch(ask)) { group(side, new[] { "2\" Margins" }); return null; }
                     if (pencil && type == "Flush") { group(side, new[] { "Pencil Round" }); return null; }
                     return margin ? "Only a 2\" margin has a DeepCarve group" : "This edge has no DeepCarve finishing group";
@@ -372,7 +374,7 @@ namespace DeepCarve.Corel.Pricing
         // the builder's edges (sb-data.js edge:*), the margin split by size (only a 2" margin has a DeepCarve group)
         static readonly (string Id, string Name)[] Edges =
         {
-            ("margin:2", "2\" Margin edge"), ("margin:other", "Margin edge (not 2\")"), ("bevel", "Bevel or Chamfer edge"),
+            ("margin:2", "2\" Margin edge"), ("margin:other", "Margin edge (not 2\")"), ("bevel", "Bevel or Chamfer edge"), ("bevelfront", "Bevel Front edge"),
             ("dimchamfer", "Diminishing Chamfer edge"), ("pencil", "Pencil Round edge"), ("wash", "Drop Wash edge"), ("og", "OG Edge")
         };
 

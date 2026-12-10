@@ -22,6 +22,10 @@ const BUILTIN=[
   {id:'top:halfserp',kind:'top',name:'Half Serp',group:'gable',nodes:[N(0,0,null,[0.38,0]),N(1,1,[-0.38,0],null)]},
   {id:'top:french',kind:'top',name:'French Curve (3/4 Serp)',group:'A',nodes:[N(0,0,null,[0.3,0]),N(0.75,1,[-0.26,0],[0.12,0],1),N(1,0.45,[-0.1,0.3],null)]},
   {id:'top:gothic',kind:'top',name:'Gothic Top',group:'A',add:95,nodes:[N(0,0,null,[0.03,0.55]),N(0.5,1,[-0.2,-0.08],[0.2,-0.08]),N(1,0,[-0.03,0.55],null)]},
+  /* crown: the points are the top seen from the front, and the top also falls away to the front and the back edge, so
+     it is a roof with four slopes, not a shape pushed straight through (owner, 2026-12-10: ridge and apex tops) */
+  {id:'top:ridge',kind:'top',name:'Ridge Top',group:'apex',crown:true,nodes:[N(0,0),N(0.2,1),N(0.8,1),N(1,0)]},
+  {id:'top:apex',kind:'top',name:'Apex Top',group:'apex',crown:true,nodes:[N(0,0),N(0.5,1),N(1,0)]},
   {id:'side:straight',kind:'side',name:'Straight',nodes:[N(0,0),N(0,1)],noAmount:true},
   {id:'side:taperIn',kind:'side',name:'Tapered In',nodes:[N(0,0),N(-1,1)]},
   {id:'side:taperOut',kind:'side',name:'Tapered Out',nodes:[N(0,0),N(1,1)]},
@@ -45,13 +49,30 @@ const BUILTIN=[
   {id:'extra:panel',kind:'extra',name:'Recessed Panel',group:'x_recess',depth:'recess',recess:0.5,place:'inset',inset:1,def:{w:12,h:8},nodes:[N(0,0),N(1,0),N(1,1),N(0,1),N(0,0)]},
   {id:'edge:margin',kind:'edge',name:'Margin',group:'e_margin',def:{w:0.0625,h:2},nodes:[N(1,0),N(0.03,0),N(0,0.03),N(0,1)]},
   {id:'edge:bevel',kind:'edge',name:'Bevel or Chamfer',group:'e_bevel',def:{w:2,h:2},nodes:[N(1,0),N(0,1)]},
+  /* a size that is a rule, not a number: {from: the piece's length | width | height, minus, label}. The Bevel Front (owner,
+     2026-12-10) is set 2" in from the stock face on top and runs down the front to a 1.5" nosing at the bottom of the base. */
+  {id:'edge:bevelfront',kind:'edge',name:'Bevel Front',group:'e_bevelfront',def:{w:2,h:{from:'height',minus:1.5,label:'Nosing'}},nodes:[N(1,0),N(0,1)]},
   {id:'edge:dimchamfer',kind:'edge',name:'Diminishing Chamfer',group:'e_dimchamfer',def:{w:2,h:2},nodes:[N(1,0),N(0,1)],taper:true},
   {id:'edge:wash',kind:'edge',name:'Drop Wash',group:'e_wash',def:{w:4,h:0.5},nodes:[N(1,0),N(0,1)]},
   {id:'edge:pencil',kind:'edge',name:'Pencil Round',group:'e_pencil',def:{w:0.5,h:0.5},nodes:[N(1,0,null,[-0.552,0]),N(0,1,[0,-0.552],null)]},
   {id:'edge:og',kind:'edge',name:'OG Edge',group:'e_og',def:{w:2,h:2},nodes:[N(1,0,null,[-0.5,0]),N(0,1,[0.5,0],null)]},
-  {id:'profile:rect',kind:'profile',name:'Rectangle',gen:'rect'},
-  {id:'profile:slant',kind:'profile',name:'Slant',gen:'slant'},
-  {id:'profile:bevel',kind:'profile',name:'Bevel',gen:'bevel'}
+  /* An end section as data (owner, 2026-12-10: the profiles moved out of code). sect: one row per face, [face, x, y] is
+     where that face starts; it runs to the next row's point and the last one closes on the first. x is in from the front,
+     y is up. A coordinate is a number or a sum {W: the piece's width, H: its height, <a setting>: ...} with a factor each.
+     params: the settings the user types (kept in the piece's prof), each held to its room (W or H) less 1". A face that
+     comes out with no length is left out. faces: which face list (FD) the piece has. gen is only the name the shaped-top
+     code knows a slant and a bevel by. */
+  {id:'edge:cove',kind:'edge',name:'Cove',group:'e_cove',def:{w:1,h:1},nodes:[N(1,0,null,[0,0.552]),N(0,1,[0.552,0],null)]},
+  {id:'edge:ogee',kind:'edge',name:'Ogee',group:'e_og',def:{w:2,h:2},nodes:[N(1,0,null,[-0.3,0]),N(0.5,0.5,[0.2,-0.22],[-0.2,0.22]),N(0,1,[0,-0.3],null)]},
+  {id:'edge:round',kind:'edge',name:'Round-Over',group:'e_round',def:{w:1,h:1},nodes:[N(1,0,null,[-0.552,0]),N(0,1,[0,-0.552],null)]},
+  {id:'profile:rect',kind:'profile',name:'Rectangle',gen:'rect',faces:'rect',sect:[['bottom',0,0],['back',{W:1},0],['top',{W:1},{H:1}],['front',0,{H:1}]]},
+  {id:'profile:slant',kind:'profile',name:'Slant',gen:'slant',faces:'slant',frontFace:'face',frontTop:['topNosing','face'],
+    params:[{id:'topNosing',name:'Top Nosing',room:'W'},{id:'frontNosing',name:'Front Nosing',room:'H'}],paramsTitle:'Nosings',
+    paramsNote:'Set a nosing to 0 for a western or full-face slant. Nosings stay the same size when the slant stretches.',
+    sect:[['bottom',0,0],['back',{W:1},0],['topNosing',{W:1},{H:1}],['face',{W:1,topNosing:-1},{H:1}],['frontNosing',0,{frontNosing:1}]]},
+  {id:'profile:bevel',kind:'profile',name:'Bevel',gen:'bevel',faces:'bevel',frontFace:'top',
+    params:[{id:'drop',name:'Drop',room:'H'}],paramsNote:'The drop from the back height to the front. It stays the same when the bevel stretches.',
+    sect:[['bottom',0,0],['back',{W:1},0],['top',{W:1},{H:1}],['front',0,{H:1,drop:-1}]]}
 ];
 BUILTIN.forEach(t=>t.builtIn=true);
 const DEFAULTS={edge:[N(1,0),N(0,1)],extra:[N(0,0),N(1,0),N(1,1),N(0,1),N(0,0)],top:[N(0,0),N(0.5,0.6),N(1,0)],side:[N(0,0),N(0,1)],corner:[N(0,1),N(1,0)],outline:[N(0.2,0),N(0,0.6),N(0.5,1),N(1,0.6),N(0.8,0)],profile:[N(0,0),N(0,0.7),N(0.4,1),N(1,1),N(1,0)]};
@@ -77,9 +98,12 @@ const DEF_MEMBERS=[
   {id:'std',name:'Priced as the Item Type',cat:'edge',sizing:'stretch',pricing:'each'},
   {id:'e_margin',name:'Margin',cat:'edge',sizing:'sizes',sizes:['1','1.5','2','2.5','3','4','5','6'],pricing:'linft',byFinish:true,min:24},
   {id:'e_bevel',name:'Bevel or Chamfer',cat:'edge',sizing:'sizes',sizes:['1','2','3'],pricing:'linft',byFinish:true,min:36},
+  {id:'e_bevelfront',name:'Bevel Front',cat:'edge',sizing:'stretch',pricing:'linft',byFinish:true,min:36},
   {id:'e_dimchamfer',name:'Diminishing Chamfer',cat:'edge',sizing:'sizes',sizes:['1','2','3','4'],pricing:'linft',byFinish:true,min:36},
   {id:'e_wash',name:'Drop Wash',cat:'edge',sizing:'sizes',sizes:['4'],pricing:'linft',byFinish:true,min:24},
   {id:'e_pencil',name:'Pencil Round',cat:'edge',sizing:'sizes',sizes:['0.5'],pricing:'linft',byFinish:true,min:24},
+  {id:'e_cove',name:'Cove',cat:'edge',sizing:'sizes',sizes:['0.5','1','1.5','2'],pricing:'linft',byFinish:true,min:24},
+  {id:'e_round',name:'Round-Over',cat:'edge',sizing:'sizes',sizes:['1','1.5','2','3'],pricing:'linft',byFinish:true,min:24},
   {id:'e_og',name:'OG Edge',cat:'edge',sizing:'sizes',sizes:['2','3'],pricing:'linft',byFinish:true,min:24},
   {id:'x_cross',name:'Wire Saw Cross',cat:'extra',sizing:'stretch',pricing:'each'},
   {id:'x_heart',name:'Wire Saw Heart',cat:'extra',sizing:'stretch',pricing:'each'},

@@ -30,7 +30,7 @@
     cove:      { name: 'Cove',       op: 'sweep',   nodes: [N(1, 0, null, [0, 0.552]), N(0, 1, [0.552, 0], null)] }
   };
   /* the Shape Builder's standard edge types (sb-data.js) that are a table profile; the others are swept from their nodes */
-  const SB_EDGE = { 'edge:bevel': 'chamfer', 'edge:wash': 'chamfer', 'edge:pencil': 'roundover' };
+  const SB_EDGE = { 'edge:bevel': 'chamfer', 'edge:wash': 'chamfer', 'edge:pencil': 'roundover', 'edge:round': 'roundover', 'edge:bevelfront': 'chamfer' };
   const profileOf = typeId => PROFILES[SB_EDGE[typeId]] || null;
 
   const isJoin = tag => tag.startsWith('c_') || tag.startsWith('e_');
@@ -60,6 +60,7 @@
       let kind, pieces, T, frame, caps;
       if (pt.kind === 'upright') {
         if (pt.front && pt.front.wings) return { why: 'wings are not built exactly yet' };
+        if (pt.front && pt.front.crown) return { why: 'ridge and apex tops are not built exactly yet' };
         kind = 'upright'; pieces = pt.front.pieces; T = W; caps = { hi: 'front', lo: 'back' };
         // x, y on the front; t from the back (0) to the front (W)
         frame = { ax: [1, 0, 0], ay: [0, 1, 0], at: [0, 0, 1], o: [px - L / 2, py, pz - W / 2] };

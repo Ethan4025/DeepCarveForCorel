@@ -145,6 +145,37 @@ function loadBuilder() { return kit.loadBuilder().C; }
 let B = null;
 try { B = loadBuilder(); } catch (e) { check(false, 'the builder did not load in node: ' + e.message); }
 if (B && B.LAST) {
+  // owner, 2026-12-10: the edge, border and model builder, step 1
+  {
+    // the Bevel Front on a base: set 2" in on top, down the front to a 1.5" nosing; both can be typed
+    const P = B.newPiece('base'); P.dims.length = 48; P.dims.width = 14; P.dims.height = 8;
+    P.edges = { 'main.front~top': { type: 'edge:bevelfront', size: '', finish: 'polished' } }; B.P = P; B.refresh(true);
+    const pc = tag => B.LAST.parts[0].prof.pieces.find(p => p.tag === tag), near = (p, x, y) => Math.abs(p.x - x) < 1e-6 && Math.abs(p.y - y) < 1e-6;
+    let bv = pc('e_front~top'), fr = pc('front');
+    check(bv && near(bv.p[0], 2, 8) && near(bv.p[bv.p.length - 1], 0, 1.5), 'bevel front: not from 2" in on top to a 1.5" nosing');
+    check(fr && near(fr.p[0], 0, 1.5) && near(fr.p[fr.p.length - 1], 0, 0), 'bevel front: the nosing is not the 1.5" left of the front');
+    P.edges['main.front~top'].size = '3'; P.edges['main.front~top'].minus = 2; P.dims.height = 10; B.refresh(true);
+    bv = pc('e_front~top');
+    check(bv && near(bv.p[0], 3, 10) && near(bv.p[bv.p.length - 1], 0, 2), 'bevel front: a typed set-in of 3 and nosing of 2 on a 10" base are not kept');
+    // a plain bevel is as before
+    P.edges['main.front~top'] = { type: 'edge:bevel', size: '2', finish: 'polished' }; B.refresh(true); bv = pc('e_front~top');
+    check(bv && near(bv.p[0], 2, 10) && near(bv.p[bv.p.length - 1], 0, 8), 'bevel: a 2" bevel is no longer 2 x 2');
+    // ridge and apex tops: the front stops at the shoulder, the top rises to the Height, and its line shows from the front
+    for (const top of ['top:ridge', 'top:apex']) {
+      const T = B.newPiece('tablet'); T.top = top; T.rise = 4; T.dims.length = 36; T.dims.height = 24; B.P = T; B.refresh(true);
+      const fo = B.LAST.parts[0].front, ys = fo.poly.map(p => p.y), cr = fo.crown;
+      check(Math.abs(Math.max(...ys) - 20) < 1e-6, top + ': the front face does not stop at the shoulder (20)');
+      check(cr && cr.R === 4 && cr.sil[0].s === 0 && Math.max(...cr.sil.map(q => q.s)) === 1, top + ': no crown over the top');
+      const zl = (fo.zlines || []).flat(); check(zl.length && Math.abs(Math.max(...zl.map(p => p.y)) - 24) < 1e-6, top + ': its line does not reach the Height (24)');
+      check((top === 'top:apex') === (cr && cr.sil.filter(q => q.s === 1).length === 1), top + ': an apex has one high point, a ridge a run of them');
+    }
+    // the profiles are data now: the same sections as the code they replaced
+    const sec = (it, set) => { const Q = B.newPiece(it); Object.assign(Q.prof, set || {}); B.P = Q; B.refresh(true); const pr = B.LAST.parts[0].prof; return pr.pieces.map(p => p.tag + ':' + p.p.map(q => q.x + ',' + q.y).join(' ')).join('|') + ' ' + pr.frontTop + ' ' + pr.frontFace; };
+    check(sec('slant') === 'bottom:0,0 10,0|back:10,0 10,16|topNosing:10,16 8,16|face:8,16 0,3|frontNosing:0,3 0,0 topNosing face', 'profiles: the slant section changed: ' + sec('slant'));
+    check(sec('slant', { topNosing: 0, frontNosing: 0 }) === 'bottom:0,0 10,0|back:10,0 10,16|face:10,16 0,0 face face', 'profiles: a slant with no nosings changed');
+    check(sec('bevel') === 'bottom:0,0 12,0|back:12,0 12,8|top:12,8 0,6|front:0,6 0,0 undefined top', 'profiles: the bevel section changed: ' + sec('bevel'));
+    check(sec('base') === 'bottom:0,0 14,0|back:14,0 14,8|top:14,8 0,8|front:0,8 0,0 undefined undefined', 'profiles: the rectangle section changed: ' + sec('base'));
+  }
   // 1. sizing: the typed Length is the widest point and the Height the tallest, whatever the sides (French Curve top, 28 x 24)
   const box = pts => { const xs = pts.map(p => p.x), ys = pts.map(p => p.y); return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]; };
   // review, owner 2026-12-08: amounts so big the joints would cross (20 each side) and a typed negative amount still keep 28
