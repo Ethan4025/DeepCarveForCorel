@@ -937,7 +937,9 @@
     answered: false, asked: [], skipped: [], busy: false, error: '', was3d: false,
     // design 2026-12-09: the faces shown flat for the vectors ([{ stone, key, label, hash }]) and the pictures made the old
     // way on a click ('stone|key' -> { hash, art }, P3Vec.withPictures)
-    flat: [], pics: new Map() };
+    flat: [], pics: new Map(),
+    // owner, 2026-12-09: the last answer's timing ({ sinceEdit, readMs, sentAt, answeredAt }), logged when its designs are placed
+    timing: null };
   const artOn = () => !!(C && window.SBHost.inHost && !window.__p3 && ST.stone);
 
   /* fn called once, ms after the last call (pure; sb-selftest.js). timers: { set, clear } (setTimeout, clearTimeout) */
@@ -947,8 +949,10 @@
     return function () { if (id != null) T.clear(id); id = T.set(() => { id = null; fn(); }, ms); };
   }
   // design 2026-12-09 (owner: "It crashed when I tried to put text on the tablet"): an edit or a link copy asks for the
-  // designs once, 1.5 s after the last one, not on every one
-  const artLater = debounce(() => { ART.busyTries = 0; fetchArt(false); }, 1500);
+  // designs once, not on every one. Owner, 2026-12-09 ("it takes a little while for it to update"): the add-on already waits
+  // for quiet (DrawingWatch, Proof3DSteps.RunGate), so here only news that comes together is merged (150 ms, 1.5 s before)
+  const ART_MERGE_MS = 150;
+  const artLater = debounce(() => { ART.busyTries = 0; fetchArt(false); }, ART_MERGE_MS);
 
   /* owner, 2026-12-08 ("as for the text on the 3D view I want to see the engraving"): a design left off the 3D view used to
      be said only in the console. Now the reasons show in a line under the 3D view (#art3dNote), and one summary goes to the
@@ -1095,6 +1099,7 @@
     const stone = ST.stone, isFresh = ART.fresh, isUser = !!ART.user;
     ART.fresh = false; ART.user = false;
     try {
+      const sentAt = Date.now();
       const r = await window.SBHost.call('faceArt', { stone, fresh: isFresh, mark: isFresh ? '' : ART.mark, user: isUser });
       if (ST.stone !== stone) return;
       ART.error = '';
@@ -1107,7 +1112,7 @@
         ART.busy = (typeof r.wait === 'string' && r.wait) || true; artNote(); artLogLine('3d: busy' + (typeof r.wait === 'string' ? ' (' + r.wait + ')' : ''));
         if (isFresh) ART.fresh = true;
         if (isUser) ART.user = true;
-        const wait = Math.min(30000, 2500 * Math.pow(2, ART.busyTries++)); setTimeout(() => { if (ST.stone === stone && ART.stale) fetchArt(false); }, wait); return;
+        setTimeout(() => { if (ST.stone === stone && ART.stale) fetchArt(false); }, artRetryMs(r, ART.busyTries++)); return;
       }
       ART.busyTries = 0; ART.busy = false;
       ART.stone = stone; ART.stale = false;
@@ -1122,8 +1127,10 @@
       ART.imgs.clear();
       ((r && r.notes) || []).forEach(n => console.info('Shape Builder 3D: ' + n));
       ART.hostNotes = ((r && r.notes) || []).map(String);
+      // owner, 2026-12-09: the time from the last edit to the designs placed is logged when they are (artDraw)
+      ART.timing = r && typeof r.sinceEdit === 'number' && r.sinceEdit >= 0 ? { sinceEdit: r.sinceEdit, readMs: +r.readMs || 0, sentAt, answeredAt: Date.now() } : null;
       artNote();
-      artSoon();
+      artSoon(0);
     } catch (err) {
       // not asked again until the drawing changes (no loop on a refusal)
       ART.stale = false; ART.stone = stone; ART.busy = false;
@@ -1146,11 +1153,25 @@
     if (switched || ART.stale || ART.stone !== ST.stone) fetchArt(false, switched);
     artSoon();
   }
-  function artSoon() { clearTimeout(ART.timer); ART.timer = setTimeout(() => { artDraw().catch(err => {
+  /* how long a busy answer waits before asking again (pure; sb-selftest.js): an edit or a link copy just made says how long
+     is left (retryMs, owner 2026-12-09: "it takes a little while for it to update"); typing, a mouse button down or a tool in
+     hand: 2.5 s doubling up to 30 s, as before */
+  function artRetryMs(r, tries) {
+    if (r && typeof r.retryMs === 'number' && r.retryMs >= 0) return Math.max(150, Math.min(3000, r.retryMs + 50));
+    return Math.min(30000, 2500 * Math.pow(2, tries || 0));
+  }
+  /* the log line once the designs are placed (pure; sb-selftest.js): total from the last edit, the wait before the read, the
+     read, and the answer to placed */
+  function artTimingText(t, placedAt) {
+    if (!t) return '';
+    const draw = Math.max(0, placedAt - t.answeredAt), total = t.sinceEdit + Math.max(0, placedAt - t.sentAt);
+    return '3d: placed ' + Math.round(total) + ' ms after the last edit (wait ' + Math.round(t.sinceEdit) + ', read ' + Math.round(t.readMs) + ', draw ' + Math.round(draw) + ')';
+  }
+  function artSoon(ms) { clearTimeout(ART.timer); ART.timer = setTimeout(() => { artDraw().catch(err => {
     console.warn('Shape Builder 3D: the face designs were not shown', err);
     // owner, 2026-12-08: said under the 3D view and in the log, not only in the console
     ART.drawNotes = ['The face designs could not be put on the 3D view (' + ((err && err.message) || 'unknown error') + ').']; artNote(); artLog([], [{ key: '*', reason: 'error: ' + ((err && err.message) || '') }]);
-  }); }, 250); }
+  }); }, typeof ms === 'number' ? ms : 250); }
 
   async function artDraw() {
     const T3 = C && C.T3, P3 = window.P3Map, T = window.THREE;
@@ -1189,6 +1210,7 @@
     ART.flat = V ? V.flatFaces(dropped, ST.stone).map(x => { const a = ART.arts.find(z => z.key === x.key); return a && a.vec ? Object.assign(x, { hash: a.vec.hash }) : null; }).filter(Boolean) : [];
     artNote(); artLog(placedKeys, dropped);
     C.render3D();
+    if (ART.timing && placedKeys.length) { const line = artTimingText(ART.timing, Date.now()); ART.timing = null; artLogLine(line); console.info('Shape Builder ' + line); }
   }
 
   /* ---------------------------------------------------------------- Export 3D (owner, 2026-12-08)

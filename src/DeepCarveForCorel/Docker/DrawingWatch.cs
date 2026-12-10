@@ -21,10 +21,13 @@ namespace DeepCarve.Corel
     internal sealed class DrawingWatch
     {
         /// <summary>
-        /// How long after the last edit the docker is told (longer than the face links' own wait, SbLinks LiveMs 900, so a
-        /// linked face is copied to its page before its design is read).
+        /// How long after the last edit the docker is told (longer than the face links' own wait, SbLinks LiveMs, so a
+        /// linked face is copied to its page before its design is read). Owner, 2026-12-09 ("it takes a little while for it to
+        /// update"): 600 ms (1800 before).
         /// </summary>
-        internal const int ChangeMs = 1800;
+        internal const int ChangeMs = 600;
+        // the late events of our own face link copy (they come after SbLinks.Busy is let go) are not the owner's edit
+        internal const int CopyEchoMs = 300;
         // after one of our own exports, its late echoes are not taken for an edit
         internal const int QuietMs = 1500;
         // a wait (mouse down, another tool at work ...) is given up after this many ticks (about 15 minutes)
@@ -57,6 +60,9 @@ namespace DeepCarve.Corel
         }
 
         public bool Listening => _listening;
+
+        /// <summary>Whether an event this many ms after the last face link copy is that copy's late echo (pure).</summary>
+        internal static bool CopyEcho(int msSinceCopy) => msSinceCopy >= 0 && msSinceCopy < CopyEchoMs;
 
         /// <summary>
         /// Whether the docker is told "changed" now (pure; Proof3DSelfTest): it waits while a Shape Builder action or a face
@@ -117,6 +123,8 @@ namespace DeepCarve.Corel
             // round 14 review: an event that arrives just after one of our own exports is its late echo (the export
             // switches pages and documents), not the owner's edit; it must not start the timer again
             if (Proof3DArt.ExportEnded != 0 && unchecked(Environment.TickCount - Proof3DArt.ExportEnded) < QuietMs) return;
+            // owner, 2026-12-09: nor the late echo of a face link copy just made (it held the 3D view back by its own wait)
+            if (CopyEcho(Proof3DSteps.Since(SbLinks.LastCopyTick))) return;
             LastEditTick = Environment.TickCount;
             if (LastEditTick == 0) LastEditTick = 1;
             try

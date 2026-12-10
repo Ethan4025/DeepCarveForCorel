@@ -128,14 +128,18 @@ namespace DeepCarve.Corel.ShapeBuilder
             catch (ToolStop) { throw new ToolStop("Open the drawing with this stone first."); }
             // crash review (owner 2026-12-09: CorelDRAW closed right after a face link copy): never re-entrant, never inside
             // a face link, another export, another tool's step or a command group, never while the owner types or drags, and
-            // not until 1500 ms after the last edit and the last face link copy (Proof3DSteps.RunGate). The user's own request
+            // not until a moment after the last edit and the last face link copy (Proof3DSteps.RunGate, QuietMs, LinkQuietMs). The user's own request
             // (switch to 3D, Update) is never held back by the Text tool, an edit or a link copy just
             // made (review 2026-12-09); it too runs only once CorelDRAW is idle (ShapeBuilderDocker defers every faceArt).
             // crash review 2026-12-09: only the user's own request (user) skips the tool, edit and link waits; fresh (a stone
             // just opened, also by itself from what is selected in CorelDRAW) only ignores the old mark
             bool asked = user;
             var gate = Proof3DSteps.GateNow(asked);
-            if (gate != null) return new { busy = true, wait = gate };
+            // owner, 2026-12-09 ("it takes a little while for it to update"): a wait that ends by itself (an edit or a link copy
+            // just made) says how long is left, so the page asks again right then instead of 2.5 s later
+            if (gate != null) return new { busy = true, wait = gate, retryMs = Proof3DSteps.RetryMs(gate, Proof3DSteps.Since(DrawingWatch.LastEditTick), Proof3DSteps.Since(SbLinks.LastCopyTick)) };
+            int sinceEdit = Proof3DSteps.Since(DrawingWatch.LastEditTick);
+            var readClock = System.Diagnostics.Stopwatch.StartNew();
             // crash review 2026-12-09 (0.1.5): a marker left by the vector reading below (vec-*; older builds: sb-read)
             // or by a picture turns its switch off now, before anything of the drawing is read
             Proof3DSteps.CheckLastRun();
@@ -184,6 +188,10 @@ namespace DeepCarve.Corel.ShapeBuilder
                     // page draws them. The old picture is made only on a click (faceArtPicture)
                     var r = JObject.FromObject(FaceVector.Faces(d, marks, "sb", asked, owned: true));
                     r["mark"] = now;
+                    // owner, 2026-12-09: how long after the last edit this answer is, and how long the read took (the page logs
+                    // the time from the edit to the designs placed)
+                    r["sinceEdit"] = sinceEdit == int.MaxValue ? -1 : sinceEdit;
+                    r["readMs"] = (int)readClock.ElapsedMilliseconds;
                     return r;
                 });
             }

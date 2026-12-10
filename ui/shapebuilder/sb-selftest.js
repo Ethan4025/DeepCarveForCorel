@@ -294,6 +294,25 @@ if (B && B.LAST) {
       go(9000);
       check(runs === 1, 'debounce: not again without a new edit');
     }
+    // owner, 2026-12-09 ('it takes a little while for it to update'): the news is only merged briefly (the add-on waits for
+    // quiet), a wait for an edit or a link copy is retried when it ends, and the time from the edit to placed is logged
+    {
+      const m = /const ART_MERGE_MS = (\d+);/.exec(corel);
+      check(m && +m[1] <= 300 && /debounce\(\(\) => \{ ART\.busyTries = 0; fetchArt\(false\); \}, ART_MERGE_MS\)/.test(corel), 'sb-corel.js: the drawing news waits ' + (m ? m[1] : '?') + ' ms before asking (at most 300)');
+      const retry = fnOf('artRetryMs'), timing = fnOf('artTimingText');
+      check(typeof retry === 'function' && typeof timing === 'function', 'sb-corel.js artRetryMs / artTimingText not found');
+      if (retry) {
+        check(retry({ busy: true, wait: 'edit', retryMs: 300 }, 0) === 350, 'retry: an edit wait is asked again when it ends: ' + retry({ retryMs: 300 }, 0));
+        check(retry({ busy: true, wait: 'link', retryMs: 0 }, 3) === 150, 'retry: never sooner than 150 ms');
+        check(retry({ busy: true, wait: 'typing' }, 0) === 2500 && retry({ busy: true, wait: 'mouse' }, 2) === 10000 && retry({ busy: true }, 9) === 30000, 'retry: typing, a mouse button or a tool: 2.5 s doubling up to 30 s');
+      }
+      if (timing) {
+        const t = timing({ sinceEdit: 600, readMs: 120, sentAt: 1000, answeredAt: 1200 }, 1300);
+        check(t === '3d: placed 900 ms after the last edit (wait 600, read 120, draw 100)', 'timing: the log line: ' + t);
+        check(timing(null, 5) === '', 'timing: nothing without an answer');
+      }
+      check(/artSoon\(0\);/.test(corel) && /artTimingText\(ART\.timing, Date\.now\(\)\)/.test(corel), 'sb-corel.js: a fresh answer is drawn at once and its timing logged');
+    }
     // the vector notes' words come from P3Vec.flatNote (it sets globalThis.P3Vec, as the page's window.P3Vec)
     require(path.join(ui, 'proof3d', 'p3-vec.js'));
     if (drop) {
