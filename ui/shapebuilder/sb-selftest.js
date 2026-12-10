@@ -1108,6 +1108,18 @@ if (B && B.LAST) {
               { const r = stone(P => { P.top = 'top:serp'; P.rise = 4; P.edges = { 'main.front~left': E('edge:bevel', '1', { run: { from: 0, to: 24, out: 0 } }) }; });
                 const ln = C.LAST.q.lines.find(l => l.key === 'main.e_front~left'), as = C.quoteAsks().main.finishing.find(a => a.key === 'main.e_front~left');
                 check(shut(r) && !!ln && / to 20"/.test(ln.label) && !!as && !as.run, 'third review, a run from 0" to 24" on a 20" side: ' + (ln ? ln.label : 'no line') + ' ' + JSON.stringify(as && as.run) + ' ' + why(r)); }
+              // (integrate, 2026-12-10) a part run is offered only where it is taken (sb-app.js partRunOn): along a Ridge or Apex
+              // top the edge runs whole, and its box says so instead of offering From and To; a Serpentine top still takes it
+              for (const [top, takes] of [['top:ridge', false], ['top:apex', false], ['top:serp', true]]) {
+                stone(P => { P.top = top; P.rise = 4; pol(P); P.edges = { 'main.front~top': E('edge:bevel', '1', { run: { from: 4, to: 14, out: 0 } }), 'main.front~left': E('edge:bevel', '1') }; });
+                const pt = C.LAST.parts[0], ln = C.LAST.q.lines.find(l => l.key === 'main.e_front~top'), as = C.quoteAsks().main.finishing.find(a => a.key === 'main.e_front~top');
+                const eds = [{ id: 'front~top', a: 'front', b: 'top' }, { id: 'front~left', a: 'front', b: 'left' }];
+                check(C.partRunOn(pt, 'front', 'top') === takes && C.partRunOn(pt, 'back', 'top') === takes && C.partRunOn(pt, 'front', 'left') === true && !!ln && / 4" to 14"/.test(ln.label) === takes && !!as && !!as.run === takes
+                  && C.cardNoRun(pt, eds, ['front~top']) === !takes && C.cardNoRun(pt, eds, ['front~top', 'front~left']) === (takes ? false : 'some') && C.cardNoRun(pt, eds, []) === false,
+                  'part run on a ' + top + ' top: offered ' + C.partRunOn(pt, 'front', 'top') + ', quoted ' + (ln && ln.label) + ', asked ' + JSON.stringify(as && as.run) + ', cards ' + C.cardNoRun(pt, eds, ['front~top']) + '/' + C.cardNoRun(pt, eds, ['front~top', 'front~left']));
+              }
+              { const src = require('fs').readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
+                check(src.includes("const noRun=!x||!partRunOn(pt,x.a,x.b);") && src.includes("cardNoRun(pt,edges,r.ids)") && src.includes("!partRunOn(pt,a,b)) return null;"), 'sb-app.js: the edge\'s box, the Edge Finishes card and edgeRunOf no longer share partRunOn'); }
               // 6. a segment in another finish is laid flat on a page of its own, in its finish, under its key
               { stone(P => { P.edges = { 'main.front~top': E('edge:ogee', '2', { segs: { 2: 'steeled' } }) }; });
                 const fs = C.facesSVG(C.LAST.e, C.LAST.parts).facets, a = fs.find(f => f.key === 'main.e_front~top'), b = fs.find(f => f.key === 'main.e_front~top#2');
@@ -2261,6 +2273,16 @@ if (B && B.LAST) {
         ['a bevelled cap, a 2" Ogee on its front in two finishes', () => { C.P = C.newPiece('columbarium'); C.P.model.params = { nx: 1, ny: 1, cap: 'bevel' }; C.P.edges = { 'cap.front~top': og }; }, 'cap.e_front~top#2'],
         ['a bench seat, a 2" Ogee on its front in two finishes, Bevels on its ends', () => { C.P = C.newPiece('bench'); C.P.model = { type: 'model:bench', params: {} }; C.P.edges = { 'seat.front~top': og, 'seat.top~left': bev, 'seat.top~right': bev }; }, 'seat.e_front~top#2'],
         ['a base, a 2" Ogee on its front in two finishes, Bevels on its ends', () => { C.P = C.newPiece('base'); C.P.edges = { 'main.front~top': og, 'main.left~top': bev, 'main.right~top': bev }; }, 'main.e_front~top#2'],
+        // (integrate, 2026-12-10) a Margin on the front of a base, a flat cap or a bench seat (one finish, or a finish per
+        // segment) with a Bevel round the front of its ends: the Margin's 1/16" round between the plain top and the bevelled
+        // front is taken as a sharp corner (sb-3d.js sharpJoin). As a corner piece the end bevel's inner line turned back
+        // along the top and 1 to 2 edges were shared by more than two faces
+        ['a base, a 2" Margin on its front, a Bevel on the Front / Left', () => { C.P = C.newPiece('base'); C.P.edges = { 'main.front~top': { type: 'edge:margin', size: '2', finish: 'polished' }, 'main.front~left': bev }; }, 'main.e_front~left'],
+        ['a base, a 2" Margin on its front with segment 2 Steeled, a Bevel on the Front / Left', () => { C.P = C.newPiece('base'); C.P.edges = { 'main.front~top': { type: 'edge:margin', size: '2', finish: 'polished', segs: { 2: 'steeled' } }, 'main.front~left': bev }; }, 'main.e_front~top#2'],
+        ['a flat cap, a 2" Margin on its front, a Bevel on the Front / Left', () => { C.P = C.newPiece('columbarium'); C.P.model.params = { nx: 1, ny: 1, cap: 'flat' }; C.P.edges = { 'cap.front~top': { type: 'edge:margin', size: '2', finish: 'polished' }, 'cap.front~left': bev }; }, 'cap.e_front~left'],
+        ['a flat cap, a 2" Margin on its front with segment 2 Steeled, a Bevel on the Front / Left', () => { C.P = C.newPiece('columbarium'); C.P.model.params = { nx: 1, ny: 1, cap: 'flat' }; C.P.edges = { 'cap.front~top': { type: 'edge:margin', size: '2', finish: 'polished', segs: { 2: 'steeled' } }, 'cap.front~left': bev }; }, 'cap.e_front~top#2'],
+        ['a bench seat, a 2" Margin on its front, a Bevel on the Front / Left', () => { C.P = C.newPiece('bench'); C.P.model = { type: 'model:bench', params: {} }; C.P.edges = { 'seat.front~top': { type: 'edge:margin', size: '2', finish: 'polished' }, 'seat.front~left': bev }; }, 'seat.e_front~left'],
+        ['a bench seat, a 2" Margin on its front with segment 2 Steeled, a Bevel on the Front / Left', () => { C.P = C.newPiece('bench'); C.P.model = { type: 'model:bench', params: {} }; C.P.edges = { 'seat.front~top': { type: 'edge:margin', size: '2', finish: 'polished', segs: { 2: 'steeled' } }, 'seat.front~left': bev }; }, 'seat.e_front~top#2'],
         ['a serp cap, a 1" Bevel on its front top from 2" to 8"', () => { C.P = C.newPiece('columbarium'); C.P.model.params = { nx: 1, ny: 1, cap: 'serp' }; C.P.edges = { 'cap.front~top': Object.assign({}, bev, { run: { from: 2, to: 8, out: 0 } }) }; }, 'cap.e_front~top']
       ]) {
         set(C.P); C.refresh(true); const sc = exported(), ks = new Set(); C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.key) ks.add(m.userData.key); });

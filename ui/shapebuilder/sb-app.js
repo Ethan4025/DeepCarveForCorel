@@ -896,10 +896,17 @@ function edgeGet(e,pt,a,b){
    the edges round the front and the back of an upright piece with no wings (on any other edge it runs whole), never with a
    diminishing chamfer (it has its own run-out) nor along a Ridge or Apex top. None when it is set to the whole edge. */
 const SIDE_RUN=0.02;
+/* (integrate, 2026-12-10) whether an edge between faces a and b of the piece can run part of its side: the one rule for
+   edgeRunOf and for the edge's controls, which offer From and To only where the run is taken (a Ridge or Apex top's
+   front and back edges offered them and the run was dropped with no word) */
+function partRunOn(pt,a,b){
+  if(!pt||pt.kind!=='upright'||(pt.front&&pt.front.wings)) return false;
+  const caps=['front','back'], side=caps.includes(a)?b:caps.includes(b)?a:null; if(!side||caps.includes(side)) return false;
+  return !(pt.front&&pt.front.crown&&side==='top');
+}
 function edgeRunOf(ed,pt,a,b,t){
-  const r=ed&&ed.run; if(!r||typeof r!=='object'||!pt||pt.kind!=='upright'||(pt.front&&pt.front.wings)||(t&&t.taper)) return null;
-  const caps=['front','back'], side=caps.includes(a)?b:caps.includes(b)?a:null; if(!side||caps.includes(side)) return null;
-  if(pt.front&&pt.front.crown&&side==='top') return null;
+  const r=ed&&ed.run; if(!r||typeof r!=='object'||(t&&t.taper)||!partRunOn(pt,a,b)) return null;
+  const caps=['front','back'], side=caps.includes(a)?b:a;
   let from=Math.max(0,+r.from||0), to=+r.to; const out=Math.max(0,+r.out||0);
   if(!isFinite(to)||!(to>from+0.05)) return null;
   /* owner, 2026-12-10 (third review): the run is held to the side it is on, measured as runWidths measures it (from the
@@ -3065,6 +3072,13 @@ function tidyMore(c){
   if(c.segs){Object.keys(c.segs).forEach(k=>{if(!(+k>=1&&+k<=ns)||c.segs[k]===(c.finish||'polished'))delete c.segs[k];});if(!Object.keys(c.segs).length)delete c.segs;}
   if(c.run&&(!t||t.taper)) delete c.run;
 }
+/* whether an Edge Finishes card's edges take a part run (partRunOn): noRun true when none of them does (or, with none ticked,
+   none on this piece could), 'some' when some do not (along a Ridge or Apex top), false when all do */
+function cardNoRun(pt,edges,ids){
+  if(!ids.length) return !partRunOn(pt,'front','left');
+  const no=ids.filter(id=>{const x=edges.find(z=>z.id===id);return !x||!partRunOn(pt,x.a,x.b);}).length;
+  return no===ids.length?true:no?'some':false;
+}
 /* the controls for both (the Edge Finishes cards and the edge's own box): [label, control], or [null, a note] */
 function moreControls(t,cur,set,sfx,noRun){
   const out=[]; if(!t) return out;
@@ -3078,8 +3092,8 @@ function moreControls(t,cur,set,sfx,noRun){
         ['Ends',h('select',{value:+run.out>0?'out':'square','aria-label':'Edge ends'+sfx,onchange:ev=>set(c=>{c.run=Object.assign({},c.run,{out:ev.target.value==='out'?(+c.run.out>0?+c.run.out:2):0});})},
           h('option',{value:'square'},'Square'),h('option',{value:'out'},'Run out'))]);
       if(+run.out>0) out.push(['Run-Out',num(+run.out,'Edge run-out',(r,x)=>{r.out=x;})]);
-      out.push([null,h('div',{class:'sub',text:noRun?'An edge runs part of its side only round the front and the back of an upright piece with no wings. Here it runs the whole edge.'
-        :'From and To are inches from the left end as you look at the face (from the bottom on an end). Square stops it straight across; Run out brings it up to nothing over the length typed. A run that starts at or before the start of the side, or stops at or past its end, goes on to the corner; a run that is not on the side at all makes no edge.'})]);
+      out.push([null,h('div',{class:'sub',text:noRun?'An edge runs part of its side only round the front and the back of an upright piece with no wings, and not along a Ridge or Apex top. Here it runs the whole edge.'
+        :'From and To are inches from the left end as you look at the face (from the bottom on an end). Square stops it straight across; Run out brings it up to nothing over the length typed. A run that starts at or before the start of the side, or stops at or past its end, goes on to the corner; a run that is not on the side at all makes no edge.'+(noRun==='some'?' Along a Ridge or Apex top it runs the whole edge.':'')})]);
     }
   }
   const ns=t.nodes?t.nodes.length-1:0, fin=cur.finish||'polished';
@@ -3110,7 +3124,7 @@ function edgeRows(k,label){
     }
     /* owner, 2026-12-10: a part run and the segments' finishes */
     const pid=k.split('.')[0], pt=LAST&&LAST.parts.find(p=>p.id===pid), x=pt&&partEdges(pt).find(z=>pid+'.'+z.id===k);
-    const noRun=!pt||pt.kind!=='upright'||!!(pt.front&&pt.front.wings)||!x||x.kind!=='cap';
+    const noRun=!x||!partRunOn(pt,x.a,x.b);
     moreControls(t,ed,fn=>{save(fn);refresh(true);},' '+k,noRun).forEach(([lab,ctl])=>out.push(lab?row(lab,ctl):ctl));
   }
   return out;
@@ -3268,7 +3282,7 @@ function tabFinish(box){
       edgeRule(typeOf(r.type,'edge'))?h('label',{class:'frun'},h('span',{text:edgeRule(typeOf(r.type,'edge')).label||'Left over'}),h('input',{type:'number',step:0.25,min:0,value:r.minus!=null?+r.minus:+edgeRule(typeOf(r.type,'edge')).minus||0,'aria-label':'Edge '+(edgeRule(typeOf(r.type,'edge')).label||'left over')+' '+(ri+1),onchange:ev=>setAll(o=>{o.minus=Math.max(0,parseFloat(ev.target.value)||0);})})):null,
       (typeOf(r.type,'edge')||{}).taper?h('label',{class:'frun'},h('span',{text:'Runs out'}),h('select',{value:r.fade||'auto','aria-label':'Edge runs out '+(ri+1),onchange:ev=>setAll(o=>{o.fade=ev.target.value;})},
         [['auto','Standard: bottom of an end, middle of a top'],['lo','Bottom, left or front'],['hi','Top, right or back'],['mid','Middle']].map(([v,n2])=>h('option',{value:v},n2)))):null,
-      moreControls(typeOf(r.type,'edge'),r,setAll,' '+(ri+1),pt.kind!=='upright'||!!(pt.front&&pt.front.wings)).map(([lab,ctl])=>lab?h('label',{class:'frun'},h('span',{text:lab}),ctl):ctl),
+      moreControls(typeOf(r.type,'edge'),r,setAll,' '+(ri+1),cardNoRun(pt,edges,r.ids)).map(([lab,ctl])=>lab?h('label',{class:'frun'},h('span',{text:lab}),ctl):ctl),
       h('div',{class:'fhead'},h('span',{class:'fnote',text:r.ids.length?`On ${r.ids.length} ${r.ids.length===1?'edge':'edges'}`:'Tick where it goes'}),lineSum(keys),
         h('button',{class:'link',type:'button','aria-label':'Remove this edge finish',onclick:()=>{if(r.draft)FUI.edges=FUI.edges.filter(d=>d!==r);else r.ids.forEach(id=>{delete P.edges[symKey(pt.id+'.'+id)];});refresh(true);}},'Remove')),
       h('div',{class:'ticks'},edges.map(x=>{
@@ -4664,7 +4678,7 @@ window.SBCore={
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
   GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelProblems, modelRefusal, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, saveModel, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
-  storeLoadAll, storeReload, storeNote:()=>storeNote, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
+  storeLoadAll, storeReload, storeNote:()=>storeNote, partRunOn, cardNoRun, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
 };
 /* ---------- start ---------- */
 P=newPiece('tablet'); ROOT=P; ACTIVE='main';

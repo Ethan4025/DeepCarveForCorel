@@ -371,6 +371,32 @@ function capRing(e,pt,cap,pieces,maxDep,noInsert){
   });
   return out;
 }
+/* (integrate, 2026-12-10) a profile piece of a long edge ('e_<id>') that is small beside the edge round the end next to it
+   (a Margin's 1/16" round between the plain top and a front with a 1" Bevel round the end) is taken as the sharp corner it
+   nearly is: the end edge's inner line goes on to where it meets the plain side's line (X), and each point of the piece is
+   as deep as the end edge is that far from the side it is on, as at a sharp corner. As a corner piece it took the end edge
+   from nothing to its full width over its 0.06" round, its inner line turned back on itself along the top and the stone
+   was not sound there (a base, a columbarium cap or a bench seat with a Margin on the Front / Top and a Bevel on the
+   Front / Left: 1 to 2 edges shared by more than two faces, in one finish or a finish per segment). -> null, or
+   {a: the plain side, b: the side with the edge, aEnd: the plain side's end at the piece (its last point or 0), X, s(p):
+   how far p is in from the edged side's line, w, d: the edged side's width and depth, fwd: the plain side comes first} */
+function sharpJoin(rows,k,conn){
+  const n=rows.length, J=rows[k]; if(n<3||!J.join||!J.tag.startsWith('e_')||J.p.length<2) return null;
+  const pk=(k-1+n)%n, nk=(k+1)%n;
+  for(const [ia,ib] of [[pk,nk],[nk,pk]]){
+    const A=rows[ia], B=rows[ib], fwd=ia===pk; if(A.join||B.join||A.p.length<2||B.p.length<2) continue;
+    if(!(fwd?conn(A,J)&&conn(J,B):conn(B,J)&&conn(J,A))) continue;
+    if(A.w0>1e-9||A.d0>1e-9||!(B.w0>1e-6&&B.d0>1e-6)||(B.ed&&(B.ed.run||B.ed.taper||B.ed.band))) continue;
+    const bL=B.p.length-1, b0=fwd?B.p[0]:B.p[bL], b1=fwd?B.p[1]:B.p[bL-1], t=norm(V((fwd?1:-1)*(b1.x-b0.x),(fwd?1:-1)*(b1.y-b0.y))), nB=V(-t.y,t.x);
+    const s=p=>(p.x-b0.x)*nB.x+(p.y-b0.y)*nB.y, w=B.w0, d=B.d0;
+    if(!J.p.every(p=>s(p)>-1e-6&&s(p)<0.25*w)) continue;
+    const aL=A.p.length-1, aEnd=fwd?aL:0, ae=A.p[aEnd], an=A.p[fwd?aL-1:1], ad=norm(V(an.x-ae.x,an.y-ae.y)), sl=ad.x*nB.x+ad.y*nB.y;
+    if(!(sl>0.2)) continue;
+    const tx=(w-s(ae))/sl; if(!(tx>0&&tx<0.9*dist(ae,an))) continue;
+    return {a:ia,b:ib,aEnd,X:V(ae.x+ad.x*tx,ae.y+ad.y*tx),s,w,d,fwd};
+  }
+  return null;
+}
 function capRingOne(e,pt,cap,pieces,maxDep,noInsert){
   const isJoin=t=>t.startsWith('c_')||t.startsWith('e_');
   const base=pieces.map(pc=>{const tag=pc.tag||'', ed=capEdge(e,pt,cap,tag), j=isJoin(tag);return {tag,p:pc.p,ed,join:j,w0:ed&&!j?Math.max(ed.on[cap],0.02):0,d0:ed&&!j?Math.min(maxDep,ed.on[ed.p1===cap?ed.p2:ed.p1]):0};});
@@ -378,7 +404,9 @@ function capRingOne(e,pt,cap,pieces,maxDep,noInsert){
   if(!noInsert&&n>1) base.forEach((r,k)=>{
     if(r.join) return;
     const pv=base[(k-1+n)%n], nx=base[(k+1)%n], len=plen(r.p), dif=o=>!o.join&&(Math.abs(o.d0-r.d0)>1e-6||Math.abs(o.w0-r.w0)>1e-6), zone=o=>Math.min(len*0.45,Math.max(0.4,1.6*Math.max(r.d0,o.d0,r.w0,o.w0)));
-    let q=r.p; if(conn(r,nx)&&dif(nx)) q=addPointAt(q,len-zone(nx)); if(conn(pv,r)&&dif(pv)) q=addPointAt(q,zone(pv)); r.p=q;
+    /* a plain side next to a small profile piece is given the point a sharp corner would give it (sharpJoin) */
+    const sj=j=>{const x=sharpJoin(base,j,conn);return x&&base[x.a]===r?base[x.b]:null;}, sn=sj((k+1)%n), sp=sj((k-1+n)%n);
+    let q=r.p; if(conn(r,nx)&&(dif(nx)||sn)) q=addPointAt(q,len-zone(sn||nx)); if(conn(pv,r)&&(dif(pv)||sp)) q=addPointAt(q,zone(sp||pv)); r.p=q;
   });
   const rows=ringWidths(base,r=>r.ed,false); rows.forEach((r,k)=>{r.w=base[k].w0;});
   insetRing(rows);
@@ -399,6 +427,16 @@ function capRingOne(e,pt,cap,pieces,maxDep,noInsert){
     r.has=r.D.some(v=>v>1e-6)||r.p.some((q,i)=>dist(q,r.inner[i])>1e-6);
     /* own: how deep this piece's own edge is along its length (not what a neighbour cuts out of its two ends) */
     r.own=base[k].join||!r.ed?0:(r.m?Math.max(...r.D):base[k].d0);
+  });
+  /* a small profile piece between a plain side and an end edge is a sharp corner (sharpJoin): its inner line runs from X,
+     on the plain side's line, to where the edged side's begins, and each point is as deep as the end edge is there */
+  if(n>2) rows.forEach((r,k)=>{
+    const x=sharpJoin(base,k,conn); if(!x) return;
+    const A=rows[x.a], B=rows[x.b], L=r.p.length-1, bi=x.fwd?0:B.p.length-1, ia=x.fwd?0:L, ib=x.fwd?L:0, P0=r.p[ia], P1=r.p[ib];
+    const dep=p=>x.d*Math.max(0,Math.min(1,1-x.s(p)/x.w)), seg=V(P1.x-P0.x,P1.y-P0.y), ll=seg.x*seg.x+seg.y*seg.y, Bi=B.inner[bi];
+    r.p.forEach((p,i)=>{const t=ll>1e-12?Math.max(0,Math.min(1,((p.x-P0.x)*seg.x+(p.y-P0.y)*seg.y)/ll)):0;r.inner[i]=i===ib?Bi:lerp(x.X,Bi,t);r.D[i]=i===ib?B.D[bi]:dep(p);});
+    A.inner[x.aEnd]=x.X; A.D[x.aEnd]=r.D[ia];
+    [A,r].forEach(q=>{q.has=q.D.some(v=>v>1e-6)||q.p.some((p,i)=>dist(p,q.inner[i])>1e-6);});
   });
   return rows;
 }
