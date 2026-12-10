@@ -449,6 +449,20 @@ function Invoke-Proof3DPageCheck {
   if ($bad.Count) { $bad; return }
   $o = @(& $node.Source (Join-Path $p3 'p3-selftest.js') 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ })
   if ($LASTEXITCODE) { '3D Proof page: not checked: ' + ($o | Select-Object -First 1) } else { $o }
+  # branch opencascade: Exact 3D (ui\proof3d\occ, OpenCascade from ui\shapebuilder\vendor): syntax, then occ-selftest.js,
+  # which loads the wasm from disk and builds the stones. Only problems are printed, so the OK lines stay seven.
+  $occ = Join-Path $p3 'occ'
+  if (Test-Path (Join-Path $occ 'occ-selftest.js')) {
+    $bad = @(Get-ChildItem $occ -Filter *.js | ForEach-Object {
+      $s = @(& $node.Source --check $_.FullName 2>&1 | ForEach-Object { "$_" })
+      if ($LASTEXITCODE) { 'exact 3D: syntax problem in ' + $_.Name + ': ' + (($s | Where-Object { $_ -match '\w*Error:' } | Select-Object -First 1)) }
+    })
+    if ($bad.Count) { $bad; return }
+    $s = @(& $node.Source (Join-Path $occ 'occ-selftest.js') 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ })
+    $code = $LASTEXITCODE
+    $s | Where-Object { $_ -match '^exact 3D: ' }
+    if ($code -and -not ($s | Where-Object { $_ -match '^exact 3D: ' })) { 'exact 3D: not checked: ' + ($s | Select-Object -Last 1) }
+  }
 }
 
 # tools\make-workspace.ps1 -Update on two small sample workspaces in the private folder (never this PC's own workspaces):
