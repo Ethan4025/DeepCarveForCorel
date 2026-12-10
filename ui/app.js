@@ -51,7 +51,16 @@
       if (!v) return;
       ["tab", "groupBy", "sort", "orgs", "statuses", "types", "cat"].forEach(function (k) { if (v[k] != null) S[k] = v[k]; });
     } catch (e) { /* ignore */ }
+    // the Proofs and Plot tabs were removed (2026-12-09) and an unknown tab is Orders. A stage tab ("st:<id>") is known
+    // only once this PC's stage tabs are read (ui/stage-tabs.js): Orders until then, and that tab again if it is still there.
+    if (DCStageModel.isStage(S.tab)) wantStage = S.tab;
+    S.tab = DCStageModel.restoreTab(S.tab, []);
   }
+  var wantStage = null;
+  // the section of a tab: every stage tab shows the one #mod-stage
+  function modOf(tab) { return DCStageModel.isStage(tab) ? "mod-stage" : "mod-" + tab; }
+  // hides every tab's section (Settings and Dev notes open over them)
+  function hideModules() { [].forEach.call(document.querySelectorAll('section.module[id^="mod-"]'), function (m) { m.hidden = true; }); }
 
   // ---- host bridge ---------------------------------------------------------
   var pending = {}, reqSeq = 0;
@@ -1760,61 +1769,6 @@
     else document.documentElement.classList.remove("print-sheet");
     return sh;
   }
-  // the Proofs / Plot tab list could not be read: say so above what was listed before (kept as it was)
-  function listFailed(out, text) {
-    var n = out.querySelector(".list-err");
-    if (!n) { n = el("p", "note proof-msg warn list-err"); out.insertBefore(n, out.firstChild); }
-    n.textContent = text;
-    var empty = out.querySelector(".empty"); if (empty) empty.hidden = true;     // not "No proofs yet": it is not known
-  }
-  // one row of the Proofs or Plot tab: order (and piece), version or plot file, format and status; the file's name;
-  // the second line (line2, with tip as its tooltip). The row opens its order (see the list handler below).
-  function savedItem(p, oidText, pvText, line2, tip) {
-    var r = el("div", "proof-item"); r.setAttribute("data-order", p.orderId); r.tabIndex = 0; r.setAttribute("role", "button");
-    var a = el("div", "l1"); a.appendChild(el("span", "oid", oidText)); a.appendChild(el("span", "pv", pvText)); a.appendChild(fmtEl(p.filePath, p.format));
-    a.appendChild(el("span", "ps" + (p.uploaded ? " st-ok" : p.keptHereOnly ? " st-warn" : ""), upText(p))); if (upWhy(p)) a.lastChild.title = upWhy(p);
-    var b = el("div", "l2", line2);
-    b.title = tip;
-    var fn = fnEl("l2 fn", p.filePath);
-    r.appendChild(a); r.appendChild(fn); r.appendChild(b);
-    return r;
-  }
-  function renderProofList() {
-    var out = $("proofList");
-    send("listProofs", {}).then(function (res) {
-      if (!res || res.error) { listFailed(out, (res && res.error) || "The saved proofs could not be read."); return; }
-      var list = res.proofs || [], frag = document.createDocumentFragment();
-      if (!list.length) frag.appendChild(emptyEl("No proofs yet", FILES
-        ? "Open an order and drag its proof file onto it."
-        : "Open an order and drag the finished artwork onto it.", []));
-      list.forEach(function (p) {
-        var o = byId[p.orderId];
-        var what = p.wholeOrder ? "Whole order" : (p.itemNumbers || []).map(function (n) { return o ? pieceName(o, n) : "-" + n; }).join(", ");
-        frag.appendChild(savedItem(p, p.orderId, "v" + p.version,
-          (o ? (o.familyLastName || "") + " \u00b7 " : "") + what + " \u00b7 " + fmtStamp(p.createdAt) + " \u00b7 " + String(p.format || "").toUpperCase(),
-          p.filePath || ""));
-      });
-      out.textContent = ""; out.appendChild(frag);
-    });
-  }
-  function renderPlotList() {
-    var out = $("plotList");
-    send("listPlots", {}).then(function (res) {
-      if (!res || res.error) { listFailed(out, (res && res.error) || "The saved plot files could not be read."); return; }
-      var list = res.plots || [], frag = document.createDocumentFragment();
-      if (!list.length) frag.appendChild(emptyEl("No plot files yet", FILES
-        ? "Open an order, switch to Plot and drag each piece's plot file into its box."
-        : "Open an order, switch to Plot and drag each piece's artwork into its box.", []));
-      list.forEach(function (p) {
-        var o = byId[p.orderId];
-        frag.appendChild(savedItem(p, p.orderId + "-" + p.itemNumber, "Plot file " + (p.slot || 1),
-          (o ? (o.familyLastName || "") + " \u00b7 " + pieceName(o, p.itemNumber).replace(/^-\d+ /, "") + " \u00b7 " : "") + fmtStamp(p.createdAt),
-          (p.notes ? p.notes + "\n" : "") + (p.filePath || "")));
-      });
-      out.textContent = ""; out.appendChild(frag);
-    });
-  }
-
   function act(name) {
     if (name === "clearFilters") { S.orgs = []; S.statuses = []; S.types = []; S.shown = {}; save(); if (!$("filterPop").hidden) buildFilter(); renderList(); }
     else if (name === "clearSearch") { setQuery(""); }
@@ -1879,26 +1833,23 @@
     renderList(); $("outlet").scrollTop = 0;
   }
   function setTab(tab, keepDetail) {
+    if (!$(modOf(tab))) tab = "orders";
     S.tab = tab; save(); showDev(false, true); showSettings(false, true);
     var tabs = $("tabs").children;
-    for (var i = 0; i < tabs.length; i++) {
-      var t = tabs[i].getAttribute("data-tab");
-      tabs[i].setAttribute("aria-selected", t === tab ? "true" : "false");
-      $("mod-" + t).hidden = t !== tab;
-    }
+    for (var i = 0; i < tabs.length; i++) tabs[i].setAttribute("aria-selected", tabs[i].getAttribute("data-tab") === tab ? "true" : "false");
+    hideModules(); $(modOf(tab)).hidden = false;
     closePopovers();
     if (!$("proofView").hidden || !$("sheetView").hidden) { $("sheetView").hidden = true; $("proofView").hidden = true; P = null; $("detailView").hidden = false; }
     if (tab === "orders") { if (!keepDetail) closeDetail(); fitAll(); }
-    if (tab === "proofs") renderProofList();
-    if (tab === "plot") renderPlotList();
+    if (DCStageModel.isStage(tab)) DCStageTabs.show(DCStageModel.stageId(tab)); else DCStageTabs.hide();
     if (tab === "files") renderFiles();
     if (tab === "library" && libKit) libKit.show();
   }
   function backToModule() {
-    $("mod-" + S.tab).hidden = false;
+    if (!$(modOf(S.tab))) { setTab("orders"); return; }
+    $(modOf(S.tab)).hidden = false;
     if (S.tab === "orders" && !$("listView").hidden) fitAll();
-    if (S.tab === "proofs") renderProofList();
-    if (S.tab === "plot") renderPlotList();
+    if (DCStageModel.isStage(S.tab)) DCStageTabs.show(DCStageModel.stageId(S.tab));
     if (S.tab === "files") renderFiles();
   }
   // ---- this docker's Settings page ----------------------------------------------
@@ -1909,12 +1860,13 @@
   try { setFold = JSON.parse(localStorage.getItem(SET_FOLD_KEY) || "{}") || {}; } catch (e) { setFold = {}; }
   function showSettings(on, quiet, section) {
     if (on) {
-      ["orders", "proofs", "plot", "files", "library", "tools"].forEach(function (t) { $("mod-" + t).hidden = true; });
+      hideModules(); DCStageTabs.hide();
       $("devView").hidden = true; $("setView").hidden = false; $("setNote").hidden = true; $("setTopNote").hidden = true;
       // the design tool settings, shop folder and granite library are in the DeepCarve Settings docker now (SettingsDocker):
       // this page keeps the account, order drawings and plot file rules, and a link to that docker
       $("setCorel").hidden = FILES; $("setFiles").hidden = !FILES; $("setMore").hidden = FILES;
       fillAccount();
+      DCStageTabs.fillSettings();                // Stage tabs (ui/stage-tabs.js)
       send("getAccount", {}).then(applyConn);
       send("getSettings", {}).then(fillSettings);
       applyFolds();
@@ -1923,7 +1875,8 @@
     } else if (!$("setView").hidden) { $("setView").hidden = true; if (!quiet) backToModule(); }
   }
   // the page function the host uses ("settings" / "settings:granite" commands) and the cog in the top bar
-  var OWN_SECTIONS = { account: 1, drawings: 1, autosave: 1, workspace: 1, artboard: 1, window: 1, plotfiles: 1, "plot-files": 1, rules: 1, more: 1 };
+  var OWN_SECTIONS = { account: 1, drawings: 1, autosave: 1, workspace: 1, artboard: 1, window: 1, plotfiles: 1, "plot-files": 1, rules: 1, more: 1,
+                       stagetabs: 1, "stage-tabs": 1, stages: 1 };
   function openSettings(section) {
     closePopovers(); cmdNote("");
     // a design tool section ("granite", "lettering", "tools" ...) is in the DeepCarve Settings docker
@@ -1932,7 +1885,7 @@
   }
   function secKey(name) { return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
   var SEC_ALIAS = { account: "account", autosave: "drawings", workspace: "drawings", artboard: "drawings", window: "window",
-                    plotfiles: "plotfiles", "plot-files": "plotfiles", rules: "plotfiles" };
+                    plotfiles: "plotfiles", "plot-files": "plotfiles", rules: "plotfiles", "stage-tabs": "stagetabs", stages: "stagetabs" };
   function findSection(name) {
     var k = secKey(name), body = $("setBody");
     k = SEC_ALIAS[k] || k;
@@ -2141,7 +2094,7 @@
     });
   }
   function showDev(on, quiet) {
-    if (on) { ["orders", "proofs", "plot", "files", "library", "tools"].forEach(function (t) { $("mod-" + t).hidden = true; }); $("setView").hidden = true; $("devView").hidden = false; }
+    if (on) { hideModules(); DCStageTabs.hide(); $("setView").hidden = true; $("devView").hidden = false; }
     else if (!$("devView").hidden) { $("devView").hidden = true; if (!quiet) backToModule(); }
   }
   // ---- the DeepCarve sign-in ---------------------------------------------------
@@ -2277,6 +2230,13 @@
     renderList();                                 // skeleton
 
     $("tabs").addEventListener("click", function (e) { var t = closest(e.target, "[data-tab]"); if (t) setTab(t.getAttribute("data-tab")); });
+    // this PC's stage tabs (Settings > Stage tabs): put in after Orders once read; the tab open last time comes back
+    DCStageTabs.init({ send: send, setTab: setTab, currentTab: function () { return S.tab; }, openSettings: openSettings, files: FILES, hasHost: hasHost });
+    DCStageTabs.load().then(function () {
+      if (wantStage && DCStageTabs.ids().indexOf(DCStageModel.stageId(wantStage)) >= 0 && S.tab === "orders" && $("detailView").hidden
+          && $("setView").hidden && $("devView").hidden) setTab(wantStage);
+      wantStage = null;
+    });
 
     var timer = null, q = $("q");
     q.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { setQuery(q.value); }, 150); });
@@ -2406,19 +2366,6 @@
       keepPick(PIC.use, PIC.kind);
       picUpdate();
     });
-    // the Plot and Proofs tab lists: a row (Enter or Space too) opens its order
-    ["plotList", "proofList"].forEach(function (listId) {
-      $(listId).addEventListener("keydown", function (e) {
-        if (e.key !== "Enter" && e.key !== " ") return;
-        var r = closest(e.target, "[data-order]"); if (!r) return;
-        e.preventDefault(); r.click();
-      });
-      $(listId).addEventListener("click", function (e) {
-        var r = closest(e.target, "[data-order]"); if (!r) return;
-        var id = r.getAttribute("data-order"); if (!byId[id]) return;
-        setTab("orders"); openDetail(id);
-      });
-    });
     // Artwork dragged from the CorelDRAW page (or anything else) onto the order starts a proof from
     // the current selection: the payload of the drag itself is not used. Only a picture file from a Windows
     // folder (a ceramic or etching photo) is used itself: it is asked about first (picIn).
@@ -2428,15 +2375,19 @@
       var src = closest(e.target, "[data-drag-kind]") || closest(e.target, "[data-drag-path]"); if (!src) return;
       e.preventDefault();
       if (dragOut) return;
-      var inFiles = !!closest(src, "#fileList"), path = src.getAttribute("data-drag-path");
-      var say = function (text, warn) { if (inFiles) fNote(text); else proofMsg(text, false, warn); };
+      var inFiles = !!closest(src, "#fileList"), inStage = !!closest(src, "#mod-stage"), path = src.getAttribute("data-drag-path");
+      var say = function (text, warn) { if (inStage) DCStageTabs.note(text, warn); else if (inFiles) fNote(text); else proofMsg(text, false, warn); };
       if (!hasHost) { say("Dragging a file out works in the DeepCarve Orders docker in CorelDRAW and in DeepCarve Files, not in the browser preview."); return; }
       dragOut = true; document.documentElement.classList.add("dragging-out");
-      send("dragOut", path ? { path: path } : { kind: src.getAttribute("data-drag-kind"), id: src.getAttribute("data-drag-id") }).then(function (res) {
+      // a stage tab's file: { kind: "stagefile", tabId, order, bucket, fileId }, downloaded by the host first
+      var what = path ? { path: path } : src.getAttribute("data-drag-kind") === "stagefile" ? DCStageTabs.dragPayload(src)
+               : { kind: src.getAttribute("data-drag-kind"), id: src.getAttribute("data-drag-id") };
+      send("dragOut", what).then(function (res) {
         setTimeout(function () { dragOut = false; document.documentElement.classList.remove("dragging-out"); }, 300);
         if (!res || res.error) { say((res && res.error) || "The file could not be dragged."); return; }
         if (res.note) say(res.note + (res.downloaded ? " It was downloaded from DeepCarve into the local documents folder." : ""), true);
         else if (res.downloaded) say("Downloaded from DeepCarve into the local documents folder: " + fileName(res.file) + ".", true);
+        else if (inStage) say("");
       });
     }, true);
     var dv = $("detailView"), dragDepth = 0;

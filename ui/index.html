@@ -37,11 +37,11 @@
     </span>
   </header>
 
-  <!-- Module tabs -->
+  <!-- Module tabs. The stage tabs of this PC (Settings > Stage tabs, owner 2026-12-09) are put in after Orders by
+       ui/stage-tabs.js (data-tab="st:<id>"); they replace the Proofs and Plot tabs (proofs are made from the order
+       screen and the DeepCarve menu's Make proof). -->
   <nav class="tabs" role="tablist" id="tabs">
     <button role="tab" data-tab="orders" aria-selected="true">Orders</button>
-    <button role="tab" data-tab="proofs" aria-selected="false">Proofs</button>
-    <button role="tab" data-tab="plot" aria-selected="false">Plot</button>
     <button role="tab" data-tab="files" aria-selected="false" class="files-only" hidden>Files</button>
     <button role="tab" data-tab="library" aria-selected="false" class="corel-only">Library</button>
     <button role="tab" data-tab="tools" aria-selected="false" class="corel-only">Tools</button>
@@ -136,14 +136,19 @@
     </div>
   </section>
 
-  <!-- Proofs module: proofs submitted from this PC -->
-  <section class="module" id="mod-proofs" hidden>
-    <div id="proofList" class="outlet"></div>
-  </section>
-
-  <!-- Placeholder modules (built in later phases) -->
-  <section class="module" id="mod-plot" hidden>
-    <div id="plotList" class="outlet"></div>
+  <!-- A stage tab (ui/stage-tabs.js): the line items at one production step, with the files of the tab's buckets.
+       Every stage tab uses this one section. -->
+  <section class="module" id="mod-stage" hidden>
+    <div class="st-head">
+      <div class="st-title"><strong id="stName">Stage</strong><span id="stStep" class="st-step"></span><span id="stServer" class="st-server" hidden></span></div>
+      <span class="spacer"></span>
+      <span id="stAgo" class="st-ago"></span>
+      <button id="stRefresh" class="btn-sec small" type="button" title="Read the list again now">Refresh</button>
+    </div>
+    <div id="stChips" class="st-chips" aria-label="Buckets" hidden></div>
+    <p id="stMsg" class="note proof-msg st-msg" role="status" hidden></p>
+    <div id="stEmpty" class="empty st-empty" hidden></div>
+    <div id="stList" class="outlet st-list" aria-label="Line items"></div>
   </section>
   <!-- Files module (DeepCarve Files only): a folder browser, starting in the orders folder -->
   <section class="module" id="mod-files" hidden>
@@ -349,6 +354,17 @@
         </div>
       </section>
 
+      <!-- Stage tabs (owner, 2026-12-09): this PC's tabs, each linked to a step of DeepCarve's production Kanban and to
+           file buckets (document types); drawn by ui/stage-tabs.js. Shared by this docker and DeepCarve Files on this PC. -->
+      <section class="set-sec" data-sec="stagetabs" id="setStage">
+        <button class="set-head" aria-expanded="true"><svg viewBox="0 0 24 24" class="ic chev"><polyline points="6 9 12 15 18 9"/></svg><span>Stage tabs</span></button>
+        <div class="set-content">
+          <div class="set-row" data-find="stage tabs tab production kanban step plotting etching milling layout bucket buckets cut file document type beta server sign in refresh next">
+            <div id="stSet" class="st-set"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="set-sec" data-sec="account">
         <button class="set-head" aria-expanded="true"><svg viewBox="0 0 24 24" class="ic chev"><polyline points="6 9 12 15 18 9"/></svg><span>DeepCarve account</span></button>
         <div class="set-content">
@@ -448,6 +464,8 @@
   <script src="common/change-request.js"></script>
   <script src="orders-slots.js"></script>
   <script src="orders-library.js"></script>
+  <script src="stage-model.js"></script>
+  <script src="stage-tabs.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

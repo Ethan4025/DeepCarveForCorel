@@ -36,10 +36,58 @@ window.DCMock = (function () {
       if (action === "placeInscription") return { error: "Sign in to DeepCarve first. The inscription comes from the order on DeepCarve (sample orders have none to place)." };
       // Library tab: a made-up answer of Import Monu-Cad (nothing is read or drawn in the preview)
       if (action === "library.importMonuCad") return { ok: true, message: "Check the lettering before cutting: Monu-Cad's letter spacing may have shifted in the import. Check the spacing of every line against the Monu-Cad drawing. The words are on the hidden LETTERING_TEXT layer.\n\n1 granite piece marked (use Not a granite piece for any that is not granite), 3 lettering lines, 1 emblem." };
+      var mst = mockStage(action, payload); if (mst) return mst;
       var ml = mockLibrary(action, payload); if (ml) return ml;
       var mp = mockProof(action, payload); if (mp) return mp;
       var ms = mockSettings(action, payload); if (ms) return ms;
       return { error: "Not available in preview" };
+    }
+    // the browser preview's stand-in for the stage tabs (owner, 2026-12-09): made-up Kanban steps, document types and
+    // line items (shaped like beta's answers); the tabs are kept in localStorage; nothing is read from or sent to DeepCarve
+    var ST_KEY = "dc.preview.stagetabs";
+    var stSteps = [{ id: "17", name: "Ready to Start", kind: "rts" }, { id: "18", name: "Plotting", kind: "step" }, { id: "19", name: "Layout", kind: "step" },
+                   { id: "21", name: "Sandblasting", kind: "step" }, { id: "25", name: "Etching", kind: "step", requireSignoff: true }];
+    var stTypes = [{ category: "Designs", types: [{ name: "Design Proof" }, { name: "Cut File" }, { name: "Designs Misc", key: "designs_misc" }] },
+                   { category: "Production", types: [{ name: "Production Etching", key: "production_etching" }, { name: "CAM File" }] }];
+    function stSettings() {
+      try { var s = JSON.parse(localStorage.getItem(ST_KEY)); if (s && s.tabs) return s; } catch (e) { /* ignore */ }
+      return { version: 1, server: "deepcarve", refreshSeconds: 60, tabs: [{ id: "t-plotting", name: "Plotting", stepId: null, stepName: "Plotting", buckets: [{ name: "Cut File" }] }] };
+    }
+    function stState(s) { return { settings: s, server: s.server, site: s.server === "beta" ? "beta.deepcarve.online" : "deepcarve.online", label: s.server === "beta" ? "DeepCarve beta" : "DeepCarve",
+      signedIn: true, canAdvance: false, servers: [{ key: "deepcarve", label: "DeepCarve", site: "deepcarve.online" }, { key: "beta", label: "DeepCarve beta", site: "beta.deepcarve.online" }] }; }
+    function mockStage(action, payload) {
+      if (action.indexOf("stage") !== 0 && action !== "getStageTabs" && action !== "setStageTabs") return null;
+      var s = stSettings();
+      if (action === "getStageTabs") return stState(s);
+      if (action === "setStageTabs") {
+        var n = payload.settings || {}; n.tabs = (n.tabs || []).map(function (t, i) { t.id = t.id || "t-prev" + Date.now().toString(16).slice(-4) + i; return t; });
+        try { localStorage.setItem(ST_KEY, JSON.stringify(n)); } catch (e) { /* ignore */ }
+        return stState(n);
+      }
+      if (action === "stageSteps") return { ok: true, server: payload.server, steps: stSteps };
+      if (action === "stageDocTypes") return { ok: true, server: payload.server, groups: stTypes };
+      if (action === "stageSignIn" || action === "stageSignOut") return { error: "Signing in works in the DeepCarve Orders docker and in DeepCarve Files, not in the browser preview." };
+      if (action === "stageOpen") return { error: "Files cannot be opened from the preview." };
+      if (action === "stageUpload") return { ok: false, error: "The preview has no DeepCarve connection." };
+      if (action === "stageAdvance") return { ok: false, code: "not-available", error: "Moving to the next step is not available yet. Move it on the Kanban in DeepCarve for now." };
+      if (action === "stageList") {
+        var t = s.tabs.filter(function (x) { return x.id === payload.tabId; })[0];
+        if (!t) return { ok: false, code: "no-tab", error: "This tab is not in Settings any more." };
+        var step = stSteps.filter(function (x) { return x.id === t.stepId || (t.stepName && x.name.toLowerCase() === t.stepName.toLowerCase()); })[0];
+        var site = s.server === "beta" ? "beta.deepcarve.online" : "deepcarve.online";
+        if (!step) return { ok: false, code: "no-step", error: "The step " + (t.stepName || "") + " is not on " + site + ".", site: site, server: s.server };
+        var next = stSteps[stSteps.indexOf(step) + 1] || null;
+        var sample = (window.__DC_SAMPLE || []).slice(0, step.name === "Plotting" ? 4 : 2);
+        var rows = sample.map(function (o, i) {
+          return { id: "r" + i, version: "1", lineItem: o.orderId + "-" + (i + 1), order: o.orderId, family: String(o.familyLastName || "SAMPLE").toUpperCase(), color: "Georgia Gray",
+                   type: "Upright 24 \u00d7 6 \u00d7 36 in", org: o.organization || "", blocked: i === 2, days: i + 1, daysFrom: "at this step",
+                   files: t.buckets.map(function (b, j) { return { bucket: b.name, files: i % 2 && j === 0 ? [] : [{ id: "f" + i + j, name: o.orderId + " " + b.name.toLowerCase().replace(/ /g, "-") + ".dxf", size: 20480 + i * 1000, createdAt: "2026-12-08T10:00:00Z", url: true }] }; }),
+                   missing: [], docsError: "" };
+        });
+        return { ok: true, server: s.server, site: site, label: s.server === "beta" ? "DeepCarve beta" : "DeepCarve", tab: { id: t.id, name: t.name, buckets: t.buckets },
+                 step: step, next: next, canAdvance: false, advanceNote: "Moving to the next step is not available yet. Move it on the Kanban in DeepCarve for now.", rows: rows, at: new Date().toISOString() };
+      }
+      return null;
     }
     // the browser preview's stand-in for the shop library (Library tab, round 3, owner 2026-12-09): made-up designs with
     // the starting folders, no pictures, nothing read or saved on disk and nothing drawn

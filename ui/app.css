@@ -378,15 +378,9 @@ button { font: inherit; color: inherit; }
 .piece.drag-over { box-shadow: inset 0 0 0 2px var(--navy); }
 .proof-msg { margin: 6px 12px 0; }
 .proof-msg.ok { color: var(--status-confirmed); }
-.proof-item .l1 { display: flex; align-items: baseline; gap: 8px; }
 .pv { flex: none; font: 600 11px var(--font-mono); color: var(--navy); }
 .pm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ps { flex: none; margin-left: auto; font-size: var(--fs-sm); color: var(--gray-500); }
-.proof-item { padding: 8px 12px; border-bottom: 1px solid var(--gray-100); cursor: pointer; }
-.proof-item:hover { background: var(--gray-50); }
-.proof-item .oid { font: 500 12px var(--font-mono); color: var(--navy); }
-.proof-item .l2 { margin-top: 2px; font-size: var(--fs-sm); color: var(--gray-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#proofList { flex: 1; overflow-y: auto; }
 
 .art {
   margin: 12px 12px 0; padding: 8px; border: 1px solid var(--gray-200); border-radius: var(--radius-lg); display: flex; justify-content: center;
@@ -453,7 +447,6 @@ label.opt.pp input, label.opt.send input { flex: none; margin: 0; accent-color: 
 .opt.pp.one { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 12px; font-size: var(--fs-base); }
 .opt.pp.one .o-name { flex: 1; min-width: 0; font-weight: 500; }
 .opt.pp.one .o-count { flex: none; font: 400 11px var(--font-mono); color: var(--gray-500); }
-#plotList { flex: 1; overflow-y: auto; }
 
 /* ---- Plot files per piece, saved files, settings ---------------------------------- */
 .pgroup { margin: 8px 12px 0; padding-top: 8px; border-top: 1px solid var(--gray-100); }
@@ -712,3 +705,53 @@ textarea.ts-input { height: auto; min-height: 56px; padding: 4px 6px; text-align
 .st-word.st-ok { color: var(--status-confirmed); }
 .st-word.st-warn { color: var(--status-change); }
 .st-from { color: var(--gray-500); }
+
+/* ---- Stage tabs (ui/stage-tabs.js, owner 2026-12-09) ------------------------------- */
+#mod-stage { display: flex; flex-direction: column; min-height: 0; }
+#mod-stage[hidden] { display: none; }
+.st-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; }
+.st-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.st-title strong { color: var(--navy); font-size: var(--fs-md); }
+.st-step { font-size: var(--fs-sm); color: var(--gray-500); }
+.st-server { font-size: 10px; font-weight: 600; color: var(--status-change); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; }
+.st-head .spacer { flex: 1; }
+.st-ago { font-size: var(--fs-sm); color: var(--gray-400); white-space: nowrap; }
+.st-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 12px 6px; border-bottom: 1px solid var(--gray-100); }
+.st-chip { border: 1px solid var(--gray-300); background: var(--white); color: var(--gray-500); border-radius: 10px; padding: 1px 8px; font-size: var(--fs-sm); cursor: pointer; }
+.st-chip.on { border-color: var(--navy); color: var(--navy); font-weight: 500; }
+.st-msg.warn { color: var(--status-change); }
+.st-empty { padding: 16px 12px; }
+.st-list { flex: 1; overflow-y: auto; }
+.st-row { padding: 6px 12px 8px; border-bottom: 1px solid var(--gray-100); }
+.st-row.drag-over { box-shadow: inset 0 0 0 2px var(--navy); background: var(--gray-50); }
+.st-row .l1 { display: flex; align-items: baseline; gap: 6px; }
+.st-li { font: 500 12px var(--font-mono); color: var(--navy); flex: none; }
+.st-fam { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-blocked { flex: none; font-size: 10px; font-weight: 600; color: #b42318; border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; }
+.st-days { flex: none; font-size: var(--fs-sm); color: var(--gray-500); }
+.st-next { margin-left: 2px; }
+.st-row .l1 .spacer { flex: 1; }
+.st-row .l2 { margin-top: 2px; font-size: var(--fs-sm); color: var(--gray-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-warn { margin-top: 2px; font-size: var(--fs-sm); color: var(--status-change); }
+.st-bucket { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin-top: 4px; }
+.st-bname { flex: none; font-size: 11px; font-weight: 600; color: var(--gray-500); text-transform: uppercase; letter-spacing: .02em; }
+.st-none { font-size: var(--fs-sm); color: var(--gray-400); }
+.st-file { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border: 1px solid var(--gray-200);
+  border-radius: 4px; background: var(--white); font-size: var(--fs-sm); color: var(--navy); cursor: grab; }
+.st-file:hover, .st-file:focus { border-color: var(--navy); outline: none; }
+.st-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; padding: 6px; background: var(--gray-50); border-radius: 4px; }
+.st-pick-q { font-size: var(--fs-sm); }
+/* Settings > Stage tabs */
+.st-set { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.st-set-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st-set-line .f-label { min-width: 70px; }
+.st-set-state.warn { color: var(--status-change); }
+.st-set-tab { border: 1px solid var(--gray-200); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.st-set-top { display: flex; align-items: center; gap: 4px; }
+.st-set-top .ts-input.wide { flex: 1; min-width: 0; }
+.st-set-bk { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--gray-700); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-set-pick { border-top: 1px solid var(--gray-100); padding-top: 4px; display: flex; flex-direction: column; gap: 2px; }
+.st-set-cat { margin: 4px 0 0; font-size: 11px; font-weight: 600; color: var(--gray-500); text-transform: uppercase; }
+.st-set-bucket { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
+.st-set-acts { display: flex; gap: 6px; justify-content: flex-end; }
+.st-set-acts .btn-navy, .st-set-acts .btn-sec { width: auto; flex: none; height: 26px; padding: 0 14px; }
