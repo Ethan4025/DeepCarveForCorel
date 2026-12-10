@@ -61,12 +61,16 @@
       <button type="button" class="link red gone" id="ptDel" disabled>Delete Point</button>
       <!-- owner, 2026-12-08: the whole project with its engraving and artwork as AR files (GLB and USDZ), from the 3D view -->
       <button type="button" class="link gone" id="exp3d" title="Save the whole project, with its engraving and artwork, as 3D files for AR: a GLB (Android, the web) and a USDZ (iPhone, iPad)">Export 3D</button>
+      <!-- branch opencascade (owner, 2026-12-09): the exact solids as a STEP file for CAD (Exact 3D, proof3d/occ-load.js) -->
+      <button type="button" class="link gone" id="expStep" title="Save the stones as exact solids (true curves and edge profiles, in inches) in a STEP file for CAD and CNC programs">Save STEP</button>
       <span class="viewtip" id="viewHint"></span>
     </div>
     <div class="view gone" id="view3d" role="application" aria-label="3D view of the stone: click a face to set its finish, drag to turn, scroll to zoom"></div>
     <span class="hint3d gone" id="hint3d" aria-hidden="true">Click a face to set its finish. Drag to turn, scroll to zoom.</span>
     <!-- owner, 2026-12-08: why a face page's design is not shown on the 3D view (sb-corel.js artNote) -->
     <div class="art3dnote gone" id="art3dNote" role="status" aria-live="polite"></div>
+    <!-- branch opencascade: why a stone is shown with the standard mesh instead of its exact solid (sb-3d.js occNoteShow) -->
+    <div class="art3dnote occ gone" id="occNote" role="status" aria-live="polite"></div>
     <svg class="view" id="drawing" role="img" aria-label="Front view"></svg>
     <svg class="view gone" id="endview" role="img" aria-label="End view"></svg>
     <div class="facepick" id="facepick" role="group" aria-label="Pick a face"></div>
@@ -121,6 +125,9 @@
 <script src="proof3d/p3-export.js"></script>
 <script src="proof3d/p3-glb.js"></script>
 <script src="proof3d/p3-usdz.js"></script>
+<script src="proof3d/occ-spec.js"></script>
+<script src="proof3d/occ-load.js"></script>
+<script src="proof3d/occ-three.js"></script>
 <script src="shapebuilder/sb-rules.js"></script>
 <!-- the builder in parts (tech debt F20): each sets one SB.<name> that sb-app.js calls, so these load first -->
 <script src="shapebuilder/sb-data.js"></script>

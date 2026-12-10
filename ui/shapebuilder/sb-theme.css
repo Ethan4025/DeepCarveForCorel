@@ -126,6 +126,7 @@ dialog button.danger:hover:not(:disabled){background:#fdecec;color:#c62828;borde
 /* the 3D hint: over the bottom of the 3D view, at every docker width (the view bar's own hints are hidden in a narrow
    docker, and a hint in the view bar would make it taller and push the face popup over it) */
 /* owner, 2026-12-08: why a design is not shown on the 3D view, above the hint */
+.stage>.art3dnote.occ{bottom:auto;top:52px;background:#f3f6fa;border-color:#b8c6d8;color:#2d3f55}
 .stage>.art3dnote{position:absolute;left:12px;bottom:40px;max-width:calc(100% - 24px);padding:6px 10px;border-radius:6px;background:#fff7e6;border:1px solid #f0c36d;color:#7a4b00;font:400 12px/1.4 var(--font);z-index:3;max-height:30%;overflow:auto}
 .stage>.hint3d{position:absolute;left:12px;bottom:10px;max-width:calc(100% - 24px);padding:4px 8px;border-radius:6px;background:rgba(255,255,255,.88);color:var(--muted);font:400 12px/1.33 var(--font);pointer-events:none;z-index:2}
 /* the Engraving tab's split button: Import Engravable Faces | arrow, which opens Import All Faces */

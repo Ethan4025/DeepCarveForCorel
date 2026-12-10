@@ -78,6 +78,7 @@
   // granite library pictures still loading (/fills/ addresses set on an image in this frame), so the page waits for them
   // before it copies a stone (p3-engine.js settle). Only counted; the address and the image are left as they are.
   P3.pics = 0;
+  P3.pending = 0;   // branch opencascade: exact solids still being built for the stone (sb-3d.js occHold), so not settled yet
   try {
     var srcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
     if (srcDesc && srcDesc.set && srcDesc.get) {

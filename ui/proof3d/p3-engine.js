@@ -167,7 +167,7 @@
         throw stop(NO_MATCH);
       }
       const ok = g && meshes(g).length > 0 && L && L.e && L.e.itemType === itemType && P.builtAt > 0 && now - P.builtAt > 800;
-      const quiet = inFlight === 0 && now - lastReply > 800 && !(P.pics > 0);
+      const quiet = inFlight === 0 && now - lastReply > 800 && !(P.pics > 0) && !(P.pending > 0);
       if (ok && quiet && picturesIn(g)) return true;
       if (performance.now() - t0 > 20000) return !!ok && 'late';
       await wait(100);
@@ -234,6 +234,8 @@
     if (!settled) return { skip: 'The ' + label + ' stone could not be rebuilt in 3D.' };
     const notes = [];
     if (settled === 'late') notes.push('Granite pictures are still loading for the ' + label + ' stone: it shows its plain finish colors.');
+    // branch opencascade: a part shown with the standard mesh instead of its exact solid (sb-3d.js occBuild)
+    ((P.T3 && P.T3.occNotes) || []).forEach(n => notes.push('Exact 3D, the ' + label + ' stone: ' + n));
     const d = s.piece && s.piece.dims, e = C.LAST.e;
     if (d && e && e.dims && ['length', 'width', 'height'].some(k => typeof d[k] === 'number' && typeof e.dims[k] === 'number' && !close(d[k], e.dims[k]))) {
       console.warn('3D Proof: saved size', JSON.stringify(d), 'built size', JSON.stringify(e.dims));

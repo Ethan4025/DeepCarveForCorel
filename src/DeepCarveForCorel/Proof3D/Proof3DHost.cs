@@ -67,7 +67,7 @@ namespace DeepCarve.Corel.Proof3D
             settings = new
             {
                 folder = ShapeFolder(), unit = ShapeBuilderTools.Unit, endView = ShapeBuilderTools.EndView,
-                granite = ShapeBuilderTools.Granite, gap = ShapeBuilderTools.Gap
+                granite = ShapeBuilderTools.Granite, gap = ShapeBuilderTools.Gap, exact3d = Exact3D.On
             }
         };
 

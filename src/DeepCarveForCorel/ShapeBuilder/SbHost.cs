@@ -64,6 +64,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 case "log": return LogLine(args);
                 case "chunk": return Proof3DSave.Chunk(args);
                 case "export3d": return SbExport3D.Export(args);
+                case "saveStep": return DeepCarve.Corel.Proof3D.Exact3D.Save(args);   // exact 3D (OpenCascade): the STEP file
                 default:
                     throw new ToolStop("The Shape Builder asked for something this add-on does not know (" + action + "). Install the latest DeepCarve add-on.");
             }
@@ -79,7 +80,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         {
             switch (action ?? "")
             {
-                case "insert": case "faceArt": case "linkFaces": case "facesToPages": case "export3d":
+                case "insert": case "faceArt": case "linkFaces": case "facesToPages": case "export3d": case "saveStep":
                 case "readSelection": case "project.read": case "project.forget": case "change.compare":
                     return true;
                 default: return false;

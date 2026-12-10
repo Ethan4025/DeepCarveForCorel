@@ -204,13 +204,14 @@ namespace DeepCarve.Corel.ShapeBuilder
             }
         }
 
-        /// <summary>The settings as the page gets them (hello and the settings event): { folder, unit, endView, granite, gap }.</summary>
+        /// <summary>The settings as the page gets them (hello and the settings event): { folder, unit, endView, granite, gap,
+        /// exact3d } (exact3d: Exact 3D (OpenCascade) on, branch opencascade).</summary>
         public static object PageSettings()
         {
             // the folder as set (not created or checked here: this is read every few seconds and a network folder can be slow)
             string folder;
             try { folder = Environment.ExpandEnvironmentVariables(FolderText); } catch { folder = FolderText; }
-            return new { folder, unit = Unit, endView = EndView, granite = Granite, gap = Gap };
+            return new { folder, unit = Unit, endView = EndView, granite = Granite, gap = Gap, exact3d = DeepCarve.Corel.Proof3D.Exact3D.On };
         }
 
         // The Settings page shows a setting as a text box when its saved value is text. An empty or missing value is

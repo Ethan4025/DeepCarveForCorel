@@ -1195,6 +1195,29 @@
     } finally { EXP.busy = false; if (btn && btn.isConnected) btn.disabled = false; }
   }
 
+  /* ---------------------------------------------------------------- Save STEP (branch opencascade, owner 2026-12-09)
+     The stones of the 3D view as exact OpenCascade solids (T3.occItems: each part's spec, built again in the worker) in one
+     STEP file, in inches with Z up, saved by the add-on ('saveStep': Windows' Save window, no CorelDRAW call). */
+  async function exportStep() {
+    if (EXP.busy || !C || !C.LAST) return;
+    const T3 = C.T3, O = window.OccClient, btn = $('#expStep');
+    if (!window.SBHost.inHost) { window.SBHost.note('Save STEP works inside CorelDRAW.'); return; }
+    if (!O || !O.enabled()) { window.SBHost.note('Exact 3D is off' + (O && O.note ? ' (' + O.note + ')' : '') + ', so there is no STEP file to save. It is turned on in Settings > Proofs.'); return; }
+    if (!T3 || !T3.occItems || !T3.occItems.length) { window.SBHost.note('Open the 3D view first, then click Save STEP.'); return; }
+    EXP.busy = true; if (btn) btn.disabled = true;
+    window.SBHost.note('Making the STEP file…');
+    try {
+      const bytes = await O.step(T3.occItems.map(it => ({ sig: it.sig, spec: it.spec, off: it.off, name: it.name })));
+      const left = (T3.occNotes || []).length ? ' Some parts are not exact: ' + T3.occNotes.join(' ') : '';
+      const id = await sendBytes(bytes);
+      const r = await window.SBHost.call('saveStep', { step: id, name: C.projectName ? C.projectName() : 'Stone' });
+      window.SBHost.note(((r && r.message) || 'STEP file saved.') + left, left ? 'error' : '');
+    } catch (err) {
+      console.error('Shape Builder: Save STEP', err);
+      window.SBHost.note('The STEP file could not be made: ' + ((err && err.message) || 'unknown error') + '.', 'error');
+    } finally { EXP.busy = false; if (btn && btn.isConnected) btn.disabled = false; }
+  }
+
   /* ---------------------------------------------------------------- Request Quote (2026-12-07, round 6)
      The one navy button at the end of the steps (quoteButton; outline copies in the price lines and the small view). It sends
      the stone's pieces (item type, granite, size) to DeepCarve's quote module (SbQuote.cs) and makes a draft quote, or
@@ -1655,8 +1678,15 @@
     ST.settings = Object.assign({}, ST.settings, s || {});
     // "Shape Builder sizes in" (shapebuilder.unit) is the source of truth: applied whenever the setting changes
     const u = ST.settings.unit;
+    // branch opencascade: "Exact 3D (OpenCascade)" (proof3d.exact-on); OpenCascade is loaded while the page is idle
+    let occ = false;
+    const O = window.OccClient;
+    if (O && typeof ST.settings.exact3d === 'boolean') {
+      const was = O.enabled(); O.setEnabled(ST.settings.exact3d); if (ST.settings.exact3d) O.warm();
+      occ = was !== O.enabled();
+    }
     if (C && C.P && (u === 'ft' || u === 'in') && u !== ST.unitSet) { ST.unitSet = u; C.P.unit = u; if (C.eachPiece) C.eachPiece(p => { p.unit = u; }); return true; }
-    return false;
+    return occ;
   }
 
   /* ---------------------------------------------------------------- start */
@@ -1726,6 +1756,6 @@
     const p = pricedNow(), t = p ? Number(p.total) : NaN;
     return p && p.total != null && isFinite(t) ? t : null;
   }
-  window.SBX = { start, art3D, artNote, export3D, rateFor, detail, priceStart, priceWord, siteTotal, quoteButton, afterRefresh, sizesRow, paintDock, setAway, quoteBlock,
+  window.SBX = { start, art3D, artNote, export3D, exportStep, rateFor, detail, priceStart, priceWord, siteTotal, quoteButton, afterRefresh, sizesRow, paintDock, setAway, quoteBlock,
     facePagesButton, linkFacesButton, libraryKey, confirmReplace, libInfo, libFill, shadeHex, itemInfo };
 })();

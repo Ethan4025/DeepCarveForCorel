@@ -461,6 +461,7 @@ namespace DeepCarve.Corel.Tools
 
             // owner, 2026-12-08: the Shape Builder's Export 3D (its file name and message)
             Try("shape builder export 3d", () => fails.AddRange(DeepCarve.Corel.ShapeBuilder.SbExport3D.SelfTest()));
+            Try("exact 3d", () => fails.AddRange(Exact3D.SelfTest()));
 
             // owner, 2026-12-09 ("sink the text into or the panels (based on the type) into the model"): the cut class of each
             // shape from its tags (Proof3DCarve.Classify), the depth table and its clamps, the mask's ids and grays, the cache

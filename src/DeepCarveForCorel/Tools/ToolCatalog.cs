@@ -195,6 +195,7 @@ namespace DeepCarve.Corel.Tools
             Add("lettering-styles", LetteringStyleTools.Tools, LetteringStyleTools.Settings);   // Lettering styles (round 11, 2026-12-08)
             Add("emblems", EmblemTools.Tools, EmblemTools.Settings);   // Mark as emblem / Not an emblem (owner Q1, emblems round 1, 2026-12-09)
             Add("proof3d-carve", () => Enumerable.Empty<ToolDef>(), DeepCarve.Corel.Proof3D.Proof3DCarve.Settings);   // the engraving carved in 3D: depths (owner, 2026-12-09)
+            Add("proof3d-exact", () => Enumerable.Empty<ToolDef>(), DeepCarve.Corel.Proof3D.Exact3D.Settings);   // exact 3D (OpenCascade), branch opencascade (owner, 2026-12-09)
             Add("proof3d-safe", () => Enumerable.Empty<ToolDef>(), DeepCarve.Corel.Proof3D.Proof3DSteps.Settings);   // 3D face pictures: switches turned off on this PC after a crash (2026-12-09)
             _settings = settings;
             // A tool added by a later catalog (e.g. Extras) joins the section it names where that section first

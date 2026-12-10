@@ -1753,6 +1753,9 @@ function doRefresh(panel){
   $('#faceSel').value=FACE; $('#faceWrap').classList.toggle('gone',VIEW==='3d'); $('#hint3d').classList.toggle('gone',VIEW!=='3d'||!T3.ok);
   /* owner, 2026-12-08: Export 3D on the 3D view; the note of designs left off shows only there */
   {const x=$('#exp3d');if(x)x.classList.toggle('gone',VIEW!=='3d'||!T3.ok);if(SBX.artNote)SBX.artNote();}
+  /* branch opencascade: Save STEP when the exact solids can be made; the exact 3D note only on the 3D view */
+  {const x=$('#expStep'),O=window.OccClient;if(x)x.classList.toggle('gone',VIEW!=='3d'||!T3.ok||!O||!O.enabled()||!(T3.occItems&&T3.occItems.length));
+   const n=$('#occNote');if(n)n.classList.toggle('gone',VIEW!=='3d'||!(T3.occNotes&&T3.occNotes.length));}
   {const vh=$('#viewHint'), tip=VIEW==='3d'?(T3.ok?'Click a face to set its finish. Drag to turn, scroll to zoom.':'The 3D view is not available right now. Click 2D to see the drawing.'):!(FACE==='front'||FACE==='right')?'Click a face or an edge to set its finish. Reshape on the Front or Right End.':POINTS?'Drag a point to reshape. Click an edge to add one. Turning this off puts the standard shape back.':'Click an edge, a corner or a size to edit it. Drag the blue squares to reshape.';
    vh.title=tip; vh.textContent=tip;}
   if(PSEL&&!pointSlots(VIEW==='end'?'end':'front').includes(PSEL.slot)) PSEL=null;
@@ -1777,6 +1780,7 @@ function doRefresh(panel){
 }
 document.querySelectorAll('#viewSeg button').forEach(b=>b.addEventListener('click',()=>{/* with no WebGL the 3D view shows its note instead of the model */VIEW=b.dataset.view==='3d'?'3d':((FACE==='right'||FACE==='left')?'end':'front');PSEL=null;refresh();}));
 {const x=$('#exp3d');if(x)x.addEventListener('click',()=>{if(SBX.export3D)SBX.export3D();});}
+{const x=$('#expStep');if(x)x.addEventListener('click',()=>{if(SBX.exportStep)SBX.exportStep();});}
 $('#faceSel').addEventListener('change',ev=>{FACE=ev.target.value;VIEW=(FACE==='right'||FACE==='left')?'end':'front';PSEL=null;refresh();});
 $('#adminSw').addEventListener('change',ev=>{ADMIN=ev.target.checked;if(!ADMIN&&PAGE==='admin')PAGE='builder';refresh(true);});
 
