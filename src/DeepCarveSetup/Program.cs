@@ -584,7 +584,17 @@ namespace DeepCarve.Setup
         private string FontsHintText()
             => _fontCount > 0
                 ? "Adds the " + _fontCount + " licensed MLC lettering fonts for this Windows user. No administrator rights needed; fonts already on this PC are skipped."
-                : _web ? "This DeepCarve download comes without the MLC fonts." : "This setup program was built without the MLC fonts.";
+                : (_web ? "This DeepCarve download comes without the MLC fonts. " : "This setup program was built without the MLC fonts. ") + KeptFontsWords;
+
+        /// <summary>Said when the files come without the MLC fonts (releases since 2026-12-10: the owner left them out of
+        /// what the website setup downloads). Honest about the one way to get them today.</summary>
+        internal const string KeptFontsWords =
+            "MLC fonts already on this PC stay as they are. To add them to a PC that has none, ask DeepCarve for the setup that carries them.";
+
+        /// <summary>The finish screen's line about the MLC fonts when these files have none.</summary>
+        internal const string NoMlcFontsWords =
+            "The MLC monument fonts do not come with this DeepCarve. " + KeptFontsWords +
+            " DeepCarve works with any font installed in Windows; a lettering tool whose font is missing says which one.";
 
         // ---- the small setup: sign in, check, download, check (src\Shared\SetupFlow.cs), shown as steps ----
 
@@ -861,6 +871,8 @@ namespace DeepCarve.Setup
                              (withFonts && fontsReady ? " The MLC fonts are ready in CorelDRAW's font list." : "") +
                              (setupApplied ? " " + SetupAppliedWords() : ""));
                 if (failed && fontsReady) Say("The MLC fonts are installed and ready in CorelDRAW's font list.");
+                // a release without the MLC fonts (2026-12-10): said, with the way to get them; fonts on this PC are kept
+                if (_fontCount == 0) Say(NoMlcFontsWords);
                 if (failed && setupApplied) Say(SetupAppliedWords());
                 // a CorelDRAW or DeepCarve Files that is open (started meanwhile, or by another Windows user of this PC)
                 // still runs the version from before: said, never closed

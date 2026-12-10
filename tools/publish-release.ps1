@@ -17,6 +17,15 @@
 # During the beta every release is a test release (--prerelease, channel "beta"). After the beta, -Channel stable makes a
 # full release, which the owner approves each time (-Approved says the owner has).
 # The version change is put back when a later step fails. The key is never printed.
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -NoFonts -Bump none -DryRun
+#
+# -DryRun (2026-12-10) does steps 1 to 5 for real (the version, the key check, the build check, both setups) but never
+# talks to GitHub: DeepCarveSetup.exe, release.json and release-notes.txt go to dist\release-preview, it prints what it
+# would publish (tag, channel, files, sizes, SHA-256) and the version is always put back. tools\test-small-setup.ps1
+# then installs that preview through the small setup's own code, from a local test server.
+# -NoFonts: the release carries no MLC fonts (owner, 2026-12-10: left out of what the website setup downloads). Checked:
+# the payload then holds nothing under DeepCarve/Fonts/MLC.
 param(
   [ValidateSet('patch', 'none')][string]$Bump = 'patch',
   [string]$Notes = '',
@@ -24,16 +33,20 @@ param(
   [switch]$AllowNoKey,
   [ValidateSet('beta', 'stable')][string]$Channel = 'beta',
   [switch]$Approved,
-  [switch]$WhatIf
+  [switch]$WhatIf,
+  [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $root  = Split-Path $PSScriptRoot -Parent
 $props = Join-Path $root 'src\Directory.Build.props'
 $repo  = 'Ethan4025/DeepCarveForCorel-Releases'
 $gh    = 'C:\Program Files\GitHub CLI\gh.exe'
 $full  = Join-Path $root 'dist\DeepCarveSetup-Full.exe'
-$exe   = Join-Path $root 'dist\release\DeepCarveSetup.exe'
-$json  = Join-Path $root 'dist\release.json'
+$outDir = Join-Path $root $(if ($DryRun) { 'dist\release-preview' } else { 'dist\release' })
+$exe   = Join-Path $outDir 'DeepCarveSetup.exe'
+$json  = Join-Path $root $(if ($DryRun) { 'dist\release-preview\release.json' } else { 'dist\release.json' })
+$payloadZip = Join-Path $root 'src\DeepCarveSetup\payload.zip'
 $keyFile = Join-Path $PSScriptRoot 'update-key.txt'
 
 # 1. the version
@@ -45,11 +58,11 @@ $ver = if ($Bump -eq 'patch') { '{0}.{1}.{2}' -f $m.Groups[1].Value, $m.Groups[2
 $tag = 'v' + $ver
 $title = if ($Channel -eq 'beta') { "DeepCarve $ver (beta)" } else { "DeepCarve $ver" }
 if (-not $Notes) { $Notes = $title }
-if ($Channel -eq 'stable' -and -not $Approved -and -not $WhatIf) { throw 'A stable release needs the owner''s approval: add -Approved once the owner has approved this release.' }
+if ($Channel -eq 'stable' -and -not $Approved -and -not $WhatIf -and -not $DryRun) { throw 'A stable release needs the owner''s approval: add -Approved once the owner has approved this release.' }
 
 # The notes go to gh in a file: Windows PowerShell 5.1 does not escape a " inside an argument to a program, so
 # -Notes 'Fixed the "Proof" button' would reach gh split into several arguments (owner, 2026-12-09).
-$notesFile = Join-Path $root 'dist\release-notes.txt'
+$notesFile = Join-Path $root $(if ($DryRun) { 'dist\release-preview\release-notes.txt' } else { 'dist\release-notes.txt' })
 $ghArgs = @('release', 'create', $tag, $exe, $json, '--repo', $repo, '--title', $title, '--notes-file', $notesFile)
 if ($Channel -eq 'beta') { $ghArgs += '--prerelease' }
 $makeArgs = @('-Full'); if ($NoFonts) { $makeArgs += '-NoFonts' }
@@ -87,7 +100,7 @@ if ($WhatIf) {
 if (-not (Test-Path -LiteralPath $keyFile) -and -not $AllowNoKey) {
   throw 'tools\update-key.txt is missing, so this setup could never update itself. Save the read-only key there (docs\Updates.md), or add -AllowNoKey.'
 }
-if (-not (Test-Path -LiteralPath $gh)) { throw "GitHub CLI not found at $gh." }
+if (-not $DryRun -and -not (Test-Path -LiteralPath $gh)) { throw "GitHub CLI not found at $gh." }
 
 $bumped = $false
 try {
@@ -115,11 +128,48 @@ try {
   Copy-Item -LiteralPath $full -Destination $exe -Force
   $inside = @([Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($exe)).GetManifestResourceNames())
   if ($inside -notcontains 'payload.zip') { throw 'dist\release\DeepCarveSetup.exe holds no add-on files (payload.zip). Nothing was published.' }
+  # 4c. the add-on inside carries this version (installed copies and the small setup compare it with release.json), and
+  # with -NoFonts no MLC font
+  $dll = Join-Path $root 'dist\DeepCarve\DeepCarve.dll'
+  $dllVer = "$((Get-Item -LiteralPath $dll).VersionInfo.ProductVersion)" -replace '[+-].*$', ''
+  if ($dllVer -ne $ver) { throw "The add-on in the setup is version '$dllVer', not $ver. Nothing was published." }
+  $zip = [IO.Compression.ZipFile]::OpenRead($payloadZip)
+  try {
+    $mlc = @($zip.Entries | Where-Object { $_.FullName -like 'DeepCarve/Fonts/MLC/*' -and $_.Name }).Count
+    $addonFiles = @($zip.Entries | Where-Object { $_.FullName -like 'DeepCarve/*' -and $_.Name }).Count
+  } finally { $zip.Dispose() }
+  if ($NoFonts -and $mlc -gt 0) { throw "-NoFonts, but the setup carries $mlc files in DeepCarve/Fonts/MLC. Nothing was published." }
+  "Add-on in the setup: version $dllVer, $addonFiles files, " + $(if ($mlc) { "$mlc MLC font files" } else { 'no MLC fonts' })
 
   # 5. release.json and the notes file
   [IO.File]::WriteAllText($json, (Get-ReleaseJson $exe), (New-Object Text.UTF8Encoding $false))
   [IO.File]::WriteAllText($notesFile, $Notes, (New-Object Text.UTF8Encoding $false))
   "Wrote $json"
+
+  if ($DryRun) {
+    # nothing goes to GitHub; the version change (if any) is put back below
+    $small = Join-Path $root 'dist\DeepCarveSetup.exe'
+    $info = [IO.File]::ReadAllText($json) | ConvertFrom-Json
+    ''
+    'Dry run: nothing was published. It would publish:'
+    "  repo:    $repo"
+    "  tag:     $tag   title: $title"
+    "  channel: $Channel" + $(if ($Channel -eq 'beta') { ' (a test release, --prerelease)' } else { ' (a full release)' })
+    "  files (in $outDir):"
+    foreach ($f in @($exe, $json)) {
+      $fi = Get-Item -LiteralPath $f
+      '    {0,-20} {1,12:N0} bytes  sha256 {2}' -f $fi.Name, $fi.Length, (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    "  release.json: version $($info.version), channel $($info.channel), file $($info.file), size $($info.size), sha256 $($info.sha256)"
+    "  notes:   $Notes"
+    if (Test-Path -LiteralPath $small) {
+      $si = Get-Item -LiteralPath $small
+      '  not published (the website file): dist\DeepCarveSetup.exe {0:N0} bytes  sha256 {1}' -f $si.Length, (Get-FileHash -LiteralPath $small -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    '  the real run would then: & "' + $gh + '" ' + (($ghArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
+    '  Next: powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-small-setup.ps1   (installs this preview through the small setup''s code, locally)'
+    return
+  }
 
   # 6. the release (a tag left by an earlier, half-finished run is not overwritten)
   $ErrorActionPreference = 'Continue'

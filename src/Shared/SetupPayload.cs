@@ -280,11 +280,21 @@ namespace DeepCarve.Shared
         /// the next setup to take out the files a newer version no longer has.</summary>
         public const string InstalledList = "DeepCarve installed files.txt";
 
+        /// <summary>Files in this folder of the add-on folder are never taken out by a later setup or update (the MLC fonts).</summary>
+        public const string KeptFolder = "Fonts\\MLC\\";
+
+        /// <summary>A path inside the add-on folder ("Fonts\MLC\x.ttf") that <see cref="RemoveOldFiles"/> leaves alone.</summary>
+        public static bool IsKept(string rel)
+            => (rel ?? "").Replace('/', '\\').TrimStart('\\').StartsWith(KeptFolder, StringComparison.OrdinalIgnoreCase);
+
         /// <summary>
         /// Takes out the files an earlier setup installed (they are on its <see cref="InstalledList"/>) that this version no
         /// longer has. Only files on that list, and only inside the add-on folder: a file the shop put there itself, or one
         /// installed before there was a list, is never touched. Folders left empty by it are taken out too. Returns how
         /// many files were taken out; one that can't be (in use) stays, and is still listed for the next setup.
+        /// The MLC monument fonts an earlier setup put in Fonts\MLC (<see cref="KeptFolder"/>) always stay, and stay listed:
+        /// releases come without them since 2026-12-10 (owner: the website setup does not download them), and the shop's
+        /// licensed copy, or a font Windows was told to use from there, must never go with an update.
         /// </summary>
         public static int RemoveOldFiles(string target, ICollection<string> nowInstalled, List<string> stillThere)
         {
@@ -299,6 +309,7 @@ namespace DeepCarve.Shared
             {
                 var rel = (line ?? "").Trim().Replace('/', '\\');
                 if (rel.Length == 0 || now.Contains(rel) || Path.IsPathRooted(rel) || rel.Contains(":")) continue;
+                if (IsKept(rel)) { stillThere?.Add(rel); continue; }
                 string full;
                 try { full = Path.GetFullPath(Path.Combine(root, rel)); } catch { continue; }
                 if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || full.Length <= root.Length) continue;   // never outside the add-on folder

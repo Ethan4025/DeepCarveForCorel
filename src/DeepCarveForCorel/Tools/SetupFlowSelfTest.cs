@@ -286,6 +286,22 @@ namespace DeepCarve.Corel.Tools
                 var list = (Read(SetupInstall.InstalledList) ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                 Check(list.Length == 4 && list.Contains("DeepCarveFiles.exe") && !list.Contains("ui\\old.js"), "the list of installed files is the new version's");
 
+                // ---- 8. releases without the MLC fonts (2026-12-10): the fonts an older setup put in the add-on folder stay,
+                // and stay listed, when a setup or update without them goes over it
+                var keep = Path.Combine(temp, "Keep");
+                Directory.CreateDirectory(Path.Combine(keep, "Fonts", "MLC"));
+                Directory.CreateDirectory(Path.Combine(keep, "ui"));
+                File.WriteAllText(Path.Combine(keep, "Fonts", "MLC", "Roman.ttf"), "font");
+                File.WriteAllText(Path.Combine(keep, "ui", "old.js"), "old");
+                File.WriteAllText(Path.Combine(keep, "DeepCarve.dll"), "new");
+                SetupInstall.WriteInstalledList(keep, new[] { "DeepCarve.dll", "ui\\old.js", "Fonts\\MLC\\Roman.ttf" });
+                var kept = new List<string>();
+                int takenOut = SetupInstall.RemoveOldFiles(keep, new List<string> { "DeepCarve.dll" }, kept);
+                Check(takenOut == 1 && !File.Exists(Path.Combine(keep, "ui", "old.js")) && File.Exists(Path.Combine(keep, "Fonts", "MLC", "Roman.ttf"))
+                      && kept.Contains("Fonts\\MLC\\Roman.ttf"), "the MLC fonts in the add-on folder stay (and stay listed) when the new version has none");
+                Check(SetupInstall.IsKept("Fonts/MLC/x.otf") && SetupInstall.IsKept("fonts\\mlc\\x.ttf") && !SetupInstall.IsKept("Fonts\\Geist\\Geist.ttf")
+                      && !SetupInstall.IsKept("ui\\Fonts\\MLC\\x.ttf") && !SetupInstall.IsKept(null), "only Fonts\\MLC is kept");
+
                 // DeepCarve Files: its program is in the add-on folder, its shortcuts go where they are told
                 var made = new List<string>();
                 int n = SetupInstall.FilesShortcuts(corel, new[] { Path.Combine(files, "Desktop"), "", Path.Combine(files, "Start menu") }, (link, exe, dir) =>

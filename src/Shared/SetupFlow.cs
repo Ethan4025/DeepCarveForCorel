@@ -55,12 +55,12 @@ namespace DeepCarve.Shared
     {
         public const string CancelledWords = "You are not signed in to DeepCarve, so nothing was downloaded. Press Sign in to try again.";
         public const string RefusedWords = "DeepCarve did not accept the sign-in, so nothing was downloaded. Press Sign in to try again.";
-        public const string NoAnswerWords = "DeepCarve did not answer the sign-in check, so nothing was downloaded. Try again in a moment.";
+        public const string NoAnswerWords = "DeepCarve did not answer the sign-in check, so nothing was downloaded. Wait a moment, then press Sign in to try again.";
         public const string NoInternetWords = "DeepCarve could not be reached, so nothing was downloaded. Check the internet connection, then try again.";
         public const string NoKeyWords = "This setup can't download DeepCarve (it was built without its download key). Ask DeepCarve for a new setup.";
         public const string NoServerWords = "The download server could not be reached. Nothing was downloaded. Check the internet connection, then try again.";
         public const string SourceRefusedWords = "The download could not be started: the download server refused, or gave an answer setup can't use. Nothing was downloaded. If this stays, ask DeepCarve for a new setup.";
-        public const string NoReleaseWords = "No DeepCarve version to download was found. Nothing was downloaded.";
+        public const string NoReleaseWords = "No DeepCarve version to download was found, so nothing was downloaded. Press Try again in a while; if this stays, ask DeepCarve.";
         public const string MismatchWords = "The download did not match its check code, so it was deleted and nothing was installed. Try again.";
         public const string DownloadFailedWords = "The download did not finish. Nothing was installed. Check the internet connection, then try again.";
 

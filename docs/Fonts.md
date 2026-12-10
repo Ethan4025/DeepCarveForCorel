@@ -1,6 +1,27 @@
 # MLC monument fonts in the DeepCarve setup
 
-## What is shipped
+## Releases come without the MLC fonts (2026-12-10)
+
+Owner, 2026-12-10: leave the MLC fonts out of what the website setup downloads. So every release is published with
+`tools\publish-release.ps1 -NoFonts`: its `DeepCarveSetup.exe` carries no `Fonts\MLC` (the script checks this and stops
+otherwise). What that means:
+
+- **The small setup from the website** and **the add-on's own updates** install DeepCarve without the MLC fonts. The
+  setup's font option is grayed out with the words *This DeepCarve download comes without the MLC fonts. MLC fonts
+  already on this PC stay as they are. To add them to a PC that has none, ask DeepCarve for the setup that carries them.*
+  and its last lines say the same.
+- **Fonts already on a PC are never touched.** Setup and updates never remove fonts. The copy an older setup put in
+  `Addons\DeepCarve\Fonts\MLC` also stays (and stays on the installed-files list): a later setup or update never takes
+  files out of that folder (`SetupInstall.IsKept`, src\Shared\SetupPayload.cs).
+- **How a shop gets the MLC fonts now:** only from the owner, by hand: a full setup built on the build PC **without**
+  `-NoFonts` (`tools\make-setup.ps1 -Full` makes `dist\DeepCarveSetup-Full.exe` with the fonts from
+  `Documents\DeepCarve\Fonts\MLC57`), given to a licensed shop and run once on each PC (it installs the fonts for the
+  Windows user who runs it, and the add-on as before). There is no download of the fonts after a sign-in yet; that would
+  be a later step on deepcarve.online. Do not publish such a setup as a release.
+- Nothing else in DeepCarve reads `Fonts\MLC`: the lettering tools use whatever fonts Windows has, and a tool whose
+  font is missing says which one (ui\help\lettering-checks.md).
+
+## What is shipped (a setup built without -NoFonts)
 
 - Every MLC lettering font (`.ttf` / `.otf`) from the shop's licensed MLC set (89 TrueType fonts in the
   2024 set: Roman, Gothic, Outline, Script, Vermarco and other monument styles, in their size cuts).

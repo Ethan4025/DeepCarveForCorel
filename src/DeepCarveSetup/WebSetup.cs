@@ -118,6 +118,14 @@ namespace DeepCarve.Setup
         private string _lastAsked;
         private DateTime _lastAskedAt;
 
+        /// <summary>Under the sign-in page. Any DeepCarve account may install (owner, 2026-12-10).</summary>
+        internal const string SignInWords =
+            "Sign in with your DeepCarve account (" + SessionCheck.ProductionDomain + "). Your password goes to DeepCarve only. " +
+            "This window closes by itself when you are signed in; close it yourself to stop.";
+        /// <summary>The sign-in could not be checked just now (no internet, DeepCarve slow): the window keeps trying.</summary>
+        internal const string NoCheckWords =
+            "DeepCarve could not be reached to check the sign-in. Check the internet connection; this window tries again by itself.";
+
         /// <summary>
         /// Shows the window over <paramref name="owner"/> and waits. The cookie text of a sign-in DeepCarve accepted, or
         /// null when the window was closed without one. Call on the window thread. Throws InvalidOperationException with
@@ -198,7 +206,7 @@ namespace DeepCarve.Setup
                 // a sign-in kept on this PC: nothing to type
                 if (await SignedInAsync()) return;
                 if (_closed) return;
-                _status.Text = "Sign in with your DeepCarve account (" + SessionCheck.ProductionDomain + "). Your password goes to DeepCarve only. This window closes by itself when you are signed in.";
+                _status.Text = SignInWords;
                 _web.Visible = true;
                 core.Navigate(WebSetup.Web + "/login");       // the sign-in form itself, not the home page
                 _timer.Start();
@@ -206,7 +214,7 @@ namespace DeepCarve.Setup
             catch (Exception ex)
             {
                 // never an error nobody catches (async void): the window says it and stays for the person to close
-                try { _status.Text = "The DeepCarve sign-in page could not be opened. " + ex.Message; } catch { /* closing */ }
+                try { _status.Text = "The DeepCarve sign-in page could not be opened. " + ex.Message + " Close this window, check the internet connection, then press Sign in again."; } catch { /* closing */ }
             }
         }
 
@@ -231,8 +239,10 @@ namespace DeepCarve.Setup
                 _lastAsked = header; _lastAskedAt = DateTime.UtcNow;
                 SessionCheck.Answer answer;
                 try { answer = await SessionCheck.AskAsync(WebSetup.Http, WebSetup.Web, header, TimeSpan.FromSeconds(15)); }
-                catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException) { return false; }
-                if (_closed || SessionCheck.Judge(answer, DateTime.UtcNow) != SessionCheck.State.SignedIn) return false;
+                catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException) { if (!_closed) _status.Text = NoCheckWords; return false; }
+                if (_closed) return false;
+                if (_status.Text == NoCheckWords) _status.Text = SignInWords;   // DeepCarve answers again
+                if (SessionCheck.Judge(answer, DateTime.UtcNow) != SessionCheck.State.SignedIn) return false;
                 _lastAsked = null;
                 _done.TrySetResult(header);
                 Close();
