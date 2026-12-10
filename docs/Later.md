@@ -1256,27 +1256,109 @@ standard. Left for later or to check live:
   its inner line meets the inner line of the corner's and the side's edge (as `bandEnds` does against a plain side's
   outline), so the corner keeps the side's edge at its own width; that needs the panel to follow a different line from
   the edge strips there (`bandInner`, the flat faces, the drawing's `bandsFor`).
+  Since branch borders-2026-12-10: those 6 OG stones export closed (the fold was closed up 8 runs at a time and left
+  folded; `insetRing` now takes 40 passes, self-test). Whether they tile the front exactly, and the same left and right,
+  was not measured again.
 - **A Scalloped border under a Ridge or Apex top** is cut down the sides only (the owner has not been asked; the other
   choice was to scallop the eaves of the slopes). `borderOutline`, the note under Border.
 - The export's sealing step (`splitTJunctions` in ui\proof3d\p3-mesh.js) now stops at 12 splits of one triangle. A
   stone that reaches it has points within 0.0008" of one line but not in it; it is left with those few edges open rather
   than run to the time limit.
-- Second review (2026-12-10), measured after the fixes, still open:
-  - **Apex top, sharp corners, a Margin down both side arrises** (24 x 6 x 18 and 48 x 10 x 30), and **Serpentine, 2" OG
-    corners, the same Margin** (24 x 6 x 18): the export is closed with no open edge, but 2 edges are shared by more
-    than two triangles. The Margin's chamfer is 0.0019" wide and one of its points lies within the sealing tolerance
-    (0.0008", `TOL` in ui\proof3d\p3-mesh.js) of the hip line. 3 of 756 stones with edges and shaped corners; 125 before.
-  - **Shell Rock on a Serpentine or Oval top with OG corners** (and one Serpentine with 4" round corners, band 1", 48 x
-    10 x 30): 3 to 6 open edges on 5 of 4,788 stones (10 before): serp og4 band 2 all round 24x6x18, oval og2 band 2 all
-    round 24x6x18, oval og4 band 1 top 48x10x30, oval og6 band 2 top 48x10x30, serp round4 band 1 top 48x10x30.
-  - A top with four slopes whose side profile has a point 0.0024 of the thickness from the edge under a CURVED front
-    profile, rise 0.5", 24 x 4: 32 open edges (made up for the test, 1 of 192 such tops measured).
-  - Export 3D does not say when a stone has open edges. It cannot tell from the count alone: a face left out on purpose
-    (the bottom of a tablet on a base) leaves open edges too. It would need the list of faces left out.
+- Second review (2026-12-10), measured after the fixes. **Closed since** (task C, 2026-12-10, each with a self-test in the
+  "edge, border and model builder" block of ui\shapebuilder\sb-selftest.js; code only, not yet tried in CorelDRAW):
+  - Apex top, sharp corners, a Margin down both side arrises (24 x 6 x 18, 48 x 10 x 30): the sealing step no longer
+    splits an edge at a point 0.0007" beside it near its end (`inLine` in `splitTJunctions`, ui\proof3d\p3-mesh.js).
+  - Serpentine, 2" OG corners, the same Margin (24 x 6 x 18): the OG corner's first leg, 0.0002" wide, has none, so the
+    Margin's mitre no longer folds the strip (`insetRing`; only a true hair, under 1/50 of the edge: a 0.003" leg on a
+    Gable or Oval top is left, as taking it away folded the strip there).
+  - Shell Rock on Serpentine or Oval tops with OG corners, and the Serpentine with 4" round corners (all 5 listed):
+    inner-line points under 0.004" apart are made one (`insetRing`), and a band end within 0.03" of a point of the
+    corner moves that point instead of adding one beside it (`bandEnds`).
+  - The four-slope top with a side-profile point 0.0024 from the edge under a curved front (rise 0.5" and 1", 24 x 4):
+    side-profile points within 0.02" of its ends are left out (`crownOf`); none of the curved, ridge or three-point
+    fronts at rise 0.5", 1" and 4" in five sizes is open now.
+  - Export 3D and Make AR file now say when a stone is not closed: "<stone> is not quite closed: N small gap(s) in its
+    surface. The file was made anyway; ..." (`P3Export.gaps`). Faces left out on purpose (a tablet's bottom on its base)
+    are listed by `dropHidden` and their open edges are not counted (`stats`: `leftOut`, `gaps` = places).
+- Sweep (2026-12-10, after task C): tops flat, serp, oval, gable, ridge, apex x corners sharp, round 2"/6", check 2",
+  OG 2"/6" x borders none, Scalloped top/all with and without margin, Shell Rock top/all x edges none, Margin both side
+  arrises, 1" bevel top and sides, Bevel Front on a base, a 1" bevel along part of an edge; 24 x 6 x 18 (rise 3), 36 x 8
+  x 24 (rise 4), 48 x 10 x 30 (rise 5). 3,780 stones, 3,736 closed (s 1,250, m 1,248, l 1,238 of 1,260). Failing, by
+  top (s / m / l of 210): flat 0/1/5, serp 0/0/6, oval 0/0/1, gable 0/1/0, ridge 5/5/5, apex 5/5/5. All 44 fail the
+  same way on the code before task C (abdef2c + 7149352); the first sweep of task C found 9 more (Margin, 2" OG
+  corners, Gable or Oval top), made by the first form of the hair-leg rule and fixed before the commit. **Still open:**
+  - **A bevel along part of an edge with 2" OG corners** (28 stones): 3 to 11 open edges, 1 to 3 gaps. Ridge and Apex
+    (part of the left side, 2" to 0.4 of the height; 4 borders each, all three sizes), flat 36 and 48 and gable 36 and
+    oval 48 with no border (part of the top, middle half).
+  - **A bevel along part of the top with no-margin Scalloped and 6" round or OG corners, 48 x 10 x 30** (4 stones): 0
+    open, 1 edge on four triangles.
+  - **Ridge or Apex top, sharp corners, Shell Rock along the top, a Margin down both side arrises** (6 stones, all
+    sizes): 0 open, 8 edges on more than two triangles, 2 places.
+  - **Serpentine top, sharp corners, Scalloped all round, 48 x 10 x 30** (6 stones, whatever the edge, with margin; and
+    no margin with 1" bevels): 13 open edges in 2 places, where the band's inner line folds back at the top corner
+    (the panel's outline runs down to 19.9" and back up to 22.1" at x = -22.9).
+  - **Third review sweep** (2026-12-10, the reviewers' 2,160 stones: tops flat, serp, ridge, apex, oval, gable x corners
+    sharp, round, check, OG x borders none, Scalloped top/all, Shell Rock top x six edges x three sizes): 2,045 closed
+    (2,032 before), none that was closed is now open, 13 open ones now closed (Scalloped all round with an Ogee top and
+    OG corners, oval with check corners and a Round-Over top, a large Serpentine with three bevels). Still not closed: 46
+    with open edges, all with a 2" Ogee on the top (68 before); 69 with only edges on more than two triangles (an Ogee
+    meets the top on 2; Shell Rock with Margins on a Ridge or Apex, 6 stones with 8; Scalloped all round with check
+    corners and a Round-Over top on serp or gable, 5 stones with 2 to 7). Since then an edge that three faces share is no
+    longer called a gap in Export 3D's note.
   - Owner to confirm: (1) both lines of a four-slope top count as drawn, the Height stays as typed and the shoulder
     moves (the reviewers expected the shoulder to stay); (2) dragging the peak in the 2D view scales the side profile
     with it; (3) the Top gets its earlier finish back when a Ridge or Apex top is taken off; (4) on a corner that runs
     into a plain side, an edge narrower than 0.03" (or a sixth of its width) ends in a point (`insetRing`, `least`).
+
+## Scalloped border's bevelled margin (owner, 2026-12-10; branch borders-2026-12-10, code only, not yet tried in CorelDRAW)
+- **Default sizes:** the owner said "Later". Kept: scallops 4" x 3/4", Shell Rock band 2". Chosen for the margin: a 1"
+  Bevel or Chamfer (in on the face) with a 1/2" drop, Polished. To confirm with the owner against photo 2.
+- **Exact 3D:** the margin is not cut in the exact solid. OpenCascade's chamfer refuses it at the low points between the
+  scallops and the sweep along them failed inside OpenCascade (memory access out of bounds). The stone keeps the standard
+  mesh with a note; Save STEP has the scalloped stone without the margin and says so (`OccSpec.partSpec`). The way to do
+  it: a ruled loft between the outline at the drop and the margin's inner line on the face, fused to the prism.
+- **Top and end views** (2D) do not show the margin's drop on the top or the ends: `edgeGet` gives no edge there while a
+  border is on (it would put the margin on the quote twice as an edge). The front view, the 3D view and the face pages have it.
+- **No screen for a type's own margin.** A copy of Scalloped keeps its margin; another profile, width, drop or finish is
+  only set in the type's file (`margin: {w, d, profile, finish}`). For the Builder screen (plan step 4).
+- **DeepCarve:** since the third review the margin is not sent (`PricingMapDefaults.WithBorder`, left off quietly as a
+  no-charge row): it was a second full Scalloped Border entry and DeepCarve billed the border twice. A shop that bills it
+  apart can match its Pricing docker row (border:scallop:margin). The owner to say whether DeepCarve has (or should have)
+  its own margin group.
+- **Third review (2026-12-10):** the margin's inner line crossed itself round scallops close together and went off the
+  stone (the front laid flat 39 x 26 on a 36 x 24 stone); `insetRing` now closes up where the line crosses itself
+  further round (up to 8 passes), and `borderOf` keeps the margin to at most half the pitch (owner to confirm). Still
+  open: scallops as deep as half their pitch or deeper (for example 2" apart and 1" or 1 1/2" deep, 3" apart and 1 1/2"
+  deep) export with 1 to 10 edges on more than two triangles and no open edge, with or without the margin, as on main.
+
+## Edges that run part of their side, and a finish per segment (2026-12-10; branch borders-2026-12-10, code only, not yet tried in CorelDRAW)
+- **Where a part run is offered:** only the edges round the front and the back of an upright piece with no wings (not
+  the top under a Ridge or Apex top). The long edges of a base or slant are cut into its end profile along the whole
+  length (`cutProfile`); a part run there needs that cut made per stretch. Wings: `edgeRunOf` says no. A Diminishing
+  Chamfer has its own run-out and takes no part run.
+- **Square end:** the edge comes up to full size over 0.02" (`SIDE_RUN`; 0.01" left the back-face run open on export).
+  The small end of the cut is not on the edge's face page (the page is the length it runs, square-ended).
+- **Exact 3D:** a part run is not cut in the exact solid. As the margin, the stone keeps the standard mesh with a note and
+  Save STEP has it without that edge. The way to do it: sweep the profile along the run only and cut it from the prism,
+  a square end as a planar cut, a run-out as a loft to nothing.
+- **DeepCarve's feet:** SbFinishing sends no length; DeepCarve works the feet out from the stone and the sides. Since the
+  third review a part run is not sent (Add in DeepCarve, with where it runs), and a segment in another finish is not sent
+  when its edge is already on the quote (an edge all in other finishes is sent once, as its first segment). A run that
+  reaches the corner at both ends is the whole edge and is sent as one. When DeepCarve takes a length per entry, send
+  the run's feet and each segment's share instead. The Shape Builder's own quote has the true lengths.
+- **Face pages per segment:** since the third review a segment in another finish has a face page of its own
+  (`<edge>#n`, in its finish); the segments in the edge's finish stay on the edge's page. The 2D drawing and the artboard
+  still draw the edge in its own finish.
+- **Runs off the side (third review):** `edgeRunOf` holds a run to its side: one not on the side at all makes no edge; one
+  that starts at or before the start of the side, or stops at or past its end, goes on to the corner (owner to confirm).
+- **Still open after the third review** (measured 2026-12-10 on the reviewers' run sweep, 270 stones: tops flat, serp and
+  oval x corners sharp, round 2", OG 2" x a 1" Bevel and a 2" Ogee x five runs x three sizes; 64 bad before, 27
+  now). The bad ones: a 2" Ogee from a corner to the middle of the top, sharp corners, every top and size (27 stones: no
+  open edge, 1 edge on more than two triangles). Also: a 2" Ogee on the top with 1" Bevels on the sides has 4 such edges
+  whole (as on main), 4 with a second segment in another finish and 16 when it runs part of the top; a back top Bevel run
+  under a no-margin Scalloped front has 1. None has an open edge.
+- **Two edges on one side:** a side has one edge (one entry per side); two runs of different edges on one side are not
+  offered.
 
 ## 3D files to the PDM (owner, 2026-12-10; branch save-3d, code only, not yet tried in CorelDRAW)
 Owner: "make a place for the 3D shape/object to be saved for each order, so that when we push the export 3D or Save STEP

@@ -358,7 +358,10 @@
       return out;
     }
     // every stone is looked at as it came (the faces left out are taken away after)
+    // owner, 2026-12-10: each stone keeps the faces left out (M.left, their corners), so its report can tell the open edges
+    // round them (meant: the bottom of a tablet on its base) from a gap (stats: leftOut, gaps)
     let dropped = 0;
+    meshes.forEach(A => { A.left = A.left || []; });
     const kept = meshes.map((A, ai) => A.T.filter((t, ti) => {
         const f = info[ai][ti]; if (!f) return true;
         const nn = [-f.n[0], -f.n[1], -f.n[2]], dd = -f.d;
@@ -376,7 +379,7 @@
           const covered = probe.every(p => cand.some(si => inTri3(p, B.T[si].v.map(v => B.P[v]), info[bi][si].n, HIDE_TOL)));
           // (review 2026-12-09) and no side of the face it lies on runs through it: a hole or a niche in the base top under a
           // large triangle of the tablet's bottom would otherwise leave the tablet open to look into
-          if (covered && !rimCrosses(pts, nn, rimOf(bi, cand, nn))) { dropped++; return false; }
+          if (covered && !rimCrosses(pts, nn, rimOf(bi, cand, nn))) { dropped++; A.left.push({ p: pts.map(p => p.slice()), n: f.n }); return false; }
         }
         return true;
     }));
@@ -427,6 +430,11 @@
   function splitTJunctions(M, tol, extra) {
     const t0 = tol || TOL, cell = 0.5, P = M.P;
     const used = new Set(extra || []); M.T.forEach(t => t.v.forEach(v => used.add(v)));
+    // a point lies on a side (r: from the side's start, t: how far along) when it is within tol of the line, and close to
+    // it for how far it is from the nearer end (owner, 2026-12-10). A point a hair from the end and off to one side is the
+    // corner of something small there, not a point of this side: the 0.0019" chamfer of a Margin beside the hip line of an
+    // Apex top lay 0.0007" from the hip, was split into the slope, and that edge then had four triangles on it
+    const inLine = (r, AB, L, t) => { const off = len(sub(r, [AB[0] * t, AB[1] * t, AB[2] * t])); return off < t0 && off < 0.1 * L * Math.min(t, 1 - t); };
     const g = pointGrid(P, used, cell);
     function onSide(a, b) {
       const A = P[a], B = P[b], AB = sub(B, A), L = len(AB); if (!(L > 0)) return [];
@@ -436,7 +444,7 @@
           if (v === a || v === b) continue;
           const r = sub(P[v], A), t = dot(r, AB) / (L * L);
           if (!(t > t0 / L && t < 1 - t0 / L)) continue;
-          if (len(sub(r, [AB[0] * t, AB[1] * t, AB[2] * t])) < t0) out.push([t, v]);
+          if (inLine(r, AB, L, t)) out.push([t, v]);
         }
       };
       if (L < 4 * cell) {
@@ -456,7 +464,7 @@
             if (v === a || v === b) continue;
             const r = sub(P[v], A), t = dot(r, AB) / (L * L);
             if (!(t > t0 / L && t < 1 - t0 / L)) continue;
-            if (len(sub(r, [AB[0] * t, AB[1] * t, AB[2] * t])) < t0) out.push([t, v]);
+            if (inLine(r, AB, L, t)) out.push([t, v]);
           }
         }
       }
@@ -467,7 +475,7 @@
     const thin = v => {
       let k = 0, L = -1; for (let i = 0; i < 3; i++) { const l = len(sub(P[v[(i + 1) % 3]], P[v[i]])); if (l > L) { L = l; k = i; } }
       const A = P[v[k]], AB = sub(P[v[(k + 1) % 3]], A), r = sub(P[v[(k + 2) % 3]], A), s = dot(r, AB) / (L * L);
-      return s > t0 / L && s < 1 - t0 / L && len(sub(r, [AB[0] * s, AB[1] * s, AB[2] * s])) < t0;
+      return s > t0 / L && s < 1 - t0 / L && inLine(r, AB, L, s);
     };
     // (review 2026-12-09) past M.deadline (clean's time limit) the sides left are not split: a slow stone is never a hang
     let n = 0, guard = 0, late = false;
@@ -915,6 +923,23 @@
     T.forEach((t, i) => { if (!live[i]) return; for (let k = 0; k < 3; k++) { const a = t.v[k], b = t.v[(k + 1) % 3]; dirE.set(a * NP + b, (dirE.get(a * NP + b) || 0) + 1); const key = a < b ? a * NP + b : b * NP + a; und.set(key, (und.get(key) || 0) + 1); } });
     let open = 0, nonManifold = 0, sameDir = 0; const bnd = [];
     for (const [k, n] of und) { if (n === 1) { open++; bnd.push(k); } else if (n > 2) nonManifold++; }
+    // owner, 2026-12-10: open edges that lie on a face left out on purpose (dropHidden: M.left) are meant (leftOut). The rest
+    // are faults: gaps is how many places they make (edges that touch, one place)
+    let leftOut = 0; const bad = [];
+    const box = (M.left || []).map(f => [0, 1, 2].map(k => [Math.min(f.p[0][k], f.p[1][k], f.p[2][k]) - HIDE_TOL, Math.max(f.p[0][k], f.p[1][k], f.p[2][k]) + HIDE_TOL]));
+    for (const k of bnd) {
+      const a = Math.floor(k / NP), m = lerp3(P[a], P[k - a * NP], 0.5);
+      if (box.length && M.left.some((f, i) => box[i].every((r, j) => m[j] >= r[0] && m[j] <= r[1]) && inTri3(m, f.p, f.n, HIDE_TOL))) leftOut++; else bad.push(k);
+    }
+    // owner, 2026-12-10 (third review): an edge more than two faces share is not a gap. The stone is closed there; its
+    // surface touches itself (a 2" Ogee on a plain tablet has 2 such edges, as it did before). It is counted as nonManifold
+    // and not said to the person (P3Export.gaps), so an ordinary Ogee stone is not called "not quite closed"
+    let gaps = 0;
+    if (bad.length) {
+      const up = new Map(), find = v => { let r = v; while (up.has(r) && up.get(r) !== r) r = up.get(r); return r; };
+      for (const k of bad) { const a = Math.floor(k / NP), b = k - a * NP; if (!up.has(a)) up.set(a, a); if (!up.has(b)) up.set(b, b); const ra = find(a), rb = find(b); if (ra !== rb) up.set(ra, rb); }
+      const roots = new Set(); for (const v of up.keys()) roots.add(find(v)); gaps = roots.size;
+    }
     for (const n of dirE.values()) if (n > 1) sameDir++;
     // T-junctions: a point of the stone lying inside an open side
     let tj = 0;
@@ -957,7 +982,7 @@
         for (const list of todo) if (clearlyTurn(windSide(P, list, area, eff, all, null, own, 15))) inward += list.length;
       }
     }
-    return { tris: T.length, points: P.length, inward, disagree, cornerBad, zero, slivers, maxAspect: Math.round(maxAspect * 10) / 10, open, nonManifold, sameDir, tJunctions: tj, volume: vol, closed: open === 0 };
+    return { tris: T.length, points: P.length, inward, disagree, cornerBad, zero, slivers, maxAspect: Math.round(maxAspect * 10) / 10, open, leftOut, gaps, nonManifold, sameDir, tJunctions: tj, volume: vol, closed: open === 0 };
   }
 
   // soup stats of plain parts ({ pos, idx } in inches): all of them welded as one stone (for "before" numbers)

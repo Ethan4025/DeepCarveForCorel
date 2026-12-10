@@ -529,7 +529,74 @@ if (B && B.LAST) {
       check(o.border && o.border.run > (where === 'all' ? 60 : 30) && !o.border.band, bt + ' ' + where + ': no length for the quote, or a band it does not have');
       const sides = o.pieces.filter(p => p.tag === 'left' || p.tag === 'right');
       check((where === 'all') === sides.some(p => p.p.length > 4), bt + ' ' + where + ': the sides are ' + (where === 'all' ? 'not ' : '') + 'cut');
-      check(!B.exportDesign().parts[0].front.bands.some(b => /\.b_/.test(b.key)) && B.facesSVG(B.LAST.e, B.LAST.parts).facets.find(f => f.key === 'main.front').w === 36, bt + ' ' + where + ': a repeat border has a band on the face');
+      // (owner, 2026-12-10: Scalloped has a bevelled margin, a band of the face's drawing; with the margin set to 0 it has none)
+      const bs = () => B.exportDesign().parts[0].front.bands.filter(b => /\.b_/.test(b.key));
+      check(bs().length > 0 && bs().every(b => b.name === 'Scalloped Border Margin' && Math.abs(b.w - 1) < 1e-6) && Math.abs(B.facesSVG(B.LAST.e, B.LAST.parts).facets.find(f => f.key === 'main.front').w - (where === 'all' ? 34 : 36)) < 1e-6, bt + ' ' + where + ': the margin is not drawn on the face: ' + JSON.stringify(bs().map(b => [b.name, b.w])));
+      T.border.margin = 0; B.refresh(true);
+      check(!bs().length && !B.LAST.parts[0].front.border.margin, bt + ' ' + where + ': a margin of 0 still has a band on the face');
+    }
+    // owner, 2026-12-10: a scalloped border is "a row of scallops with a bevelled margin". The type says it (margin: an edge
+    // profile, its width on the face, its drop down the cut line, its finish; sb-data.js); the piece may type each. The margin
+    // follows the scalloped line in, its key is the border's ('main.b_front'), it is laid flat as the edge it is and engraved
+    // by that edge's rules and its finish, and it is a line of its own on the quote, per linear foot of the scalloped run
+    {
+      const near = (a, b, tol) => Math.abs(a - b) < (tol || 1e-6);
+      const ftOf = len => Math.max(24, Math.floor(len / 2 + 0.5) * 2) / 12;
+      const segD = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); };
+      const toLine = (p, pl) => { let d = 1e9; for (let i = 0; i < pl.length; i++) d = Math.min(d, segD(p, pl[i], pl[(i + 1) % pl.length])); return d; };
+      const mk = (where, more, top) => { const T = B.newPiece('tablet'); T.top = top || 'top:serp'; T.dims.length = 36; T.dims.height = 24; T.dims.width = 8; T.border = Object.assign(B.newBorder('border:scallop', null), { where }, more || {}); B.P = T; B.refresh(true); return T; };
+      const facets = () => B.facesSVG(B.LAST.e, B.LAST.parts).facets, mline = () => B.LAST.q.lines.find(l => /^Border Margin/.test(l.label));
+      // the type: kept when saved and read back, and the standard Scalloped has a 1" x 1/2" polished bevel
+      const tM = B.decodeType(Object.assign({}, B.encodeType({ kind: 'border', name: 'x', def: { w: 4, h: 0.75 }, margin: { w: 1.5, d: 0.25, profile: 'edge:round', finish: 'steeled' }, nodes: [{ x: 0, y: 1 }, { x: 0.5, y: 0 }, { x: 1, y: 1 }] }), { id: 'x' }));
+      check(tM && tM.margin && tM.margin.w === 1.5 && tM.margin.d === 0.25 && tM.margin.profile === 'edge:round' && tM.margin.finish === 'steeled', 'a border type loses its margin when it is saved and read back: ' + JSON.stringify(tM && tM.margin));
+      const sc = B.typeOf('border:scallop', 'border').margin;
+      check(sc && sc.w === 1 && sc.d === 0.5 && sc.profile === 'edge:bevel' && sc.finish === 'polished', 'the standard Scalloped margin is ' + JSON.stringify(sc));
+      check(!B.typeOf('border:shell', 'border').margin, 'Shell Rock has a margin');
+      for (const where of ['top', 'all']) for (const top of ['top:serp', 'top:flat']) {
+        const what = 'scalloped margin, ' + top + ', ' + where;
+        mk(where, null, top); const o = B.LAST.parts[0].front, M = o.border && o.border.margin;
+        check(!!M && M.w === 1 && M.d === 0.5 && M.fin === 'polished' && M.t.id === 'edge:bevel' && near(M.run, o.border.run), what + ': the margin is ' + JSON.stringify(M && { w: M.w, d: M.d, fin: M.fin, run: M.run }));
+        // the inner line follows the scalloped line in: never nearer to it than nine tenths of the margin but where it ends against a plain
+        // side (within 1.7" of an end of its run), and on the stone
+        const bands = B.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.b_front');
+        const xy = q => ({ x: q[0], y: q[1] }), inner = [].concat(...bands.map(b => b.inner)).map(xy);
+        const ends = [].concat(...bands.map(b => [b.points[0], b.points[b.points.length - b.inner.length - 1]])).map(xy), byEnd = q => ends.some(z => Math.hypot(q.x - z.x, q.y - z.y) < 1.7);
+        check(bands.length >= 1 && inner.length > 20 && inner.every(q => toLine(q, o.poly) > 0.9 || byEnd(q)) && inner.filter(q => toLine(q, o.poly) > 0.9).length > inner.length * 0.8 && inner.every(q => q.x > -1e-6 && q.x < 36 + 1e-6 && q.y > -1e-6 && q.y < 24 + 1e-6), what + ': the margin’s inner line does not follow the scallops 1" in (' + inner.length + ' points, nearest ' + Math.min(...inner.filter(q => !byEnd(q)).map(q => toLine(q, o.poly))).toFixed(3) + ')');
+        // the quote: the border, and its margin per linear foot of the run under the border's group, in its finish
+        const ln = mline();
+        check(!!ln && ln.key === 'main.b_front' && ln.group === 'b_scallop' && ln.unit === 'linft' && ln.finish === 'polished' && ln.size === 'margin' && ln.shape === 'edge:bevel' && near(ln.qty, ftOf(M.run)) && /Scalloped, Bevel or Chamfer 1" .* Polished$/.test(ln.label) && B.LAST.q.lines.filter(l => l.key === 'main.border').length === 1, what + ': the margin’s quote line is ' + JSON.stringify(ln));
+        // the faces laid flat: the panel (engravable as a face) and the margin as a bevel edge in its own finish
+        const fs = facets(), mf = fs.find(f => f.key === 'main.b_front');
+        check(!!mf && mf.shape === 'edge:bevel' && mf.finish === 'polished' && fs.some(f => f.key === 'main.front') && new Set(fs.map(f => f.key)).size === fs.length, what + ': the faces laid flat are ' + fs.map(f => f.key + '/' + f.shape).join());
+        // nothing else on the face's edges it runs along: it takes the place of an edge set there
+        B.P.edges = { 'main.front~top': { type: 'edge:bevel', size: '2', finish: 'polished' } }; B.refresh(true);
+        check(!B.LAST.q.lines.some(l => l.key === 'main.e_front~top') && !!mline(), what + ': an edge set on the top still shows beside the margin');
+        // the quote asks the add-on matches to DeepCarve (PricingMapDefaults.MapBorder)
+        const asks = B.quoteAsks().main.finishing.filter(a => a.kind === 'border');
+        check(asks.length === 2 && asks.some(a => a.part === 'border' && a.group === 'b_scallop' && a.key === 'main.border') && asks.some(a => a.part === 'margin' && a.group === 'b_scallop' && a.finish === 'polished' && a.key === 'main.b_front'), what + ': the border asks are ' + JSON.stringify(asks));
+      }
+      // engraving: the margin is an edge of its profile in its finish, engraved (or not) exactly as that edge would be
+      for (const fin of ['polished', 'steeled', 'sawn']) {
+        mk('top', { mfinish: fin }); const gm = B.engraveForKey(B.LAST.e, B.LAST.parts, 'main.b_front');
+        check(B.LAST.parts[0].front.border.margin.fin === fin && mline().finish === fin && facets().find(f => f.key === 'main.b_front').finish === fin, 'the margin’s finish ' + fin + ' is not kept');
+        const T = B.newPiece('tablet'); T.top = 'top:serp'; T.edges = { 'main.front~top': { type: 'edge:bevel', size: '1', finish: fin } }; B.P = T; B.refresh(true);
+        const ge = B.engraveForKey(B.LAST.e, B.LAST.parts, 'main.e_front~top');
+        check(!!gm && !!ge && gm.ok === ge.ok, 'a ' + fin + ' margin is ' + (gm && gm.ok ? '' : 'not ') + 'engravable and a ' + fin + ' bevel is ' + (ge && ge.ok ? '' : 'not ') + 'engravable');
+      }
+      // the sizes typed; on the front and the back (twice the run on the quote); 0 is none
+      mk('all', { margin: 2, mdepth: 1, faces: 'both' });
+      { const M = B.LAST.parts[0].front.border.margin, bk = B.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.b_front'), fs = facets().map(f => f.key);
+        check(M.w === 2 && M.d === 1 && near(M.run, 2 * B.LAST.parts[0].front.border.run) && bk.every(b => near(b.w, 2)) && fs.includes('main.b_front') && fs.includes('main.b_back') && near(mline().qty, ftOf(M.run)), 'a typed 2" x 1" margin on both faces is ' + JSON.stringify({ w: M.w, d: M.d, run: M.run, faces: fs })); }
+      mk('top', { margin: 0 });
+      check(!B.LAST.parts[0].front.border.margin && !mline() && !facets().some(f => f.key === 'main.b_front') && !B.quoteAsks().main.finishing.some(a => a.part === 'margin'), 'a margin of 0 is still made');
+      // a designer's own scalloped type, with another margin: a 1.5" Round-Over in steeled
+      B.loadAsset({ itemType: 'tablet', piece: { top: 'top:flat', dims: { length: 36, width: 8, height: 24 }, border: { type: 'job:scr', where: 'top', pitch: '', depth: '' } }, types: [{ id: 'job:scr', kind: 'border', name: 'Round Scallop', group: 'b_scallop', def: { w: 6, h: 1 }, margin: { w: 1.5, d: 0.75, profile: 'edge:round', finish: 'steeled' }, nodes: [{ x: 0, y: 1 }, { x: 0.5, y: 0 }, { x: 1, y: 1 }] }] }); B.refresh(true);
+      { const M = B.LAST.parts[0].front.border && B.LAST.parts[0].front.border.margin;
+        check(!!M && M.t.id === 'edge:round' && M.w === 1.5 && M.d === 0.75 && M.fin === 'steeled' && !!mline() && /Round Scallop, Round-Over 1 1\/2"/.test(mline().label) && B.usedTypes().some(t => t.id === 'job:scr' && t.margin && t.margin.profile === 'edge:round'), 'a designer’s own scalloped type does not keep its margin: ' + JSON.stringify(M && { t: M.t.id, w: M.w, d: M.d, fin: M.fin }) + ' ' + (mline() ? mline().label : 'no line')); }
+      // under a Ridge top the repeat is not cut along the top, so neither is the margin: down the sides only
+      mk('all', null, 'top:ridge'); B.P.rise = 4; B.refresh(true);
+      { const ks = B.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.b_front'), ys = [].concat(...ks.map(b => b.points)).map(q => q[1]);
+        check(ks.length >= 1 && Math.max(...ys) < 20 + 1e-6, 'under a ridge top the margin runs along the top (to ' + Math.max(...ys) + ')'); }
     }
     // owner, 2026-12-10: "Shell rock is not right shell rock is where the rock pitch comes onto the face of the granite by x
     // amount, it would be an interior contour of the shape that would be rock pitch". Shell Rock was built as a new outline
@@ -828,7 +895,7 @@ if (B && B.LAST) {
               C.T3.group.traverse(o => { if (o.isMesh && o.userData.key) r.ms.push(o); });
               r.o = C.LAST.parts[0].front;
               const t0 = Date.now(), root = new T.Group(); root.add(C.T3.group);
-              try { const c = X.collect(root, T), sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))); r.s = sc.report.stones[0]; r.prob = X.problems(sc.report); } catch (e) { r.err = 'the export: ' + e.message; }
+              try { const c = X.collect(root, T), sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))); r.s = sc.report.stones[0]; r.rep = sc.report; r.prob = X.problems(sc.report); } catch (e) { r.err = 'the export: ' + e.message; }
               r.t = Date.now() - t0; return r;
             };
             const shut = r => !r.err && r.prob === null && !!r.s && r.s.closed === true && r.s.open === 0 && r.s.inward === 0 && r.s.zero === 0 && r.s.nonManifold === 0 && r.s.tJunctions === 0;
@@ -902,6 +969,157 @@ if (B && B.LAST) {
             // (on a level top the OG corner is as it was: 2" along the top, 2" down the side)
             { const r = stone(P => { cnr(P, 'og', 2); }), cl = r.err ? null : r.o.pieces.find(pc => pc.tag === 'c_tl');
               check(!!cl && near(cl.p[0].x, 2, 1e-6) && near(cl.p[0].y, 24, 1e-6) && near(cl.p[cl.p.length - 1].x, 0, 1e-6) && near(cl.p[cl.p.length - 1].y, 22, 1e-6), 'the OG corner on a level top changed'); }
+            // (docs\Later.md, 2026-12-10: 6 of 12 Shell Rock stones along the top with OG corners and an edge on both side
+            // arrises exported with 3 to 5 open edges; the fold at the OG corner was closed up 8 runs at a time and left
+            // folded. With 40 passes (insetRing) they export closed. Whether they tile the front exactly is still open there)
+            for (const [top, ed, band] of [['flat', 'edge:bevel', 5], ['flat', 'edge:margin', 2], ['flat', 'edge:margin', 5], ['flat', 'edge:round', 5], ['serp', 'edge:margin', 2], ['serp', 'edge:margin', 5]]) {
+              const what = 'shell rock along the top of ' + band + '", ' + ed + ' on both side arrises, OG corners, ' + top + ' top';
+              const r = stone(P => { P.top = 'top:' + top; pol(P); cnr(P, 'og', 2); P.border = shell('top', { band }); bevels(P, ['left', 'right'].map(k => [k, ed, ed === 'edge:margin' ? '' : '1'])); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              // (measured again 2026-12-10: they tile the front exactly, and the edge strips are the same left and right)
+              check(near(cover(r), area(r.o.poly), 0.01), what + ': the band, the edges and the panel cover ' + cover(r).toFixed(3) + ' of the front, not ' + area(r.o.poly).toFixed(3));
+            }
+            // (docs\Later.md, second review 2026-12-10, the cases still open, each closed now)
+            {
+              const size = (P, L, W, H, rise) => { P.dims.length = L; P.dims.width = W; P.dims.height = H; P.rise = rise; };
+              const margins = P => bevels(P, [['left', 'edge:margin', ''], ['right', 'edge:margin', '']]);
+              for (const [what, set] of [
+                // a fold closed up at an OG corner left its point 0.0015" from the next (insetRing: points under 0.004" made one)
+                ['shell rock all round, 4" OG corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'og', 4); P.border = shell('all', { band: 2 }); }],
+                ['shell rock all round, 2" OG corners, oval top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:oval'; cnr(P, 'og', 2); P.border = shell('all', { band: 2 }); }],
+                // the band's end put a point 0.016" from a point of the corner (bandEnds: that point is moved there)
+                ['shell rock 1" along the top, 4" OG corners, oval top 48 x 10 x 30', P => { size(P, 48, 10, 30, 5); P.top = 'top:oval'; cnr(P, 'og', 4); P.border = shell('top', { band: 1 }); }],
+                ['shell rock 2" along the top, 6" OG corners, oval top 48 x 10 x 30', P => { size(P, 48, 10, 30, 5); P.top = 'top:oval'; cnr(P, 'og', 6); P.border = shell('top', { band: 2 }); }],
+                ['shell rock 1" along the top, 4" round corners, serpentine top 48 x 10 x 30', P => { size(P, 48, 10, 30, 5); P.top = 'top:serp'; cnr(P, 'round', 4); P.border = shell('top', { band: 1 }); }],
+                // the Margin's 0.0019" chamfer lay 0.0007" from the hip line (p3-mesh.js inLine: four triangles on one edge)
+                ['a Margin on both side arrises, apex top 24 x 6 x 18', P => { size(P, 24, 6, 18, 4); P.top = 'top:apex'; margins(P); }],
+                ['a Margin on both side arrises, apex top 48 x 10 x 30', P => { size(P, 48, 10, 30, 3); P.top = 'top:apex'; margins(P); }],
+                // the Margin's mitre with the OG corner's first leg lay on that leg (insetRing: a leg with a hair of width has none)
+                ['a Margin on both side arrises, 2" OG corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 4); P.top = 'top:serp'; cnr(P, 'og', 2); margins(P); }],
+                // (that leg is 0.003" wide on a Gable or an Oval top: it is left, as taking it away folded the strip the same way)
+                ['a Margin on both side arrises, 2" OG corners, gable top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:gable'; cnr(P, 'og', 2); margins(P); }],
+                ['a Margin on both side arrises, 2" OG corners, oval top', P => { P.top = 'top:oval'; cnr(P, 'og', 2); margins(P); }],
+                // a few from the sweep of tops, corners, borders and edges (2026-12-10, 3,780 stones in three sizes; docs\Later.md)
+                ['a bevel along the middle half of the top, 2" round corners', P => { cnr(P, 'round', 2); P.edges = { 'main.front~top': { type: 'edge:bevel', size: '1', finish: 'polished', run: { from: 9, to: 27, out: 0 } } }; }],
+                ['a Scalloped border all round with no margin, check corners, apex top, a Margin on both side arrises', P => { P.top = 'top:apex'; cnr(P, 'check', 2); P.border = Object.assign(scal('all'), { margin: 0 }); margins(P); }],
+                ['Shell Rock all round, 6" OG corners, oval top 48 x 10 x 30, 1" bevels', P => { size(P, 48, 10, 30, 5); P.top = 'top:oval'; cnr(P, 'og', 6); P.border = shell('all'); bevels(P, [['top', 'edge:bevel', '1'], ['left', 'edge:bevel', '1'], ['right', 'edge:bevel', '1']]); }],
+                ['a Scalloped border along the top, 6" round corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'round', 6); P.border = scal('top'); }]
+              ]) { const r = stone(set); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); }
+              // a tablet on a base with a Bevel Front: the tablet's bottom lies on the base and is left out of the file on purpose,
+              // which is not a gap (Export 3D and Make AR file say nothing), and the base is closed
+              const P = C.newPiece('tablet'); P.top = 'top:serp'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; P.rise = 4; cnr(P, 'og', 2); P.border = scal('all'); C.P = P; C.refresh(true);
+              const B = C.newPiece('base'); B.dims.length = 48; B.dims.width = 14; B.dims.height = 8; B.edges = { 'main.front~top': { type: 'edge:bevelfront', size: '', finish: 'polished' } }; K.win.SBPlace.addPiece(C.ROOT, 'base', B); C.refresh(true);
+              const root = new T.Group(); root.add(C.T3.group);
+              const c = X.collect(root, T), rep = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))).report, [ts, bs] = rep.stones;
+              check(rep.stones.length === 2 && ts.open > 0 && ts.leftOut === ts.open && ts.gaps === 0 && ts.nonManifold === 0 && bs.open === 0 && bs.gaps === 0 && bs.nonManifold === 0 && X.gaps(rep) === '',
+                'a tablet on a base with a Bevel Front: the tablet\'s bottom is left out on purpose and nothing else is open: ' + JSON.stringify(rep.stones.map(s => [s.name, s.open, s.leftOut, s.gaps, s.nonManifold])));
+            }
+            // owner, 2026-12-10: the Scalloped border's bevelled margin in 3D: its own surface on the faces it is on, and the
+            // margin, the panel and the corners tile the front with no gap and no overlap; the stone exports closed (a 1" bevel
+            // round the top corner of a stone scalloped along the top and both sides folded over 20 short runs: insetRing)
+            for (const [top, cn, where, more] of [['flat', 'sharp', 'top', {}], ['flat', 'sharp', 'all', { faces: 'both' }], ['serp', 'check', 'all', { margin: 2, mdepth: 1 }], ['oval', 'round', 'all', { mfinish: 'steeled' }], ['gable', 'og', 'top', { margin: 0.5, mdepth: 0.25 }]]) {
+              const what = 'scalloped margin in 3D, ' + top + ' top, ' + cn + ' corners, ' + where + ' ' + JSON.stringify(more);
+              const r = stone(P => { P.top = 'top:' + top; P.rise = 4; pol(P); cnr(P, cn, cn === 'sharp' ? 0 : 2); P.border = Object.assign(scal(where), more); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              const mf = r.ms.filter(m => m.userData.key === 'main.b_front'), mb = r.ms.some(m => m.userData.key === 'main.b_back');
+              check(mf.length > 0 && mf.every(m => m.userData.look === (more.mfinish || 'polished')) && mb === (more.faces === 'both'), what + ': the margin is not its own surface on the right faces: ' + r.ms.map(m => m.userData.key + '/' + m.userData.look).join());
+              check(near(cover(r), area(r.o.poly), 0.01), what + ': the margin, the corners and the panel cover ' + cover(r).toFixed(3) + ' of the front, not ' + area(r.o.poly).toFixed(3));
+            }
+            // owner, 2026-12-10: an edge that runs part of its side, ending square or running out; and a profile with a finish
+            // per segment. Each exports as one closed mesh; the edge is built, laid flat, drawn and quoted only where it runs
+            {
+              const E = (type, size, more) => Object.assign({ type, size, finish: 'polished' }, more || {});
+              const runs = [
+                ['a 1" Bevel on the top from 6" to 24", square', { 'main.front~top': E('edge:bevel', '1', { run: { from: 6, to: 24, out: 0 } }) }, 'main.e_front~top', 6, 24],
+                ['a 1" Bevel on the top from 6" to 24", running out over 3"', { 'main.front~top': E('edge:bevel', '1', { run: { from: 6, to: 24, out: 3 } }) }, 'main.e_front~top', 6, 24],
+                ['a 1" Bevel on the top from the left corner to 20", Bevels on both sides', { 'main.front~top': E('edge:bevel', '1', { run: { from: 0, to: 20, out: 0 } }), 'main.front~left': E('edge:bevel', '1') }, 'main.e_front~top', 0, 20],
+                ['a 1" Bevel on the top from 10" to the right corner, Bevels on both sides', { 'main.front~top': E('edge:bevel', '1', { run: { from: 10, to: 36, out: 0 } }), 'main.front~left': E('edge:bevel', '1') }, 'main.e_front~top', 10, 36],
+                ['a 2" Ogee on both sides from 4" to 18", running out over 1"', { 'main.front~left': E('edge:ogee', '2', { run: { from: 4, to: 18, out: 1 } }) }, 'main.e_front~left', 4, 18],
+                ['a 1" Round-Over on the back top from 2" to 10"', { 'main.back~top': E('edge:round', '1', { run: { from: 2, to: 10, out: 0 } }) }, 'main.e_back~top', 2, 10]
+              ];
+              for (const [name, edges, key, from, to] of runs) for (const polished of [false, true]) {
+                const what = 'part run, ' + name + (polished ? ', polished sides' : ''), r = stone(P => { if (polished) pol(P); P.edges = JSON.parse(JSON.stringify(edges)); });
+                check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err || polished) continue;
+                const ln = C.LAST.q.lines.find(l => l.key === key), len = Math.max(/Bevel/.test(name) ? 36 : 24, to - from); // a Bevel's least is 36"
+                check(!!ln && ln.label.includes(', ' + from + '" to ' + to + '"') && near(ln.qty, len / 12, 1e-6), what + ': the quote line is ' + JSON.stringify(ln && { label: ln.label, qty: ln.qty }));
+                check(C.quoteAsks().main.finishing.some(a => a.kind === 'edge' && a.key === key && a.run && a.run.from === from && a.run.to === to), what + ': the quote ask does not say where it runs');
+              }
+              // the front laid flat has the notch only where the top's 1" Bevel runs; the drawing has it there only; the edge
+              // laid flat is the length it runs
+              {
+                const r = stone(P => { P.edges = { 'main.front~top': E('edge:bevel', '1', { run: { from: 6, to: 24, out: 0 } }) }; });
+                const fs = r.err ? [] : C.facesSVG(C.LAST.e, C.LAST.parts).facets, fr = fs.find(f => f.key === 'main.front'), ef = fs.find(f => f.key === 'main.e_front~top');
+                const pl = fr ? fr.items[0].sh.poly : [], has = (x, y) => pl.some(p => near(p.x, x, 1e-6) && near(p.y, y, 1e-6));
+                check(!!fr && has(6, 24) && has(6.02, 23) && has(23.98, 23) && has(24, 24) && pl.filter(p => p.y < 24 - 1e-6 && p.y > 22.5).length === 2 && near(area(pl), 36 * 24 - 17.98, 1e-6), 'part run: the front laid flat is not notched 1" from 6" to 24" only (' + pl.map(p => p.x.toFixed(2) + ',' + p.y.toFixed(2)).join(' ') + ')');
+                check(!!ef && ef.w > 17.9 && ef.w < 18.05, 'part run: the edge laid flat is ' + (ef ? ef.w.toFixed(3) : 'not there') + '" long, not 18"');
+                const bs = C.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.e_front~top'), xs = [].concat(...bs.map(b => b.points)).map(q => q[0]);
+                check(bs.length === 1 && Math.min(...xs) > 6 - 1e-6 && Math.max(...xs) < 24 + 1e-6, 'part run: the drawing has the edge from ' + Math.min(...xs) + ' to ' + Math.max(...xs));
+              }
+              // a run on a profile's long edge (a base) or under a diminishing chamfer is not taken: the whole edge, as before
+              { const P = C.newPiece('base'); P.dims.length = 48; P.dims.width = 14; P.dims.height = 8; P.edges = { 'main.front~top': E('edge:bevel', '1', { run: { from: 6, to: 24, out: 0 } }) }; C.P = P; C.refresh(true);
+                const ln = C.LAST.q.lines.find(l => l.key === 'main.e_front~top'); check(!!ln && !/ to /.test(ln.label) && near(ln.qty, 4, 1e-6), 'part run on a base: the quote line is ' + JSON.stringify(ln && { label: ln.label, qty: ln.qty })); }
+              // a finish per segment: a 2" Ogee in Polished with its second segment Steeled
+              for (const [segs, run] of [[{ 2: 'steeled' }, null], [{ 1: 'sawn' }, { from: 5, to: 25, out: 2 }]]) {
+                const what = 'segments ' + JSON.stringify(segs) + (run ? ', run 5" to 25"' : ''), r = stone(P => { P.edges = { 'main.front~top': E('edge:ogee', '2', Object.assign({ segs }, run ? { run } : {})) }; });
+                const n = +Object.keys(segs)[0], fin = segs[n], sk = 'main.e_front~top#' + n;
+                check(!r.err && r.prob === null && !!r.s && r.s.closed === true && r.s.open === 0 && r.s.inward === 0 && r.s.zero === 0 && r.s.tJunctions === 0, what + ': the stone does not export closed: ' + why(r)); if (r.err) continue;
+                check(r.ms.some(m => m.userData.key === sk && m.userData.look === fin) && r.ms.some(m => m.userData.key === 'main.e_front~top' && m.userData.look === 'polished'), what + ': the segment is not its own surface in its finish: ' + r.ms.map(m => m.userData.key + '/' + m.userData.look).filter(k => /e_/.test(k)).join());
+                const ls = C.LAST.q.lines.filter(l => /^main\.e_front~top/.test(l.key)), sl = ls.find(l => l.key === sk), ml = ls.find(l => l.key === 'main.e_front~top'), tot = Math.max(24, run ? 20 : 36) / 12;
+                check(ls.length === 2 && !!sl && sl.finish === fin && /Segment \d/.test(sl.label) && !!ml && ml.finish === 'polished' && near(sl.qty + ml.qty, tot, 1e-6) && sl.qty > 0.2 * tot && ml.qty > 0.2 * tot, what + ': the quote lines are ' + JSON.stringify(ls.map(l => [l.key, l.label, l.qty])));
+                const as = C.quoteAsks().main.finishing.filter(a => a.kind === 'edge');
+                check(as.length === 2 && as.some(a => a.key === sk && a.finish === fin && a.segment === n && a.group === 'e_og') && as.some(a => a.key === 'main.e_front~top' && a.finish === 'polished') && near(as.reduce((t, a) => t + a.share, 0), 1, 1e-3), what + ': the quote asks are ' + JSON.stringify(as));
+              }
+              // a segment set to the edge's own finish is no choice: the stone is as with none
+              { const a = stone(P => { P.edges = { 'main.front~top': E('edge:ogee', '2', { segs: { 2: 'polished' } }) }; }), la = C.LAST.q.lines.map(l => l.label + l.qty).join();
+                const b = stone(P => { P.edges = { 'main.front~top': E('edge:ogee', '2') }; }), lb = C.LAST.q.lines.map(l => l.label + l.qty).join();
+                check(la === lb && a.ms.length === b.ms.length && a.s && b.s && a.s.tris === b.s.tris, 'a segment in the edge\'s own finish changes the stone'); }
+            }
+            // owner, 2026-12-10 (third review): what the third review found, each with its case
+            {
+              const E = (type, size, more) => Object.assign({ type, size, finish: 'polished' }, more || {});
+              // 1, 2. a margin round scallops 2" apart: the inner line crossed itself at the cusps and went off the stone; it is
+              // closed up where it crosses (insetRing), so it stays on the stone, the front laid flat is no bigger than the stone
+              // and the stone exports closed. A margin is never wider than half the repeat (a 3" margin there is 1")
+              for (const [top, where, m] of [['flat', 'all', 1], ['serp', 'all', 1], ['flat', 'top', 3]]) {
+                const what = 'third review, a ' + m + '" margin round scallops 2" apart, ' + top + ' top, ' + where;
+                const r = stone(P => { P.top = 'top:' + top; P.rise = 4; P.border = Object.assign(scal(where), { pitch: '2', margin: m, mdepth: m / 2 }); });
+                check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+                const M = C.LAST.parts[0].front.border.margin, inn = [].concat(...C.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.b_front').map(b => b.inner));
+                const off = inn.filter(q => q[0] < -1e-6 || q[0] > 36 + 1e-6 || q[1] < -1e-6 || q[1] > 24 + 1e-6), fr = C.facesSVG(C.LAST.e, C.LAST.parts).facets.find(f => f.key === 'main.front');
+                check(!!M && near(M.w, 1, 1e-9) && inn.length > 0 && off.length === 0 && !!fr && fr.w <= 36 + 1e-6 && fr.h <= 24 + 1e-6, what + ': the margin is ' + (M && M.w) + '" wide, ' + off.length + ' of its inner points are off the stone, the front laid flat is ' + (fr && fr.w + ' x ' + fr.h));
+              }
+              // 3. an oval top with check corners, Scalloped all round with no margin and a Round-Over on the top: a leg of the
+              // corner was taken for a hair and dropped (insetRing), and the stone was open
+              { const r = stone(P => { P.top = 'top:oval'; P.rise = 4; pol(P); cnr(P, 'check', 2); P.border = Object.assign(scal('all'), { margin: 0 }); P.edges = { 'main.front~top': E('edge:round', '1') }; });
+                check(shut(r), 'third review, oval top, check corners, Scalloped all round, Round-Over on the top: the stone does not export as one closed mesh: ' + why(r)); }
+              // 4, 11. part runs that left the stone open: from 6" to the end of the top (the square end bent the normals of the
+              // strip beside it), on round corners (a needle in the cap), and on a side next to a scalloped top
+              for (const [name, set] of [
+                ['a 1" Bevel on the top from 6" to the end, polished sides', P => { pol(P); P.edges = { 'main.front~top': E('edge:bevel', '1', { run: { from: 6, to: 36, out: 0 } }) }; }],
+                ['a 1" Bevel on the top from 9" to 27", round corners, polished sides', P => { pol(P); cnr(P, 'round', 2); P.edges = { 'main.front~top': E('edge:bevel', '1', { run: { from: 9, to: 27, out: 0 } }) }; }],
+                ['Scalloped along the top, a 1" Bevel on the sides from 2" to 10"', P => { P.border = scal('top'); P.edges = { 'main.front~left': E('edge:bevel', '1', { run: { from: 2, to: 10, out: 0 } }) }; }]]) {
+                const r = stone(set); check(shut(r), 'third review, part run, ' + name + ': the stone does not export as one closed mesh: ' + why(r));
+              }
+              // 5, 10. a run that is not on its side at all makes no edge: not built, laid flat, quoted nor asked for. A run that
+              // goes past the end of its side goes on to the corner, and is asked for as the whole edge
+              { stone(P => { P.edges = { 'main.front~top': E('edge:bevel', '1', { run: { from: 40, to: 50, out: 0 } }) }; });
+                const ks = C.facesSVG(C.LAST.e, C.LAST.parts).facets.map(f => f.key);
+                check(!C.LAST.q.lines.some(l => l.key === 'main.e_front~top') && !C.quoteAsks().main.finishing.some(a => a.key === 'main.e_front~top') && !ks.includes('main.e_front~top'), 'third review, a run from 40" to 50" on a 36" top is still made: ' + ks.join()); }
+              { const r = stone(P => { P.top = 'top:serp'; P.rise = 4; P.edges = { 'main.front~left': E('edge:bevel', '1', { run: { from: 0, to: 24, out: 0 } }) }; });
+                const ln = C.LAST.q.lines.find(l => l.key === 'main.e_front~left'), as = C.quoteAsks().main.finishing.find(a => a.key === 'main.e_front~left');
+                check(shut(r) && !!ln && / to 20"/.test(ln.label) && !!as && !as.run, 'third review, a run from 0" to 24" on a 20" side: ' + (ln ? ln.label : 'no line') + ' ' + JSON.stringify(as && as.run) + ' ' + why(r)); }
+              // 6. a segment in another finish is laid flat on a page of its own, in its finish, under its key
+              { stone(P => { P.edges = { 'main.front~top': E('edge:ogee', '2', { segs: { 2: 'steeled' } }) }; });
+                const fs = C.facesSVG(C.LAST.e, C.LAST.parts).facets, a = fs.find(f => f.key === 'main.e_front~top'), b = fs.find(f => f.key === 'main.e_front~top#2');
+                check(!!a && a.finish === 'polished' && !!b && b.finish === 'steeled' && b.w > 35.9 && b.h > 0.1, 'third review, a segment in Steeled is not laid flat on its own: ' + fs.map(f => f.key + '/' + f.finish).join()); }
+              // 7. an edge three faces share (where an Ogee meets the top) is not a gap: an Ogee stone is not "not quite closed"
+              { const r = stone(P => { P.edges = { 'main.front~top': E('edge:ogee', '2'), 'main.front~left': E('edge:bevel', '1') }; });
+                check(!r.err && !!r.s && r.s.open === 0 && r.s.gaps === 0 && X.gaps(r.rep) === '', 'third review, an Ogee stone is said to be not quite closed: ' + why(r)); }
+              // 12. a scalloped type of the designer's own with a margin profile of the designer's own keeps it when saved
+              { const prof = { id: 'job:mprof', kind: 'edge', name: 'My Margin', group: 'e_bev', def: { w: 1, h: 0.5 }, nodes: [{ x: 1, y: 0 }, { x: 0, y: 1 }] };
+                C.loadAsset({ itemType: 'tablet', piece: { top: 'top:flat', dims: { length: 36, width: 8, height: 24 }, border: { type: 'job:msc', where: 'top', pitch: '', depth: '' } }, types: [prof, { id: 'job:msc', kind: 'border', name: 'My Scallop', group: 'b_scallop', def: { w: 4, h: 0.75 }, margin: { w: 1, d: 0.5, profile: 'job:mprof', finish: 'polished' }, nodes: [{ x: 0, y: 1 }, { x: 0.5, y: 0 }, { x: 1, y: 1 }] }] }); C.refresh(true);
+                check(C.usedTypes().some(t => t.id === 'job:mprof') && C.usedTypes().some(t => t.id === 'job:msc'), 'third review, a border\'s own margin profile is not saved with it: ' + C.usedTypes().map(t => t.id).join()); }
+            }
             // the sweep: every top with every corner and every border builds, lays its faces flat under keys of their own with
             // the front among them, exports as one closed mesh, and is quoted in numbers
             const notNum = v => typeof v === 'number' ? !isFinite(v) : typeof v === 'string' && /NaN/.test(v);
@@ -940,6 +1158,10 @@ if (B && B.LAST) {
                 ['ridge front, a side profile with a point 0.0024 from each edge', RIDGE, [n2(0, 0), n2(0.0024, 0.00725), n2(0.5, 1), n2(0.9976, 0.00725), n2(1, 0)]]]) {
                 const r = crown(nodes, side, 4); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
               }
+              // (docs\Later.md, second review: the same side profile under a curved front line with a low Rise, 4" thick, was
+              // open along its first slope, 0.01" wide: 32 to 46 edges. A side profile point within 0.02" of the edge is left out)
+              { const CURVE = [n2(0, 0, null, [0.2, 0.6]), n2(0.5, 1, [-0.2, 0], [0.2, 0]), n2(1, 0, [-0.2, 0.6], null)], side = [n2(0, 0), n2(0.0024, 0.00725), n2(0.5, 1), n2(0.9976, 0.00725), n2(1, 0)];
+                for (const rise of [0.5, 1]) { const what = 'a curved front, a side profile with a point 0.0024 from each edge, rise ' + rise + ', 4" thick', r = crown(CURVE, side, rise, 4); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); } }
               // both lines as drawn: a front line drawn to half the top guide under a full triangle side profile is a top of
               // half the Rise with a level strip (Top Flat), on a shoulder at 22
               { const r = crown([n2(0, 0), n2(0.2, 0.5), n2(0.8, 0.5), n2(1, 0)], TRI, 4), tm = r.ms.filter(m => /\.t_/.test(m.userData.key)), bx = new T.Box3(); tm.forEach(m => bx.expandByObject(m));

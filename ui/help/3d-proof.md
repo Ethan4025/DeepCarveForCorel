@@ -93,6 +93,8 @@ How the customer opens them:
 
 The granite colors and the designs are close to the drawing, not exact. The designs look carved in the AR files too (see Carved into the stone). When the carving would make a file over 15 MB, it is made with the designs flat and the note says so; a file still over 15 MB is refused (very large granite pictures or many face designs).
 
+If a stone's 3D shape has a small gap in its surface, the note under the view says so in amber ("Tablet is not quite closed: 1 small gap in its surface..."). The files are still saved; a 3D printer or an AR viewer may show the gap. A stone's bottom where it stands on another stone is left out of the files on purpose and is not counted.
+
 ## When it does not work
 
 - **Open the order's drawing first.** No drawing is open.

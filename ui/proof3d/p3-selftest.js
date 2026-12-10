@@ -425,6 +425,11 @@ const M = require(path.join(here, 'p3-map.js'));
   const rb = sc.report.stones.find(s => s.name === 'Base'), rt = sc.report.stones.find(s => s.name === 'Tablet');
   check(rb && rb.closed && rb.open === 0 && rt && !rt.closed, 'Make AR file: the base closed, the tablet open only where its bottom lay');
   check(sc.report.hidden === 2 && X.problems(sc.report) === null, 'Make AR file: the tablet bottom (2 faces, hidden on the base) left out: ' + sc.report.hidden);
+  // owner, 2026-12-10: the open edges round a face left out on purpose are not a gap, and nothing is said; a face missing
+  // from a stone is a gap, said in plain words (the file is still made)
+  check(rt && rt.open > 0 && rt.leftOut === rt.open && rt.gaps === 0 && rb.gaps === 0 && X.gaps(sc.report) === '', 'Make AR file: the open edges round the tablet bottom are taken for a gap: ' + JSON.stringify(rt) + ' ' + X.gaps(sc.report));
+  { const holed = X.finish(base.slice(0, 1).concat(base.slice(2)), imgs), hb = holed.report.stones[0], words = X.gaps(holed.report);
+    check(hb && hb.open > 0 && hb.gaps === 1 && hb.leftOut === 0 && X.problems(holed.report) === null && /^Base is not quite closed: 1 small gap in its surface\. The file was made anyway; a 3D printer or an AR viewer may show it\.$/.test(words), 'Make AR file: a stone with a face missing is not said to have gaps: ' + JSON.stringify(hb) + ' ' + words); }
   check(st.every(m => m.groups.length >= 2 && m.groups.reduce((a, g) => a + g.count, 0) === m.idx.length / 3 && m.groups.every(g => sc.materials[g.mat] && !sc.materials[g.mat].double)),
     'Make AR file: one group for each finish, every face in one, none drawn from both sides');
   const design = sc.meshes.find(m => m.kind === 'art');

@@ -21,6 +21,36 @@ function inside(poly, x, y) {
   return c;
 }
 
+/* owner, 2026-12-10: the key of a point on an edge whose profile has a finish per segment (ed.seg: each segment's key): the
+   segment of the section nearest the point, u inches in from the outline on the cap and v inches down from it. The edge's
+   own key for any other edge */
+const SEGS = new WeakMap();
+function segPolys(ed) {
+  let s = SEGS.get(ed); if (s) return s;
+  const ns = ed.nodes, P = (x, y) => [x * ed.w, y * ed.d];
+  s = [];
+  for (let i = 0; i < ns.length - 1; i++) {
+    const a = ns[i], b = ns[i + 1], pts = [];
+    if (a.ho || b.hi) {
+      const c1 = a.ho ? [a.x + a.ho[0], a.y + a.ho[1]] : [a.x, a.y], c2 = b.hi ? [b.x + b.hi[0], b.y + b.hi[1]] : [b.x, b.y];
+      for (let k = 0; k <= 16; k++) { const t = k / 16, m = 1 - t; pts.push(P(m * m * m * a.x + 3 * m * m * t * c1[0] + 3 * m * t * t * c2[0] + t * t * t * b.x, m * m * m * a.y + 3 * m * m * t * c1[1] + 3 * m * t * t * c2[1] + t * t * t * b.y)); }
+    } else pts.push(P(a.x, a.y), P(b.x, b.y));
+    s.push(pts);
+  }
+  SEGS.set(ed, s); return s;
+}
+function segKeyOf(ed, u, v) {
+  if (!ed || !ed.seg) return ed ? ed.key : null;
+  let best = 0, bd = 1e9;
+  segPolys(ed).forEach((pts, i) => {
+    for (let k = 0; k < pts.length - 1; k++) {
+      const a = pts[k], b = pts[k + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((u - a[0]) * dx + (v - a[1]) * dy) / l)) : 0;
+      const d = Math.hypot(u - a[0] - dx * t, v - a[1] - dy * t); if (d < bd) { bd = d; best = i; }
+    }
+  });
+  return ed.seg[best] || ed.key;
+}
+
 export function tessellate(R, shape, spec, geo, opts) {
   const o = opts || {};
   const m = shape.mesh({ tolerance: o.tolerance || 0.02, angularTolerance: o.angularTolerance || 0.3 });
@@ -43,18 +73,18 @@ export function tessellate(R, shape, spec, geo, opts) {
     if (spec.pockets && spec.pockets.length && (inPocket(c[0], c[1], c[2]) || (Math.abs(nz) < 0.05 && dHi < 1e-3 + Math.max(...spec.pockets.map(p => p.depth)) && nearPocket(c[0], c[1]) < o.d && nearPocket(c[0], c[1]) < 1e-3))) return spec.keys.pocket || spec.keys.hi;
     if (Math.abs(nz) > 0.995) {
       const cap = dHi <= dLo ? 'hi' : 'lo', ed = E[cap][o.i];
-      if (ed && o.d < ed.w - 1e-3) return ed.key;
+      if (ed && o.d < ed.w - 1e-3) return segKeyOf(ed, o.d, 0);
       return (spec.bands && bandKeyOf(spec, cap, c[0], c[1])) || spec.keys[cap];
     }
     if (Math.abs(nz) < 0.05) {
       if (geo.holeSegs.length && nearHole(c[0], c[1]) < o.d) return spec.keys.hole;
       const h = E.hi[o.i], l = E.lo[o.i];
-      if (h && dHi < h.d - 1e-3) return h.key;
-      if (l && dLo < l.d - 1e-3) return l.key;
+      if (h && dHi < h.d - 1e-3) return segKeyOf(h, 0, dHi);
+      if (l && dLo < l.d - 1e-3) return segKeyOf(l, 0, dLo);
       return side(o.i);
     }
     const cap = nz > 0 ? 'hi' : 'lo', ed = E[cap][o.i] || E[cap][(o.i - 1 + n) % n] || E[cap][(o.i + 1) % n];
-    return ed ? ed.key : side(o.i);
+    return ed ? segKeyOf(ed, o.d, cap === 'hi' ? dHi : dLo) : side(o.i);
   };
   /* the face under a crown's corner takes the key the standard mesh gives it: the top's own edge on that face when it
      has one (crownStep), else the edge of the side beside it, or that side (crownUnder) */

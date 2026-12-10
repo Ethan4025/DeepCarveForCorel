@@ -225,9 +225,21 @@ function edgeRuns(rows,cap,place){
   const out=[]; let cur=null;
   rows.forEach(r=>{
     if(!(r.has&&r.ed)||r.ed.band){cur=null;return;}
-    const A=r.p.map((_,k)=>place(r.o[k],r.D[k])), B=r.inner.map(q=>place(q,0));
-    if(cur&&cur.ed.key===r.ed.key&&d3(cur.A[cur.A.length-1],A[0])<1e-3){cur.A.push(...A.slice(1));cur.B.push(...B.slice(1));cur.rows.push(r);}
-    else{cur={ed:r.ed,A,B,rows:[r]};out.push(cur);}
+    /* owner, 2026-12-10: an edge that runs part of its side is laid flat only where it runs (each stretch its own run). A
+       square end (the edge comes up to full size over a few hundredths, sb-app.js runWidths) is the end of the cut, not
+       part of the edge's face: left out, so the edge lays flat square-ended and its true length */
+    const n=r.p.length, sp=[], end=i=>(r.m[i]<=1e-9||r.m[i+1]<=1e-9)&&dist(r.p[i],r.p[i+1])<0.05;
+    if(r.ed.run&&r.m){for(let i=0;i<n-1;i++){if(!(r.m[i]>1e-9||r.m[i+1]>1e-9)||end(i))continue;const l=sp[sp.length-1];if(l&&l[1]===i)l[1]=i+1;else sp.push([i,i+1]);}}
+    else sp.push([0,n-1]);
+    if(!sp.length){cur=null;return;}
+    sp.forEach(([i0,i1])=>{
+      if(i0>0) cur=null;
+      const ks=[]; for(let k=i0;k<=i1;k++) ks.push(k);
+      const A=ks.map(k=>place(r.o[k],r.D[k])), B=ks.map(k=>place(r.inner[k],0)), X=r.ed.segs?ks.map(k=>ringCurve(r,cap,place,k)):null;
+      if(cur&&cur.ed.key===r.ed.key&&d3(cur.A[cur.A.length-1],A[0])<1e-3){cur.A.push(...A.slice(1));cur.B.push(...B.slice(1));if(X)cur.X.push(...X.slice(1));cur.rows.push(r);}
+      else{cur={ed:r.ed,A,B,X,rows:[r]};out.push(cur);}
+      if(i1<n-1) cur=null;
+    });
   });
   out.forEach(run=>{
     let best=null; run.rows.forEach(r=>r.D.forEach((dv,k)=>{if(!best||dv>best.d)best={d:dv,r,k};}));
@@ -247,14 +259,26 @@ function facetsOf(e,parts){
       let f=out.find(x=>x.key===info.key); if(!f){f=Object.assign({item:it.id,itemName:it.name,partId:pt.id,part:many?pt.name:'',pos:pt.pos||[0,0,0],shapes:[],meta:null},pt.tid?{tid:pt.tid}:{},info);out.push(f);}
       f.shapes.push(shape); if(meta) f.meta=f.meta?{straight:f.meta.straight+meta.straight,flat:f.meta.flat+meta.flat}:{straight:meta.straight,flat:meta.flat};
     };
-    const edInfo=ed=>({key:ed.key,name:edgeTitle(pt,ed.id)+' Edge',shape:ed.t.id,shapeName:ed.t.name,finish:ed.fin,look:ed.look,faces:ed.id.split('~')});
+    /* a border's margin (Scalloped; owner, 2026-12-10) is laid flat as the edge it is, under its own key and name */
+    const edInfo=ed=>({key:ed.key,name:ed.margin?ed.name:edgeTitle(pt,ed.id)+' Edge',shape:ed.t.id,shapeName:ed.t.name,finish:ed.fin,look:ed.look,faces:ed.id.split('~')});
     const strip=(tag,A,B,widen)=>{const s=flatStrip(A,B,C,widen);if(s)put(surfaceInfo(e,pt,tag),{poly:s.poly,holes:[],quads:s.quads,C:s.C},s.meta);};
     /* an edge strip round a flat end carries its quads too (round 14, owner, 2026-12-08: designs on edges in the 3D Proof).
        exact: the strip is the edge itself, a straight chamfer laid flat at its true width (its section a straight line, no
        widening), so a design can be put on it where it is. A rounded or ogee edge is not exact (widened, the section curves):
        the 3D Proof leaves it unmapped. Only edge strips (edge: true) carry exact; face strips are as before. */
     const straightEdge=t=>!!(t&&Array.isArray(t.nodes)&&t.nodes.length===2&&!t.nodes.some(n=>n&&(n.hi||n.ho)));
-    const runs=(rows,cap,place)=>edgeRuns(rows,cap,place).forEach(r=>{const s=flatStrip(r.A,r.B,C,r.widen);if(s)put(edInfo(r.ed),{poly:s.poly,holes:[],quads:s.quads,C:s.C,edge:true,exact:straightEdge(r.ed&&r.ed.t)&&Math.abs((r.widen||1)-1)<1e-3},s.meta);});
+    /* owner, 2026-12-10 (third review): a profile with a finish per segment is laid flat a segment at a time, each segment
+       in another finish on its own page under its own key ('<edge key>#n', as the 3D view and the quote have it) and in
+       its own finish, so a design or an engraving check on it goes by that finish. The segments in the edge's own finish
+       stay on the edge's page. (The whole edge was one page in the edge's finish.) */
+    const segRuns=r=>{const ed=r.ed, X=r.X, S=X[0].length;
+      let at=0,big=-1; X.forEach((c,i)=>{const l=d3(c[0],c[S-1]);if(l>big){big=l;at=i;}});
+      ed.spans.forEach((sp,j)=>{const a=r.prim?sp[0]:S-1-sp[1], b=r.prim?sp[1]:S-1-sp[0], c=X[at].slice(a,b+1);
+        let len=0; for(let i=1;i<c.length;i++) len+=d3(c[i],c[i-1]); const ch=d3(c[0],c[c.length-1]), widen=ch>1e-6?len/ch:1;
+        const s=flatStrip(X.map(q=>q[b]),X.map(q=>q[a]),C,widen); if(!s) return;
+        const own=ed.segs[j]===ed.fin, info=Object.assign(edInfo(ed),own?{}:{key:ed.key+'#'+(j+1),name:edInfo(ed).name+', segment '+(j+1),finish:ed.segs[j],look:ed.segLooks[j]});
+        put(info,{poly:s.poly,holes:[],quads:s.quads,C:s.C,edge:true,exact:Math.abs(widen-1)<1e-3},s.meta);});};
+    const runs=(rows,cap,place)=>edgeRuns(rows,cap,place).forEach(r=>{if(r.X){r.cap=cap;r.prim=r.ed.p1===cap;segRuns(r);return;}const s=flatStrip(r.A,r.B,C,r.widen);if(s)put(edInfo(r.ed),{poly:s.poly,holes:[],quads:s.quads,C:s.C,edge:true,exact:straightEdge(r.ed&&r.ed.t)&&Math.abs((r.widen||1)-1)<1e-3},s.meta);});
     /* a crown top (ridge, apex): each slope and each end is its own face, laid flat in its true shape (SB.crownFaces).
        A slope is as tall on the page as it is long up the slope, not as it looks from the front. All of them take the
        Top's finish and the Top's engraving rules. */

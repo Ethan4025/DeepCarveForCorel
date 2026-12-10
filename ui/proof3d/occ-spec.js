@@ -1,6 +1,7 @@
 /* DeepCarve exact 3D (OpenCascade, branch opencascade): a Shape Builder part as a plain stone spec for the OpenCascade
  * worker (ui\proof3d\occ\occ-worker.js). Pure, so it runs on the page and in node (occ-selftest.js).
- *   OccSpec.partSpec(e, pt, kit)  -> { spec } or { why }   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key), crownSide, crownFaces, bandLine }
+ *   OccSpec.partSpec(e, pt, kit)  -> { spec }, { why }, or { spec, why } (in the STEP file, not shown)
+ *                                    kit: { capEdge(e, pt, cap, tag), lookForKey(e, key), crownSide, crownFaces, bandLine }
  *                                    (crownSide, crownFaces: SB.crownSide and SB.crownFaces of sb-flatten.js, for a ridge or
  *                                    apex top; bandLine(e, pt, cap):
  *                                    the interior contour of a border's band as sb-3d.js draws it; owner, 2026-12-10)
@@ -62,7 +63,11 @@
     // OpenCascade's own fillet only for a true quarter round (as wide as it is deep)
     let op = pf ? pf.op : 'sweep';
     if (op === 'fillet' && Math.abs(w - d) > 1e-4) op = 'sweep';
-    return { key: ed.key, type: t.id || '', op, w: r6(w), d: r6(d), nodes: nodesOf(t.nodes), look: ed.look || null };
+    const o = { key: ed.key, type: t.id || '', op, w: r6(w), d: r6(d), nodes: nodesOf(t.nodes), look: ed.look || null };
+    // owner, 2026-12-10: a profile with a finish per segment: each segment's key (the edge's, or '<edge key>#n' for one in
+    // another finish), so occ-mesh.js keys each part of the cut by the segment it lies on. Only on such an edge
+    if (ed.segs && ed.segs.length === o.nodes.length - 1) o.seg = ed.segs.map((f, i) => (f === ed.fin ? ed.key : ed.key + '#' + (i + 1)));
+    return o;
   }
 
   function partSpec(e, pt, kit) {
@@ -84,12 +89,23 @@
       if (!pieces || pieces.length < 2 || !(T > 0)) return { why: 'no outline' };
       const K = k => pt.id + '.' + k, look = k => { try { return kit.lookForKey(e, K(k)); } catch (x) { return null; } };
       const maxDep = 0.4 * T, looks = {}, bands = {};
+      let approx = null;
       const loop = pieces.map(pc => {
         const tag = pc.tag || '', join = isJoin(tag);
         const ed = {};
         ['hi', 'lo'].forEach(c => {
           const ce = join ? null : kit.capEdge(e, pt, caps[c], tag);
+          // owner, 2026-12-10: a scalloped border's margin (a bevel that follows the scallops in) is not cut in the exact
+          // solid yet: OpenCascade's chamfer refuses it at the low points between scallops and the sweep along them failed
+          // inside OpenCascade. The solid is the scalloped stone without it (Save STEP has it, and says so), and the view
+          // keeps the standard mesh, where the margin is built, with a note. Its finish is kept under its own key.
+          if (ce && ce.margin) { approx = 'the scalloped border’s margin is not built exactly yet'; looks[ce.key] = ce.look || null; ed[c] = null; return; }
+          // owner, 2026-12-10: an edge that runs part of its side is not cut in the exact solid yet (a sweep along the part it
+          // runs, ending square or running out, is to come). As the margin: the solid without it is in the STEP file, and the
+          // view keeps the standard mesh, where it is built, with a note
+          if (ce && ce.run) { approx = 'an edge that runs part of its side is not built exactly yet'; looks[ce.key] = ce.look || null; ed[c] = null; return; }
           ed[c] = edgeSpec(ce, caps[c], maxDep); if (ed[c]) looks[ed[c].key] = ed[c].look;
+          if (ed[c] && ed[c].seg) ed[c].seg.forEach((k, i) => { looks[k] = ce.segLooks[i] || null; });
           // a border's band on the face (Shell Rock; owner, 2026-12-10) has no depth, so it is not an edge of the solid: it is
           // a line on the face (its interior contour, spec.bands below) that splits the face into the band and the panel
           else if (ce && ce.band) { looks[ce.key] = ce.look || null; bands[c] = { key: ce.key, w: r6(+ce.on[caps[c]] || 0) }; }
@@ -113,7 +129,8 @@
       }
       const rock = rockOf(spec);
       if (rock) spec.rock = rock;
-      return { spec };
+      // a spec with a why (the scalloped margin, a part run above): in the STEP file, but not shown in place of the standard mesh
+      return approx ? { spec, why: approx } : { spec };
     } catch (x) {
       return { why: String((x && x.message) || x) };
     }

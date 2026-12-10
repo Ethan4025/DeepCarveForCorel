@@ -136,9 +136,37 @@ function mapSign(map3,nrm){
 }
 const ccw2=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 /* nrm: the way out of the stone (owner, 2026-12-09): every triangle is wound to point that way */
+/* owner, 2026-12-10 (third review): the triangles of a flat face turned (Lawson flips) until none has a point of its
+   neighbour inside its circle, the outline and the holes kept: the most even triangles those points allow. An ear cut
+   along a long straight side (a face's top with the two points where an edge that runs part of it stops, 0.02" apart)
+   made a needle to a corner point nearly on the same line: its point lay 0.00005" off a side, the export took it to be
+   on that side and the stone was open there (3 to 16 edges: a run on a stone with round or OG corners and polished sides) */
+function evenTris(all,tris,rings){
+  const T=tris.map(t=>ccw2(all[t[0]],all[t[1]],all[t[2]])<0?[t[0],t[2],t[1]]:t.slice()), K=all.length+1, key=(a,b)=>a<b?a*K+b:b*K+a, fixed=new Set();
+  rings.forEach(r=>r.forEach((v,i)=>fixed.add(key(v,r[(i+1)%r.length]))));
+  const inC=(a,b,c,d)=>{const A=all[a],B=all[b],C=all[c],D=all[d],ax=A.x-D.x,ay=A.y-D.y,bx=B.x-D.x,by=B.y-D.y,cx=C.x-D.x,cy=C.y-D.y;
+    return (ax*ax+ay*ay)*(bx*cy-cx*by)-(bx*bx+by*by)*(ax*cy-cx*ay)+(cx*cx+cy*cy)*(ax*by-bx*ay);};
+  for(let pass=0;pass<50;pass++){
+    const E=new Map(); T.forEach((t,ti)=>{for(let k=0;k<3;k++){const kk=key(t[k],t[(k+1)%3]);let u=E.get(kk);if(!u)E.set(kk,u=[]);u.push(ti);}});
+    let flips=0; const used=new Set();
+    for(const [kk,us] of E){
+      if(us.length!==2||fixed.has(kk)||used.has(us[0])||used.has(us[1])) continue;
+      const t1=T[us[0]], t2=T[us[1]], k1=[0,1,2].find(k=>key(t1[k],t1[(k+1)%3])===kk), a=t1[k1], b=t1[(k1+1)%3], c=t1[(k1+2)%3], d=t2.find(v=>v!==a&&v!==b);
+      const sc=Math.max(1e-12,Math.abs(ccw2(all[a],all[b],all[c]))*Math.abs(ccw2(all[b],all[a],all[d])));
+      if(!(inC(a,b,c,d)>1e-9*sc)) continue;
+      /* only where the four points make a shape the new side lies inside */
+      if(!(ccw2(all[c],all[a],all[d])>1e-12&&ccw2(all[d],all[b],all[c])>1e-12)) continue;
+      T[us[0]]=[c,a,d]; T[us[1]]=[d,b,c]; used.add(us[0]); used.add(us[1]); flips++;
+    }
+    if(!flips) break;
+  }
+  return T;
+}
 function capGeo(poly,holes,map3,nrm){
   const c=poly.map(p=>new THREE.Vector2(p.x,p.y)), hs=(holes||[]).map(hh=>hh.map(p=>new THREE.Vector2(p.x,p.y)));
-  const tris=THREE.ShapeUtils.triangulateShape(c,hs), all=poly.concat(...(holes||[])), pos=[],uv=[],idx=[], sg=mapSign(map3,nrm);
+  const all=poly.concat(...(holes||[])), pos=[],uv=[],idx=[], sg=mapSign(map3,nrm);
+  const rings=[poly.map((_,i)=>i)]; let at=poly.length; (holes||[]).forEach(hh=>{rings.push(hh.map((_,i)=>at+i));at+=hh.length;});
+  const tris=evenTris(all,THREE.ShapeUtils.triangulateShape(c,hs),rings);
   all.forEach(p=>{const q=map3(p);pos.push(q[0],q[1],q[2]);uv.push(p.x,p.y);});
   tris.forEach(t=>{if(ccw2(all[t[0]],all[t[1]],all[t[2]])*sg<0)idx.push(t[0],t[2],t[1]);else idx.push(t[0],t[1],t[2]);});
   const g=geoFrom(pos,uv,idx); g.userData.cap=true; return g;
@@ -410,6 +438,43 @@ function ringLoft(r,cap,place){
   const sec=ringSection(r,cap), cols=r.p.map((o,i)=>sec.map(q=>place(lerp(r.o[i],r.inner[i],q[0]),q[1]*r.D[i])));
   const g=gridGeo(cols); g.userData.nolines=true; return g;
 }
+/* owner, 2026-12-10: the surface of the edge on one piece, as add(key, geo, look) takes it. An edge that uses neither of
+   the two below is ringLoft, as before. An edge that runs part of its side (r.ed.run, sb-app.js runWidths) is built only
+   where it runs; a profile with a finish per segment (r.ed.segs) is one surface per segment, a segment in another finish
+   under its own key ('<edge key>#n'). Outside its run, where the edge on the next side still cuts into this one at a
+   corner, that bit is the face's (key), as it is when this side has no edge. Triangles with two corners at one point
+   (where the edge comes to nothing) are left out. */
+function edgeSurf(r,cap,place,add,key,look){
+  const ed=r.ed;
+  if(!ed||(!ed.run&&!ed.segs)){add(ed?ed.key:key,ringLoft(r,cap,place),ed?ed.look:look);return;}
+  const sec=ringSection(r,cap), S=sec.length, cols=r.p.map((o,i)=>sec.map(q=>place(lerp(r.o[i],r.inner[i],q[0]),q[1]*r.D[i])));
+  const prim=ed.p1===cap, cut=i=>r.D[i]>1e-9||dist(r.p[i],r.inner[i])>1e-9, spans=[], other=[];
+  if(ed.run&&r.m){for(let i=0;i<r.p.length-1;i++){
+    const to=r.m[i]>1e-9||r.m[i+1]>1e-9?spans:cut(i)||cut(i+1)?other:null; if(!to) continue;
+    const l=to[to.length-1]; if(l&&l[1]===i) l[1]=i+1; else to.push([i,i+1]);}}
+  else spans.push([0,r.p.length-1]);
+  /* each segment's points in the section as ringSection has it (turned round when the edge's first face is not this cap) */
+  const parts=ed.segs?ed.spans.map((sp,i)=>({a:prim?sp[0]:S-1-sp[1],b:prim?sp[1]:S-1-sp[0],key:ed.segs[i]===ed.fin?ed.key:ed.key+'#'+(i+1),look:ed.segLooks[i]})):[{a:0,b:S-1,key:ed.key,look:ed.look}];
+  const d3=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);
+  if(other.length) parts.push({a:0,b:S-1,key,look,other:true});
+  /* owner, 2026-12-10 (third review): a span is cut where the edge comes to its full size (the end of a square end or a
+     run-out), each part with points of its own, so the steep end does not bend the normals of the long flat strip beside it.
+     The export took a planar strip with a bent corner normal for two surfaces, split the side between them and left the
+     stone open there (4 edges: a 1" Bevel from 6" to the end of a 36" top, polished sides) */
+  const cutAt=sp=>{if(!(ed.run&&r.m))return [sp];const out=[];let s0=sp[0];for(let k=sp[0]+1;k<sp[1];k++){const f=i=>r.m[i]>1-1e-9;if(f(k)!==f(k-1)||f(k)!==f(k+1)){out.push([s0,k]);s0=k;}}out.push([s0,sp[1]]);return out;};
+  parts.forEach(sp=>{
+    const pos=[],uv=[],idx=[];
+    [].concat(...(sp.other?other:spans).map(cutAt)).forEach(([i0,i1])=>{
+      const rows=cols.slice(i0,i1+1).map(c=>c.slice(sp.a,sp.b+1)), n=rows.length, m=rows[0].length, base=pos.length/3, U=[0];
+      for(let i=1;i<n;i++){let t=0;for(let j=0;j<m;j++)t+=d3(rows[i][j],rows[i-1][j]);U.push(U[i-1]+t/m);}
+      rows.forEach((row,i)=>{let v=0;row.forEach((q,j)=>{if(j)v+=d3(q,row[j-1]);pos.push(q[0],q[1],q[2]);uv.push(U[i],v);});});
+      const P=k=>rows[Math.floor(k/m)][k%m], tri=(a,b,c)=>{if(d3(P(a),P(b))>1e-9&&d3(P(b),P(c))>1e-9&&d3(P(a),P(c))>1e-9)idx.push(base+a,base+b,base+c);};
+      for(let i=0;i<n-1;i++)for(let j=0;j<m-1;j++){const a=i*m+j,b=a+1,c=a+m,d=c+1;tri(a,c,b);tri(b,c,d);}
+    });
+    if(!idx.length) return;
+    const g=geoFrom(pos,uv,idx); g.userData.nolines=true; add(sp.key,g,sp.look);
+  });
+}
 /* where two different edges meet at a corner, their cross-sections differ: this closes the small face between them */
 function cornerPatch(a,b,cap,place){
   const A=ringCurve(a,cap,place,a.p.length-1), B=ringCurve(b,cap,place,0), d3=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);
@@ -635,8 +700,8 @@ function rebuild3DMesh(e,parts,name){
           /* under a crown a top with no edge of its own has no level corners: the crown covers them. What an edge on the
              side arris cuts away under the crown's corner is closed instead (crownUnder) */
           const cover=q=>!!(q.tag==='top'&&!q.ed&&SB.crownPart(pt.front.crown,q.p));
-          if(r.has&&!bF.has(i)&&!thin(r)&&!cover(r)) addMesh(r.ed?r.ed.key:key,ringLoft(r,'front',pF),r.ed?r.ed.look:look);
-          if(rb.has&&!bB.has(i)&&!thin(rb)&&!cover(rb)) addMesh(rb.ed?rb.ed.key:key,ringLoft(rb,'back',pB),rb.ed?rb.ed.look:look);
+          if(r.has&&!bF.has(i)&&!thin(r)&&!cover(r)) edgeSurf(r,'front',pF,addMesh,key,look);
+          if(rb.has&&!bB.has(i)&&!thin(rb)&&!cover(rb)) edgeSurf(rb,'back',pB,addMesh,key,look);
           if(np>1&&(r.has||cF[nx].has)&&!cover(r)&&!cover(cF[nx])){const g=cornerPatch(r,cF[nx],'front',pF), own=r.ed||cF[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
           if(np>1&&(rb.has||cB[nx].has)&&!cover(rb)&&!cover(cB[nx])){const g=cornerPatch(rb,cB[nx],'back',pB), own=rb.ed||cB[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
           if(crn&&np>1) [[r,cF,'front',pF],[rb,cB,'back',pB]].forEach(([q,rows,cap,place])=>{if(!cover(q))return;
@@ -698,8 +763,8 @@ function rebuild3DMesh(e,parts,name){
         /* one surface per face: a row of points at each station along the length */
         const rows=[rl.o.map((q,j)=>P3(rl.D[j],q))].concat(mids.map(x=>secAt(x).pieces[k].p.map(q=>P3(x,q))),[rr.o.map((q,j)=>P3(L-rr.D[j],q))]);
         addMesh(key,look==='rock'&&!pc.tag.startsWith('e_')?rockGrid(rows,pi*31+k*7+3,ctr):gridGeo(rows),look);
-        if(rl.has) addMesh(rl.ed?rl.ed.key:key,ringLoft(rl,'left',pL),rl.ed?rl.ed.look:look);
-        if(rr.has) addMesh(rr.ed?rr.ed.key:key,ringLoft(rr,'right',pR),rr.ed?rr.ed.look:look);
+        if(rl.has) edgeSurf(rl,'left',pL,addMesh,key,look);
+        if(rr.has) edgeSurf(rr,'right',pR,addMesh,key,look);
         if(rl.has||cL[nx].has){const g=cornerPatch(rl,cL[nx],'left',pL), own=rl.ed||cL[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
         if(rr.has||cR[nx].has){const g=cornerPatch(rr,cR[nx],'right',pR), own=rr.ed||cR[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
       });
@@ -711,8 +776,8 @@ function rebuild3DMesh(e,parts,name){
       const across=(p,t)=>[X0+t*L,p.y+py,Zp(p)], outv=n=>[0,n.y,-n.x];
       cL.forEach((r,i)=>{
         const key=pt.id+'.'+r.tag, look=lookForKey(e,key), isEdge=r.tag.startsWith('e_'), rr=cR[i], nx=(i+1)%np;
-        if(r.has) addMesh(r.ed?r.ed.key:key,ringLoft(r,'left',pL),r.ed?r.ed.look:look);
-        if(rr.has) addMesh(rr.ed?rr.ed.key:key,ringLoft(rr,'right',pR),rr.ed?rr.ed.look:look);
+        if(r.has) edgeSurf(r,'left',pL,addMesh,key,look);
+        if(rr.has) edgeSurf(rr,'right',pR,addMesh,key,look);
         if(np>1&&(r.has||cL[nx].has)){const g=cornerPatch(r,cL[nx],'left',pL), own=r.ed||cL[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
         if(np>1&&(rr.has||cR[nx].has)){const g=cornerPatch(rr,cR[nx],'right',pR), own=rr.ed||cR[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
         addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/L),r.p.map((_,k)=>1-rr.D[k]/L),look==='rock'&&!isEdge,pi*31+i*7+3,L),look);
@@ -795,6 +860,9 @@ function occBuild(list){
       const sig=S.sig(r.spec);
       // the STEP file has every part's exact solid (rock pitch is a finish, not a shape)
       T3.occItems.push({sig,spec:r.spec,off:item.off||[0,0,0],name:item.name||pt.name||pt.id});
+      // owner, 2026-12-10: a spec with a why (a scalloped border's margin, an edge that runs part of its side) is in the STEP
+      // file but not shown exactly. Rock pitch is no longer a why (the exact view chips the exact face, occ\occ-rock.js)
+      if(r.why){why.set(label,r.why);return;}
       T3.occWant.add(sig);
       const hit=O.cached(sig);
       if(!hit){if(!T3.occFlight.has(sig)&&!want.some(w=>w.sig===sig))want.push({sig,spec:r.spec});return;}

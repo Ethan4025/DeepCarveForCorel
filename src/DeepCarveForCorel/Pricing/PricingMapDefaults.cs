@@ -38,6 +38,11 @@ namespace DeepCarve.Corel.Pricing
         /// SbFinishing leaves it off quietly (logged only): never "Not on the quote", never a missing DeepCarve rate.</summary>
         internal const string NoCharge = "No charge: there are no 2\" margins on a tablet (owner, 2026-12-09)";
 
+        /// <summary>Owner, 2026-12-10 (third review): a border's margin (the scalloped border's bevelled margin) is part of the
+        /// border on DeepCarve, "a row of scallops with a bevelled margin". Sent on its own it was a second Scalloped Border
+        /// entry, and DeepCarve billed the border twice. Left off quietly as NoCharge is; a shop's own row for it still wins.</summary>
+        internal const string WithBorder = "Part of the border on DeepCarve: a border's margin is not sent on its own (owner, 2026-12-10)";
+
         /// <summary>The groups a Base's top is tried as, in order (owner, 2026-12-09: "a base flat top is fine").</summary>
         internal static readonly string[] BaseTopGroups = { "Flat Top", "Face" };
 
@@ -199,6 +204,50 @@ namespace DeepCarve.Corel.Pricing
             }
         }
 
+        // the DeepCarve group of a Shape Builder border's finishing group (sb-data.js DEF_MEMBERS b_scallop, b_shell)
+        static string BorderGroup(string group)
+        {
+            switch (group)
+            {
+                case "b_scallop": return "Scalloped Border";
+                case "b_shell": return "Shell Rock Border";
+                default: return null;
+            }
+        }
+
+        // a border ask's name for its row key: its group without "b_", else its type without "border:"
+        static string BorderName(JObject ask)
+        {
+            var g = S(ask, "group");
+            if (g != null && g.StartsWith("b_", StringComparison.Ordinal)) return g.Substring(2);
+            var t = S(ask, "type");
+            if (t != null && t.StartsWith("border:", StringComparison.Ordinal)) return t.Substring(7);
+            return t ?? g ?? "other";
+        }
+
+        /// <summary>
+        /// Owner, 2026-12-10: a Shape Builder border (on the face of an upright piece, per linear foot): its group b_scallop
+        /// is DeepCarve's "Scalloped Border" and b_shell "Shell Rock Border", on the front, as MapEdge matches e_bevelfront to
+        /// "Bevel Front". The scalloped border's bevelled margin (part "margin") is part of the border there (WithBorder).
+        /// A border type of the shop's own with another group, or none, has no DeepCarve group.
+        /// </summary>
+        internal static string MapBorder(string type, JObject ask, Action<string, string[]> group)
+        {
+            var g = BorderGroup(S(ask, "group"));
+            if (g == null) return "This border has no DeepCarve finishing group";
+            if (S(ask, "part") == "margin") return WithBorder;
+            group("front", new[] { g });
+            return null;
+        }
+
+        /// <summary>Owner, 2026-12-10 (third review): the faces a border's ask is on (its "faces": the front, or the front and
+        /// the back), as the sides of its DeepCarve entry, so a band on both faces is billed on both. The front when none.</summary>
+        internal static List<string> BorderSides(JObject ask)
+        {
+            var f = (ask?["faces"] as JArray)?.Select(x => (x?.ToString() ?? "").Trim().ToLowerInvariant()).Where(x => x == "front" || x == "back").Distinct().ToList();
+            return f != null && f.Count > 0 ? f : new List<string> { "front" };
+        }
+
         internal static string MapAddition(string type, string addition, string variant, Action<string, string[]> group)
         {
             switch (type + "|" + addition)
@@ -315,6 +364,14 @@ namespace DeepCarve.Corel.Pricing
                 r.Side = side;
                 return r;
             }
+            if (kind == "border")
+            {
+                // owner, 2026-12-10: "border:scallop", and "border:scallop:margin" for its bevelled margin
+                r.Kind = "border";
+                r.Key = "border:" + BorderName(ask) + (S(ask, "part") == "margin" ? ":margin" : "");
+                r.Side = "front";
+                return r;
+            }
             if (kind == "addition")
             {
                 r.Kind = "addition";
@@ -347,6 +404,7 @@ namespace DeepCarve.Corel.Pricing
             if (kind == "face") p.Why = MapFace(type ?? "", S(ask, "face"), shape, Group, f => p.Factor = f);
             else if (kind == "edge") p.Why = MapEdge(type ?? "", ask, Group);
             else if (kind == "addition") p.Why = MapAddition(type ?? "", S(ask, "addition"), S(ask, "variant"), Group);
+            else if (kind == "border") p.Why = MapBorder(type ?? "", ask, Group);
             else p.Why = "This has no DeepCarve finishing group";
             if (p.Why == null && p.Groups.Count == 0) p.Why = "This has no DeepCarve finishing group";
             return p;
@@ -376,6 +434,12 @@ namespace DeepCarve.Corel.Pricing
         {
             ("margin:2", "2\" Margin edge"), ("margin:other", "Margin edge (not 2\")"), ("bevel", "Bevel or Chamfer edge"), ("bevelfront", "Bevel Front edge"),
             ("dimchamfer", "Diminishing Chamfer edge"), ("pencil", "Pencil Round edge"), ("wash", "Drop Wash edge"), ("og", "OG Edge")
+        };
+
+        // the builder's borders (sb-data.js border:*, by their groups b_scallop and b_shell), the scalloped one's margin
+        static readonly (string Id, string Name)[] Borders =
+        {
+            ("scallop", "Scalloped Border"), ("scallop:margin", "Scalloped Border margin"), ("shell", "Shell Rock Border")
         };
 
         // the builder's top shapes (sb-data.js top:*)
@@ -410,6 +474,13 @@ namespace DeepCarve.Corel.Pricing
                     Add("end", "end:special", "Ends of a special outline", Face("left"), new JObject { ["outline"] = "special" });
                     Add("face", "face:bottom", "Bottom", Face("bottom"));
                     Add("face", "face:wing", "Recessed wing face", Face("wingL"));
+                    // owner, 2026-12-10: the builder's borders (sb-data.js border:*; a tablet's face) and the scalloped margin
+                    foreach (var b in Borders)
+                    {
+                        var parts = b.Id.Split(':');
+                        var ask = new JObject { ["kind"] = "border", ["type"] = "border:" + parts[0], ["group"] = "b_" + parts[0], ["part"] = parts.Length > 1 ? parts[1] : "border" };
+                        Add("border", "border:" + b.Id, b.Name, ask);
+                    }
                     edgeA = "front"; edgeB = "top";
                     break;
                 case "Slant":

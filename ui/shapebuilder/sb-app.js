@@ -343,7 +343,8 @@ function decodeType(r){
   const def={}; if(r.def&&typeof r.def==='object') Object.keys(r.def).slice(0,8).forEach(k=>{const v=r.def[k];def[k]=sizeRule(v)?{from:v.from,minus:num(v.minus),label:str(v.label)}:num(v);});
   return {id:'c:'+r.id,kind:r.kind,name:str(r.name)||'Untitled',sizing:r.sizing==='radius'?'radius':(r.kind==='corner'?'wd':null),group:str(r.group),add:num(r.add),
     set:str(r.set),tags:Array.isArray(r.tags)?r.tags.map(str).filter(Boolean).slice(0,12):[],drawnFor:str(r.drawnFor),appl:Array.isArray(r.appl)&&r.appl.length?r.appl.map(str):null,items:Array.isArray(r.items)&&r.items.length?r.items.map(str).slice(0,80):null,flip:r.flip!==false,
-    def,crown:!!r.crown,jitter:Math.max(0,Math.min(1,num(r.jitter))),band:r.band&&typeof r.band==='object'&&num(r.band.w)>0?{w:num(r.band.w),finish:str(r.band.finish)||'rock'}:null,repeat:r.repeat!==false,noAmount:!!r.noAmount,status:'approved',lineage:str(r.lineage)||r.id,ver:num(r.ver)||1,
+    def,crown:!!r.crown,jitter:Math.max(0,Math.min(1,num(r.jitter))),band:r.band&&typeof r.band==='object'&&num(r.band.w)>0?{w:num(r.band.w),finish:str(r.band.finish)||'rock'}:null,
+    margin:r.margin&&typeof r.margin==='object'&&num(r.margin.w)>0&&num(r.margin.d)>0?{w:num(r.margin.w),d:num(r.margin.d),profile:str(r.margin.profile)||'edge:bevel',finish:str(r.margin.finish)||'polished'}:null,repeat:r.repeat!==false,noAmount:!!r.noAmount,status:'approved',lineage:str(r.lineage)||r.id,ver:num(r.ver)||1,
     place:str(r.place)||'any',inset:num(r.inset),depth:str(r.depth)||'through',recess:num(r.recess),
     /* owner, 2026-12-10: a crown top's side profile (the top seen from the end), points as nodes; none: the straight fall */
     side:r.kind==='top'&&Array.isArray(r.side)&&r.side.length>=2?r.side.slice(0,400).map(nd):null,
@@ -353,7 +354,8 @@ const encNode=n=>({x:n.x,y:n.y,s:!!n.smooth,hi:n.hi?{dx:n.hi[0],dy:n.hi[1]}:null
 function encodeType(t){
   if(t.kind==='model') return Object.assign({kind:'model',name:t.name,group:t.group||'',set:t.set||'',tags:t.tags||[],items:t.items||[],status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1},modelData(t)||{});
   return {kind:t.kind,name:t.name,sizing:t.sizing||null,group:t.group||'',add:t.add||0,set:t.set||'',tags:t.tags||[],drawnFor:t.drawnFor||'',appl:t.appl||[],items:t.items||[],flip:t.flip!==false,
-  def:t.def||{},crown:!!t.crown,jitter:t.jitter||0,band:t.band&&+t.band.w>0?{w:+t.band.w,finish:t.band.finish||'rock'}:null,repeat:t.repeat!==false,noAmount:!!t.noAmount,status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1,place:t.place||'any',inset:t.inset||0,depth:t.depth||'through',recess:t.recess||0,
+  def:t.def||{},crown:!!t.crown,jitter:t.jitter||0,band:t.band&&+t.band.w>0?{w:+t.band.w,finish:t.band.finish||'rock'}:null,
+  margin:t.margin&&+t.margin.w>0&&+t.margin.d>0?{w:+t.margin.w,d:+t.margin.d,profile:t.margin.profile||'edge:bevel',finish:t.margin.finish||'polished'}:null,repeat:t.repeat!==false,noAmount:!!t.noAmount,status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1,place:t.place||'any',inset:t.inset||0,depth:t.depth||'through',recess:t.recess||0,
   side:t.kind==='top'&&Array.isArray(t.side)&&t.side.length>=2?t.side.map(encNode):null,
   nodes:(t.nodes||[]).map(encNode)};}
 const jobTypes={}; let jobCount=0;
@@ -367,7 +369,7 @@ const customTypes=()=>S.types.map(decodeType).filter(Boolean);
    colors by a color record {cat:'color', rid, name, code, family, origin, note} (file color-<id>.json; the pattern size
    stays in its own granite record). Each change record keeps only the fields that differ from the shipped item, so a
    later release's corrections to the other fields still come through. Back to standard deletes the record. */
-const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','crown','side','jitter','band','repeat','noAmount','place','inset','depth','recess'].concat(MODEL_KEYS,['primary']);
+const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','crown','side','jitter','band','margin','repeat','noAmount','place','inset','depth','recess'].concat(MODEL_KEYS,['primary']);
 function stdMerge(b,r){
   const pts=!!r.points&&Array.isArray(r.nodes)&&r.nodes.length>=2;
   const d=decodeType(Object.assign({},r,{id:'x',kind:b.kind,nodes:pts?r.nodes:[{x:0,y:0},{x:1,y:0}]}));
@@ -419,7 +421,10 @@ function typeOf(id,kind){
 /* the shape types a model's parts name (a top, an end profile, an edge), so they travel with the stone too */
 function modelRefs(t){const out=[];const walk=v=>{if(typeof v==='string'){if(/^(top|profile|edge|side|corner|c|job):/.test(v))out.push(v);}else if(v&&typeof v==='object')Object.keys(v).forEach(k=>walk(v[k]));};
   (t&&t.parts||[]).forEach(p=>{walk(p.shape);walk(p.edges);});return out;}
-function usedIds(){return P?[P.model&&P.model.type,...(P.model&&P.model.type?modelRefs(typeOf(P.model.type,'model')):[]),P.border&&P.border.type,P.top,P.leftType,P.rightType,P.outline,P.profile,P.wings&&P.wings.L&&P.wings.L.top,P.wings&&P.wings.R&&P.wings.R.top].concat(Object.values(P.edges||{}).map(x=>x&&x.type),Object.values(P.corners).map(c=>c.type),(P.extras||[]).map(x=>x.type)):[];}
+/* owner, 2026-12-10 (third review): with the edge profile a border's margin is cut in (borderMarginType), so a stone saved
+   with a designer's border whose margin is a library or job edge keeps it when it is loaded again */
+const borderMarginType=()=>{const t=P&&P.border&&P.border.type?typeOf(P.border.type,'border'):null;return t&&t.id===P.border.type&&t.margin&&+t.margin.w>0?(t.margin.profile||'edge:bevel'):null;};
+function usedIds(){return P?[P.model&&P.model.type,...(P.model&&P.model.type?modelRefs(typeOf(P.model.type,'model')):[]),P.border&&P.border.type,borderMarginType(),P.top,P.leftType,P.rightType,P.outline,P.profile,P.wings&&P.wings.L&&P.wings.L.top,P.wings&&P.wings.R&&P.wings.R.top].concat(Object.values(P.edges||{}).map(x=>x&&x.type),Object.values(P.corners).map(c=>c.type),(P.extras||[]).map(x=>x.type)):[];}
 function latestCustom(){const best={};customTypes().forEach(t=>{const b=best[t.lineage];if(!b||t.ver>b.ver)best[t.lineage]=t;});return Object.values(best);}
 const allTypes=kind=>{
   const u=usedIds(), lat=latestCustom(), ids=lat.map(t=>t.id);
@@ -879,8 +884,73 @@ function edgeGet(e,pt,a,b){
   }
   else{const big=Math.max(d.w,d.h||d.w), sc=(m[0]>0?m[0]:big)/big;w=d.w*sc;hh=(d.h||d.w)*sc;}
   const p1=pRank(pt,a)<=pRank(pt,b)?a:b, p2=p1===a?b:a, on={}, fin=ed.finish||'polished'; on[p1]=w; on[p2]=hh;
-  return {t,mem:memberOf(t.group),size:ed.size||'',fin,look:lookOf(fin),id,key:pt.id+'.e_'+id,on,p1,p2,taper:!!t.taper,fade:ed.fade||'auto',minus:edgeRule(t)?(ed.minus!=null?+ed.minus:+edgeRule(t).minus||0):null};
+  const o={t,mem:memberOf(t.group),size:ed.size||'',fin,look:lookOf(fin),id,key:pt.id+'.e_'+id,on,p1,p2,taper:!!t.taper,fade:ed.fade||'auto',minus:edgeRule(t)?(ed.minus!=null?+ed.minus:+edgeRule(t).minus||0):null};
+  /* owner, 2026-12-10: an edge may run part of its side (run), and a profile of more than one segment may have a finish
+     per segment (segs). Neither is set on an edge that does not use it, so such an edge is exactly as before */
+  const run=edgeRunOf(ed,pt,a,b,t); if(run&&run.miss) return null; if(run) o.run=run;
+  const sg=edgeSegsOf(ed,t,fin); if(sg){o.segs=sg.fins;o.segLooks=sg.fins.map(lookOf);o.spans=sg.spans;}
+  return o;
 }
+/* owner, 2026-12-10: an edge that runs part of its side: {from, to, out} in inches along the edge (from the left end as you
+   look at that face, or from the bottom on an end), out the run-out at each end where it stops (0: it ends square). Only on
+   the edges round the front and the back of an upright piece with no wings (on any other edge it runs whole), never with a
+   diminishing chamfer (it has its own run-out) nor along a Ridge or Apex top. None when it is set to the whole edge. */
+const SIDE_RUN=0.02;
+function edgeRunOf(ed,pt,a,b,t){
+  const r=ed&&ed.run; if(!r||typeof r!=='object'||!pt||pt.kind!=='upright'||(pt.front&&pt.front.wings)||(t&&t.taper)) return null;
+  const caps=['front','back'], side=caps.includes(a)?b:caps.includes(b)?a:null; if(!side||caps.includes(side)) return null;
+  if(pt.front&&pt.front.crown&&side==='top') return null;
+  let from=Math.max(0,+r.from||0), to=+r.to; const out=Math.max(0,+r.out||0);
+  if(!isFinite(to)||!(to>from+0.05)) return null;
+  /* owner, 2026-12-10 (third review): the run is held to the side it is on, measured as runWidths measures it (from the
+     left of the whole outline, the back from the right, an end from the bottom). A run that misses the side (40" to 50"
+     on a 36" top, or above where a Serpentine's end stops) is no edge at all (miss): it was quoted and sent to DeepCarve
+     but built nowhere, and one starting at the far end left the stone open. One that starts before the side does (within
+     a shaped corner) or stops past it goes on round the corner, as from 0 or to the end does (lo, hi false: no square end
+     there), and its ends are where the side and its corners end, so the quote has the length that is built */
+  const pcs=pt.front&&pt.front.pieces;
+  if(Array.isArray(pcs)&&pcs.length){
+    let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,a0=1e9,a1=-1e9,b0=1e9,b1=-1e9; const n=pcs.length, own=pcs.map(pc=>pc.tag===side), J=pc=>pc.tag.startsWith('c_')||pc.tag.startsWith('e_');
+    pcs.forEach((pc,i)=>pc.p.forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);if(own[i]){a0=Math.min(a0,p.x);a1=Math.max(a1,p.x);b0=Math.min(b0,p.y);b1=Math.max(b1,p.y);}}));
+    if(own.some(Boolean)){
+      const ax=(b1-b0)>=(a1-a0)?'y':'x', back=ax==='x'&&(a==='back'||b==='back'), sv=p=>ax==='y'?p.y-y0:back?x1-p.x:p.x-x0;
+      let sLo=1e9,sHi=-1e9,eLo=1e9,eHi=-1e9;
+      pcs.forEach((pc,i)=>{const end=own[i]||(J(pc)&&(own[(i+1)%n]||own[(i-1+n)%n]));if(!end)return;pc.p.forEach(p=>{const v=sv(p);eLo=Math.min(eLo,v);eHi=Math.max(eHi,v);if(own[i]){sLo=Math.min(sLo,v);sHi=Math.max(sHi,v);}});});
+      if(from>=sHi-0.05||to<=sLo+0.05) return {miss:true};
+      const lo=from>sLo+0.05, hi=to<sHi-0.05; if(!lo) from=Math.max(0,eLo); if(!hi) to=eHi;
+      return {from,to,out,lo,hi};
+    }
+  }
+  return {from,to,out};
+}
+/* owner, 2026-12-10: the finish of each segment of an edge's profile (a segment runs from one node of the section to the
+   next): ed.segs {n: finish}, n from 1. fins: each segment's finish (the edge's own where none is set); spans: where each
+   segment is in the section's points (sampleNodes), [first, last]. Null when the profile has one segment or every segment
+   has the edge's finish. */
+function edgeSegsOf(ed,t,fin){
+  const ns=t&&t.nodes?t.nodes.length-1:0, sg=ed&&ed.segs; if(ns<2||!sg||typeof sg!=='object') return null;
+  const fins=[]; for(let i=1;i<=ns;i++) fins.push(sg[i]&&finishes().some(f=>f.id===sg[i])?sg[i]:fin);
+  if(fins.every(f=>f===fin)) return null;
+  const spans=[]; let at=0;
+  for(let i=0;i<ns;i++){const A=t.nodes[i],B=t.nodes[i+1], k=(!A.ho&&!B.hi)?1:20;spans.push([at,at+k]);at+=k;}
+  return {fins,spans};
+}
+/* the length of each segment of an edge's section, in inches (w across the face, d down the side) */
+function segLens(ed){
+  const t=ed.t, w=ed.on[ed.p1], d=ed.on[ed.p2], pts=sampleNodes(t.nodes,p=>V(p.x*w,p.y*d));
+  return (ed.spans||[]).map(([a,b])=>{let s=0;for(let i=a;i<b;i++)s+=dist(pts[i],pts[i+1]);return s;});
+}
+/* what CorelDRAW is told of a part run and the segments' finishes (the finish grid and Request Quote's asks); {} for an
+   edge that uses neither, so its data is as before. share: the part of the edge's length that is that segment */
+function edgeMore(ed){
+  /* owner, 2026-12-10 (third review): a run that goes on to the corner at both ends is the whole edge, and is asked for as one */
+  const o={}; if(ed.run&&!(ed.run.lo===false&&ed.run.hi===false)) o.run={from:ed.run.from,to:ed.run.to,out:ed.run.out};
+  if(ed.segs){const ls=segLens(ed), tot=ls.reduce((s,v)=>s+v,0)||1;o.segments=ed.segs.map((f,i)=>({n:i+1,key:ed.key+'#'+(i+1),finish:f,finishName:finOf(f).name,share:+(ls[i]/tot).toFixed(4)}));}
+  return o;
+}
+/* a surface key of a segment ('main.e_front~top#2'): the edge's key and the segment (from 1), else null */
+const segKey=key=>{const m=/^(.*\.e_[^#]+)#(\d+)$/.exec(String(key||''));return m?{key:m[1],n:+m[2]}:null;};
+const segFinish=(e,pid,id,n)=>{const ed=(e.edges||{})[pid+'.'+id];return ed&&ed.segs&&ed.segs[n]?ed.segs[n]:(ed&&ed.finish||'polished');};
 const CORNER_EDGE={tl:'top~left',tr:'top~right',bl:'bottom~left',br:'bottom~right'};
 const cornerOfEdge=id=>Object.keys(CORNER_EDGE).find(c=>CORNER_EDGE[c]===id)||null;
 /* the edge between a cap and a piece of the outline. A corner carries the edge of the top, or of its side, so edges join. */
@@ -888,7 +958,7 @@ function capEdge(e,pt,cap,tag){
   /* a border's band first: on a side it runs along, and round a corner only when it runs along both sides of that corner */
   const bd=e.border?bandEdge(e,pt,cap,tag):null; if(bd) return bd;
   const g=(c,f)=>edgeGet(e,pt,c,f);
-  if(tag.startsWith('e_')){const fs=tag.slice(2).split('~');return g(cap,fs[0])||g(cap,fs[1]);}
+  if(tag.startsWith('e_')){const fs=tag.slice(2).split('#')[0].split('~');return g(cap,fs[0])||g(cap,fs[1]);}
   if(tag==='c_tl'||tag==='c_tr') return g(cap,'top')||g(cap,tag==='c_tl'?'left':'right');
   if(tag==='c_bl') return g(cap,'left')||g(cap,'bottom');
   if(tag==='c_br') return g(cap,'right')||g(cap,'bottom');
@@ -907,14 +977,25 @@ function capEdge(e,pt,cap,tag){
    wide as typed all the way along. (It used to be carried round the corners and run out to nothing there, which pinched
    it at shaped corners and on curved sides.) */
 const BAND_SECT=[N(1,0),N(0,1)];
-const bandSides=tag=>tag==='c_tl'?['top','left']:tag==='c_tr'?['top','right']:tag==='c_bl'?['left','bottom']:tag==='c_br'?['right','bottom']:tag.startsWith('e_')?tag.slice(2).split('~'):[tag];
+const bandSides=tag=>tag==='c_tl'?['top','left']:tag==='c_tr'?['top','right']:tag==='c_bl'?['left','bottom']:tag==='c_br'?['right','bottom']:tag.startsWith('e_')?tag.slice(2).split('#')[0].split('~'):[tag];
+/* owner, 2026-12-10: a border's margin (Scalloped: "a row of scallops with a bevelled margin") goes the same way: an edge
+   between the face and each side the repeat is cut along, in the margin's own edge profile, w on the face and d down the
+   cut line, under the same key ('<part>.b_front', '.b_back') and in the margin's finish. Unlike the band it has depth, so
+   it is built, laid flat and sent to the exact solid as an edge of that profile (its key and finish its own). Under a
+   Ridge or Apex top the repeat is not cut along the top, so neither is the margin. */
 function bandOn(e,pt,cap,tag){
   if(!pt||!tag||pt.kind!=='upright'||(cap!=='front'&&cap!=='back')||(pt.front&&pt.front.wings)) return null;
-  const B=borderOf(e); return B&&B.band&&B.band.faces.includes(cap)&&bandSides(tag).every(f=>B.where.includes(f))?B:null;
+  const B=borderOf(e), S=B&&(B.band||B.margin); if(!S||!S.faces.includes(cap)||!bandSides(tag).every(f=>B.where.includes(f))) return null;
+  if(!B.band&&pt.front&&pt.front.crown&&bandSides(tag).includes('top')) return null;
+  return B;
 }
 function bandEdge(e,pt,cap,tag){
   const B=bandOn(e,pt,cap,tag); if(!B) return null;
-  const side=bandSides(tag)[0], on={}; on[cap]=B.band.w; on[side]=0;
+  const side=bandSides(tag)[0], on={};
+  if(!B.band){const M=B.margin; on[cap]=M.w; on[side]=M.d;
+    return {t:M.t,margin:true,mem:null,size:'',fin:M.fin,look:lookOf(M.fin),id:edgeId(cap,side),key:pt.id+'.b_'+cap,
+      name:B.t.name+' Border Margin',on,p1:cap,p2:side,taper:false,fade:'auto',minus:null};}
+  on[cap]=B.band.w; on[side]=0;
   return {t:{id:B.t.id,name:B.t.name,group:B.t.group||'',nodes:BAND_SECT},band:true,mem:null,size:'',fin:B.band.fin,look:lookOf(B.band.fin),id:edgeId(cap,side),key:pt.id+'.b_'+cap,
     name:B.t.name+' Border',on,p1:cap,p2:side,taper:false,fade:'auto',minus:null};
 }
@@ -936,7 +1017,11 @@ function cutProfile(pr,pt,e){
     const nx=pcs[(i+1)%n], A=pc.p[pc.p.length-1], B=nx.p[0], uA=sub(A,c.C), uB=sub(B,c.C), primA=c.ed.p1===pc.tag;
     const mid=sampleNodes(c.ed.t.nodes,p=>primA?add(c.C,add(mul(uA,p.x),mul(uB,p.y))):add(c.C,add(mul(uB,p.x),mul(uA,p.y))));
     if(!primA) mid.reverse(); mid[0]=A; mid[mid.length-1]=B;
-    out.push({tag:'e_'+c.ed.id,p:mid,edge:true});
+    /* owner, 2026-12-10: a profile with a finish per segment is one piece per segment, a segment in another finish tagged
+       'e_<id>#n' (its surface key), so the length of the piece, its faces laid flat and its exact solid have it as its own face */
+    if(c.ed.segs){const S=mid.length;c.ed.spans.forEach((sp,k)=>{const a=primA?sp[0]:S-1-sp[1], b=primA?sp[1]:S-1-sp[0];out.push({tag:'e_'+c.ed.id+(c.ed.segs[k]===c.ed.fin?'':'#'+(k+1)),p:mid.slice(a,b+1),edge:true});});
+      if(!primA){const n0=out.length-c.ed.spans.length;out.splice(n0,c.ed.spans.length,...out.slice(n0).reverse());}}
+    else out.push({tag:'e_'+c.ed.id,p:mid,edge:true});
   });
   return Object.assign(closeOutline(out),{faces:pr.faces,frontTop:pr.frontTop,frontFace:pr.frontFace});
 }
@@ -956,8 +1041,41 @@ function ringWidths(pieces,getEd,flipX){
     fns[r.ed.id]=fadeFn(r.ed,[].concat(...(own.length?own:[r]).map(q=>q.p)),flipX);
   });
   rows.forEach(r=>{r.join=r.tag.startsWith('c_')||r.tag.startsWith('e_');r.m=r.ed&&r.ed.taper&&!r.join?r.p.map(fns[r.ed.id]):null;});
+  if(rows.some(r=>r.ed&&r.ed.run&&!r.join)) runWidths(rows);
   return rows;
 }
+/* owner, 2026-12-10: an edge that runs part of its side (edgeRunOf). Along it the edge is at its full size between from and
+   to, and nothing outside them; where it stops it ends square (in SIDE_RUN, two hundredths of an inch) or runs out over the
+   length typed, inside the run. At an end of the stone (from 0, or to the far end) it goes on to the corner as a whole edge
+   does. Measured from the left of the outline as you look at the face the edge is on (the back from the right of the
+   front's), or from the bottom on an end. Points are put in each piece where the edge starts, stops and is at full size,
+   so the 3D view, the faces laid flat and the drawing all have its ends at the same places. Sets r.p (a copy) and r.m. */
+function runWidths(rows){
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; rows.forEach(r=>r.p.forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}));
+  rows.forEach(r=>{
+    if(!(r.ed&&r.ed.run)||r.join||r.p.length<2) return;
+    let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9; rows.filter(q=>!q.join&&q.ed&&q.ed.key===r.ed.key).forEach(q=>q.p.forEach(p=>{a0=Math.min(a0,p.x);a1=Math.max(a1,p.x);b0=Math.min(b0,p.y);b1=Math.max(b1,p.y);}));
+    const ax=(b1-b0)>=(a1-a0)?'y':'x', back=ax==='x'&&r.ed.id.split('~').includes('back'), span=ax==='y'?y1-y0:x1-x0;
+    const s=p=>ax==='y'?p.y-y0:back?x1-p.x:p.x-x0, R=r.ed.run, a=Math.min(R.from,span), b=Math.min(R.to,span), lo=R.lo!=null?R.lo&&a>1e-6:a>1e-6, hi=R.hi!=null?R.hi&&b<span-1e-6:b<span-1e-6;
+    const o=Math.min(Math.max(R.out,SIDE_RUN),(b-a)/(lo&&hi?2:1));
+    const m=v=>(lo&&v<a)||(hi&&v>b)?0:Math.max(0,Math.min(1,lo?(v-a)/o:1,hi?(b-v)/o:1));
+    const cuts=[].concat(lo?[a,a+o]:[],hi?[b-o,b]:[]), out=[r.p[0]];
+    for(let i=0;i<r.p.length-1;i++){
+      const P=r.p[i],Q=r.p[i+1], sp=s(P), sq=s(Q), ts=[];
+      cuts.forEach(c=>{if(Math.abs(sq-sp)<1e-12) return; const t=(c-sp)/(sq-sp);if(t>1e-9&&t<1-1e-9&&dist(P,lerp(P,Q,t))>1e-6&&dist(Q,lerp(P,Q,t))>1e-6)ts.push(t);});
+      ts.sort((u,v)=>u-v).forEach((t,k)=>{if(!k||t-ts[k-1]>1e-9)out.push(lerp(P,Q,t));});
+      out.push(Q);
+    }
+    r.p=out; r.m=out.map(p=>m(s(p)));
+  });
+}
+/* the stretches of a piece where an edge that runs part of its side is (r.m above 0 at one end of a run at least):
+   [[first point, last point], ...]. The whole piece for any other edge. */
+const runSpans=r=>{
+  const n=r.p.length; if(!(r.ed&&r.ed.run&&r.m)) return [[0,n-1]];
+  const out=[]; for(let i=0;i<n-1;i++){if(!(r.m[i]>1e-9||r.m[i+1]>1e-9)) continue; const l=out[out.length-1]; if(l&&l[1]===i) l[1]=i+1; else out.push([i,i+1]);}
+  return out;
+};
 /* which way an edge runs, for naming its ends: v up and down, h left to right, d front to back */
 function edgeAxis(pt,x){
   if(x.kind==='ring') return null;
@@ -998,6 +1116,21 @@ function insetRing(pcs){
     const least=w=>Math.max(0.02*w,Math.min(0.03,w/6)); pc.none=pc.ws.map(()=>false);
     if(wA<1e-9&&wB>0) for(let i=0;i<pc.ws.length&&pc.ws[i]<least(wB);i++){pc.ws[i]=0;pc.none[i]=true;}
     if(wB<1e-9&&wA>0) for(let i=pc.ws.length-1;i>=0&&pc.ws[i]<least(wA);i--){pc.ws[i]=0;pc.none[i]=true;}
+    /* owner, 2026-12-10: a leg with a hair of width next to a side that has its edge (the first leg of an OG corner runs
+       nearly square off the side, in line with the plain top: 0.0002") has none: its two inner points then lie on its own
+       line, as on a check corner. The edge's mitre with it lay 0.0002" off that line, the section there ran along the leg
+       and the strip folded back over itself (a Margin down both side arrises, 2" OG corners, a Serpentine top: 2 edges
+       with four triangles on them). Only where that first leg is longer than the edge is wide, so the mitre lies on it (a
+       1" bevel past a short leg is closed up as before), and only where it is a true hair, under 1/50 of the edge's width;
+       the legs after it then go too while they are too narrow to build. A first leg 0.003" wide (2" OG corners on a Gable
+       or Oval top) is left as it was: taking it away folded the strip the same way. It keeps its depth (not one of none) */
+    /* owner, 2026-12-10 (third review): and only where that leg runs nearly square off the side with the edge (the OG
+       corner's runs at 80 degrees to it). On an Oval top with 2" check corners the top comes into the corner so steeply
+       that the check's upright leg, in line with the plain side, had 0.015" of a 1" Round-Over; it was taken for a hair
+       and the stone, closed before, was left open with Scalloped sides (19 to 34 edges). That leg runs at 63 degrees */
+    const hair=0.02*Math.max(wA,wB), thin=least(Math.max(wA,wB)), L=pc.p.length-1, sq=(i,d)=>{const g=norm(sub(pc.p[i+1],pc.p[i]));return Math.abs(g.x*d.x+g.y*d.y)<0.35;};
+    if(wA>0&&dist(pc.p[0],pc.p[1])>wA&&pc.ws[0]<hair&&sq(0,dA)) for(let i=0;i<pc.ws.length&&pc.ws[i]<thin;i++) pc.ws[i]=0;
+    if(wB>0&&dist(pc.p[L-1],pc.p[L])>wB&&pc.ws[L-1]<hair&&sq(L-1,dB)) for(let i=pc.ws.length-1;i>=0&&pc.ws[i]<thin;i--) pc.ws[i]=0;
   });
   const segs=[]; pcs.forEach((pc,pi)=>{pc.inner=pc.p.slice();const w=pc.w||0;for(let i=0;i<pc.p.length-1;i++) if(dist(pc.p[i],pc.p[i+1])>1e-7) segs.push(pc.ws?{a:pc.p[i],b:pc.p[i+1],wa:pc.ws[i],wb:pc.ws[i],pi,i}:{a:pc.p[i],b:pc.p[i+1],wa:w*(pc.m?pc.m[i]:1),wb:w*(pc.m?pc.m[i+1]:1),pi,i});});
   const n=segs.length, nr=q=>{const u=norm(sub(q.b,q.a));return V(-u.y,u.x);};
@@ -1028,7 +1161,10 @@ function insetRing(pcs){
   const offL=q=>{const m=nr(q);return [add(q.a,mul(m,q.wa)),add(q.b,mul(m,q.wb))];};
   /* runs already closed up count as part of the next closing, so the crossing is always taken between two live neighbours */
   const dead=q=>(q.wa>1e-9||q.wb>1e-9)&&dist(gi(q,0),gi(q,1))<1e-9;
-  for(let pass=0;pass<8&&n>3;pass++){
+  /* owner, 2026-12-10: each pass closes a fold one run further back, and a scalloped line has many short runs: at the top
+     corner of a stone scalloped along the top and both sides, a 1" bevel (the Scalloped border's margin, or a Bevel set on
+     those edges) folded over 20 runs and 8 passes left it folded (the panel crossed itself, 3 to 38 open edges). 40 passes */
+  for(let pass=0;pass<40&&n>3;pass++){
     let any=false;
     for(let k0=0;k0<n;k0++){
       if(!back(segs[k0])) continue;
@@ -1043,6 +1179,34 @@ function insetRing(pcs){
       any=true; k0=Math.max(k0,j);
     }
     if(!any) break;
+  }
+  /* owner, 2026-12-10 (third review): where the inner line crosses itself further round, the piece of it between the two
+     crossing runs is closed up to the crossing point. A scalloped line's low points (cusps) mitre deep into the face; at the
+     top corner of a stone scalloped all round, the top's last cusp and the side's first one reached past each other, the
+     panel's outline crossed itself and the Scalloped border's margin left the stone open (14 to 106 edges) and laid flat
+     the face bigger than the stone. The shorter way round between them is closed up, a few times over */
+  const cut=(a,b,c,d)=>{const r=sub(b,a), s=sub(d,c), den=r.x*s.y-r.y*s.x; if(Math.abs(den)<1e-12) return null;
+    const t=((c.x-a.x)*s.y-(c.y-a.y)*s.x)/den, u=((c.x-a.x)*r.y-(c.y-a.y)*r.x)/den; return t>1e-6&&t<1-1e-6&&u>1e-6&&u<1-1e-6?add(a,mul(r,t)):null;};
+  for(let pass=0;pass<8&&n>3;pass++){
+    let any=false;
+    for(let i=0;i<n;i++){
+      const A=gi(segs[i],0), B=gi(segs[i],1); if(dist(A,B)<1e-9) continue;
+      for(let s=2;s<=Math.floor(n/2);s++){
+        const q=segs[(i+s)%n], C=gi(q,0), D=gi(q,1); if(dist(C,D)<1e-9) continue;
+        const X=cut(A,B,C,D); if(!X) continue;
+        si(segs[i],1,X); for(let m=1;m<s;m++){const sg=segs[(i+m)%n];si(sg,0,X);si(sg,1,X);} si(q,0,X);
+        any=true; break;
+      }
+    }
+    if(!any) break;
+  }
+  /* owner, 2026-12-10: two points of the inner line closer together than 0.004" are made one. A fold closed up next to a
+     run that was not leaves its point a hair from the next one, nearly in line with the point before (0.0015" apart and
+     0.0004" off the line on Shell Rock all round a Serpentine or Oval top with OG corners): closer than the export can
+     tell apart, so its sealing split the same few triangles round and round and left the stone open there (6 edges) */
+  for(let k=0;k<n;k++){
+    const q=segs[k], a=gi(q,0), b=gi(q,1), d=dist(a,b); if(!(d>0&&d<0.004)) continue;
+    const nx=segs[(k+1)%n]; si(q,1,a); if(nx!==q&&dist(q.b,nx.a)<1e-4&&nx.pi!==q.pi) si(nx,0,a);
   }
   return pcs;
 }
@@ -1104,6 +1268,11 @@ function bandEnds(pcs){
     const own=q=>{if(!q.own2){q.p=q.p.slice();q.own2=true;}};
     if(best){
       const q=pcs[best.j]; let idx=q.p.findIndex(z=>dist(z,best.at)<1e-6);
+      /* owner, 2026-12-10: a point of the piece a hair away (under 0.03", not its first or last) is moved there instead of
+         another being put beside it. Put 0.016" from a point of an OG corner, the point left was 0.0007" off the line
+         through its neighbours: closer than the export can tell from a line, and the stone was open there (Shell Rock along
+         the top of an Oval or Serpentine top 48 x 10 x 30, 6 open edges) */
+      if(idx<0) for(const k of [best.m,best.m+1]) if(k>0&&k<q.p.length-1&&dist(q.p[k],best.at)<0.03&&idx<0){own(q);q.p[k]=best.at;q.inner[k]=best.at;idx=k;}
       if(idx<0){own(q);idx=best.m+1;q.p.splice(idx,0,best.at);q.inner.splice(idx,0,best.at);if(q.ws)q.ws.splice(best.m,0,q.ws[best.m]);if(q.none)q.none.splice(best.m,0,q.none[best.m]);if(q.mix)q.mix.splice(best.m,0,q.mix[best.m]);}
       end=q.p[idx];
       for(let s=0;s<=best.s;s++){const z=pcs[walk[s]], last=s===best.s, N=z.p.length;
@@ -1180,14 +1349,23 @@ function borderOf(e){
   /* the band stays well inside the face: at most three tenths of the smaller of the Length and the Height */
   const room=Math.max(0.25,0.3*Math.min(+((e.dims||{}).length)||1e6,+((e.dims||{}).height)||1e6));
   const band=tb?{w:Math.max(0.25,Math.min(room,num(b.band,+tb.w)||+tb.w)),fin:tb.finish||'rock',faces:b.faces==='both'?['front','back']:['front']}:null;
+  /* owner, 2026-12-10: the margin (Scalloped) follows the cut line in by its width and down by its drop, in its own
+     finish; at most the same three tenths in, and 0 typed is none. Only where the repeat cuts (a depth), and not with a band */
+  const tm=!band&&rep&&rep.depth>0&&t.margin&&+t.margin.w>0&&+t.margin.d>0?t.margin:null, mt=tm?typeOf(tm.profile||'edge:bevel','edge'):null;
+  const mw=tm?num(b.margin,+tm.w):0, md=tm?num(b.mdepth,+tm.d):0;
+  /* owner, 2026-12-10 (third review): and at most half a scallop (half the pitch). A margin wider than that swallows the
+     scallops it follows: at a 2" pitch a 1" margin went past the stone's top corners and the face laid flat came out 39" x
+     26" on a 36" x 24" stone */
+  const margin=tm&&mt&&mt.id===(tm.profile||'edge:bevel')&&mt.nodes&&mw>0&&md>0?{w:Math.max(0.125,Math.min(room,rep.pitch/2,mw)),d:Math.max(0.0625,md),t:mt,
+    fin:b.mfinish||tm.finish||'polished',faces:b.faces==='both'?['front','back']:['front']}:null;
   if(!rep&&!band) return null;
-  return {t,rep,band,where:b.where==='all'?['top','left','right']:['top'],fin:band?band.fin:(b.finish||'polished')};
+  return {t,rep,band,margin,where:b.where==='all'?['top','left','right']:['top'],fin:band?band.fin:(b.finish||'polished')};
 }
 /* the piece's border as it is kept (P.border): the type, where it goes, and the sizes typed ('' is the type's own) */
 /* owner, 2026-12-10: a band (Shell Rock) starts along the top and both sides, where the rock pitch of the sides comes onto
    the face; a repeat (Scalloped) starts along the top. Changing between two borders of the same sort keeps where it goes. */
 const borderBand=id=>{const t=id?typeOf(id,'border'):null;return !!(t&&t.id===id&&t.band&&+t.band.w>0);};
-const newBorder=(type,was)=>({type,where:was&&was.where&&borderBand(was.type)===borderBand(type)?was.where:(borderBand(type)?'all':'top'),pitch:'',depth:'',band:'',faces:(was&&was.faces)||'front'});
+const newBorder=(type,was)=>({type,where:was&&was.where&&borderBand(was.type)===borderBand(type)?was.where:(borderBand(type)?'all':'top'),pitch:'',depth:'',band:'',margin:'',mdepth:'',mfinish:'',faces:(was&&was.faces)||'front'});
 /* owner, 2026-12-10: under a Ridge or Apex top (crown) a repeat is cut down the sides only. The top of the walls is the
    straight line the four slopes rise from; cut into it, the slopes had nothing to sit on (the stone was open all along
    the top, 260 edges). So "the top" cuts nothing there and "the top and both sides" cuts both sides, the same in the
@@ -1225,9 +1403,11 @@ function borderOutline(o,e,crown){
   });
   /* nothing cut (the top only, under a Ridge or Apex top; sides too short for one repeat): no border, and none on the quote */
   if(!run&&!band) return o;
-  return Object.assign({},o,closeOutline(pieces),{border:{t:B.t,run:band?along*band.faces.length:run,fin:B.fin,pitch:R.pitch,depth:R.depth,band}});
+  /* the margin (Scalloped) is priced by the run the repeat is cut along, on each face that carries it (none with wings: bandOn) */
+  const margin=B.margin&&run&&!o.wings?Object.assign({},B.margin,{run:run*B.margin.faces.length}):null;
+  return Object.assign({},o,closeOutline(pieces),{border:{t:B.t,run:band?along*band.faces.length:run,fin:B.fin,pitch:R.pitch,depth:R.depth,band,margin}});
 }
-function crownOf(e,H){
+function crownOf(e,H,W){
   if(e.outlineMode==='special') return null;
   const t=typeOf(e.top,'top'); if(!t||!t.crown||!t.nodes) return null;
   let tn=t.nodes; if(e.flip&&!isSym(tn,'top')) tn=mirrorPath(tn,'top');
@@ -1248,7 +1428,12 @@ function crownOf(e,H){
       if(q&&((qy<M-1e-9&&y>M+1e-9)||(qy>M+1e-9&&y<M-1e-9))) o.push({x:c01(q.x+(p.x-q.x)*(M-qy)/(y-qy)),s:1});
       if(y<=M+1e-9||i===0||i===n-1) o.push({x:c01(p.x),s:Math.min(y,M)/M});});
     return o;};
-  return {R,M,sil:cut(S),side:gy>0.001?cut(G):null};
+  /* owner, 2026-12-10: a point of the side profile within 0.02" of where the profile starts or ends (on the stone) is left
+     out. One drawn 0.0024 of the thickness in from the edge, under a curved front line with a low Rise (0.5", 4" thick),
+     made a first slope 0.01" wide and 0.004" high along the whole edge, thinner than the export can tell from a line, and
+     the stone was open along it (32 edges) */
+  const near=(p,q)=>W>0&&Math.hypot((p.x-q.x)*W,(p.s-q.s)*R)<0.02, tidy=L=>L.filter((p,i)=>i===0||i===L.length-1||(!near(p,L[0])&&!near(p,L[L.length-1])));
+  return {R,M,sil:cut(S),side:gy>0.001?tidy(cut(G)):null};
 }
 function rectProf(W,H){return Object.assign(closeOutline([{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,H)]},{tag:'top',p:[V(W,H),V(0,H)]},{tag:'front',p:[V(0,H),V(0,0)]}]),{faces:FD.rect});}
 function profileOf(e,W,H){
@@ -1390,7 +1575,7 @@ function buildParts(e){
   const md=modelOfPiece(e);
   if(md||it.family==='assembly') return modelParts(e,md);
   if(it.family==='upright'){
-    const cr=crownOf(e,H);
+    const cr=crownOf(e,H,W);
     const o=notchOutline(borderOutline(e.outlineMode==='special'?specialOutline(e,L,H):(cr?builtOutline(Object.assign({},e,{top:'top:flat'}),L,H-cr.R):builtOutline(e,L,H)),e,!!cr),e);
     /* the crown sits on the stone's own top (with wings: on the middle part, not on a wing's top). line: its line seen from
        the front; poly: the area under that line, down to the shoulder; whole: the stone's outline with the crown on it, as it
@@ -1428,12 +1613,13 @@ const gOf=(e,pid)=>(e.partGranite&&e.partGranite[pid])||e.granite;
 const crownName=fid=>{const f=window.SB.CROWN_FACES.find(x=>x[0]===fid);return f?f[1]:null;};
 const topKeyOf=key=>{const s=String(key||''), i=s.lastIndexOf('.');return i>0&&crownName(s.slice(i+1))?s.slice(0,i)+'.top':key;};
 const faceState=(e,key)=>e.faces[key]||e.faces[topKeyOf(key)]||{finish:'polished',billing:'granite'};
-const bandFinish=e=>{const B=borderOf(e);return B&&B.band?B.band.fin:'rock';};
+const bandFinish=e=>{const B=borderOf(e);return B&&B.band?B.band.fin:B&&B.margin?B.margin.fin:'rock';};
 function lookForKey(e,key){
   const [pid,fid]=key.split('.');
   if(fid&&fid.startsWith('a_')) return lookOf(addFinish((e.additions||[]).find(x=>x.uid===fid.slice(2))));
   if(fid&&fid.startsWith('c_')){const c=e.corners[fid.slice(2)];return lookOf(c?c.finish:'sawn');}
-  if(fid&&fid.startsWith('e_')){const ed=(e.edges||{})[pid+'.'+fid.slice(2)];return lookOf(ed&&ed.finish||'polished');}
+  /* a segment of an edge's profile ('e_front~top#2', owner 2026-12-10): its own finish, else the edge's */
+  if(fid&&fid.startsWith('e_')){const [id,n]=fid.slice(2).split('#');if(n)return lookOf(segFinish(e,pid,id,+n));const ed=(e.edges||{})[pid+'.'+id];return lookOf(ed&&ed.finish||'polished');}
   /* a border's band (Shell Rock) on the front or the back: the band's own finish */
   if(fid&&fid.startsWith('b_')) return lookOf(bandFinish(e));
   return lookOf(faceState(e,key).finish);
@@ -1443,8 +1629,8 @@ function keyLabel(parts,key){
   const pre=parts.length>1?pt.name+', ':'';
   if(fid.startsWith('a_')){const a=(P.additions||[]).find(x=>x.uid===fid.slice(2)), d=a&&addDef(a);return pre+(d?d.name:'Addition');}
   if(fid.startsWith('c_')) return pre+({tl:'Top / Left End',tr:'Top / Right End',bl:'Bottom / Left End',br:'Bottom / Right End'})[fid.slice(2)]+' Edge';
-  if(fid.startsWith('e_')) return pre+edgeTitle(pt,fid.slice(2))+' Edge';
-  if(fid.startsWith('b_')){const B=borderOf(P);return pre+(B?B.t.name+' ':'')+'Border'+(fid==='b_back'?', Back':'');}
+  if(fid.startsWith('e_')){const [id,n]=fid.slice(2).split('#');return pre+edgeTitle(pt,id)+' Edge'+(n?', Segment '+n:'');}
+  if(fid.startsWith('b_')){const B=borderOf(P);return pre+(B?B.t.name+' ':'')+'Border'+(B&&!B.band&&B.margin?' Margin':'')+(fid==='b_back'?', Back':'');}
   if(crownName(fid)) return pre+crownName(fid);
   const f=pt.fdefs.find(x=>x.id===fid); return pre+(f?f.label:fid);
 }
@@ -1590,13 +1776,31 @@ function priceAll(e,parts){
     else{const tg=caps.includes(x.a)?x.b:x.a;
       if(pt.kind==='upright') run=(tg==='top'||tg==='bottom')?d.length:d.height;
       else run=(tg==='top'||tg==='bottom')?d.width:(tg==='front'||tg==='back')?d.height:partRing(pt).filter(pc=>pc.tag===tg).reduce((t2,pc)=>t2+plen(pc.p),0);}
+    /* owner, 2026-12-10: an edge that runs part of its side is billed for the part it runs (its own minimum still holds) */
+    let part='';
+    if(ed.run){const a=Math.min(ed.run.from,run), b=Math.min(ed.run.to,run);run=Math.max(0,b-a);part=`, ${fmtIn(a)} to ${fmtIn(b)}`;}
     const rate=ed.t.group?memberRate(bk,ed.t.group,ed.size,ed.fin):undefined, len=Math.max((ed.mem&&ed.mem.min)||24,r2(run));
-    push('finishing',`${many?pt.name+', ':''}${edgeTitle(pt,ed.id)} Edge: ${ed.t.name}${ed.size?' '+String(ed.size).split('x').map(z=>z+'"').join(' × '):''}, ${finOf(ed.fin).name}`,`${ftIn(len)} at ${rate==null?'no rate':money(rate)+' per linear foot'}`,rate,len/12,{key:ed.key,unit:'linft',finish:ed.fin,group:ed.t.group||null,size:ed.size?String(ed.size):null,shape:ed.t.id,part:pt.id});
+    const name=`${many?pt.name+', ':''}${edgeTitle(pt,ed.id)} Edge: ${ed.t.name}${ed.size?' '+String(ed.size).split('x').map(z=>z+'"').join(' × '):''}${part}`;
+    /* owner, 2026-12-10: a profile with a finish per segment. Each segment in another finish is its own line under its own
+       key ('<edge key>#n'), the edge's group in that finish; the length is shared between the lines by how long each
+       segment is round the profile, so together they are the edge's length once */
+    let share=1;
+    if(ed.segs){const ls=segLens(ed), tot=ls.reduce((s,v)=>s+v,0)||1;
+      share=ed.segs.reduce((s,f,i)=>s+(f===ed.fin?ls[i]:0),0)/tot;
+      ed.segs.forEach((f,i)=>{if(f===ed.fin) return; const q=len*ls[i]/tot, sr=ed.t.group?memberRate(bk,ed.t.group,ed.size,f):undefined;
+        push('finishing',`${name}, Segment ${i+1}, ${finOf(f).name}`,`${ftIn(r2(q))} (segment ${i+1} of the profile) at ${sr==null?'no rate':money(sr)+' per linear foot'}`,sr,q/12,{key:ed.key+'#'+(i+1),unit:'linft',finish:f,group:ed.t.group||null,size:ed.size?String(ed.size):null,shape:ed.t.id,part:pt.id});});}
+    if(share>1e-9) push('finishing',`${name}, ${finOf(ed.fin).name}`,`${ftIn(r2(len*share))}${share<1?' (the segments in '+finOf(ed.fin).name+')':''} at ${rate==null?'no rate':money(rate)+' per linear foot'}`,rate,len*share/12,{key:ed.key,unit:'linft',finish:ed.fin,group:ed.t.group||null,size:ed.size?String(ed.size):null,shape:ed.t.id,part:pt.id});
   }));
   parts.forEach(pt=>{const bd=pt.kind==='upright'&&pt.front&&pt.front.border;if(!bd)return;
     const mem=memberOf(bd.t.group), rate=bd.t.group?memberRate(bk,bd.t.group,'',bd.fin):undefined, len=Math.max((mem&&mem.min)||24,r2(bd.run));
     /* a band (Shell Rock) says how far it comes onto the face; its length is the run on every face that carries it */
-    push('finishing',`${many?pt.name+', ':''}Border: ${bd.t.name}${bd.band?', '+fmtIn(bd.band.w):''}`,`${ftIn(len)}${bd.band&&bd.band.faces.length>1?' (front and back)':''} at ${rate==null?'no rate':money(rate)+' per linear foot'}`,rate,len/12,{key:pt.id+'.border',unit:'linft',finish:bd.fin,group:bd.t.group||null,size:bd.band?String(bd.band.w):null,shape:bd.t.id,part:pt.id});});
+    push('finishing',`${many?pt.name+', ':''}Border: ${bd.t.name}${bd.band?', '+fmtIn(bd.band.w):''}`,`${ftIn(len)}${bd.band&&bd.band.faces.length>1?' (front and back)':''} at ${rate==null?'no rate':money(rate)+' per linear foot'}`,rate,len/12,{key:pt.id+'.border',unit:'linft',finish:bd.fin,group:bd.t.group||null,size:bd.band?String(bd.band.w):null,shape:bd.t.id,part:pt.id});
+    /* owner, 2026-12-10: the margin (Scalloped) is its own line, per linear foot of the run the repeat is cut along (on each
+       face that carries it), under the border's group in the margin's finish. A shop may give it its own rate as the size
+       'margin' of that group; else the group's rate in that finish */
+    const M=bd.margin; if(!M) return;
+    const mr=bd.t.group?memberRate(bk,bd.t.group,'margin',M.fin):undefined, ml=Math.max((mem&&mem.min)||24,r2(M.run));
+    push('finishing',`${many?pt.name+', ':''}Border Margin: ${bd.t.name}, ${M.t.name} ${fmtIn(M.w)} × ${fmtIn(M.d)}, ${finOf(M.fin).name}`,`${ftIn(ml)}${M.faces.length>1?' (front and back)':''} at ${mr==null?'no rate':money(mr)+' per linear foot'}`,mr,ml/12,{key:pt.id+'.b_'+M.faces[0],unit:'linft',finish:M.fin,group:bd.t.group||null,size:'margin',shape:M.t.id,part:pt.id});});
   e.additions.forEach(a=>{
     const def=adds().find(x=>x.id===a.def); if(!def) return;
     const rates=(bk.additions||{})[def.id]||{}, v=def.variants?(a.variant||def.variants[0]):'_', fk=def.byFinish?(a.finish||'steeled'):'_';
@@ -1788,7 +1992,10 @@ function bandsFor(e,pt,face,pieces){
     .map(r=>{const pr=pair(r), w=r.ed?(r.ed.on[cap?F:pr[0]]||0)*(cap?1:pr[2]):0;return Object.assign(r,{w:r.ed?Math.max(w,0.085):0,rw:w});});
   const out=[];
   /* a band (Shell Rock) is drawn with the outline it takes at its ends (bandEnds), as the 3D view and the face pages have it */
-  if(pcs.some(x=>x.w>0)){bandEnds(insetRing(pcs));pcs.filter(x=>x.w>0).forEach(x=>out.push({p:x.pre||x.post?joinPts(x.pre||[],x.p,x.post||[]):x.p,inner:x.inner,w:x.rw,look:x.ed.look,fin:x.ed.fin,key:x.ed.key,name:x.ed.band?x.ed.name:edgeTitle(pt,x.ed.id)+' edge'}));}
+  /* an edge that runs part of its side is drawn only where it runs (owner, 2026-12-10; runSpans) */
+  if(pcs.some(x=>x.w>0)){bandEnds(insetRing(pcs));pcs.filter(x=>x.w>0).forEach(x=>{const nm=x.ed.band||x.ed.margin?x.ed.name:edgeTitle(pt,x.ed.id)+' edge';
+    if(x.ed.run&&x.m){runSpans(x).forEach(([i0,i1])=>out.push({p:x.p.slice(i0,i1+1),inner:x.inner.slice(i0,i1+1),w:x.rw,look:x.ed.look,fin:x.ed.fin,key:x.ed.key,name:nm}));return;}
+    out.push({p:x.pre||x.post?joinPts(x.pre||[],x.p,x.post||[]):x.p,inner:x.inner,w:x.rw,look:x.ed.look,fin:x.ed.fin,key:x.ed.key,name:nm});});}
   /* the line across the front where the sloping face meets the upright one carries an edge too */
   if(face==='front'&&pt.kind==='profile') (pt.front.zedges||[]).forEach(z=>{
     const ed=edgeGet(e,pt,z.up,z.dn); if(!ed) return;
@@ -2127,7 +2334,7 @@ function renderPop(){
   if(fid.startsWith('a_')){additionPop(pop,fid.slice(2));return;}
   if(fid.startsWith('b_')){ap(pop,borderRows());return;}
   if(fid.startsWith('e_')){
-    ap(pop,edgeRows(symKey(pid+'.'+fid.slice(2)),'Edge'),h('div',{class:'sub',text:'An edge is its own surface, with its own finish. It is billed as finishing. Choose None to take it off.'}));
+    ap(pop,edgeRows(symKey(pid+'.'+fid.slice(2).split('#')[0]),'Edge'),h('div',{class:'sub',text:'An edge is its own surface, with its own finish. It is billed as finishing. Choose None to take it off.'}));
     return;
   }
   if(fid.startsWith('c_')){
@@ -2824,11 +3031,12 @@ function symKey(k){
 }
 /* the border of an upright piece: which one and where it goes, then the rows its type calls for. A band (Shell Rock): how
    far it comes onto the face and which faces carry it. A repeat (Scalloped): the size of each and how deep it is. A type
-   may have both. Edit points is only for a repeat: a band has no line to draw. */
+   may have both. Edit points is only for a repeat: a band has no line to draw. A margin (Scalloped, owner 2026-12-10):
+   its width on the face, its drop, its finish and which faces carry it. */
 function borderRows(){
   const list=typesFor('border'); if(!list.length&&!(P.border&&P.border.type)) return null;
   const b=P.border&&P.border.type?P.border:null, t=b?typeOf(b.type,'border'):null, d=(t&&t.def)||{};
-  const rep=!!t&&t.repeat!==false, band=t&&t.band&&+t.band.w>0?t.band:null, m=LAST&&LAST.parts&&LAST.parts.find(p=>p.id==='main'), wings=!!(band&&m&&m.front&&m.front.wings);
+  const rep=!!t&&t.repeat!==false, band=t&&t.band&&+t.band.w>0?t.band:null, mg=rep&&!band&&t.margin&&+t.margin.w>0?t.margin:null, m=LAST&&LAST.parts&&LAST.parts.find(p=>p.id==='main'), wings=!!((band||mg)&&m&&m.front&&m.front.wings);
   /* a repeat under a Ridge or Apex top is cut down the sides only (borderOutline) */
   const crown=!!(rep&&!band&&m&&m.front&&m.front.crown);
   return [h('h3',{text:'Border'}),
@@ -2839,12 +3047,51 @@ function borderRows(){
         h('div',{class:'sub',text:'The outline stays as it is. The band is '+finOf(band.finish||'rock').name+' from the outline in to a line on the face. The panel inside that line keeps the face\u2019s finish and is the part that is engraved. The band takes the place of an edge set on the same edges of the face (Finishing, Edges).'+(wings?' It is not made on a stone with wings.':'')})]:null,
       rep?[row('Size of Each',numI(()=>+b.pitch||+d.w||4,v=>{b.pitch=v;},{min:0.5,label:'Border size of each'})),
         row('Depth',numI(()=>b.depth!==''&&b.depth!=null?+b.depth:(+d.h||0.75),v=>{b.depth=v;},{min:0,label:'Border depth'})),
-        h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'+(crown?' This top slopes up from a straight line, so the border is not cut along the top: it is cut down both sides only.'+(b.where==='all'?'':' Pick Both sides to cut it.'):'')})]:null]:null];
+        h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'+(crown?' This top slopes up from a straight line, so the border is not cut along the top: it is cut down both sides only.'+(b.where==='all'?'':' Pick Both sides to cut it.'):'')})]:null,
+      /* owner, 2026-12-10: the margin a scalloped border has inside its line ("a row of scallops with a bevelled margin") */
+      mg?[row('Margin',numI(()=>b.margin!==''&&b.margin!=null?+b.margin:+mg.w,v=>{b.margin=v;},{min:0,label:'Border margin'})),
+        row('Margin Drop',numI(()=>b.mdepth!==''&&b.mdepth!=null?+b.mdepth:+mg.d,v=>{b.mdepth=v;},{min:0.0625,label:'Border margin drop'})),
+        row('Margin Finish',selI(finOpts(b.mfinish||mg.finish||'polished').map(f=>[f,finOf(f).name]),()=>b.mfinish||mg.finish||'polished',v=>{b.mfinish=v;},{label:'Border margin finish'})),
+        row('Margin On',selI([['front','The front'],['both','The front and the back']],()=>b.faces==='both'?'both':'front',v=>{b.faces=v;},{label:'Border margin is on'})),
+        h('div',{class:'sub',text:'The margin is a '+((typeOf(mg.profile||'edge:bevel','edge')||{}).name||'bevel').toLowerCase()+' that follows the scalloped line in by the Margin and down by the Drop. The panel inside it is flat and is the part that is engraved. Set the Margin to 0 for none.'+(wings?' It is not made on a stone with wings.':'')})]:null]:null];
+}
+/* owner, 2026-12-10: an edge's part run and its segments' finishes, as kept on the stone (P.edges[k].run, .segs) */
+const edgeMoreOf=x=>{const o={};if(x&&x.run&&typeof x.run==='object')o.run=Object.assign({},x.run);if(x&&x.segs&&typeof x.segs==='object'&&Object.keys(x.segs).length)o.segs=Object.assign({},x.segs);return o;};
+const edgeMoreSig=x=>{const m=edgeMoreOf(x);return (m.run?'|r'+[+m.run.from||0,+m.run.to||0,+m.run.out||0].join(','):'')+(m.segs?'|s'+Object.keys(m.segs).sort().map(k=>k+'='+m.segs[k]).join(','):'');};
+/* a segment set to the edge's own finish (or past the profile's last segment) is no choice: it is dropped. A diminishing
+   chamfer has its own run-out, so no part run */
+function tidyMore(c){
+  const t=c&&c.type?typeOf(c.type,'edge'):null, ns=t&&t.nodes?t.nodes.length-1:0;
+  if(c.segs){Object.keys(c.segs).forEach(k=>{if(!(+k>=1&&+k<=ns)||c.segs[k]===(c.finish||'polished'))delete c.segs[k];});if(!Object.keys(c.segs).length)delete c.segs;}
+  if(c.run&&(!t||t.taper)) delete c.run;
+}
+/* the controls for both (the Edge Finishes cards and the edge's own box): [label, control], or [null, a note] */
+function moreControls(t,cur,set,sfx,noRun){
+  const out=[]; if(!t) return out;
+  if(!t.taper){
+    const run=cur.run&&typeof cur.run==='object'?cur.run:null;
+    out.push(['Runs',h('select',{value:run?'part':'whole','aria-label':'Edge runs'+sfx,onchange:ev=>set(c=>{if(ev.target.value==='part')c.run={from:0,to:12,out:0};else delete c.run;})},
+      h('option',{value:'whole'},'Whole edge'),h('option',{value:'part'},'Part of the edge'))]);
+    if(run){
+      const num=(v,lab,fn)=>h('input',{type:'number',step:0.25,min:0,value:v,'aria-label':lab+sfx,onchange:ev=>{const x=parseFloat(ev.target.value);set(c=>{c.run=Object.assign({},c.run);fn(c.run,isFinite(x)?Math.max(0,x):0);});}});
+      out.push(['From',num(+run.from||0,'Edge runs from',(r,x)=>{r.from=x;})],['To',num(+run.to||0,'Edge runs to',(r,x)=>{r.to=x;})],
+        ['Ends',h('select',{value:+run.out>0?'out':'square','aria-label':'Edge ends'+sfx,onchange:ev=>set(c=>{c.run=Object.assign({},c.run,{out:ev.target.value==='out'?(+c.run.out>0?+c.run.out:2):0});})},
+          h('option',{value:'square'},'Square'),h('option',{value:'out'},'Run out'))]);
+      if(+run.out>0) out.push(['Run-Out',num(+run.out,'Edge run-out',(r,x)=>{r.out=x;})]);
+      out.push([null,h('div',{class:'sub',text:noRun?'An edge runs part of its side only round the front and the back of an upright piece with no wings. Here it runs the whole edge.'
+        :'From and To are inches from the left end as you look at the face (from the bottom on an end). Square stops it straight across; Run out brings it up to nothing over the length typed. A run that starts at or before the start of the side, or stops at or past its end, goes on to the corner; a run that is not on the side at all makes no edge.'})]);
+    }
+  }
+  const ns=t.nodes?t.nodes.length-1:0, fin=cur.finish||'polished';
+  if(ns>1) for(let i=1;i<=ns;i++){const v=cur.segs&&cur.segs[i]||'';
+    out.push(['Segment '+i,h('select',{value:v,'aria-label':'Edge segment '+i+' finish'+sfx,onchange:ev=>set(c=>{c.segs=Object.assign({},c.segs);if(ev.target.value)c.segs[i]=ev.target.value;else delete c.segs[i];})},
+      h('option',{value:''},'As the edge ('+finOf(fin).name+')'),finOpts(v).filter(f=>f!==fin).map(f=>h('option',{value:f},finOf(f).name)))]);}
+  return out;
 }
 function edgeRows(k,label){
   if(!P.edges) P.edges={};
   const ed=P.edges[k]||{type:'',size:'',finish:'polished'}, t=ed.type?typeOf(ed.type,'edge'):null, mem=t?memberOf(t.group):null;
-  const save=fn=>{const cur=P.edges[k]||(P.edges[k]={type:'',size:'',finish:'polished'});fn(cur);if(!cur.type)delete P.edges[k];
+  const save=fn=>{const cur=P.edges[k]||(P.edges[k]={type:'',size:'',finish:'polished'});fn(cur);tidyMore(cur);if(!cur.type)delete P.edges[k];
     else if(k.startsWith('main.')){const c=cornerOfEdge(k.slice(5));if(c)P.corners[c].type='corner:sharp';}};
   const out=[row(label||'Edge',h('select',{value:ed.type,'aria-label':k+' edge',onchange:ev=>{
     const v=ev.target.value, t2=v?typeOf(v,'edge'):null, m2=t2?memberOf(t2.group):null;
@@ -2861,6 +3108,10 @@ function edgeRows(k,label){
       if(nm) out.push(row('Runs Out',selI([['auto','Standard ('+(ax==='v'?'at the bottom':'in the middle')+')'],['lo',nm[0]],['hi',nm[1]],['mid','In the middle']],()=>ed.fade||'auto',v=>save(c=>{c.fade=v;}),{label:k+' edge runs out'})));
       else out.push(h('div',{class:'sub',text:'On this edge the chamfer runs at full size from end to end.'}));
     }
+    /* owner, 2026-12-10: a part run and the segments' finishes */
+    const pid=k.split('.')[0], pt=LAST&&LAST.parts.find(p=>p.id===pid), x=pt&&partEdges(pt).find(z=>pid+'.'+z.id===k);
+    const noRun=!pt||pt.kind!=='upright'||!!(pt.front&&pt.front.wings)||!x||x.kind!=='cap';
+    moreControls(t,ed,fn=>{save(fn);refresh(true);},' '+k,noRun).forEach(([lab,ctl])=>out.push(lab?row(lab,ctl):ctl));
   }
   return out;
 }
@@ -2997,16 +3248,16 @@ function tabFinish(box){
   ap(box,sF);
 
   /* 2. edges */
-  const edges=partEdges(pt), groups={}, sigE=x=>x.type+'|'+(x.size||'')+'|'+(x.finish||'polished')+'|'+(x.fade||'auto')+(x.minus!=null?'|'+x.minus:'');
-  edges.forEach(x=>{const ed=(e.edges||{})[pt.id+'.'+x.id];if(ed&&ed.type){const s=sigE(ed);(groups[s]=groups[s]||Object.assign({type:ed.type,size:ed.size||'',finish:ed.finish||'polished',fade:ed.fade||'auto',ids:[]},ed.minus!=null?{minus:ed.minus}:{})).ids.push(x.id);}});
+  const edges=partEdges(pt), groups={}, sigE=x=>x.type+'|'+(x.size||'')+'|'+(x.finish||'polished')+'|'+(x.fade||'auto')+(x.minus!=null?'|'+x.minus:'')+edgeMoreSig(x);
+  edges.forEach(x=>{const ed=(e.edges||{})[pt.id+'.'+x.id];if(ed&&ed.type){const s=sigE(ed);(groups[s]=groups[s]||Object.assign({type:ed.type,size:ed.size||'',finish:ed.finish||'polished',fade:ed.fade||'auto',ids:[]},ed.minus!=null?{minus:ed.minus}:{},edgeMoreOf(ed))).ids.push(x.id);}});
   FUI.edges=FUI.edges.filter(d=>!(d.part===pt.id&&groups[sigE(d)]));
   const eOrd=FUI.eord[pt.id]||(FUI.eord[pt.id]=[]);
   const eRows=keepOrder(eOrd,Object.values(groups).concat(FUI.edges.filter(d=>d.part===pt.id).map(d=>Object.assign(d,{ids:[],draft:true}))),sigE);
   const sE=h('section',null,h('h2',{text:'Edge Finishes'}),h('div',{class:'sub',style:'margin:0 0 8px',text:'An edge is anywhere two faces meet. Choose the edge once, then tick every place it goes.'}));
   const edgeSizes=tid=>{const t=typeOf(tid,'edge'), m=t?memberOf(t.group):null;return m&&m.sizing==='sizes'&&(m.sizes||[]).length?m.sizes:null;};
   eRows.forEach((r,ri)=>{
-    const setAll=fn=>{const was=sigE(r), nv=Object.assign({type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'},r.minus!=null?{minus:r.minus}:{});fn(nv);if(!edgeRule(typeOf(nv.type,'edge')))delete nv.minus;
-      if(r.draft)Object.assign(r,nv);else r.ids.forEach(id=>{const k=symKey(pt.id+'.'+id);P.edges[k]=Object.assign({},nv);});
+    const setAll=fn=>{const was=sigE(r), nv=Object.assign({type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'},r.minus!=null?{minus:r.minus}:{},edgeMoreOf(r));fn(nv);if(!edgeRule(typeOf(nv.type,'edge')))delete nv.minus;tidyMore(nv);
+      if(r.draft){Object.assign(r,nv);['run','segs'].forEach(k=>{if(!(k in nv))delete r[k];});}else r.ids.forEach(id=>{const k=symKey(pt.id+'.'+id);P.edges[k]=Object.assign({},nv);});
       const at=eOrd.indexOf(was);if(at>=0&&!eOrd.includes(sigE(nv)))eOrd[at]=sigE(nv);refresh(true);};
     const sizes=edgeSizes(r.type), keys=r.ids.map(id=>pt.id+'.e_'+id);
     ap(sE,h('div',{class:'frow'},h('div',{class:'fsel'},
@@ -3017,13 +3268,14 @@ function tabFinish(box){
       edgeRule(typeOf(r.type,'edge'))?h('label',{class:'frun'},h('span',{text:edgeRule(typeOf(r.type,'edge')).label||'Left over'}),h('input',{type:'number',step:0.25,min:0,value:r.minus!=null?+r.minus:+edgeRule(typeOf(r.type,'edge')).minus||0,'aria-label':'Edge '+(edgeRule(typeOf(r.type,'edge')).label||'left over')+' '+(ri+1),onchange:ev=>setAll(o=>{o.minus=Math.max(0,parseFloat(ev.target.value)||0);})})):null,
       (typeOf(r.type,'edge')||{}).taper?h('label',{class:'frun'},h('span',{text:'Runs out'}),h('select',{value:r.fade||'auto','aria-label':'Edge runs out '+(ri+1),onchange:ev=>setAll(o=>{o.fade=ev.target.value;})},
         [['auto','Standard: bottom of an end, middle of a top'],['lo','Bottom, left or front'],['hi','Top, right or back'],['mid','Middle']].map(([v,n2])=>h('option',{value:v},n2)))):null,
+      moreControls(typeOf(r.type,'edge'),r,setAll,' '+(ri+1),pt.kind!=='upright'||!!(pt.front&&pt.front.wings)).map(([lab,ctl])=>lab?h('label',{class:'frun'},h('span',{text:lab}),ctl):ctl),
       h('div',{class:'fhead'},h('span',{class:'fnote',text:r.ids.length?`On ${r.ids.length} ${r.ids.length===1?'edge':'edges'}`:'Tick where it goes'}),lineSum(keys),
         h('button',{class:'link',type:'button','aria-label':'Remove this edge finish',onclick:()=>{if(r.draft)FUI.edges=FUI.edges.filter(d=>d!==r);else r.ids.forEach(id=>{delete P.edges[symKey(pt.id+'.'+id)];});refresh(true);}},'Remove')),
       h('div',{class:'ticks'},edges.map(x=>{
         const locked=P.sym&&main&&x.id.split('~').includes('right'), on=r.ids.includes(x.id), k=pt.id+'.'+x.id;
         return tick(edgeTitle(pt,x.id),on,()=>{
-          if(on){delete P.edges[k];if(r.ids.filter(id=>!(P.sym&&main&&id.split('~').includes('right'))).length<=1&&!r.draft)FUI.edges.push(Object.assign({part:pt.id,type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'},r.minus!=null?{minus:r.minus}:{}));}
-          else{P.edges[k]=Object.assign({type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'},r.minus!=null?{minus:r.minus}:{});const c=main?cornerOfEdge(x.id):null;if(c)P.corners[c].type='corner:sharp';}
+          if(on){delete P.edges[k];if(r.ids.filter(id=>!(P.sym&&main&&id.split('~').includes('right'))).length<=1&&!r.draft)FUI.edges.push(Object.assign({part:pt.id,type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'},r.minus!=null?{minus:r.minus}:{},edgeMoreOf(r)));}
+          else{P.edges[k]=Object.assign({type:r.type,size:r.size,finish:r.finish,fade:r.fade||'auto'},r.minus!=null?{minus:r.minus}:{},edgeMoreOf(r));const c=main?cornerOfEdge(x.id):null;if(c)P.corners[c].type='corner:sharp';}
           SEL=on?null:pt.id+'.e_'+x.id; QUIET=true; refresh(true);},{disabled:locked});
       }))));
   });
@@ -3327,11 +3579,15 @@ function engravable(f){
 /* what the rules need to know about any surface, from its key */
 function surfaceInfo(e,pt,tag){
   const key=pt.id+'.'+tag;
-  if(tag.startsWith('e_')){const ids=tag.slice(2).split('~'), ed=edgeGet(e,pt,ids[0],ids[1]);
+  if(tag.startsWith('e_')){const sn=tag.split('#')[1], ids=tag.slice(2).split('#')[0].split('~'), ed=edgeGet(e,pt,ids[0],ids[1]);
+    /* a segment of the profile (owner, 2026-12-10): the edge's shape in the segment's own finish */
+    if(ed&&sn){const f=segFinish(e,pt.id,ed.id,+sn);return {key,name:edgeTitle(pt,ed.id)+' Edge, Segment '+sn,shape:ed.t.id,shapeName:ed.t.name,finish:f,look:lookOf(f),faces:ids};}
     if(ed) return {key,name:edgeTitle(pt,ed.id)+' Edge',shape:ed.t.id,shapeName:ed.t.name,finish:ed.fin,look:ed.look,faces:ids};
     const st=faceState(e,pt.id+'.'+ids[0]);return {key,name:edgeTitle(pt,tag.slice(2))+' Edge',shape:'face',shapeName:'Face',finish:st.finish,look:lookOf(st.finish),faces:ids};}
   /* a border's band (Shell Rock): its own surface in the band's finish. Rock Pitch is never engraved */
   if(tag.startsWith('b_')){const B=borderOf(e), fin=bandFinish(e);
+    /* a border's margin (Scalloped): an edge of its own profile, so the engraving rules of that edge and its finish apply */
+    if(B&&!B.band&&B.margin) return {key,name:B.t.name+' Border Margin',shape:B.margin.t.id,shapeName:B.margin.t.name,finish:fin,look:lookOf(fin),faces:[tag.slice(2)]};
     return {key,name:(B?B.t.name+' ':'')+'Border',shape:B?B.t.id:'border',shapeName:B?B.t.name:'Border',finish:fin,look:lookOf(fin),faces:[tag.slice(2)]};}
   if(tag.startsWith('a_')){const a=(e.additions||[]).find(x=>x.uid===tag.slice(2)), d=a&&addDef(a), fin=addFinish(a);
     return {key,name:d?d.name:'Addition',shape:d?d.id:'addition',shapeName:d?d.name:'Addition',finish:fin,look:lookOf(fin),faces:[]};}
@@ -4102,7 +4358,7 @@ function sbFinishOfKey(e,key){
   const [pid,fid]=key.split('.');
   if(fid&&fid.startsWith('a_')) return addFinish((e.additions||[]).find(x=>x.uid===fid.slice(2)));
   if(fid&&fid.startsWith('c_')){const c=e.corners[fid.slice(2)];return c?c.finish:'sawn';}
-  if(fid&&fid.startsWith('e_')){const ed=(e.edges||{})[pid+'.'+fid.slice(2)];return ed&&ed.finish||'polished';}
+  if(fid&&fid.startsWith('e_')){const [id,n]=fid.slice(2).split('#');if(n)return segFinish(e,pid,id,+n);const ed=(e.edges||{})[pid+'.'+id];return ed&&ed.finish||'polished';}
   if(fid&&fid.startsWith('b_')) return bandFinish(e);
   return faceState(e,key).finish;
 }
@@ -4243,7 +4499,7 @@ function sbFinishGridOf(a){
   const e=a.e, parts=a.parts, it=itemOf(e.itemType), many=parts.length>1, faces=[], edges=[], corners=[], additions=[], K=k=>SBP.key(a.uid,k);
   parts.forEach(pt=>{
     pt.fdefs.filter(f=>hasTag(pt,f.id)).forEach(f=>{const k=pt.id+'.'+f.id, st=faceState(e,k);faces.push({key:K(k),part:pt.name,face:f.label,finish:st.finish,finishName:finOf(st.finish).name,standard:(pt.std&&pt.std[f.id])||'polished',billing:st.billing});});
-    partEdges(pt).forEach(x=>{const ed=edgeGet(e,pt,x.a,x.b);if(!ed)return;edges.push({key:K(ed.key),part:pt.name,name:edgeTitle(pt,ed.id)+' Edge',shape:ed.t.name,size:ed.size?String(ed.size):'',finish:ed.fin,finishName:finOf(ed.fin).name});});
+    partEdges(pt).forEach(x=>{const ed=edgeGet(e,pt,x.a,x.b);if(!ed)return;edges.push(Object.assign({key:K(ed.key),part:pt.name,name:edgeTitle(pt,ed.id)+' Edge',shape:ed.t.name,size:ed.size?String(ed.size):'',finish:ed.fin,finishName:finOf(ed.fin).name},edgeMore(ed)));});
   });
   const m=parts[0];
   if(m.kind==='upright'&&e.outlineMode!=='special') ['tl','tr','bl','br'].forEach(k=>{const c=e.corners[k], t=typeOf(c.type,'corner');if(!t||!t.nodes||!m.front.pieces.some(p=>p.tag==='c_'+k))return;
@@ -4252,7 +4508,7 @@ function sbFinishGridOf(a){
   const pre=x=>many&&x.part?x.part+', ':'';
   const text=[`${it.name} ${fmtD(e.dims.length)} × ${fmtD(e.dims.width)} × ${fmtD(e.dims.height)}, ${GRANITE[e.granite]||e.granite}`,
     faces.map(f=>pre(f)+f.face+': '+f.finishName+(f.billing==='finishing'?' (billed)':'')).join('; '),
-    edges.length?'Edges: '+edges.map(x=>pre(x)+x.name+' '+x.shape+(x.size?' '+x.size+'"':'')+', '+x.finishName).join('; '):'',
+    edges.length?'Edges: '+edges.map(x=>pre(x)+x.name+' '+x.shape+(x.size?' '+x.size+'"':'')+(x.run?', '+fmtIn(x.run.from)+' to '+fmtIn(x.run.to):'')+', '+x.finishName+(x.segments?' ('+x.segments.filter(g=>g.finish!==x.finish).map(g=>'segment '+g.n+' '+g.finishName).join(', ')+')':'')).join('; '):'',
     corners.length?'Corners: '+corners.map(x=>x.name+' '+x.shape+' '+x.size+', '+x.finishName).join('; '):'',
     additions.length?'Additions: '+additions.map(x=>(x.qty>1?x.qty+' × ':'')+x.name+(x.face?' on '+x.face:'')).join('; '):''].filter(Boolean).join('\n');
   return {item:it.name,size:{length:e.dims.length,width:e.dims.width,height:e.dims.height},granite:GRANITE[e.granite]||e.granite,faces,edges,corners,additions,text};
@@ -4287,7 +4543,18 @@ function sbQuoteAsksOf(a){
       list.push({key:K(k),kind:'face',face:fa(f.id),finish:st.finish,finishName:finOf(st.finish).name,label:f.label,standard:false});});
     partEdges(pt).forEach(x=>{const ed=edgeGet(e,pt,x.a,x.b); if(!ed) return;
       if(x.kind==='ring'&&pt.kind==='upright'&&!pt.front.pieces.some(pc=>pc.tag==='e_'+x.id)) return;
-      list.push({key:K(ed.key),kind:'edge',faces:[fa(x.a),fa(x.b)],type:ed.t.id,group:ed.t.group||null,size:ed.size?String(ed.size):'',finish:ed.fin,finishName:finOf(ed.fin).name,label:edgeTitle(pt,ed.id)+' Edge'});});
+      const ask={key:K(ed.key),kind:'edge',faces:[fa(x.a),fa(x.b)],type:ed.t.id,group:ed.t.group||null,size:ed.size?String(ed.size):'',finish:ed.fin,finishName:finOf(ed.fin).name,label:edgeTitle(pt,ed.id)+' Edge'}, more=edgeMore(ed);
+      /* owner, 2026-12-10: a part run says where it runs; each segment in another finish is an ask of its own under its
+         line's key, the edge's faces, type and group (so DeepCarve's group is found as for the edge) in that finish */
+      if(more.run) ask.run=more.run;
+      if(more.segments){const own=more.segments.filter(g=>g.finish===ed.fin).reduce((t,g)=>t+g.share,0);if(own>1e-9){ask.share=+own.toFixed(4);list.push(ask);}
+        more.segments.filter(g=>g.finish!==ed.fin).forEach(g=>list.push(Object.assign({},ask,{key:K(ed.key+'#'+g.n),finish:g.finish,finishName:g.finishName,label:ask.label+', Segment '+g.n,segment:g.n,share:g.share})));}
+      else list.push(ask);});
+    /* owner, 2026-12-10: a border, and its margin, under the keys of their price lines (the add-on matches the border's
+       group to DeepCarve's Scalloped Border or Shell Rock Border: PricingMapDefaults.MapBorder) */
+    const bd=pt.kind==='upright'&&pt.front&&pt.front.border;
+    if(bd){list.push({key:K(pt.id+'.border'),kind:'border',type:bd.t.id,group:bd.t.group||null,part:'border',faces:bd.band?bd.band.faces:['front'],finish:bd.fin,finishName:finOf(bd.fin).name,label:bd.t.name+' Border'});
+      if(bd.margin) list.push({key:K(pt.id+'.b_'+bd.margin.faces[0]),kind:'border',type:bd.t.id,group:bd.t.group||null,part:'margin',faces:bd.margin.faces,finish:bd.margin.fin,finishName:finOf(bd.margin.fin).name,label:bd.t.name+' Border Margin'});}
     if(pt===parts[0]) (e.additions||[]).forEach(ad=>{const d=addDef(ad); if(!d) return; const fin=addFinish(ad);
       list.push({key:K('main.a_'+ad.uid),kind:'addition',addition:d.id,variant:ad.variant||(d.variants?d.variants[0]:null),qty:Math.max(1,ad.qty||1),finish:fin,finishName:finOf(fin).name,label:d.name});});
     /* owner, 2026-12-10 (review): a model's part has its own top (a serp cap; a box is flat) and straight ends */

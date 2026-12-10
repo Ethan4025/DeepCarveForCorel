@@ -123,7 +123,7 @@ if (core) {
   // ---- 0. owner, 2026-12-10: the edge, border and model builder: a scalloped tablet and a base with the Bevel Front, all
   //         polished so they are built exactly (Shell Rock is a band on the face now, not an outline: its own case below)
   for (const [label, make] of [
-    ['scalloped tablet', C => { const P = C.newPiece('tablet'); P.top = 'top:serp'; P.border = { type: 'border:scallop', where: 'all', pitch: '', depth: '' }; return P; }],
+    ['scalloped tablet', C => { const P = C.newPiece('tablet'); P.top = 'top:serp'; P.border = { type: 'border:scallop', where: 'all', pitch: '', depth: '', margin: 0 }; return P; }],
     ['bevel front base', C => { const P = C.newPiece('base'); P.edges['main.front~top'] = { type: 'edge:bevelfront', size: '', finish: 'polished' }; return P; }]
   ]) {
     const S0 = await builder(C => { const P = make(C); POL(P); C.P = P; C.refresh(true); }, label);
@@ -163,6 +163,45 @@ if (core) {
     check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
     if (st.edge === 'bevel') check(occMeshes(S0.C).some(m => m.userData.key === 'seat.e_front~top'), label + ': the seat\'s bevel is not an exact face');
     exportParts(label, S0);
+  }
+  // owner, 2026-12-10: a scalloped border is "a row of scallops with a bevelled margin". The margin is not cut in the exact
+  // solid yet (OccSpec.partSpec): the part is not sent to OpenCascade for the view, keeps the standard mesh (where the
+  // margin is built) with a note that says so, nothing throws, and Save STEP still has its solid. Its export is closed.
+  for (const [where, faces] of [['top', 'front'], ['all', 'both']]) {
+    const label = 'scalloped tablet with its margin (' + where + ', ' + faces + ')';
+    const S0 = await builder(C => { const P = C.newPiece('tablet'); P.top = 'top:serp'; P.border = { type: 'border:scallop', where, pitch: '', depth: '', faces }; POL(P); C.P = P; C.refresh(true); }, label);
+    const ks = keysOf(S0.C), notes = S0.C.T3.occNotes, it = S0.C.T3.occItems[0];
+    check(S0.log.length === 0 && !occMeshes(S0.C).length, label + ': sent to OpenCascade for the view, or shown with exact faces');
+    check(notes.length === 1 && /margin is not built exactly yet/.test(notes[0]) && /shown with the standard mesh/.test(notes[0]), label + ': the note is not the margin one: ' + notes.join(' | '));
+    check(ks.has('main.b_front') && ks.has('main.front') && ks.has('main.b_back') === (faces === 'both'), label + ': the margin is not drawn on the right faces: ' + [...ks].join());
+    check(S0.C.T3.occItems.length === 1 && !!it && !!it.spec && it.spec.looks['main.b_front'] === 'polished' && !it.spec.loop.some(pc => pc.ed && ((pc.ed.hi && /b_/.test(pc.ed.hi.key)) || (pc.ed.lo && /b_/.test(pc.ed.lo.key)))), label + ': Save STEP has no solid for it, or the margin is in it as an edge');
+    if (it && it.spec) { const r = core.build(it.spec, 'margin step'); check(r.ok && r.check && r.check.valid && r.check.solids === 1, label + ': the STEP solid does not build: ' + (r.why || JSON.stringify(r.check))); }
+    exportClosed(label, S0.C, S0.T);
+  }
+  // owner, 2026-12-10: an edge that runs part of its side is not cut in the exact solid yet: as the margin, the view keeps
+  // the standard mesh (where the edge is built only where it runs) with a note, Save STEP has the solid without it, and
+  // the export is closed
+  {
+    const label = 'a 1" Round-Over on the top from 6" to 24"';
+    const S0 = await builder(C => { const P = C.newPiece('tablet'); P.top = 'top:flat'; P.edges = { 'main.front~top': { type: 'edge:round', size: '1', finish: 'polished', run: { from: 6, to: 24, out: 0 } } }; POL(P); C.P = P; C.refresh(true); }, label);
+    const notes = S0.C.T3.occNotes, it = S0.C.T3.occItems[0];
+    check(S0.log.length === 0 && !occMeshes(S0.C).length, label + ': sent to OpenCascade for the view, or shown with exact faces');
+    check(notes.length === 1 && /runs part of its side is not built exactly yet/.test(notes[0]) && /shown with the standard mesh/.test(notes[0]), label + ': the note is not the part run one: ' + notes.join(' | '));
+    check(keysOf(S0.C).has('main.e_front~top'), label + ': the edge is not drawn');
+    check(!!it && !!it.spec && it.spec.looks['main.e_front~top'] === 'polished' && !it.spec.loop.some(pc => pc.ed && ((pc.ed.hi && /e_/.test(pc.ed.hi.key)) || (pc.ed.lo && /e_/.test(pc.ed.lo.key)))), label + ': Save STEP has no solid for it, or the edge is in it whole');
+    if (it && it.spec) { const r = core.build(it.spec, 'part run step'); check(r.ok && r.check && r.check.valid && r.check.solids === 1, label + ': the STEP solid does not build: ' + (r.why || JSON.stringify(r.check))); }
+    exportClosed(label, S0.C, S0.T);
+  }
+  // owner, 2026-12-10: a profile with a finish per segment is built exactly, each segment's face under its own key
+  // ('<edge key>#n' for one in another finish) in its own finish
+  {
+    const label = 'a 2" Ogee on the top, its second segment steeled';
+    const S0 = await builder(C => { const P = C.newPiece('tablet'); P.top = 'top:flat'; P.edges = { 'main.front~top': { type: 'edge:ogee', size: '2', finish: 'polished', segs: { 2: 'steeled' } } }; POL(P); C.P = P; C.refresh(true); }, label);
+    S0.log.forEach(x => check(x.r.ok, label + ': not built: ' + x.r.why));
+    const om = occMeshes(S0.C), seg = om.filter(m => m.userData.key === 'main.e_front~top#2'), own = om.filter(m => m.userData.key === 'main.e_front~top');
+    check(S0.log.length >= 1 && !S0.C.T3.occNotes.length, label + ': not built exactly: ' + S0.C.T3.occNotes.join(' | '));
+    check(seg.length > 0 && own.length > 0 && seg.every(m => m.userData.look === 'steeled') && own.every(m => m.userData.look === 'polished'), label + ': the segments are not their own exact faces: ' + om.map(m => m.userData.key + '/' + m.userData.look).join());
+    exportClosed(label, S0.C, S0.T);
   }
   // owner, 2026-12-10: "Shell rock is where the rock pitch comes onto the face of the granite by x amount, it would be an
   // interior contour of the shape that would be rock pitch". A shell rock tablet is built exactly now: see 2c.

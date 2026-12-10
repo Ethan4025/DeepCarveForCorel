@@ -9,6 +9,7 @@
  *                                         // (optional 3rd argument: called as soon as the scene has been read, review 2026-12-08)
  *   await P3Export.picture(shot, words)   // the PNG bytes of the picture with its caption (shot: a canvas of the view)
  *   P3Export.base64(bytes)                // for sending the bytes to the add-on in pieces
+ *   P3Export.gaps(report)                 // plain words for a stone not quite closed (owner, 2026-12-10), else ''
  */
 (function (root) {
   'use strict';
@@ -204,6 +205,18 @@
     return bad.length ? bad.join('; ') : null;
   }
 
+  // owner, 2026-12-10: a stone whose surface is not closed for a reason other than a face left out on purpose (the bottom of
+  // a tablet on its base: P3Mesh.stats leftOut), said in plain words; empty when there is none. It never stops the file.
+  // (stats gaps: how many places, each a run of open edges; an edge more than two faces share is not one, third review)
+  function gaps(report) {
+    let all = 0;
+    const said = ((report && report.stones) || []).filter(s => s.gaps > 0).map(s => {
+      const n = s.gaps; all += n;
+      return s.name + ' is not quite closed: ' + n + (n === 1 ? ' small gap' : ' small gaps') + ' in its surface';
+    });
+    return said.length ? said.join('; ') + '. The file was made anyway; a 3D printer or an AR viewer may show ' + (all === 1 ? 'it.' : 'them.') : '';
+  }
+
   function caption(order, names) {
     const n = (names || []).map(s => String(s || '').trim()).filter(Boolean);
     return ['Order ' + String(order || '').trim(), n.join(', '), 'Colors are approximate'].filter(s => s && s !== 'Order ').join('  ·  ');
@@ -369,8 +382,11 @@
       const bad = window.P3Glb.check(glb) || window.P3Usdz.check(usdz);
       if (bad) { console.error('3D Proof: AR file check: ' + bad); throw stop('The AR file did not pass its check and was not saved.'); }
       if (flat) console.info('3D Proof: AR file made with the face designs flat (the carving maps made it too big)');
-      return { glb, usdz, size: scene.size, flat: !!flat,
-        note: flat ? 'The face designs are flat in the AR file (with their carving it would be over 15 MB).' : '' };
+      // owner, 2026-12-10: a stone not closed (other than where a face was left out on purpose) is said, never refused
+      const gap = gaps(scene.report);
+      if (gap) console.warn('3D Proof: AR file stones: ' + gap);
+      return { glb, usdz, size: scene.size, flat: !!flat, gaps: gap,
+        note: [flat ? 'The face designs are flat in the AR file (with their carving it would be over 15 MB).' : '', gap].filter(Boolean).join(' ') };
     }
     throw stop('The AR file would be too big to send (over 15 MB).');
   }
@@ -394,6 +410,6 @@
     return blobBytes(c, 'image/png');
   }
 
-  root.P3Export = { finish, caption, base64, collect, arFiles, picture, problems, METER: M };
+  root.P3Export = { finish, caption, base64, collect, arFiles, picture, problems, gaps, METER: M };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Export;
 })(typeof window !== 'undefined' ? window : globalThis);
