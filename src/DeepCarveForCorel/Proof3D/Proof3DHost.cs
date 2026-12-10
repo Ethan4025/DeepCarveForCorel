@@ -57,6 +57,13 @@ namespace DeepCarve.Corel.Proof3D
                 case "faceArtPicture": return FaceArtPicture(args);
                 case "chunk": return Proof3DSave.Chunk(args);
                 case "saveAr": return Proof3DSave.SaveAr(args);
+                // owner, 2026-12-10: why a design is shown flat is not said on the page any more: one line in the log
+                case "log":
+                {
+                    var text = ShapeBuilder.SbHost.LogText((string)args?["text"]);
+                    if (text.Length > 0) Log.Write("3d proof: " + text);
+                    return new { };
+                }
                 default:
                     throw new ToolStop("The 3D Proof asked for something this add-on does not know (" + action + "). Install the latest DeepCarve add-on.");
             }

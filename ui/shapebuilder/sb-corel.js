@@ -987,13 +987,16 @@
   }
   /* owner, 2026-12-10 ("it is taking about 6 seconds right now to update the 3D design"): the add-on looks for changes
      CorelDRAW raises no event for (a text's font, fill or size) about every 0.7 s, only while this 3D view shows a stone.
-     Told when that changes ('view3d'); an older add-on has no such action and is not asked again. */
+     Told when that changes ('view3d'); an older add-on has no such action (its answer says it "does not know" it: view3dGone,
+     pure) and is not asked again. */
   function view3dWanted(on, view, hidden, away) { return !!on && view === '3d' && !hidden && !away; }
+  function view3dGone(e) { return /does not know/i.test(String((e && e.message) || '')); }
   function view3dTell() {
     const want = view3dWanted(artOn(), C && C.VIEW, typeof document !== 'undefined' && document.visibilityState === 'hidden', !!ST.away);
     if (ART.view3d === want || ART.view3d === 'off') return;
     ART.view3d = want;
-    if (window.SBHost.inHost) window.SBHost.call('view3d', { on: want }).catch(() => { ART.view3d = 'off'; });
+    // review 2026-12-10: only an add-on with no such action is not asked again; any other failure is told again next time
+    if (window.SBHost.inHost) window.SBHost.call('view3d', { on: want }).catch(e => { ART.view3d = view3dGone(e) ? 'off' : null; });
   }
 
   // the designs taken off the 3D view (their pictures, textures and shapes freed)

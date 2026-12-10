@@ -203,6 +203,13 @@ namespace DeepCarve.Corel.Tools
                 Check(SbLinks.PollSpacing(0) == SbLinks.PollMs && SbLinks.PollSpacing(50) == SbLinks.PollMs && SbLinks.PollSpacing(200) == 1600 && SbLinks.PollSpacing(99999) == 10000 && SbLinks.PollSpacing(-5) == SbLinks.PollMs,
                     "check: the spacing follows the look's own time, between 0.7 s and 10 s");
                 Check(!SbLinks.PollGivesUp(0) && !SbLinks.PollGivesUp(1) && SbLinks.PollGivesUp(2), "check: gives up after two links in a row that left something to link");
+                // review 2026-12-10: fonts tried one after another (each link leaves nothing) never stop the check
+                Check(SbLinks.PollStreakAfter(0, false) == 0 && SbLinks.PollStreakAfter(1, false) == 0 && SbLinks.PollStreakAfter(0, true) == 1 && SbLinks.PollStreakAfter(1, true) == 2
+                    && !SbLinks.PollGivesUp(SbLinks.PollStreakAfter(SbLinks.PollStreakAfter(0, false), false)) && SbLinks.PollGivesUp(SbLinks.PollStreakAfter(SbLinks.PollStreakAfter(0, true), true)),
+                    "check: only a link that left something to link counts toward giving up");
+                Check(SbLinks.PollHostIdle(true, false, 0) && !SbLinks.PollHostIdle(false, false, 0) && !SbLinks.PollHostIdle(true, true, 0)
+                    && !SbLinks.PollHostIdle(true, false, 0x4) && !SbLinks.PollHostIdle(true, false, 0x10) && !SbLinks.PollHostIdle(true, false, 0x2) && SbLinks.PollHostIdle(true, false, 0x1),
+                    "check: never while a CorelDRAW dialog, a menu or a drop-down list is open");
                 // the worst wait from a change to the 3D view asking for the designs: one check interval, then the wait after the copy
                 Check(SbLinks.PollMs + Proof3DSteps.LinkQuietMs <= 1800, "check: found and linked, the designs are asked for within 1.8 s");
             });

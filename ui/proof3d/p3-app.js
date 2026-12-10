@@ -16,6 +16,8 @@
   let view = null, busy = false, shown = [], artWaiting = false, saving = false;
   // the drawing the stones on screen came from: its order (null: not saved from an order) and its mark (Proof3DStone.DrawingMark)
   let last = { order: null, drawing: null };
+  // the last "shown flat" log line of each stone (owner, 2026-12-10: said in the add-on's log, once)
+  const lastQuiet = {};
 
   function status(word, kind) {
     const s = $('#p3Status');
@@ -181,8 +183,11 @@
           if (!b.faces) more.push((name ? '"' + name + '": ' : '') + 'The face page designs could not be placed on this stone (details in the log).');
           else {
             const d = await window.P3Map.dress(b, mine, { T: window.P3Engine.THREE(), canvas: window.P3Engine.canvas, name });
-            // owner, 2026-12-10: why a design is shown flat is not said on the page any more (the console keeps it)
-            (d.quiet || []).forEach(t => console.info('3D Proof: ' + t));
+            // owner, 2026-12-10: why a design is shown flat is not said on the page any more: one line in the add-on's log
+            // (not the same line twice in a row; an older add-on has no log action)
+            const q = (d.quiet || []).join(' ').slice(0, 400);
+            if (q && q !== lastQuiet[s.stone]) { lastQuiet[s.stone] = q; window.P3Host.call('log', { text: q }).catch(() => {}); }
+            else if (!q) delete lastQuiet[s.stone];
             if (d.placed.length) more.push((name ? '"' + name + '": d' : 'D') + 'esigns on ' + d.placed.join(', ') + '.');
             more.push(...d.notes);
           }

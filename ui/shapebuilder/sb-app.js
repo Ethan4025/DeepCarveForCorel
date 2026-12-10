@@ -545,12 +545,22 @@ function primaryFaceKey(it,profile,facets){
   for(const id of [primaryFaceId(it,profile),'front','top','face']) if(keys.includes('main.'+id)) return 'main.'+id;
   return null;
 }
-/* whether a face is unchecked: e the piece (engraveDef, engraveOff, engraveOn), prim its primary face's key */
+/* review 2026-12-10: every primary face of a piece. One for a stone ('main.front'); an assembly of parts (a columbarium:
+   base, walls, shelf, doors, cap; no 'main' part) has its doors' fronts, where the lettering goes, else its first front */
+function primaryFaceKeys(it,profile,facets){
+  const one=primaryFaceKey(it,profile,facets); if(one) return [one];
+  if(!it||it.family!=='assembly') return [];
+  const keys=(facets||[]).map(f=>f&&f.key).filter(Boolean), doors=keys.filter(k=>/^door\d*\.front$/.test(k));
+  if(doors.length) return doors;
+  const front=keys.find(k=>/\.front$/.test(k));
+  return front?[front]:[];
+}
+/* whether a face is unchecked: e the piece (engraveDef, engraveOff, engraveOn), prim its primary face's key (or keys) */
 function faceOffBy(e,key,prim){
   const off=(e&&e.engraveOff)||{}, on=(e&&e.engraveOn)||{};
   if(off[key]) return true;
   if(!e||e.engraveDef!==2) return false;
-  return !(key===prim||on[key]);
+  return !((Array.isArray(prim)?prim.includes(key):key===prim)||on[key]);
 }
 /* a face checked or unchecked on its piece: only what differs from the default is kept */
 function setFaceOff(pc,k,off,primary){
@@ -2539,8 +2549,8 @@ function facesSVG(e,parts,o){
      not brought into the artboard as its own page or linked face (engraveOff true), though it still shows on the assembled
      stone and in 3D. engrave: the face can be engraved by the rules (ok) and is switched on. */
   /* owner, 2026-12-10: a new piece has only its primary face checked (primaryFaceKey, faceOffBy); primary marks that face */
-  const prim=primaryFaceKey(itemOf(e&&e.itemType),e&&e.profile,facets);
-  facets.forEach(f=>{f.primary=f.key===prim;f.engraveOff=faceOffBy(e,f.key,prim);f.engrave=!!f.ok&&!f.engraveOff;});
+  const prim=primaryFaceKeys(itemOf(e&&e.itemType),e&&e.profile,facets);
+  facets.forEach(f=>{f.primary=prim.includes(f.key);f.engraveOff=faceOffBy(e,f.key,prim);f.engrave=!!f.ok&&!f.engraveOff;});
   /* place each face's shapes side by side, then the faces in rows. o.part: the name of the piece of an assembly these faces
      are on ("Die", "Base"; facesSVGAll), so every face's name, id and file say which piece it is on */
   facets.forEach(f=>{
@@ -3534,7 +3544,7 @@ window.SBCore={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;},
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
-  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, faceOffBy, setFaceOff, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
+  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
 };

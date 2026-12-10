@@ -325,6 +325,11 @@ if (B && B.LAST) {
         'view3d: wanted only with a stone open, the 3D view showing, the page visible and not put away');
       check(/call\('view3d', \{ on: want \}\)/.test(corel) && /view3dTell\(\);/.test(corel.slice(corel.indexOf('function artNote()'), corel.indexOf('function artLogLine'))) && /view3dTell\(\)/.test(corel.slice(corel.indexOf('function setAway('), corel.indexOf('function setAway(') + 900)),
         'sb-corel.js: the add-on is told when the 3D view shows or hides (each refresh, and Put away)');
+      // review 2026-12-10: only an add-on that does not know the action is not asked again
+      const gone = fnOf('view3dGone');
+      check(typeof gone === 'function' && gone(new Error('The Shape Builder asked for something this add-on does not know (view3d). Install the latest DeepCarve add-on.')) === true
+        && gone(new Error('DeepCarve is still busy with the last step. Try again in a moment.')) === false && gone(null) === false, 'view3d: a failure that is not "unknown action" is told again');
+      check(/view3dGone\(e\) \? 'off' : null/.test(corel), 'sb-corel.js: view3d is switched off only for an add-on without the action');
     }
     // owner, 2026-12-09: ONE button draws the stone and its face pages together; owner, 2026-12-10: Place in CorelDRAW, then Update
     {
@@ -410,6 +415,13 @@ if (B && B.LAST) {
         const sl = only('slant'), bv = only('bevel'), fl = only('flush');
         check(JSON.stringify(sl) === JSON.stringify(['main.face']) && JSON.stringify(bv) === JSON.stringify(['main.top']) && JSON.stringify(fl) === JSON.stringify(['main.top']),
           'default checks: a slant has its slant face checked, a bevel and a flush marker their top: ' + JSON.stringify([sl, bv, fl]));
+        // review 2026-12-10: a new columbarium (parts, no 'main' piece) has its doors' fronts checked, nothing else
+        const col = only('columbarium');
+        check(JSON.stringify(col.slice().sort()) === JSON.stringify(['door1.front', 'door2.front']) && B.facesSVGAll().facets.length > 8,
+          'default checks: a new columbarium has only its doors\' fronts checked: ' + JSON.stringify(col));
+        check(JSON.stringify(B.primaryFaceKeys(it('tablet'), null, keys(['main.back', 'main.front']))) === JSON.stringify(['main.front']) && B.primaryFaceKeys(it('tablet'), null, keys(['main.left'])).length === 0
+          && JSON.stringify(B.primaryFaceKeys(it('columbarium'), null, keys(['base.front', 'cap.top']))) === JSON.stringify(['base.front']), 'primary faces: one for a stone, the doors\' fronts (else the first front) for an assembly');
+        check(fo({ engraveDef: 2 }, 'door2.front', ['door1.front', 'door2.front']) === false && fo({ engraveDef: 2 }, 'cap.top', ['door1.front', 'door2.front']) === true, 'default checks: several primary faces');
         // an older saved piece (no engraveDef) opened again keeps every face checked but the one it switched off
         const saved = JSON.parse(JSON.stringify(B.newPiece('tablet'))); delete saved.engraveDef; saved.engraveOff = { 'main.top': true };
         B.loadAsset({ itemType: 'tablet', piece: saved, types: [] }); B.refresh(true);
