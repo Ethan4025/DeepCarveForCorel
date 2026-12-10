@@ -263,7 +263,6 @@ namespace DeepCarve.Corel.Updates
             // a second Update (Settings, the prompt or the DeepCarve window) after the first finished: nothing again
             if (!UpdatePromptRules.MayInstall(Current.State)) return;
             if (Interlocked.Exchange(ref _installing, 1) != 0) return;
-            string part = null;
             try
             {
                 var settings = AddonSettings.Current;
@@ -273,47 +272,23 @@ namespace DeepCarve.Corel.Updates
                 Directory.CreateDirectory(Folder);
                 await WaitForCancelledInstaller().ConfigureAwait(false);
 
-                // 1. download, with the SHA-256 worked out as it comes
-                part = Path.Combine(Folder, "DeepCarveSetup-" + ver + ".exe.part");
-                var size = found.Info.Size;
-                int shown = -1;
+                // 1. download, with the SHA-256 worked out as it comes, and 2. size and check code against release.json:
+                // src\Shared\VerifiedDownload.cs (shared with setup since 2026-12-10). A file that does not match is
+                // deleted there; a good one gets its own name
+                var exe = Path.Combine(Folder, "DeepCarveSetup-" + ver + ".exe");
                 Set(new UpdateState { State = UpdateState.Downloading, Version = ver, Notes = found.Info.Notes, Percent = 0 });
-                string sha;
-                long bytes;
-                using (var file = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
-                using (var hash = SHA256.Create())
+                var got = await DeepCarve.Shared.VerifiedDownload.RunAsync(source, found, exe,
+                    pc => Set(new UpdateState { State = UpdateState.Downloading, Version = ver, Notes = found.Info.Notes, Percent = pc }),
+                    Stop.Token).ConfigureAwait(false);
+                if (!got.Ok)
                 {
-                    using (var crypto = new CryptoStream(file, hash, CryptoStreamMode.Write))
-                    {
-                        var progress = new SyncProgress(n =>
-                        {
-                            int pc = size > 0 ? (int)Math.Min(100, n * 100 / size) : 0;
-                            if (pc == shown) return;
-                            shown = pc;
-                            Set(new UpdateState { State = UpdateState.Downloading, Version = ver, Notes = found.Info.Notes, Percent = pc });
-                        });
-                        await source.DownloadAsync(found, ReleaseInfo.SetupFile, crypto, progress, Stop.Token).ConfigureAwait(false);
-                        crypto.FlushFinalBlock();
-                    }
-                    sha = Hex(hash.Hash);
-                }
-                bytes = new FileInfo(part).Length;
-
-                // 2. size and check code against release.json
-                if (!Matches(bytes, sha, found.Info))
-                {
-                    TryDelete(part);
                     Log.Write("Updates: sha256 mismatch, file deleted");
                     Set(new UpdateState { State = UpdateState.Error, Version = ver, Message = MismatchWords });
                     return;
                 }
-                Log.Write("Updates: downloaded " + ver + " (" + bytes + " bytes, sha256 ok)");
+                Log.Write("Updates: downloaded " + ver + " (" + got.Bytes + " bytes, sha256 ok)");
 
-                // 3. the setup under its own name; older setups and an old cancel go
-                var exe = Path.Combine(Folder, "DeepCarveSetup-" + ver + ".exe");
-                TryDelete(exe);
-                File.Move(part, exe);
-                part = null;
+                // 3. older setups and an old cancel go
                 foreach (var old in Directory.GetFiles(Folder, "DeepCarveSetup-*.exe"))
                     if (!string.Equals(old, exe, StringComparison.OrdinalIgnoreCase)) TryDelete(old);
                 TryDelete(CancelFile);
@@ -350,11 +325,7 @@ namespace DeepCarve.Corel.Updates
                 Set(new UpdateState { State = UpdateState.Ready, Version = found.Version, Notes = found.Info.Notes,
                                       Message = "The update could not be downloaded. Nothing was installed. Click Update to try again." });
             }
-            finally
-            {
-                if (part != null) TryDelete(part);
-                Interlocked.Exchange(ref _installing, 0);
-            }
+            finally { Interlocked.Exchange(ref _installing, 0); }
         }
 
         /// <summary>Cancel update: the waiting installer sees cancel.flag and stops without installing.</summary>
@@ -531,21 +502,9 @@ namespace DeepCarve.Corel.Updates
         }
 
         /// <summary>The downloaded file's size and SHA-256 are the ones release.json gives (pure, for the self-test).</summary>
-        internal static bool Matches(long size, string sha256, ReleaseInfo info)
-            => info != null && size > 0 && size == info.Size && ReleaseInfo.IsSha256(sha256)
-               && string.Equals(sha256, info.Sha256, StringComparison.OrdinalIgnoreCase);
+        internal static bool Matches(long size, string sha256, ReleaseInfo info) => DeepCarve.Shared.VerifiedDownload.Matches(size, sha256, info);
 
-        internal static string Sha256Hex(byte[] data)
-        {
-            using (var sha = SHA256.Create()) return Hex(sha.ComputeHash(data ?? new byte[0]));
-        }
-
-        private static string Hex(byte[] b)
-        {
-            var sb = new StringBuilder(b.Length * 2);
-            foreach (var x in b) sb.Append(x.ToString("x2"));
-            return sb.ToString();
-        }
+        internal static string Sha256Hex(byte[] data) => DeepCarve.Shared.VerifiedDownload.Sha256Hex(data);
 
         /// <summary>The last line of update.log when it says the update failed, and it was not told yet; else null.</summary>
         private static string LastLogFailure()
@@ -622,14 +581,6 @@ namespace DeepCarve.Corel.Updates
         private static void TryDelete(string path)
         {
             try { if (path != null && File.Exists(path)) File.Delete(path); } catch { /* left for next time */ }
-        }
-
-        /// <summary>IProgress that reports on the thread doing the work (Progress&lt;T&gt; would post to a context).</summary>
-        private sealed class SyncProgress : IProgress<long>
-        {
-            private readonly Action<long> _report;
-            public SyncProgress(Action<long> report) { _report = report; }
-            public void Report(long value) { try { _report(value); } catch { } }
         }
     }
 }

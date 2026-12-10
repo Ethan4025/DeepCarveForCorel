@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- DeepCarveSetup.exe: one file that installs the add-on (and, if wanted, the DeepCarve workspace)
-       on a PC with CorelDRAW 2026. Build it with tools\make-setup.ps1, which makes payload.zip first. -->
+       on a PC with CorelDRAW 2026. Build it with tools\make-setup.ps1. Two builds of this one project (2026-12-10):
+       - the small setup (the default; dist\DeepCarveSetup.exe, the file for the website): no add-on files inside. It
+         shows the DeepCarve sign-in, and only after DeepCarve confirms it downloads the newest release and installs it.
+       - the full setup (-p:FullSetup=true; dist\DeepCarveSetup-Full.exe, and the DeepCarveSetup.exe of each release):
+         carries payload.zip, which make-setup.ps1 -Full makes first. No sign-in, no internet needed. It is what the
+         add-on's updater and the small setup download. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
@@ -21,14 +26,48 @@
   <ItemGroup>
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
+    <!-- part of .NET Framework 4.8: the sign-in check and the download of the small setup -->
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <!-- the full setup: the add-on files -->
+  <ItemGroup Condition="'$(FullSetup)' == 'true'">
     <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" />
     <!-- payload.zip's SHA-256, written by tools\make-setup.ps1: setup checks its own payload before installing (owner, 2026-12-09) -->
     <EmbeddedResource Include="payload.sha256" LogicalName="payload.sha256" Condition="Exists('payload.sha256')" />
   </ItemGroup>
 
+  <!-- the small setup: no add-on files. Setup stays one file, so the few DLLs it needs before its download are inside
+       it as resources "lib.<file>" (ShopSetupStep.cs PayloadAssemblies loads them): Newtonsoft.Json, and WebView2 for
+       the sign-in window (its small native loader is written to the temp folder when the window opens). And the
+       read-only key for the releases repo: obj\setup.key, which tools\make-update-key.ps1 -Setup writes from
+       tools\setup-key.txt, a key of its own (this setup is a public file, so its key must be one that can be revoked
+       without stopping the installed add-ons' updates), or from the add-on's tools\update-key.txt when there is none
+       (make-setup.ps1 warns: for tests only). Never in git. Without a key file this setup says it can't download. -->
+  <ItemGroup Condition="'$(FullSetup)' != 'true'">
+    <EmbeddedResource Include="$(PkgNewtonsoft_Json)\lib\net45\Newtonsoft.Json.dll" LogicalName="lib.Newtonsoft.Json.dll" Link="lib\Newtonsoft.Json.dll" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll" LogicalName="lib.Microsoft.Web.WebView2.Core.dll" Link="lib\Microsoft.Web.WebView2.Core.dll" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll" LogicalName="lib.Microsoft.Web.WebView2.WinForms.dll" Link="lib\Microsoft.Web.WebView2.WinForms.dll" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="lib.WebView2Loader.dll" Link="lib\WebView2Loader.dll" />
+    <EmbeddedResource Include="obj\setup.key" LogicalName="DeepCarve.update.key" Link="setup.key" Condition="Exists('obj\setup.key')" />
+  </ItemGroup>
+
   <!-- the update mode's command line (/waitpid /quiet /log), shared with the add-on (owner, 2026-12-09) -->
   <ItemGroup>
     <Compile Include="..\Shared\UpdateArgs.cs" Link="Shared\UpdateArgs.cs" />
+    <!-- the install steps (all-or-nothing copy, old files, the list), the sign-in check, the checked download and the
+         small setup's flow: shared with the add-on, where tools\check-build.ps1 runs their self-test (2026-12-10) -->
+    <Compile Include="..\Shared\SetupPayload.cs" Link="Shared\SetupPayload.cs" />
+    <Compile Include="..\Shared\SetupFlow.cs" Link="Shared\SetupFlow.cs" />
+    <Compile Include="..\Shared\SessionCheck.cs" Link="Shared\SessionCheck.cs" />
+    <Compile Include="..\Shared\VerifiedDownload.cs" Link="Shared\VerifiedDownload.cs" />
+    <!-- the add-on's own update source (the releases repo, release.json, the key, version compare): the small setup
+         finds and downloads a release through the very same code -->
+    <Compile Include="..\DeepCarveForCorel\Updates\IUpdateSource.cs" Link="Updates\IUpdateSource.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" Link="Updates\GitHubReleaseSource.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\ReleaseInfo.cs" Link="Updates\ReleaseInfo.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\UpdateKey.cs" Link="Updates\UpdateKey.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\UpdateVersion.cs" Link="Updates\UpdateVersion.cs" />
   </ItemGroup>
 
   <!-- The shop setup file (*.dcsetup): the add-on's own reading / backup / merge code, linked in so setup
@@ -46,7 +85,9 @@
     <Compile Include="..\Shared\ShopSetupSelfTest.cs" Link="Shared\ShopSetupSelfTest.cs" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="$(DcNewtonsoftJsonVersion)" ExcludeAssets="runtime" />
+    <PackageReference Include="Newtonsoft.Json" Version="$(DcNewtonsoftJsonVersion)" ExcludeAssets="runtime" GeneratePathProperty="true" />
+    <!-- the sign-in window (WebSetup.cs): compiled against, never copied beside setup (see the "lib." resources above) -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="$(DcWebView2Version)" ExcludeAssets="runtime;native" GeneratePathProperty="true" />
     <Reference Include="Microsoft.CSharp" />
   </ItemGroup>
 

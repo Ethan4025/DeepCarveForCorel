@@ -1,10 +1,17 @@
-# Builds dist\DeepCarveSetup.exe: one file that installs the add-on (and, if wanted, the DeepCarve
-# workspace) on another PC with CorelDRAW 2026.
+# Builds the add-on folder dist\DeepCarve and the setup program for another PC with CorelDRAW 2026.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1
-#   (-MlcFonts <folder> takes the MLC monument fonts from another folder; -NoFonts builds a setup
-#   without them on purpose. Without -NoFonts the build stops when no MLC fonts are found; see docs\Fonts.md)
-param([string]$MlcFonts = '', [switch]$NoFonts)
+#       dist\DeepCarve            the add-on folder with DeepCarve Files, as before
+#       dist\DeepCarveSetup.exe   the small setup, the file for the website (owner, 2026-12-10): no add-on files
+#                                 inside. It shows the DeepCarve sign-in, and only after DeepCarve confirms the
+#                                 sign-in it downloads the newest release and installs it.
+#   powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1 -Full
+#       also dist\DeepCarveSetup-Full.exe: the setup that carries the add-on files itself (what
+#       dist\DeepCarveSetup.exe was until 2026-12-10). No sign-in, no internet needed. tools\publish-release.ps1
+#       publishes it as the DeepCarveSetup.exe of a release: it is what the add-on's updater and the small setup download.
+#   (-MlcFonts <folder> takes the MLC monument fonts from another folder; -NoFonts builds without them on
+#   purpose. Without -NoFonts the build stops when no MLC fonts are found; see docs\Fonts.md)
+param([string]$MlcFonts = '', [switch]$NoFonts, [switch]$Full)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $root   = Split-Path $PSScriptRoot -Parent
@@ -30,8 +37,13 @@ if ($fontCount -eq 0 -and -not $NoFonts) {
 }
 
 # 0b. the read-only update key (owner, 2026-12-09): tools\update-key.txt -> src\DeepCarveForCorel\obj\update.key, which
-# the add-on build embeds. Without the key file the setup is built with updates off. Never prints the key.
+# the add-on build embeds. Without the key file the add-on is built with updates off. Never prints the key.
 & (Join-Path $PSScriptRoot 'make-update-key.ps1')
+# 0c. the small setup's key (2026-12-10): tools\setup-key.txt -> src\DeepCarveSetup\obj\setup.key, a key of its own,
+# because the small setup is a public file and its key can be taken out of it. Without tools\setup-key.txt it gets the
+# add-on's key (said below: fine for a test, not for the website); without either it says it can't download.
+$setupKey = "$(& (Join-Path $PSScriptRoot 'make-update-key.ps1') -Setup)"
+$setupKey
 
 # 1. the add-on, as it is in the source now, and DeepCarve Files (DeepCarveFiles.exe) beside it
 # (a DeepCarve Files started from dist keeps DeepCarve.dll open, and the build could not replace it)
@@ -84,25 +96,62 @@ if ($geistCount -gt 0) {
 $monuCad = @(Get-ChildItem $addon -Recurse -File | Where-Object { $_.Extension -in '.mcd', '.mcc', '.fnt' -or $_.Name -like 'Mcfonts.lst*' })
 if ($monuCad.Count -gt 0) { throw "Monu-Cad files must never go into the setup: $(($monuCad | ForEach-Object { $_.Name }) -join ', ')" }
 
-# 2. what the setup program carries: the add-on folder and the workspace script
-if (Test-Path $zipFile) { Remove-Item $zipFile -Force }
-$zip = [System.IO.Compression.ZipFile]::Open($zipFile, 'Create')
-try {
-  $files = Get-ChildItem $addon -Recurse -File
-  foreach ($f in $files) {
-    $name = 'DeepCarve/' + $f.FullName.Substring($addon.Length + 1).Replace('\', '/')
-    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name, 'Optimal')
-  }
-  [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $PSScriptRoot 'make-workspace.ps1'), 'make-workspace.ps1', 'Optimal')
-} finally { $zip.Dispose() }
-# 2b. payload.zip's SHA-256, embedded beside it: setup checks its own files before installing (owner, 2026-12-09)
-$payloadSha = (Get-FileHash -LiteralPath $zipFile -Algorithm SHA256).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText((Join-Path $setup 'payload.sha256'), $payloadSha)
-
-# 3. the setup program
+# The names of the files built into a setup program. Looked up in a PowerShell of its own: the small and the full setup
+# have the same name and version, and one process can look into only one of them.
+function Get-SetupResources([string]$exe) {
+  $env:DC_SETUP_LOOK = $exe
+  try {
+    $names = @(& powershell -NoProfile -Command '[Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($env:DC_SETUP_LOOK)).GetManifestResourceNames()')
+    if ($LASTEXITCODE -ne 0) { throw "Could not look into $exe." }
+    return $names
+  } finally { $env:DC_SETUP_LOOK = $null }
+}
 $out = Join-Path $root 'dist\setup-build'
-& $dotnet build $setup -c Release -o $out --nologo -v q
+
+if ($Full) {
+  # 2. what the full setup carries: the add-on folder and the workspace script
+  if (Test-Path $zipFile) { Remove-Item $zipFile -Force }
+  $zip = [System.IO.Compression.ZipFile]::Open($zipFile, 'Create')
+  try {
+    $files = Get-ChildItem $addon -Recurse -File
+    foreach ($f in $files) {
+      $name = 'DeepCarve/' + $f.FullName.Substring($addon.Length + 1).Replace('\', '/')
+      [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name, 'Optimal')
+    }
+    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $PSScriptRoot 'make-workspace.ps1'), 'make-workspace.ps1', 'Optimal')
+  } finally { $zip.Dispose() }
+  # 2b. payload.zip's SHA-256, embedded beside it: setup checks its own files before installing (owner, 2026-12-09)
+  $payloadSha = (Get-FileHash -LiteralPath $zipFile -Algorithm SHA256).Hash.ToLowerInvariant()
+  [IO.File]::WriteAllText((Join-Path $setup 'payload.sha256'), $payloadSha)
+
+  # 3. the full setup (built from nothing: the small and the full setup are two builds of one project)
+  $fullExe = Join-Path $root 'dist\DeepCarveSetup-Full.exe'
+  & $dotnet build $setup -c Release -o $out --nologo -v q --no-incremental -p:FullSetup=true
+  if ($LASTEXITCODE -ne 0) { throw 'The full setup program did not build.' }
+  Copy-Item (Join-Path $out 'DeepCarveSetup.exe') $fullExe -Force
+  Remove-Item $out -Recurse -Force
+  if ((Get-SetupResources $fullExe) -notcontains 'payload.zip') { throw "$fullExe holds no add-on files (payload.zip). Do not publish it." }
+  "Made $fullExe with $($files.Count) add-on files ($([Math]::Round((Get-Item $fullExe).Length / 1MB, 1)) MB)"
+}
+
+# 4. the small setup for the website: no add-on files inside; it signs in to DeepCarve, then downloads a release
+$smallExe = Join-Path $root 'dist\DeepCarveSetup.exe'
+& $dotnet build $setup -c Release -o $out --nologo -v q --no-incremental
 if ($LASTEXITCODE -ne 0) { throw 'The setup program did not build.' }
-Copy-Item (Join-Path $out 'DeepCarveSetup.exe') (Join-Path $root 'dist\DeepCarveSetup.exe') -Force
+Copy-Item (Join-Path $out 'DeepCarveSetup.exe') $smallExe -Force
 Remove-Item $out -Recurse -Force
-"Made $(Join-Path $root 'dist\DeepCarveSetup.exe') with $($files.Count) add-on files"
+$inside = Get-SetupResources $smallExe
+if ($inside -contains 'payload.zip') { throw "$smallExe carries add-on files (payload.zip). The small setup must not: nothing may be had from it without the sign-in." }
+foreach ($lib in 'lib.Newtonsoft.Json.dll', 'lib.Microsoft.Web.WebView2.Core.dll', 'lib.Microsoft.Web.WebView2.WinForms.dll', 'lib.WebView2Loader.dll') {
+  if ($inside -notcontains $lib) { throw "$smallExe lacks $lib, so its sign-in window could not open." }
+}
+"Made $smallExe, the small setup for the website ($([Math]::Round((Get-Item $smallExe).Length / 1MB, 1)) MB, no add-on files inside)"
+if ($inside -notcontains 'DeepCarve.update.key') {
+  Write-Warning 'The small setup was built without a key (tools\setup-key.txt or tools\update-key.txt), so it cannot download DeepCarve. Do not put this one on the website.'
+} elseif ($setupKey -like '*its own key*') {
+  'Small setup: download key embedded (its own key, tools\setup-key.txt)'
+  'Before it goes on the website: check on GitHub that this key is for DeepCarveForCorel-Releases only, Contents: Read-only, nothing else (docs\Updates.md).'
+} else {
+  'Small setup: download key embedded'
+  Write-Warning "This small setup carries the add-on's update key (there is no tools\setup-key.txt with a key of its own). Fine for a test on your own PC. Do not put this one on the website: anyone can take the key out of a public file, and revoking it would stop the updates of every installed add-on. Make a second read-only key first (docs\Updates.md, 'What to do to put it on the website')."
+}

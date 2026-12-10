@@ -77,8 +77,12 @@ builds everything into `dist\`:
 
 - `dist\DeepCarve\` — the add-on folder (`DeepCarve.dll`, `ui\`, the Corel registration files) with
   **DeepCarve Files** (`DeepCarveFiles.exe`, source in `src\DeepCarveFiles`) beside it.
-- `dist\DeepCarveSetup.exe` — one file that installs that folder into CorelDRAW 2026, and can add
-  the DeepCarve workspace and DeepCarve Files shortcuts for the signed-in Windows user.
+- `dist\DeepCarveSetup.exe` — the small setup for the website (2026-12-10): no add-on files inside. It
+  opens the DeepCarve sign-in, and only after DeepCarve confirms the sign-in it downloads the newest
+  release and installs it into CorelDRAW 2026, and can add the DeepCarve workspace and DeepCarve Files
+  shortcuts for the signed-in Windows user. See docs\Updates.md, "The small setup for the website".
+- `dist\DeepCarveSetup-Full.exe` — only with `-Full`: one file that carries that folder and installs it
+  with no sign-in and no internet (what `DeepCarveSetup.exe` was before). Each release holds this one.
 
 DeepCarve Files shows the same order screens as the docker (`ui\index.html?app=files`) in a window
 of its own that stays on top of other programs. Proof and plot files are dragged in from Windows
