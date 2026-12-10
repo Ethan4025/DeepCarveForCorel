@@ -9,7 +9,7 @@
 const SB=window.SB=window.SB||{};
 
 SB.make3D=function({$,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,
-  insetRing,bandEnds,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE}){
+  insetRing,bandEnds,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf}){
 /* ---------- 3D view ----------
    Back in the CorelDRAW add-on on 2026-12-05 at the owner's request, as in the web page: the granite-textured model of every part,
    click a face to set its finish, drag to turn, scroll to zoom. The granite pictures are the same files the 2D views use (tileOf). */
@@ -25,9 +25,9 @@ function tex(g){
 }
 /* DeepCarve for CorelDRAW (2026-12-05, the owner's request): a face shows the granite library picture CorelDRAW fills it with
    when the piece is put on the page (SBX.libFill, sb-corel.js, Bridge 3.12): the same granite, the same finish file (Rock Pitch
-   Horizontal.fil on a face wider than tall, else Vertical.fil) and the same size: Polished, Steeled and Sawn repeat in tiles of
-   the granite's size in inches, laid out from the middle of each face; Rock Pitch and Starburst are one picture over the face's
-   box. A face CorelDRAW gives no picture shows its finish's plain gray (SBX.libInfo { gray, k }). Outside CorelDRAW and until the
+   on a base Horizontal.fil on a face wider than tall, else Vertical.fil; on a top piece the rock face photo, owner 2026-12-10)
+   and the same size: Polished, Steeled and Sawn repeat in tiles of the granite's size in inches, laid out from the middle of
+   each face; Rock Pitch and Starburst are one picture over the face's box (a top piece's rock face photo in its own proportion). A face CorelDRAW gives no picture shows its finish's plain gray (SBX.libInfo { gray, k }). Outside CorelDRAW and until the
    picture is in, the face keeps the builder's own look. */
 /* the shop gray of a finish (CMYK K 0-100) on screen */
 // a finish's flat shade: the color CorelDRAW uses (SBX.shadeHex: blue grays since 2026-12-06, or gray), else a gray from k
@@ -83,15 +83,20 @@ function centerUV(geo,pic){
   geo.attributes.uv.needsUpdate=true;
 }
 /* what CorelDRAW fills a surface of granite g in finish fin with: { map } (the library texture), { gray: k } (no picture: the
-   finish's plain gray) or null (the builder's own look); a stretched picture gets the surface's own uv (0..1 over its box) */
-function libFace(g,fin,geo){
+   finish's plain gray) or null (the builder's own look); a stretched picture gets the surface's own uv (0..1 over its box).
+   base (owner, 2026-12-10): the surface is on a base, sub-base or columbarium base part (Rock Pitch: the base strip); else a
+   top piece, whose Rock Pitch is the rock face photo laid over the face in its own proportion (pic.cover: the uv is the
+   face's box inside the photo's square, centred, as coverUV) */
+function coverUV(q,W,H,aspect){const S=Math.max(W,H/(aspect||1)), T=S*(aspect||1);return [0.5+(q[0]-0.5)*W/S,0.5+(q[1]-0.5)*H/T];}
+function libFace(g,fin,geo,base){
   if(!SBX.libInfo) return null;
   const gid=graniteId(g), info=SBX.libInfo(gid,fin); if(!info) return null;
   if(info.gray) return {gray:info.k};
-  if(!info.stretch){const pic=SBX.libFill(gid,fin,1,1); if(!pic) return null; if(pic.gray) return {gray:pic.k}; centerUV(geo,pic); return {map:libTex(pic)};}
+  if(!info.stretch){const pic=SBX.libFill(gid,fin,1,1,!!base); if(!pic) return null; if(pic.gray) return {gray:pic.k}; centerUV(geo,pic); return {map:libTex(pic)};}
   const fit=fitUV(geo); if(!fit) return null;
-  const pic=SBX.libFill(gid,fin,fit.W,fit.H); if(!pic) return null; if(pic.gray) return {gray:pic.k};
-  const U=geo.attributes.uv.array; for(let i=0;i<U.length;i+=2){const q=fit.map(U[i],U[i+1]);U[i]=q[0];U[i+1]=q[1];}
+  const pic=SBX.libFill(gid,fin,fit.W,fit.H,!!base); if(!pic) return null; if(pic.gray) return {gray:pic.k};
+  const asp=pic.tileIn>0&&pic.tileH>0?pic.tileH/pic.tileIn:1;
+  const U=geo.attributes.uv.array; for(let i=0;i<U.length;i+=2){let q=fit.map(U[i],U[i+1]);if(pic.cover)q=coverUV(q,fit.W,fit.H,asp);U[i]=q[0];U[i+1]=q[1];}
   geo.attributes.uv.needsUpdate=true;
   return {map:libTex(pic)};
 }
@@ -102,10 +107,11 @@ function setMat(mesh){
   /* review, owner 2026-12-08: a hole's walls ('<part>.front~hole') light up with their face, as they did before they had their own key */
   const m=mesh.material, look=mesh.userData.look, key=faceKey3(mesh.userData.key);
   m.flatShading=look==='rock';
-  /* a polished face shows the stone as it is in its swatch; the other finishes are lighter and duller, as broken or frosted stone is */
+  /* a polished face shows the stone as it is in its swatch; the other finishes are lighter and duller, as broken or frosted stone is.
+     Owner, 2026-12-10: Steeled is a little brighter than Sawn (it was the other way round) */
   if(look==='polished'){m.roughness=0.3;m.color.set(0xffffff);m.emissive.set(0x000000);m.emissiveIntensity=0;}
-  else if(look==='steeled'){m.roughness=0.95;m.color.set(0xffffff);m.emissive.set(0x9aa0a6);m.emissiveIntensity=0.5;}
-  else if(look==='sawn'){m.roughness=1;m.color.set(0xffffff);m.emissive.set(0xbfc2c4);m.emissiveIntensity=0.78;}
+  else if(look==='steeled'){m.roughness=0.95;m.color.set(0xffffff);m.emissive.set(0xc4c7c9);m.emissiveIntensity=0.8;}
+  else if(look==='sawn'){m.roughness=1;m.color.set(0xffffff);m.emissive.set(0xaeb2b5);m.emissiveIntensity=0.66;}
   else if(look==='starburst'){m.roughness=0.8;m.color.set(0xffffff);m.emissive.set(0xb8b3a8);m.emissiveIntensity=0.55;}
   else{m.roughness=1;m.color.set(0xffffff);m.emissive.set(0x8f8d88);m.emissiveIntensity=0.3;}
   /* the library picture already shows the finish: no tint over it */
@@ -726,16 +732,16 @@ function rebuild3DMesh(e,parts,name){
   list.forEach(item=>{
   const e=item.e, parts=item.parts, off=item.off||[0,0,0], pre=item.pre||'', G=new THREE.Group();
   G.position.set(+off[0]||0,+off[1]||0,+off[2]||0); G.userData={piece:pre||'active',name:item.name||null}; T3.group.add(G); if(!pre) T3.pg=G;
-  let map=tex(e.granite), gid=e.granite, stone=null;
+  let map=tex(e.granite), gid=e.granite, stone=null, onBase=false;
   const addMesh=(key,geo,look,pickable)=>{
-    const lib=libFace(gid,libFin(e,key,look),geo);
+    const lib=libFace(gid,libFin(e,key,look),geo,onBase);
     const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:lib?(lib.map||null):map,side:THREE.DoubleSide,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
     mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null}; if(stone)mesh.userData.stone=stone; setMat(mesh); G.add(mesh); if(pickable!==false) T3.meshes.push(mesh);
     if(!geo.userData.rock&&!geo.userData.nolines){const ln=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),new THREE.LineBasicMaterial({color:0x4c5257,transparent:true,opacity:0.45}));ln.userData={};G.add(ln);mesh.userData.line=ln;}
   };
   parts.forEach((pt,pi)=>{
     const d=pt.dims, L=d.length, W=d.width, px=pt.pos[0], py=pt.pos[1], pz=pt.pos[2];
-    gid=gOf(e,pt.id); map=tex(gid);
+    gid=gOf(e,pt.id); map=tex(gid); onBase=!!(baseOf&&baseOf(e,pt,pre));
     /* owner, 2026-12-10 (review): each part of a model is a stone of its own (a door, a wall, a bench leg are separate pieces of
        granite), so Export 3D makes each one closed on its own instead of welding parts that meet edge to edge */
     stone=pt.tid?pt.id:null;
@@ -891,7 +897,7 @@ function occNoteShow(){
   const t=T3.occNotes.length?'Exact 3D: '+T3.occNotes.join(' '):''; if(t&&t!==T3.occNoteLogged){T3.occNoteLogged=t; try{console.info(t);}catch(e){}} el.textContent=''; el.classList.add('gone');
 }
 function occMesh(G,e,pt,pre,key,geo,look){
-  const gid=gOf(e,pt.id), lib=libFace(gid,libFin(e,key,look),geo);
+  const gid=gOf(e,pt.id), lib=libFace(gid,libFin(e,key,look),geo,!!(baseOf&&baseOf(e,pt,pre)));
   const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:lib?(lib.map||null):tex(gid),side:THREE.DoubleSide,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
   mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null,occ:true}; if(pt.tid)mesh.userData.stone=pt.id; setMat(mesh); G.add(mesh); T3.meshes.push(mesh);
   if(geo.userData.rock) return;   // chipped rock pitch: no lines, as the standard mesh's
@@ -962,7 +968,7 @@ function rebuild3D(e,parts,name){
 return {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,rebuild3DMesh,orientPiece};
 };
 
-SB.make3DCuts=function({lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE,orientPiece}){
+SB.make3DCuts=function({lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE,orientPiece,baseOf}){
 /* ---- real cuts in 3D ----
    Each cut is a solid shape (or a few) with flat sides. Every triangle of the stone that falls inside it is trimmed away, so the
    stone's own surfaces really have the hole, and the new surfaces of the cut (floor, walls, the chamfer face) are added as
@@ -1025,7 +1031,7 @@ function marks3D(){
     g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.computeVertexNormals();return g;};
   const strip=(n,o1,o2)=>{const t=[];for(let i=0;i<n-1;i++){t.push([o1+i,o2+i,o2+i+1],[o1+i,o2+i+1,o1+i+1]);}return t;};
   const surface=(m,pts,tris,dim)=>{
-    if(!tris.length) return; const look=lookOf(addFinish(m.a)), g=geo(pts,tris), lib=libFace(gOf(e,m.f.partId),addFinish(m.a),g);
+    if(!tris.length) return; const look=lookOf(addFinish(m.a)), g=geo(pts,tris), lib=libFace(gOf(e,m.f.partId),addFinish(m.a),g,!!(baseOf&&baseOf(e,m.f.partId,'')));
     const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({map:lib?(lib.map||null):tex(gOf(e,m.f.partId)),side:THREE.DoubleSide,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
     mesh.userData={key:addKey(m),look,dim:!!dim,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null}; setMat(mesh); PG.add(mesh); T3.meshes.push(mesh);
     const ln=new THREE.LineSegments(new THREE.EdgesGeometry(g,35),new THREE.LineBasicMaterial({color:0x4c5257,transparent:true,opacity:0.45}));ln.userData={};PG.add(ln);

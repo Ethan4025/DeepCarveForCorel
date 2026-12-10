@@ -498,6 +498,24 @@ const stackOf=()=>(ROOT&&ROOT.stack)||[];
 const pieceOf=uid=>uid==='main'?ROOT:((stackOf().find(s=>s.uid===uid)||{}).piece||null);
 const slotOf=uid=>stackOf().find(s=>s.uid===uid)||null;
 const roleOf=uid=>uid==='main'?'die':((slotOf(uid)||{}).role||'die');
+/* owner, 2026-12-10: the pieces that count as BASES for the granite pictures: a Base, a Sub-base and a columbarium's base part
+   (Rock Pitch on them is the long base strip, Horizontal.fil / Vertical.fil); every other piece (tablet, slant, flat marker,
+   cap, columbarium walls and doors, bench parts ...) is a top piece, whose Rock Pitch is the granite's rock face photo.
+   A model's part by its own role (the columbarium's cap is priced as a base but is a cap); else the piece's role in the
+   assembly (base, subbase), else the piece's item type (a Base on its own). */
+function isBasePart(e,pt,role){
+  if(pt&&pt.tid!=null&&pt.role!=null) return /^(base|sub-?base)$/i.test(String(pt.role));
+  if(role==='base'||role==='subbase') return true;
+  const it=e&&itemOf(e.itemType); return !!it&&it.family!=='assembly'&&(it.id==='base'||SB_ROLE[it.id]==='base');
+}
+/* the same for a part of the piece being worked on (pre '') or of another piece of the stone (pre its uid); pt: the part or its id */
+function baseOf(e,pt,pre){
+  try{
+    const uid=pre||ACTIVE, a=LAST&&LAST.all&&LAST.all.find(x=>x.uid===uid);
+    if(typeof pt==='string'){const ps=(a&&a.parts)||(LAST&&LAST.parts)||[];pt=ps.find(q=>q.id===pt)||null;}
+    return isBasePart(e,pt,a?a.role:roleOf(uid));
+  }catch(err){return false;}
+}
 const allPieces=()=>ROOT?[{uid:'main',role:'die',piece:ROOT}].concat(stackOf().map(s=>({uid:s.uid,role:s.role||'die',piece:s.piece}))):[];
 const isStack=()=>stackOf().length>0;
 /* the place of a piece on what it sits on (made when missing, so the Assembly panel can fill it in) */
@@ -1845,38 +1863,45 @@ const LIVE={
 /* ---------- 3D view and rock pitch: in shapebuilder/sb-3d.js (SB.make3D), moved there unchanged on 2026-12-07 ---------- */
 const {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,orientPiece}=window.SB.make3D({
   $,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,insetRing,bandEnds,gOf,
-  lookForKey,select,refresh,sbFinishOfKey,LIVE});
+  lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf});
 
 /* ---------- 2D views ---------- */
 const P2=p=>`${p.x.toFixed(3)},${(-p.y).toFixed(3)}`;
 const pathD=(pts,close)=>'M'+pts.map(P2).join('L')+(close?'Z':'');
 const LOOK2D={polished:['#5d8fb0',1.8,''],steeled:['#a7adb2',2.6,'5 3'],sawn:['#7d8287',2.6,''],rock:['#6e6a64',1,''],starburst:['#9c9688',2.2,'2 2']};
 const BAND2D={polished:['#111c26',0.36],steeled:['#ffffff',0.44],sawn:['#d3d6d8',0.62],rock:['#b9b5ad',0.5],starburst:['#e6e2d8',0.5]};
-/* a face is drawn in its own finish: polished is the plain stone, steeled and sawn are lighter, rock pitch is rough,
-   starburst a warm light tint (in CorelDRAW it is its own library picture, Starburst.fil) */
+/* a face is drawn in its own finish: polished is the plain stone, steeled and sawn are lighter (steeled a little brighter than
+   sawn, owner 2026-12-10), rock pitch is rough, starburst a warm light tint (in CorelDRAW it is its own library picture, Starburst.fil) */
 function lookOverlay(d,look,id){
   if(look==='starburst') return `<path d="${d}" fill-rule="evenodd" fill="#e6e2d8" fill-opacity=".5" pointer-events="none"/>`;
   if(look==='rock') return `<path d="${d}" fill-rule="evenodd" fill="#cfcbc3" filter="url(#rk${id})" pointer-events="none"/>`;
-  if(look==='steeled') return `<path d="${d}" fill-rule="evenodd" fill="#fff" fill-opacity=".36" pointer-events="none"/>`;
-  if(look==='sawn') return `<path d="${d}" fill-rule="evenodd" fill="#d6d9db" fill-opacity=".64" pointer-events="none"/>`;
+  if(look==='steeled') return `<path d="${d}" fill-rule="evenodd" fill="#fff" fill-opacity=".5" pointer-events="none"/>`;
+  if(look==='sawn') return `<path d="${d}" fill-rule="evenodd" fill="#c9cdd0" fill-opacity=".5" pointer-events="none"/>`;
   return `<path d="${d}" fill-rule="evenodd" fill="url(#sh${id})" pointer-events="none"/>`;
+}
+/* a top piece's rock face photo over a face's box in its own proportion, centred (owner, 2026-12-10; CorelDRAW: FillsFinish.Covered) */
+function coverDef(L){
+  const asp=L.pic.tileIn>0&&L.pic.tileH>0?L.pic.tileH/L.pic.tileIn:1, w=Math.max(L.W,L.H/asp), h=w*asp, href=String(L.pic.url).replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+  return `<pattern id="${L.id}" patternUnits="userSpaceOnUse" x="${(L.cx-w/2).toFixed(3)}" y="${(-L.cy-h/2).toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}"><image href="${href}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" preserveAspectRatio="none"/></pattern>`;
 }
 function draw2D(svg,e,shapes,o){
   const rand=rng(42), id=o.id, used={}; let body='', minX=1e9,maxX=-1e9,minY=0,maxY=-1e9;
   /* DeepCarve for CorelDRAW: a surface is filled with the granite library picture CorelDRAW fills it with (see libFin above),
      sized and picked as there: tiles of the granite's inches laid out from the middle of the surface's box, or one picture over
-     the box (Rock Pitch Horizontal when wider than tall, else Vertical). No picture there: the finish's plain shop gray. Not
-     known yet, or outside CorelDRAW: the builder's own pattern and finish look. fin0: the finish to use instead of the key's. */
+     the box (Rock Pitch on a base Horizontal when wider than tall, else Vertical; on a top piece the rock face photo over the
+     box in its own proportion, owner 2026-12-10). No picture there: the finish's plain shop gray. Not known yet, or outside
+     CorelDRAW: the builder's own pattern and finish look. fin0: the finish to use instead of the key's. base: the surface is on
+     a base piece (baseOf). */
   const libDefs={}; let libN=0;
-  const fillOf=(g,key,look,pts,fin0)=>{
+  const fillOf=(g,key,look,pts,fin0,base)=>{
     const fin=SBX.libInfo?(fin0||libFin(e,key,look)):null;
     if(fin&&SBX.libInfo(graniteId(g),fin)){
       let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; pts.forEach(q=>{x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y);});
-      const pic=SBX.libFill(graniteId(g),fin,x1-x0,y1-y0);
+      const pic=SBX.libFill(graniteId(g),fin,x1-x0,y1-y0,!!base);
       if(pic&&pic.gray) return {fill:libGray(pic.k),lib:true};
       if(pic){
-        const cx=(x0+x1)/2, cy=(y0+y1)/2, k=pic.url+(pic.stretch?'|fit':'|tile|'+cx.toFixed(3)+','+cy.toFixed(3));
-        if(!libDefs[k])libDefs[k]={id:'lp'+id+'_'+(++libN),pic,cx,cy};
+        const cx=(x0+x1)/2, cy=(y0+y1)/2, W=x1-x0, H=y1-y0, k=pic.url+(pic.cover?'|cover|'+[cx,cy,W,H].map(v=>v.toFixed(3)).join(','):pic.stretch?'|fit':'|tile|'+cx.toFixed(3)+','+cy.toFixed(3));
+        if(!libDefs[k])libDefs[k]={id:'lp'+id+'_'+(++libN),pic,cx,cy,W,H};
         return {fill:'url(#'+libDefs[k].id+')',lib:true};
       }
     }
@@ -1893,11 +1918,11 @@ function draw2D(svg,e,shapes,o){
       /* its ridge or apex top stands over its front face (w.out): drawn with it */
       const tops=(sh.wings||[]).filter(w=>w.out).map(w=>w.poly.map(mv)); tops.forEach(pl=>pl.forEach(p=>{oX0=Math.min(oX0,p.x);oX1=Math.max(oX1,p.x);oY0=Math.min(oY0,p.y);oY1=Math.max(oY1,p.y);}));
       const E=sh.e||e, holes=(sh.holes||[]).map(hh=>pathD(hh.map(mv),true)).join(''), faceD=pathD(poly,true)+holes+tops.map(pl=>pathD(pl,true)).join(''), lk=lookForKey(E,sh.faceKey);
-      const ff=fillOf(sh.g,sh.faceKey,lk,poly,sh.fin||(SBX.libInfo?libFin(E,sh.faceKey,lk):null));
+      const ff=fillOf(sh.g,sh.faceKey,lk,poly,sh.fin||(SBX.libInfo?libFin(E,sh.faceKey,lk):null),sh.base);
       /* owner, 2026-12-08: its margins and chamfers too, as the artboard draws them (SbDraw.DrawBands) */
       let ob='';
       (sh.bands||[]).forEach(b=>{const pts=b.p.map(mv), inner=b.inner.map(mv), bd=pathD(pts.concat(inner.slice().reverse()),true);
-        if(b.w>=0.2){const bf=fillOf(sh.g,b.key,b.look,pts.concat(inner),SBX.libInfo?(b.fin||null):null);ob+=`<path d="${bd}" fill="${bf.fill}"/>`+(bf.lib?'':b.look==='polished'?`<path d="${bd}" fill="#0c151d" fill-opacity=".12"/>`:lookOverlay(bd,b.look,id));}
+        if(b.w>=0.2){const bf=fillOf(sh.g,b.key,b.look,pts.concat(inner),SBX.libInfo?(b.fin||null):null,sh.base);ob+=`<path d="${bd}" fill="${bf.fill}"/>`+(bf.lib?'':b.look==='polished'?`<path d="${bd}" fill="#0c151d" fill-opacity=".12"/>`:lookOverlay(bd,b.look,id));}
         ob+=`<path d="${pathD(inner)}" fill="none" stroke="${b.look==='polished'?'#0f1820':'#eef2f4'}" stroke-opacity=".9" stroke-width="1" vector-effect="non-scaling-stroke"/>`;});
       body+=`<g data-piece="${escA(sh.piece)}" style="cursor:pointer"><title>${escA(sh.pname||'Piece')}: click to work on it</title><path d="${faceD}" fill-rule="evenodd" fill="${ff.fill}"/>${ff.lib?'':lookOverlay(faceD,lk,id)}${ob}<path d="${faceD}" fill="none" stroke="#4c5257" stroke-width="1.3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></g>`;
       return;
@@ -1924,16 +1949,16 @@ function draw2D(svg,e,shapes,o){
     /* the front view as CorelDRAW draws it: the part in its one finish, with its edge bands (margins, chamfers) and the wings and
        zones of another finish drawn over it in their own (owner, 2026-12-08: SbDraw.DrawBands; before, the bands were hidden
        here so the builder matched an artboard that had none) */
-    const ff=fillOf(sh.g,sh.faceKey,lookForKey(e,sh.faceKey),poly,sh.fin), one=!!sh.corel&&ff.lib;
+    const ff=fillOf(sh.g,sh.faceKey,lookForKey(e,sh.faceKey),poly,sh.fin,sh.base), one=!!sh.corel&&ff.lib;
     (sh.wings||[]).forEach(w=>{const d=pathD(w.poly.map(mv),true), on=w.key===SEL, own=w.own&&(!one||sbFinishOfKey(e,w.key)!==sh.fin);
-      const wf=own?fillOf(sh.g,w.key,lookForKey(e,w.key),w.poly.map(mv)):null;
+      const wf=own?fillOf(sh.g,w.key,lookForKey(e,w.key),w.poly.map(mv),undefined,sh.base):null;
       /* an area outside the front face (the ridge or apex top seen from the front) has no stone drawn under it yet */
-      if(w.out) wingsS+=`<path d="${d}" fill="${fillOf(sh.g,sh.faceKey,lookForKey(e,sh.faceKey),w.poly.map(mv),sh.fin).fill}" pointer-events="none"/>`;
+      if(w.out) wingsS+=`<path d="${d}" fill="${fillOf(sh.g,sh.faceKey,lookForKey(e,sh.faceKey),w.poly.map(mv),sh.fin,sh.base).fill}" pointer-events="none"/>`;
       wingsS+=(own?(wf.lib?`<path d="${d}" fill="${wf.fill}" pointer-events="none"/>`:lookOverlay(d,lookForKey(e,w.key),id)):'')+`<path d="${d}" fill="${on?'#0b85ec':'#000'}" fill-opacity="${on?0.3:(w.shade?0.12:0)}" data-key="${w.key}" style="cursor:pointer"/>`;});
     (sh.steps||[]).forEach(st=>{wingsS+=`<path d="${pathD(st.p.map(mv))}" fill="none" stroke="#32383d" stroke-width="1.5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;});
     (sh.bands||[]).forEach(b=>{
       const pts=b.p.map(mv), inner=b.inner.map(mv), bd=pathD(pts.concat(inner.slice().reverse()),true), on=b.key===SEL;
-      if(b.w>=0.2){const bf=fillOf(sh.g,b.key,b.look,pts.concat(inner),sh.corel&&SBX.libInfo?(b.fin||null):null);bandS+=`<path d="${bd}" fill="${bf.fill}" pointer-events="none"/>`+(bf.lib?'':b.look==='polished'?`<path d="${bd}" fill="#0c151d" fill-opacity=".12" pointer-events="none"/>`:lookOverlay(bd,b.look,id));}
+      if(b.w>=0.2){const bf=fillOf(sh.g,b.key,b.look,pts.concat(inner),sh.corel&&SBX.libInfo?(b.fin||null):null,sh.base);bandS+=`<path d="${bd}" fill="${bf.fill}" pointer-events="none"/>`+(bf.lib?'':b.look==='polished'?`<path d="${bd}" fill="#0c151d" fill-opacity=".12" pointer-events="none"/>`:lookOverlay(bd,b.look,id));}
       if(on) bandS+=`<path d="${bd}" fill="#0b85ec" fill-opacity=".45" pointer-events="none"/>`;
       bandS+=`<path d="${pathD(inner)}" fill="none" stroke="${on?'#0b85ec':(b.look==='polished'?'#0f1820':'#eef2f4')}" stroke-opacity=".9" stroke-width="${on?2.5:1}" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
       bandHit+=`<path d="${bd}" fill="transparent" stroke="transparent" stroke-width="${b.w<0.5?12:1}" vector-effect="non-scaling-stroke" data-key="${b.key}" style="cursor:pointer"><title>${b.name}</title></path>`;
@@ -1974,7 +1999,7 @@ function draw2D(svg,e,shapes,o){
     over+=hl+nd;
   });
   svg.setAttribute('viewBox',vb.map(v=>v.toFixed(3)).join(' '));
-  svg.innerHTML=`<defs>${Object.keys(used).map(g=>`<pattern id="gr${id}${g}" patternUnits="userSpaceOnUse" width="${tileIn(g)}" height="${tileIn(g)}"><image href="${tileOf(g)}" width="${tileIn(g)}" height="${tileIn(g)}" preserveAspectRatio="none"/></pattern>`).join('')}${Object.values(libDefs).map(L=>L.pic.stretch?`<pattern id="${L.id}" patternUnits="objectBoundingBox" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="${escA(L.pic.url)}" x="0" y="0" width="1" height="1" preserveAspectRatio="none"/></pattern>`:`<pattern id="${L.id}" patternUnits="userSpaceOnUse" x="${(L.cx-L.pic.tileIn/2).toFixed(3)}" y="${(-L.cy-L.pic.tileH/2).toFixed(3)}" width="${L.pic.tileIn}" height="${L.pic.tileH}"><image href="${escA(L.pic.url)}" width="${L.pic.tileIn}" height="${L.pic.tileH}" preserveAspectRatio="none"/></pattern>`).join('')}
+  svg.innerHTML=`<defs>${Object.keys(used).map(g=>`<pattern id="gr${id}${g}" patternUnits="userSpaceOnUse" width="${tileIn(g)}" height="${tileIn(g)}"><image href="${tileOf(g)}" width="${tileIn(g)}" height="${tileIn(g)}" preserveAspectRatio="none"/></pattern>`).join('')}${Object.values(libDefs).map(L=>L.pic.cover?coverDef(L):L.pic.stretch?`<pattern id="${L.id}" patternUnits="objectBoundingBox" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="${escA(L.pic.url)}" x="0" y="0" width="1" height="1" preserveAspectRatio="none"/></pattern>`:`<pattern id="${L.id}" patternUnits="userSpaceOnUse" x="${(L.cx-L.pic.tileIn/2).toFixed(3)}" y="${(-L.cy-L.pic.tileH/2).toFixed(3)}" width="${L.pic.tileIn}" height="${L.pic.tileH}"><image href="${escA(L.pic.url)}" width="${L.pic.tileIn}" height="${L.pic.tileH}" preserveAspectRatio="none"/></pattern>`).join('')}
     <filter id="rk${id}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${(0.9*Math.min(1,30/span)+0.25).toFixed(3)}" numOctaves="3" seed="7" result="n"/><feDiffuseLighting in="n" lighting-color="#ffffff" surfaceScale="1.8" diffuseConstant="1"><feDistantLight azimuth="225" elevation="58"/></feDiffuseLighting><feComponentTransfer><feFuncR type="linear" slope="0.42" intercept="0.50"/><feFuncG type="linear" slope="0.42" intercept="0.49"/><feFuncB type="linear" slope="0.42" intercept="0.46"/></feComponentTransfer><feComposite in2="SourceGraphic" operator="in"/></filter>
     <linearGradient id="sh${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".10"/></linearGradient></defs>${body}${dims}${over}`;
 }
@@ -2025,7 +2050,7 @@ function otherShapes(mk){
   all.forEach(a=>{
     if(a===me) return;
     const d=[0,1,2].map(k=>(a.off[k]||0)-(me.off[k]||0)), ps=a.parts.map(pt=>Object.assign({},pt,{pos:[pt.pos[0]+d[0],pt.pos[1]+d[1],pt.pos[2]+d[2]]}));
-    try{withPiece(pieceOf(a.uid),()=>mk(a.e,ps)).forEach(sh=>{sh.piece=a.uid;sh.e=a.e;sh.pname=pieceName(a.uid);sh.hot=[];sh.bands=sh.corel?(sh.bands||[]):[];out.push(sh);});}
+    try{withPiece(pieceOf(a.uid),()=>mk(a.e,ps)).forEach(sh=>{sh.piece=a.uid;sh.e=a.e;sh.base=isBasePart(a.e,ps.find(q=>String(sh.faceKey||'').startsWith(q.id+'.'))||null,a.role);sh.pname=pieceName(a.uid);sh.hot=[];sh.bands=sh.corel?(sh.bands||[]):[];out.push(sh);});}
     catch(err){console.error('shape builder: a piece of the assembly could not be drawn',err);}
   });
   return out;
@@ -2035,7 +2060,7 @@ function drawFront(e,parts,target){
   const plain=!!target, one=parts.length===1, m=parts[0], back=!plain&&FACE==='back', edit=!plain&&canEdit('front');
   const mk=(e,parts)=>parts.map(pt=>{
     const wg=pt.front.wings, shade=wg&&(back?wg.faces!=='front':wg.faces!=='back'), tagged=pt.front.pieces.map(pc=>({key:pt.id+'.'+pc.tag,tag:pc.tag,p:pc.p,wing:pc.wing}));
-    const sh={poly:pt.front.poly,ox:pt.pos[0]-pt.dims.length/2,oy:pt.pos[1],g:gOf(e,pt.id),pieces:tagged,
+    const sh={poly:pt.front.poly,ox:pt.pos[0]-pt.dims.length/2,oy:pt.pos[1],g:gOf(e,pt.id),base:baseOf(e,pt,''),pieces:tagged,
       faceKey:pt.id+'.'+(back?'back':(pt.kind==='upright'?'front':(pt.prof.frontFace||'front'))),holes:pt.holes,
       flutes:(pt.flutes||[]).filter(f=>f.face===pt.id+(back?'.back':'.front')),extras:back?[]:(pt.extras||[]),
       wings:(wg?wg.polys.map(w=>({key:pt.id+'.'+(back?'back':w.key),poly:w.poly,own:!back&&wg.faces!=='back',shade})):[]).concat(back?[]:(pt.front.zones||[]).map(z=>({key:pt.id+'.'+z.key,poly:z.poly,own:true,shade:false})))
@@ -2067,7 +2092,7 @@ function drawEnd(e,parts){
   const one=parts.length===1, m=parts[0], left=FACE==='left', edit=canEdit('end');
   const mk=(e,parts)=>parts.map(pt=>{
     const sec=pt.lift?pt.lift.section(left?pt.lift.hL:pt.lift.hR):(crownEnd(pt)||pt.prof), tagged=sec.pieces.map(pc=>({key:pt.id+'.'+pc.tag,tag:pc.tag,p:pc.p}));
-    const sh={poly:sec.poly,ox:-pt.pos[2]-pt.dims.width/2,oy:pt.pos[1],g:gOf(e,pt.id),pieces:tagged,faceKey:pt.id+'.'+(left?'left':'right'),ghost:pt.lift?[pt.prof.poly]:[]};
+    const sh={poly:sec.poly,ox:-pt.pos[2]-pt.dims.width/2,oy:pt.pos[1],g:gOf(e,pt.id),base:baseOf(e,pt,''),pieces:tagged,faceKey:pt.id+'.'+(left?'left':'right'),ghost:pt.lift?[pt.prof.poly]:[]};
     if(left){flipShape(sh,pt.dims.width);sh.ox=pt.pos[2]-pt.dims.width/2;}
     sh.bands=bandsFor(e,pt,left?'left':'right',sh.pieces);
     sh.dz=left?-pt.pos[0]:pt.pos[0];
@@ -2082,7 +2107,7 @@ function drawPlan(e,parts){
   const mk=(e,parts)=>parts.map(pt=>{
     const L=pt.dims.length, W=pt.dims.width, pcs=[{tag:'front',p:[V(0,0),V(L,0)]},{tag:'right',p:[V(L,0),V(L,W)]},{tag:'back',p:[V(L,W),V(0,W)]},{tag:'left',p:[V(0,W),V(0,0)]}].map(pc=>Object.assign(pc,{key:pt.id+'.'+pc.tag}));
     const fk=bot?'bottom':(pt.fdefs.some(f=>f.id==='top')?'top':(pt.fdefs.some(f=>f.id==='face')?'face':'top'));
-    return {poly:pcs.map(pc=>pc.p[0]),ox:pt.pos[0]-L/2,oy:-pt.pos[2]-W/2,g:gOf(e,pt.id),pieces:pcs,faceKey:pt.id+'.'+fk,bands:bandsFor(e,pt,bot?'bottom':'top',pcs),dz:bot?-pt.pos[1]:pt.pos[1]};
+    return {poly:pcs.map(pc=>pc.p[0]),ox:pt.pos[0]-L/2,oy:-pt.pos[2]-W/2,g:gOf(e,pt.id),base:baseOf(e,pt,''),pieces:pcs,faceKey:pt.id+'.'+fk,bands:bandsFor(e,pt,bot?'bottom':'top',pcs),dz:bot?-pt.pos[1]:pt.pos[1]};
   });
   const shapes=byDz(mk(e,parts).concat(otherShapes(mk)));
   draw2D($('#drawing'),e,shapes,{id:'f',caption:FACE_NAME[FACE],hotR:1});
@@ -3924,7 +3949,7 @@ function marks2D(){
 }
 /* ---------- real cuts in 3D: in shapebuilder/sb-3d.js (SB.make3DCuts), moved there unchanged on 2026-12-07 ---------- */
 const {v3,marks3D}=window.SB.make3DCuts({
-  lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE,orientPiece});
+  lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE,orientPiece,baseOf});
 /* ---- every face for the export: the stone's own, then the surfaces the additions make ---- */
 let marksErrSaid=false;   // the note below is shown once until the additions can be worked out again
 function facetsAll(e,parts){
@@ -4675,7 +4700,7 @@ window.SBCore={
   get ROOT(){return ROOT||P;}, get ACTIVE(){return ACTIVE;}, get VIEW(){return VIEW;}, get T3(){return T3;}, render3D:()=>render3D(), setActive, pieceName, eachPiece:fn=>allPieces().forEach(x=>fn(x.piece,x.uid)),
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
-  finishIds:()=>finishes().map(f=>f.id), shopLooks,
+  finishIds:()=>finishes().map(f=>f.id), shopLooks, baseOf, isBasePart,
   GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelProblems, modelRefusal, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, saveModel, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, partRunOn, cardNoRun, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0

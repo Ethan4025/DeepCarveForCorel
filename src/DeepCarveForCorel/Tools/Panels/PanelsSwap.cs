@@ -505,7 +505,7 @@ namespace DeepCarve.Corel.Tools
             try
             {
                 s.GetBoundingBox(out double x, out double y, out double w, out double h);
-                return g.File(f, w > h) != null;
+                return g.Has(f, w > h, FillsFinish.Picture(f) == GraniteFinish.Pitched && FillsGranite.IsBasePiece(s));
             }
             catch { return false; }
         }

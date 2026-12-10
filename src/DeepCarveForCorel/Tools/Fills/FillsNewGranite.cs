@@ -24,15 +24,17 @@ namespace DeepCarve.Corel.Tools
         }
 
         // the sheet: shape name (kept as is: it is how a sheet is found again), label (the finish words, FillsFinish.Words),
-        // library file, place on a 50 x 38 in page
+        // library file, place on a 50 x 38 in page. Owner, 2026-12-10: Frost.fil is the Sawn picture (Steeled and Dusted are
+        // made a little brighter from it, FillsSteeled), Rough.fil the rock face of top pieces, Horizontal / Vertical the
+        // rock pitch strip of bases
         private static readonly Box[] Boxes =
         {
             new Box { Shape = "Granite Polish", Name = FillsFinish.Words(GraniteFinish.Polish), Hint = " (its width is the tile size)", File = "Polish.fil", X = 1, Y = 21, W = 12, H = 12 },
-            new Box { Shape = "Granite Frost", Name = FillsFinish.Words(GraniteFinish.Frost), Hint = " (" + FillsFinish.Words(GraniteFinish.Dusted) + " uses it too)", File = "Frost.fil", X = 15, Y = 21, W = 12, H = 12 },
-            new Box { Shape = "Granite Rough", Name = FillsFinish.Words(GraniteFinish.Rough), File = "Rough.fil", X = 29, Y = 21, W = 12, H = 12 },
+            new Box { Shape = "Granite Frost", Name = FillsFinish.Words(GraniteFinish.Rough), Hint = " (" + FillsFinish.Words(GraniteFinish.Frost) + " and " + FillsFinish.Words(GraniteFinish.Dusted) + " are made a little brighter from it)", File = "Frost.fil", X = 15, Y = 21, W = 12, H = 12 },
+            new Box { Shape = "Granite Rough", Name = FillsFinish.Words(GraniteFinish.Pitched) + " on top pieces", Hint = " (a rock face photo)", File = "Rough.fil", X = 29, Y = 21, W = 12, H = 12 },
             new Box { Shape = "Granite Starburst", Name = FillsFinish.Words(GraniteFinish.Starburst), File = "Starburst.fil", X = 1, Y = 3, W = 12, H = 12 },
-            new Box { Shape = "Granite Pitched across", Name = FillsFinish.Words(GraniteFinish.Pitched) + " across", File = "Horizontal.fil", X = 15, Y = 5, W = 26, H = 8 },
-            new Box { Shape = "Granite Pitched down", Name = FillsFinish.Words(GraniteFinish.Pitched) + " down", File = "Vertical.fil", X = 43, Y = 3, W = 6, H = 30 },
+            new Box { Shape = "Granite Pitched across", Name = FillsFinish.Words(GraniteFinish.Pitched) + " on bases, across", File = "Horizontal.fil", X = 15, Y = 5, W = 26, H = 8 },
+            new Box { Shape = "Granite Pitched down", Name = FillsFinish.Words(GraniteFinish.Pitched) + " on bases, down", File = "Vertical.fil", X = 43, Y = 3, W = 6, H = 30 },
         };
 
         public static void Run()

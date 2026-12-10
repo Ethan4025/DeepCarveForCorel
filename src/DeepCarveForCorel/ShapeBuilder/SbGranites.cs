@@ -66,7 +66,13 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// a <see cref="Twin"/> granite (another name): then the twin only lends its picture and the piece stays the granite
         /// asked for (Georgia Grey filled with Georgia Gray's Rock Pitch picture is still Georgia Grey).
         /// </summary>
-        public static Granite Resolve(string keyOrName, GraniteFinish finish, out string note, out Granite owner)
+        public static Granite Resolve(string keyOrName, GraniteFinish finish, out string note, out Granite owner) => Resolve(keyOrName, finish, out note, out owner, null);
+
+        /// <summary>
+        /// As above; <paramref name="basePiece"/> (owner, 2026-12-10): the picture is for a base (true) or a top piece (false),
+        /// which only matters for Rock Pitch (Horizontal.fil / Vertical.fil on a base, Rough.fil on a top piece). Null: either.
+        /// </summary>
+        public static Granite Resolve(string keyOrName, GraniteFinish finish, out string note, out Granite owner, bool? basePiece)
         {
             note = null;
             owner = null;
@@ -77,8 +83,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (g == null && same.Count > 0) g = Best(same);
             if (g == null) return null;
             owner = g;
-            if (FillsFinish.IsPlain(finish) || HasFinish(g, finish)) return g;
-            var other = same.Where(x => x != g).OrderBy(x => IsGemstone(x) ? 0 : x.Own ? 1 : 2).FirstOrDefault(x => HasFinish(x, finish));
+            if (FillsFinish.IsPlain(finish) || HasFinish(g, finish, basePiece)) return g;
+            var other = same.Where(x => x != g).OrderBy(x => IsGemstone(x) ? 0 : x.Own ? 1 : 2).FirstOrDefault(x => HasFinish(x, finish, basePiece));
             if (other == null)
             {
                 // the same granite spelled another way (the Granite textures say Gray and add HD): only by the granites'
@@ -86,7 +92,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var twin = Twin(g.Name);
                 if (twin.Length > 0)
                     other = FillsLibrary.All().Where(x => x != g && !same.Contains(x) && Twin(x.Name) == twin)
-                        .OrderBy(x => IsGemstone(x) ? 0 : x.Own ? 1 : 2).FirstOrDefault(x => HasFinish(x, finish));
+                        .OrderBy(x => IsGemstone(x) ? 0 : x.Own ? 1 : 2).FirstOrDefault(x => HasFinish(x, finish, basePiece));
             }
             if (other != null)
             {
@@ -126,7 +132,12 @@ namespace DeepCarve.Corel.ShapeBuilder
             ["impalablacksouthafrican"] = "impalablack",
         };
 
-        private static bool HasFinish(Granite g, GraniteFinish f) => g.File(f, true) != null || g.File(f, false) != null;
+        // a picture for the finish, without making one (Steeled: FillsSteeled.CanMake); basePiece null: a top piece's or a base's
+        private static bool HasFinish(Granite g, GraniteFinish f, bool? basePiece = null)
+        {
+            if (basePiece != true && (g.Has(f, true) || g.Has(f, false))) return true;
+            return basePiece != false && (g.Has(f, true, true) || g.Has(f, false, true));
+        }
 
         // ------------------------------------------------------------------ the Gemstone photos into the library
 
@@ -278,11 +289,16 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// <see cref="Resolve"/>, <see cref="FillsGranite.PictureFor"/> (wide = the face is wider than tall) and
         /// <see cref="FillsGranite.TileSize"/>. finishes[id] = { finish: "Polish" | "Frost" | "Dusted" | "Rough" | "Pitched" |
         /// "Starburst" | "Lettering" | "White" (the library's own names, shown as Polished, Steeled, Dusted, Sawn, Rock Pitch,
-        /// Starburst; Dusted shows the Steeled picture), plain, stretch, wide: PIC | null, tall: PIC | null };
-        /// PIC = { url, key, name, tileIn, tileH }. plain: a plain gray, no picture. stretch: one picture covers the face's
-        /// box (Rock Pitch, Starburst); else repeated tiles tileIn × tileH inches. wide is used for a face wider than tall,
-        /// tall otherwise (the same file except for Rock Pitch: Horizontal.fil / Vertical.fil). Null: no picture (CorelDRAW
-        /// shows the finish's gray). k: that gray (CMYK K, 0-100), what CorelDRAW shows for a face with no picture.
+        /// Starburst; Dusted shows the Steeled picture), plain, stretch, wide: PIC | null, tall: PIC | null, baseWide: PIC |
+        /// null, baseTall: PIC | null };
+        /// PIC = { url, key, name, tileIn, tileH, cover?, bright? }. plain: a plain gray, no picture. stretch: one picture covers
+        /// the face's box (Rock Pitch, Starburst); else repeated tiles tileIn × tileH inches. wide is used for a face wider than
+        /// tall, tall otherwise. Owner, 2026-12-10: wide / tall are for a top piece (anything but a base), baseWide / baseTall
+        /// for a base or sub-base (a columbarium's base too); they differ only for Rock Pitch: Rough.fil (the rock face photo,
+        /// cover: true, one picture over the face in its own proportion, FillsFinish.Covered) on a top piece, Horizontal.fil /
+        /// Vertical.fil stretched to the face on a base. bright: true when the Steeled picture could not be made and the
+        /// Frost.fil picture stands in for it (the page shows it a little brighter). Null: no picture (CorelDRAW shows the
+        /// finish's gray). k: that gray (CMYK K, 0-100), what CorelDRAW shows for a face with no picture.
         /// library: false when the granite is not in the granite library (every face is its finish's gray in CorelDRAW).
         /// </summary>
         public static object BridgeFills(JObject args)
@@ -305,14 +321,24 @@ namespace DeepCarve.Corel.ShapeBuilder
             {
                 var f = SbDraw.MapFinish(id, SbDraw.LookOf(args?["looks"], id));
                 var o = new JObject { ["finish"] = f.ToString(), ["k"] = FillsFinish.K(f), ["hex"] = FinishShades.HexOf(FillsFinish.K(f)), ["plain"] = FillsFinish.IsPlain(f), ["stretch"] = FillsFinish.Stretched(f), ["wide"] = null, ["tall"] = null };
+                o["baseWide"] = null; o["baseTall"] = null;
                 if (!FillsFinish.IsPlain(f) && main != null)
                 {
-                    var g = Resolve(word, f, out var note);
+                    var g = Resolve(word, f, out var note, out _, false);
                     if (note != null && !notes.Contains(note)) notes.Add(note);
                     if (g != null)
                     {
                         o["wide"] = Pic(g, f, 2, 1);
                         o["tall"] = Pic(g, f, 1, 2);
+                    }
+                    // a base's pictures (only Rock Pitch differs): the same granite as before when it has them
+                    string nb = null;
+                    var gb = FillsFinish.Picture(f) == GraniteFinish.Pitched ? Resolve(word, f, out nb, out _, true) : g;
+                    if (nb != null && !notes.Contains(nb)) notes.Add(nb);
+                    if (gb != null)
+                    {
+                        o["baseWide"] = Pic(gb, f, 2, 1, true);
+                        o["baseTall"] = Pic(gb, f, 1, 2, true);
                     }
                 }
                 finishes[id] = o;
@@ -336,22 +362,32 @@ namespace DeepCarve.Corel.ShapeBuilder
             catch { return null; }
         }
 
-        // the picture of a face of this box, as FillsGranite.Put picks and sizes it
-        private static JToken Pic(Granite g, GraniteFinish f, double w, double h)
+        // the picture of a face of this box, as FillsGranite.Put picks and sizes it (basePiece: for a base, owner 2026-12-10)
+        private static JToken Pic(Granite g, GraniteFinish f, double w, double h, bool basePiece = false)
         {
-            var file = FillsGranite.PictureFor(g, f, w, h);
+            var file = FillsGranite.PictureFor(g, f, w, h, basePiece);
             var url = FillUrl(g, file);
             if (url == null) return null;
             var (tw, th) = FillsGranite.TileSize(g, file);
-            return new JObject { ["url"] = url, ["key"] = g.Key, ["name"] = g.Name, ["tileIn"] = Math.Round(tw, 4), ["tileH"] = Math.Round(th, 4) };
+            var o = new JObject { ["url"] = url, ["key"] = g.Key, ["name"] = g.Name, ["tileIn"] = Math.Round(tw, 4), ["tileH"] = Math.Round(th, 4) };
+            if (FillsFinish.Covered(f, basePiece)) o["cover"] = true;
+            // Steeled that could not be made shows Frost.fil: the page shows it a little brighter (never an error)
+            if (FillsFinish.Picture(f) == GraniteFinish.Frost && !FillsSteeled.IsMade(file)) o["bright"] = true;
+            return o;
         }
+
+        /// <summary>The root tokens of a made Steeled picture's address (FillsSteeled: Granite Fills\Steeled\gt or dc).</summary>
+        public const string SteeledTexturesRoot = "steeled-textures", SteeledDcRoot = "steeled-dc";
 
         private static string FillUrl(Granite g, string file)
         {
             if (g == null || string.IsNullOrEmpty(file)) return null;
             string v = "";
             try { v = "?v=" + File.GetLastWriteTimeUtc(file).Ticks.ToString("x"); } catch { }
-            return FillsPrefix + (g.Own ? DcRoot : TexturesRoot) + "/" + Uri.EscapeDataString(Path.GetFileName(g.Folder)) + "/" + Uri.EscapeDataString(Path.GetFileName(file)) + v;
+            var folder = Uri.EscapeDataString(Path.GetFileName(g.Folder.TrimEnd('\\', '/')));
+            // owner, 2026-12-10: the Steeled picture DeepCarve made, from its own cache folder
+            if (FillsSteeled.IsMade(file)) return FillsPrefix + (g.Own ? SteeledDcRoot : SteeledTexturesRoot) + "/" + folder + "/" + FillsSteeled.FileName + v;
+            return FillsPrefix + (g.Own ? DcRoot : TexturesRoot) + "/" + folder + "/" + Uri.EscapeDataString(Path.GetFileName(file)) + v;
         }
 
         /// <summary>
@@ -359,7 +395,14 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// finish) inside DeepCarve's own library (<paramref name="ownRoot"/>) or the Granite Textures folder
         /// (<paramref name="texturesRoot"/>, read only); nothing else is ever served.
         /// </summary>
-        public static string FillFile(string uri, string ownRoot, string texturesRoot)
+        public static string FillFile(string uri, string ownRoot, string texturesRoot) => FillFile(uri, ownRoot, texturesRoot, null);
+
+        /// <summary>
+        /// As above, and (owner, 2026-12-10) the Steeled pictures DeepCarve made under <paramref name="steeledRoot"/>
+        /// (Granite Fills\Steeled): .../fills/steeled-textures|steeled-dc/{folder}/Steeled.fil, that exact name only, in that
+        /// granite's own folder of the cache (gt or dc), never anything else there.
+        /// </summary>
+        public static string FillFile(string uri, string ownRoot, string texturesRoot, string steeledRoot)
         {
             try
             {
@@ -369,13 +412,18 @@ namespace DeepCarve.Corel.ShapeBuilder
                 if (cut >= 0) rest = rest.Substring(0, cut);
                 var bits = rest.Split('/');
                 if (bits.Length != 3) return null;
-                var root = bits[0].Equals(DcRoot, StringComparison.OrdinalIgnoreCase) ? ownRoot : bits[0].Equals(TexturesRoot, StringComparison.OrdinalIgnoreCase) ? texturesRoot : null;
+                bool made = bits[0].Equals(SteeledDcRoot, StringComparison.OrdinalIgnoreCase) || bits[0].Equals(SteeledTexturesRoot, StringComparison.OrdinalIgnoreCase);
+                var root = bits[0].Equals(DcRoot, StringComparison.OrdinalIgnoreCase) ? ownRoot : bits[0].Equals(TexturesRoot, StringComparison.OrdinalIgnoreCase) ? texturesRoot
+                    : string.IsNullOrEmpty(steeledRoot) || !made ? null
+                    : Path.Combine(steeledRoot, bits[0].Equals(SteeledDcRoot, StringComparison.OrdinalIgnoreCase) ? FillsSteeled.OwnSub : FillsSteeled.TexturesSub);
                 if (string.IsNullOrEmpty(root)) return null;
                 var folder = Uri.UnescapeDataString(bits[1]);
                 var name = Uri.UnescapeDataString(bits[2]);
                 var bad = Path.GetInvalidFileNameChars();
                 if (folder.Length == 0 || name.Length == 0 || folder == "." || folder == ".." || folder.IndexOfAny(bad) >= 0 || name.IndexOfAny(bad) >= 0) return null;
-                if (FillsFinish.FromFileName(name) == null) return null;
+                if (made ? !string.Equals(name, FillsSteeled.FileName, StringComparison.OrdinalIgnoreCase) : FillsFinish.FromFileName(name) == null) return null;
+                // a made Steeled picture is served only from the cache, never from a granite folder
+                if (!made && string.Equals(name, FillsSteeled.FileName, StringComparison.OrdinalIgnoreCase)) return null;
                 var full = Path.GetFullPath(Path.Combine(root, folder, name));
                 var top = Path.GetFullPath(root).TrimEnd('\\') + "\\";
                 if (!full.StartsWith(top, StringComparison.OrdinalIgnoreCase)) return null;

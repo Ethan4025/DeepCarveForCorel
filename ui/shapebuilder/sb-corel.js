@@ -519,35 +519,54 @@
     if (f.plain || (!f.wide && !f.tall)) return grayOf(r, f);
     return { stretch: !!f.stretch, finish: f.finish };
   }
-  // a picture once it has loaded (so the 3D view never shows an empty texture); a picture that does not load is never used
-  function fillImg(url) {
-    const got = FILL.img[url];
+  // a picture once it has loaded (so the 3D view never shows an empty texture); a picture that does not load is never used.
+  // bright (owner, 2026-12-10): the Steeled picture could not be made, so the Frost.fil picture (Sawn's) stands in for it:
+  // shown a little brighter and flatter, so Steeled still reads a little brighter than Sawn. Kept as { img, url } of the
+  // brightened copy (a canvas; its data address for the 2D view's <image>).
+  const BRIGHT = 'brightness(1.12) contrast(0.88)';
+  function brightCopy(img, url) {
+    try {
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d'); g.filter = BRIGHT; g.drawImage(img, 0, 0);
+      return { img: c, url: c.toDataURL('image/jpeg', 0.9) };
+    } catch (e) { return { img, url }; }   // no canvas filter: the picture as it is, never an error
+  }
+  function fillImg(url, bright) {
+    const k = bright ? url + '#bright' : url, got = FILL.img[k];
     if (got && typeof got === 'object') return got;
     if (got === undefined) {
-      FILL.img[url] = 'asking';
+      FILL.img[k] = 'asking';
       const img = new Image();
       img.crossOrigin = 'anonymous';   // set before src (Proof3DArt.ArtHeaders allows this page)
       img.onload = () => {
-        FILL.img[url] = img; FILL.order = FILL.order.filter(u => u !== url).concat(url);
+        FILL.img[k] = bright ? brightCopy(img, url) : { img, url }; FILL.order = FILL.order.filter(u => u !== k).concat(k);
         while (FILL.order.length > IMG_KEEP) delete FILL.img[FILL.order.shift()];
         fillSoon();
       };
-      img.onerror = () => { FILL.img[url] = 'bad'; };
+      img.onerror = () => { FILL.img[k] = 'bad'; };
       img.src = url;
     }
     return null;
   }
-  /* the picture for a face w × h inches (wider than tall: the wide picture, as FillsGranite.PictureFor):
-     { url, img, tileIn, tileH, stretch, finish, key, name }, { gray, k } when CorelDRAW has no picture for this face
-     (e.g. a tall face of a granite with only Horizontal.fil), or null (not known or not loaded yet: the builder's own look) */
-  function libFill(id, fin, w, h) {
+  /* owner, 2026-12-10: the pieces that count as BASES for the granite pictures are a Base, a Sub-base and a columbarium's base
+     part; on them Rock Pitch is the long base strip (Horizontal.fil / Vertical.fil, Bridge 3.12 baseWide / baseTall). Every
+     other piece (tablet, slant, flat marker, cap, columbarium walls and doors, bench parts) is a top piece: Rock Pitch is the
+     granite's rock face photo (Rough.fil, cover: one picture over the face in its own proportion). An older add-on sends no
+     baseWide / baseTall: wide / tall then serve both. */
+  const picOf = (f, w, h, base) => base && f && ('baseWide' in f || 'baseTall' in f) ? (w > h ? f.baseWide : f.baseTall) : (w > h ? f.wide : f.tall);
+  /* the picture for a face w × h inches (wider than tall: the wide picture, as FillsGranite.PictureFor) of a base (base: true)
+     or a top piece: { url, img, tileIn, tileH, stretch, cover, finish, key, name }, { gray, k } when CorelDRAW has no picture
+     for this face (e.g. a tall face of a base whose granite has only Horizontal.fil), or null (not known or not loaded yet:
+     the builder's own look). cover: one picture over the face in its own proportion (a top piece's Rock Pitch); stretch
+     without cover: one picture stretched to the face's box */
+  function libFill(id, fin, w, h, base) {
     const info = libInfo(id, fin); if (!info) return null;
     if (info.gray) return info;
-    const r = fillsOf(id), f = r.finishes[fin], p = w > h ? f.wide : f.tall;
+    const r = fillsOf(id), f = r.finishes[fin], p = picOf(f, w, h, !!base);
     if (!p || !p.url) return grayOf(r, f);
     if (typeof p.url !== 'string' || !fillUrlOk(p.url)) return null;
-    const img = fillImg(p.url); if (!img) return null;
-    return { url: p.url, img, tileIn: p.tileIn > 0 ? p.tileIn : 12, tileH: p.tileH > 0 ? p.tileH : (p.tileIn > 0 ? p.tileIn : 12), stretch: !!f.stretch, finish: f.finish, key: p.key, name: p.name };
+    const got = fillImg(p.url, !!p.bright); if (!got) return null;
+    return { url: got.url, img: got.img, tileIn: p.tileIn > 0 ? p.tileIn : 12, tileH: p.tileH > 0 ? p.tileH : (p.tileIn > 0 ? p.tileIn : 12), stretch: !!f.stretch, cover: !!(f.stretch && p.cover), finish: f.finish, key: p.key, name: p.name };
   }
 
   /* ---------------------------------------------------------------- open large / put away (mockup B)

@@ -1382,7 +1382,7 @@ if (B && B.LAST) {
   // the pictures are read with CORS: crossOrigin set before src (sb-corel.js artImage and fillImg, sb-3d.js tex)
   const before = (text, fn) => { const i = text.indexOf(fn); const seg = i < 0 ? '' : text.slice(i, i + 900); const a = seg.indexOf("crossOrigin = 'anonymous'"), b = seg.search(/\.src = /); return i >= 0 && a >= 0 && b > a; };
   check(before(corel, 'function artImage(url)'), 'sb-corel.js artImage: crossOrigin is not set before src');
-  check(before(corel, 'function fillImg(url)'), 'sb-corel.js fillImg: crossOrigin is not set before src');
+  check(before(corel, 'function fillImg(url, bright)'), 'sb-corel.js fillImg: crossOrigin is not set before src');
   const s3 = fs.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8'), ti = s3.indexOf('function tex(g)'), seg3 = s3.slice(ti, ti + 900);
   check(ti >= 0 && seg3.indexOf("img.crossOrigin='anonymous'") >= 0 && seg3.indexOf("img.crossOrigin='anonymous'") < seg3.indexOf('img.src='), 'sb-3d.js tex: crossOrigin is not set before src');
   // P3Map.loadImage (the 3D Proof's reader) with a stub Image: crossOrigin before src
@@ -2317,6 +2317,69 @@ if (B && B.LAST) {
     let sec = ''; try { C.modelSection(); } catch (e) { sec = e.message; }
     check(!sec, 'models: Model Settings throws: ' + sec);
   }
+}
+
+// owner, 2026-12-10: the granite finish pictures. Rock Pitch on a top piece (tablet, slant, cap, a columbarium's walls and
+// doors...) is the granite's rock face photo (Rough.fil, laid over the face in its own proportion); on a base, a sub-base or a
+// columbarium's base part it is the long base strip (Horizontal.fil wider than tall, else Vertical.fil). Bridge 3.12 sends
+// both: wide / tall for top pieces, baseWide / baseTall for bases (SbGranites.BridgeFills).
+{
+  const fs = require('fs');
+  const corel = fs.readFileSync(path.join(__dirname, 'sb-corel.js'), 'utf8'), s3 = fs.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8'), app = fs.readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
+  const m = corel.match(/const picOf = ([^\n]+);\n/);
+  check(!!m, 'finish pictures: sb-corel.js has no picOf');
+  if (m) {
+    const picOf = new Function('return ' + m[1])();
+    const pic = n => ({ url: 'https://dcart.local/fills/textures/GeorgiaGray/' + n + '.fil' });
+    const rock = { finish: 'Pitched', stretch: true, wide: Object.assign(pic('Rough'), { cover: true }), tall: Object.assign(pic('Rough'), { cover: true }), baseWide: pic('Horizontal'), baseTall: pic('Vertical') };
+    const name = p => (p && p.url ? p.url.split('/').pop() : null);
+    check(name(picOf(rock, 36, 6, false)) === 'Rough.fil' && name(picOf(rock, 6, 30, false)) === 'Rough.fil', 'finish pictures: a tablet\'s rock pitch face does not take the rock face photo (Rough.fil)');
+    check(name(picOf(rock, 36, 6, true)) === 'Horizontal.fil' && name(picOf(rock, 6, 10, true)) === 'Vertical.fil', 'finish pictures: a base\'s rock pitch face does not take Horizontal.fil / Vertical.fil');
+    const older = { finish: 'Pitched', stretch: true, wide: pic('Horizontal'), tall: pic('Vertical') };
+    check(name(picOf(older, 36, 6, true)) === 'Horizontal.fil' && name(picOf(older, 6, 36, false)) === 'Vertical.fil', 'finish pictures: an older add-on (no baseWide) is not read as before');
+    const noBase = { finish: 'Pitched', stretch: true, wide: pic('Rough'), tall: pic('Rough'), baseWide: null, baseTall: null };
+    check(picOf(noBase, 36, 6, true) === null, 'finish pictures: a base whose granite has no Horizontal.fil does not show the finish shade');
+    const saw = { finish: 'Rough', wide: pic('Frost'), tall: pic('Frost'), baseWide: pic('Frost'), baseTall: pic('Frost') };
+    check(name(picOf(saw, 36, 6, true)) === 'Frost.fil' && name(picOf(saw, 6, 36, false)) === 'Frost.fil', 'finish pictures: Sawn does not take the same picture on a base and a top piece');
+  }
+  check(/function libFill\(id, fin, w, h, base\)[\s\S]{0,300}picOf\(f, w, h, !!base\)/.test(corel) && /cover: !!\(f\.stretch && p\.cover\)/.test(corel),
+    'finish pictures: sb-corel.js libFill does not pick by base / top piece, or loses the cover flag');
+  check(/fillImg\(p\.url, !!p\.bright\)/.test(corel) && /brightness\(1\.\d+\)/.test(corel), 'finish pictures: a Steeled that stands in with Frost.fil (bright) is not shown brighter');
+  check(/SBX\.libFill\(gid,fin,1,1,!!base\)/.test(s3) && /SBX\.libFill\(gid,fin,fit\.W,fit\.H,!!base\)/.test(s3) && /if\(pic\.cover\)q=coverUV/.test(s3),
+    'finish pictures: sb-3d.js libFace does not pass base / top piece, or does not lay a cover picture in its own proportion');
+  check((app.match(/base:baseOf\(e,pt,''\),pieces:/g) || []).length === 3 && /SBX\.libFill\(graniteId\(g\),fin,x1-x0,y1-y0,!!base\)/.test(app) && /sh\.base=isBasePart\(a\.e,/.test(app),
+    'finish pictures: the 2D views do not tell a base\'s faces from a top piece\'s');
+  const cm = s3.match(/function coverUV\(q,W,H,aspect\)\{[^\n]+\}/);
+  check(!!cm, 'finish pictures: sb-3d.js has no coverUV');
+  if (cm) {
+    const coverUV = new Function(cm[0] + '; return coverUV;')();
+    const a = coverUV([0, 0], 6, 24, 1), b = coverUV([1, 1], 6, 24, 1), c = coverUV([0, 0], 24, 24, 1);
+    check(Math.abs(a[0] - 0.375) < 1e-9 && Math.abs(b[0] - 0.625) < 1e-9 && a[1] === 0 && b[1] === 1 && c[0] === 0 && c[1] === 0,
+      'finish pictures: a 6" x 24" face does not show a 6" wide strip of the square rock photo, centred: ' + JSON.stringify([a, b, c]));
+  }
+  // the builder's looks with no picture: Steeled a little brighter than Sawn (3D emissive, 2D overlay)
+  const em = k => { const r = s3.match(new RegExp("look==='" + k + "'\\)\\{[^}]*emissive\\.set\\(0x([0-9a-f]{6})\\);m\\.emissiveIntensity=([0-9.]+)")); if (!r) return null; const v = parseInt(r[1], 16); return (((v >> 16) & 255) * 0.299 + ((v >> 8) & 255) * 0.587 + (v & 255) * 0.114) * +r[2]; };
+  check(em('steeled') != null && em('sawn') != null && em('steeled') > em('sawn') + 10, 'finish pictures: the 3D Steeled look is not a little brighter than Sawn: ' + em('steeled') + ' / ' + em('sawn'));
+  const ov = k => { const r = app.match(new RegExp("if\\(look==='" + k + "'\\) return `<path d=\"\\$\\{d\\}\" fill-rule=\"evenodd\" fill=\"#([0-9a-f]{3,6})\" fill-opacity=\"([0-9.]+)\"")); if (!r) return null; const hx = r[1].length === 3 ? r[1].replace(/./g, x => x + x) : r[1], v = parseInt(hx, 16), op = +r[2]; return [((v >> 16) & 255), op]; };
+  const os = ov('steeled'), on = ov('sawn');
+  check(os && on && [0, 100, 200].every(b => b * (1 - os[1]) + os[0] * os[1] > b * (1 - on[1]) + on[0] * on[1]), 'finish pictures: the 2D Steeled look is not brighter than Sawn on every stone: ' + JSON.stringify([os, on]));
+  // which pieces are bases: a Base, a Sub-base, a columbarium's base part; never a tablet, a columbarium's cap, walls or doors
+  const C = loadBuilder();
+  if (C && C.isBasePart) {
+    C.P = C.newPiece('tablet'); C.refresh(true);
+    const tab = C.LAST.parts[0];
+    check(!C.baseOf(C.P, tab, '') && !C.isBasePart(C.P, tab, 'die'), 'finish pictures: a tablet is taken for a base');
+    check(C.isBasePart(C.P, tab, 'base') && C.isBasePart(C.P, tab, 'subbase'), 'finish pictures: a base or sub-base of an assembly is not a base');
+    C.P = C.newPiece('base'); C.refresh(true);
+    check(C.baseOf(C.P, C.LAST.parts[0], '') && C.baseOf(C.P, C.LAST.parts[0].id, ''), 'finish pictures: a Base on its own is not a base');
+    C.P = C.newPiece('slant'); C.refresh(true);
+    check(!C.baseOf(C.P, C.LAST.parts[0], ''), 'finish pictures: a slant is taken for a base');
+    C.P = C.newPiece('columbarium'); C.refresh(true);
+    const cp = id => C.LAST.parts.find(p => p.id === id);
+    check(cp('base') && C.baseOf(C.P, cp('base'), '') && cp('cap') && !C.baseOf(C.P, cp('cap'), '') && !C.baseOf(C.P, cp('lwall'), '') && !C.baseOf(C.P, cp('door1'), ''),
+      'finish pictures: a columbarium\'s base part is not a base, or its cap, walls or doors are: ' + JSON.stringify(['base', 'cap', 'lwall', 'door1'].map(i => cp(i) ? C.baseOf(C.P, cp(i), '') : 'none')));
+    C.P = C.newPiece('tablet'); C.refresh(true);
+  } else check(false, 'finish pictures: SBCore has no isBasePart / baseOf');
 }
 
 bad.forEach(b => console.log('sb-selftest: ' + b));

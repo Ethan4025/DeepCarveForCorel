@@ -208,7 +208,8 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// <summary>
         /// Bridge 3.12: https://dcart.local/fills/{dc|textures}/{folder}/{file} streams one granite picture (.fil, a JPEG)
         /// from DeepCarve's own granite library or the Granite Textures folder, read only (SbGranites.FillFile checks the path
-        /// stays inside those folders and is a finish picture). Anything else under /fills/ is 404.
+        /// stays inside those folders and is a finish picture), and since 2026-12-10 /fills/steeled-textures|steeled-dc/{folder}/
+        /// Steeled.fil, a Steeled picture DeepCarve made (FillsSteeled; that exact name only). Anything else under /fills/ is 404.
         /// </summary>
         private void ServeFill(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment env)
         {
@@ -227,20 +228,22 @@ namespace DeepCarve.Corel.ShapeBuilder
             // no disk work on CorelDRAW's thread: the roots are remembered (FillRoots), the path check and the read run in the
             // background, so an offline library folder cannot freeze CorelDRAW. The answer is made back on this thread
             // (owner's log 2026-12-09 09:27:19: "CoreWebView2 members can only be accessed from the UI thread", WebServe).
-            string own = _fillOwn, textures = _fillTextures;
-            WebServe.Deferred(Dispatcher, e, env, () => WebServe.ReadAll(SbGranites.FillFile(uri, own, textures), MaxFillBytes),
+            string own = _fillOwn, textures = _fillTextures, steeled = _fillSteeled;
+            WebServe.Deferred(Dispatcher, e, env, () => WebServe.ReadAll(SbGranites.FillFile(uri, own, textures, steeled), MaxFillBytes),
                 SbGranites.FillHeaders, Proof3D.Proof3DArt.AllowPage, () => _web != null && _core != null, "shape builder: granite picture");
         }
 
         // a granite picture bigger than this is not served (the face keeps the builder's own look)
         private const long MaxFillBytes = 64L * 1024 * 1024;
-        private volatile string _fillOwn, _fillTextures;
+        private volatile string _fillOwn, _fillTextures, _fillSteeled;
 
         // the two granite library roots, worked out on CorelDRAW's thread at start and when the folder settings change
         private void FillRoots()
         {
             try { _fillOwn = FillsLibrary.OwnRoot; } catch { _fillOwn = null; }
             try { _fillTextures = SbGranites.TexturesFolder; } catch { _fillTextures = null; }
+            // owner, 2026-12-10: the Steeled pictures DeepCarve makes (FillsSteeled), served by their exact name only
+            try { _fillSteeled = FillsSteeled.Root; } catch { _fillSteeled = null; }
         }
 
         /// <summary>

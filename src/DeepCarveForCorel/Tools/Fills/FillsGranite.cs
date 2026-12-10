@@ -140,8 +140,10 @@ namespace DeepCarve.Corel.Tools
                 if (FillsFinish.IsPlain(f)) return tag;
                 // the same granite also when the tag has a key saved before 2026-12-05 (Find matches it by folder)
                 bool sameGranite = string.Equals(tag.Key, g.Key, StringComparison.OrdinalIgnoreCase) || ReferenceEquals(FillsLibrary.Find(tag.Key), g);
-                // (a Dusted tag on the Steeled picture is in step: Dusted shows the Steeled picture, FillsFinish.Picture)
-                if (sameGranite && (tag.FinishValue == f || FillsFinish.SamePicture(tag.FinishValue, f))) return tag;
+                // (a Dusted tag on the Steeled picture is in step: Dusted shows the Steeled picture, FillsFinish.Picture; and
+                // since 2026-12-10 a tag written before the pictures changed meaning, Sawn on Rough.fil or Steeled on
+                // Frost.fil, is in step with the picture it put on: FillsFinish.Fits)
+                if (sameGranite && (tag.FinishValue == f || FillsFinish.Fits(tag.FinishValue, file))) return tag;
                 Log.Write("tools: granite tag out of step with the fill (after undo?): " + (tag.Key ?? tag.Name) + " " + tag.Finish + " -> " + g.Key + " " + f);
                 tag.Key = g.Key;
                 tag.Name = g.Name;
