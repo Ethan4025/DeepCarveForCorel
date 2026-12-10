@@ -769,7 +769,8 @@ function occBuild(list){
   const O=window.OccClient, S=window.OccSpec; T3.occNotes=[]; T3.occItems=[]; T3.occWant=new Set();
   if(!O||!S||!window.OccThree||!T3.ok) return;
   if(!O.enabled()){if(O.note)T3.occNotes.push('off ('+O.note+'); shown with the standard mesh.');occNoteShow();return;}
-  const want=[], why=new Map(), kit={capEdge,lookForKey};
+  /* owner, 2026-12-10: crownSide, the side line of a ridge or apex top, so the exact top is the one drawn here */
+  const want=[], why=new Map(), kit={capEdge,lookForKey,crownSide:SB.crownSide};
   list.forEach((item,gi)=>{
     const G=T3.group.children[gi]; if(!G) return;
     item.parts.forEach(pt=>{

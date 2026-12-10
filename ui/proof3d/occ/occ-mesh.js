@@ -3,8 +3,11 @@
  * is beside, how deep it is down the side) against the spec's own outline and edges, so the keys are exactly those the
  * standard mesh uses (front, back, top, left, the edges' e_ keys, front~hole). A face of the solid that is one key for
  * nearly all its area takes that key whole. uv: inches on the face's main plane, as the builder's own faces.
+ * owner, 2026-12-10: a face of a ridge or apex top is keyed whole by its centre and normal (occ-crown.js crownKeyOf), and
+ * the level face under a crown's corner as the standard mesh keys it (underKey).
  */
 import { capEdges } from './occ-edges.js';
+import { crownKeyOf, crownUnder } from './occ-crown.js';
 
 function inside(poly, x, y) {
   let c = false;
@@ -46,8 +49,16 @@ export function tessellate(R, shape, spec, geo, opts) {
     const cap = nz > 0 ? 'hi' : 'lo', ed = E[cap][o.i] || E[cap][(o.i - 1 + n) % n] || E[cap][(o.i + 1) % n];
     return ed ? ed.key : side(o.i);
   };
+  /* the face under a crown's corner takes the key the standard mesh gives it: the top's own edge on that face when it
+     has one (crownStep), else the edge of the side beside it, or that side (crownUnder) */
+  const underKey = c => {
+    const cap = T - c[2] <= c[2] ? 'hi' : 'lo', o = near(c[0], c[1]);
+    if (spec.loop[o.i].tag === 'top' && E[cap][o.i]) return E[cap][o.i].key;
+    let j = -1, d = 1e9; for (const s of geo.segs) { if (spec.loop[s.i].tag === 'top') continue; const q = s.dist(c[0], c[1]); if (q < d) { d = q; j = s.i; } }
+    return j < 0 ? spec.keys[cap] : E[cap][j] ? E[cap][j].key : side(j);
+  };
   // each triangle's key and area
-  const key = new Array(nt), ar = new Float64Array(nt);
+  const key = new Array(nt), ar = new Float64Array(nt), tn = spec.crowns && spec.crowns.length ? new Float64Array(nt * 3) : null;
   let zero = 0;
   for (let t = 0; t < nt; t++) {
     const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3;
@@ -55,6 +66,7 @@ export function tessellate(R, shape, spec, geo, opts) {
     const cr = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], L = Math.hypot(...cr);
     ar[t] = L / 2; if (L < 1e-12) zero++;
     const nz = (flip ? -1 : 1) * (L ? cr[2] / L : 0);
+    if (tn && L) { const s = flip ? -1 : 1; tn[t * 3] = s * cr[0] / L; tn[t * 3 + 1] = s * cr[1] / L; tn[t * 3 + 2] = s * cr[2] / L; }
     key[t] = keyOf([(V[a] + V[b] + V[c]) / 3, (V[a + 1] + V[b + 1] + V[c + 1]) / 3, (V[a + 2] + V[b + 2] + V[c + 2]) / 3], nz);
   }
   // a face of the solid that is one key for 90 % of its area is that key whole (no ragged line across a smooth face)
@@ -64,6 +76,20 @@ export function tessellate(R, shape, spec, geo, opts) {
     for (let t = t0; t < t1; t++) { by.set(key[t], (by.get(key[t]) || 0) + ar[t]); all += ar[t]; }
     let best = null, bv = -1; by.forEach((v, k) => { if (v > bv) { bv = v; best = k; } });
     if (by.size > 1 && all > 0 && bv / all >= 0.9) for (let t = t0; t < t1; t++) key[t] = best;
+  });
+  /* owner, 2026-12-10: a face of a ridge or apex top is keyed whole by where it is and which way it faces (occ-crown.js
+     crownKeyOf): its centre and its normal, weighed by area (every face of a crown is flat) */
+  if (tn) groups.forEach(g => {
+    const t0 = g.start / 3, t1 = t0 + g.count / 3, c = [0, 0, 0], nn = [0, 0, 0]; let all = 0;
+    for (let t = t0; t < t1; t++) {
+      const a = ar[t]; all += a;
+      for (let k = 0; k < 3; k++) { const v = I[t * 3 + k] * 3; c[0] += a * V[v] / 3; c[1] += a * V[v + 1] / 3; c[2] += a * V[v + 2] / 3; }
+      nn[0] += a * tn[t * 3]; nn[1] += a * tn[t * 3 + 1]; nn[2] += a * tn[t * 3 + 2];
+    }
+    if (!(all > 0)) return;
+    const nl = Math.hypot(nn[0], nn[1], nn[2]) || 1, cen = [c[0] / all, c[1] / all, c[2] / all], nrm = [nn[0] / nl, nn[1] / nl, nn[2] / nl];
+    const k = crownUnder(spec, cen, nrm) ? underKey(cen) : crownKeyOf(spec, cen, nrm);
+    if (k) for (let t = t0; t < t1; t++) key[t] = k;
   });
   // into the piece group's frame
   const F = spec.frame, X = (x, y, t) => [F.o[0] + F.ax[0] * x + F.ay[0] * y + F.at[0] * t, F.o[1] + F.ax[1] * x + F.ay[1] * y + F.at[1] * t, F.o[2] + F.ax[2] * x + F.ay[2] * y + F.at[2] * t];
