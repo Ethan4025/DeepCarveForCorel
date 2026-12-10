@@ -1264,18 +1264,39 @@ standard. Left for later or to check live:
 - The export's sealing step (`splitTJunctions` in ui\proof3d\p3-mesh.js) now stops at 12 splits of one triangle. A
   stone that reaches it has points within 0.0008" of one line but not in it; it is left with those few edges open rather
   than run to the time limit.
-- Second review (2026-12-10), measured after the fixes, still open:
-  - **Apex top, sharp corners, a Margin down both side arrises** (24 x 6 x 18 and 48 x 10 x 30), and **Serpentine, 2" OG
-    corners, the same Margin** (24 x 6 x 18): the export is closed with no open edge, but 2 edges are shared by more
-    than two triangles. The Margin's chamfer is 0.0019" wide and one of its points lies within the sealing tolerance
-    (0.0008", `TOL` in ui\proof3d\p3-mesh.js) of the hip line. 3 of 756 stones with edges and shaped corners; 125 before.
-  - **Shell Rock on a Serpentine or Oval top with OG corners** (and one Serpentine with 4" round corners, band 1", 48 x
-    10 x 30): 3 to 6 open edges on 5 of 4,788 stones (10 before): serp og4 band 2 all round 24x6x18, oval og2 band 2 all
-    round 24x6x18, oval og4 band 1 top 48x10x30, oval og6 band 2 top 48x10x30, serp round4 band 1 top 48x10x30.
-  - A top with four slopes whose side profile has a point 0.0024 of the thickness from the edge under a CURVED front
-    profile, rise 0.5", 24 x 4: 32 open edges (made up for the test, 1 of 192 such tops measured).
-  - Export 3D does not say when a stone has open edges. It cannot tell from the count alone: a face left out on purpose
-    (the bottom of a tablet on a base) leaves open edges too. It would need the list of faces left out.
+- Second review (2026-12-10), measured after the fixes. **Closed since** (task C, 2026-12-10, each with a self-test in the
+  "edge, border and model builder" block of ui\shapebuilder\sb-selftest.js; code only, not yet tried in CorelDRAW):
+  - Apex top, sharp corners, a Margin down both side arrises (24 x 6 x 18, 48 x 10 x 30): the sealing step no longer
+    splits an edge at a point 0.0007" beside it near its end (`inLine` in `splitTJunctions`, ui\proof3d\p3-mesh.js).
+  - Serpentine, 2" OG corners, the same Margin (24 x 6 x 18): the OG corner's first leg, 0.0002" wide, has none, so the
+    Margin's mitre no longer folds the strip (`insetRing`; only a true hair, under 1/50 of the edge: a 0.003" leg on a
+    Gable or Oval top is left, as taking it away folded the strip there).
+  - Shell Rock on Serpentine or Oval tops with OG corners, and the Serpentine with 4" round corners (all 5 listed):
+    inner-line points under 0.004" apart are made one (`insetRing`), and a band end within 0.03" of a point of the
+    corner moves that point instead of adding one beside it (`bandEnds`).
+  - The four-slope top with a side-profile point 0.0024 from the edge under a curved front (rise 0.5" and 1", 24 x 4):
+    side-profile points within 0.02" of its ends are left out (`crownOf`); none of the curved, ridge or three-point
+    fronts at rise 0.5", 1" and 4" in five sizes is open now.
+  - Export 3D and Make AR file now say when a stone is not closed: "<stone> is not quite closed: N small gap(s) in its
+    surface. The file was made anyway; ..." (`P3Export.gaps`). Faces left out on purpose (a tablet's bottom on its base)
+    are listed by `dropHidden` and their open edges are not counted (`stats`: `leftOut`, `gaps` = places).
+- Sweep (2026-12-10, after task C): tops flat, serp, oval, gable, ridge, apex x corners sharp, round 2"/6", check 2",
+  OG 2"/6" x borders none, Scalloped top/all with and without margin, Shell Rock top/all x edges none, Margin both side
+  arrises, 1" bevel top and sides, Bevel Front on a base, a 1" bevel along part of an edge; 24 x 6 x 18 (rise 3), 36 x 8
+  x 24 (rise 4), 48 x 10 x 30 (rise 5). 3,780 stones, 3,736 closed (s 1,250, m 1,248, l 1,238 of 1,260). Failing, by
+  top (s / m / l of 210): flat 0/1/5, serp 0/0/6, oval 0/0/1, gable 0/1/0, ridge 5/5/5, apex 5/5/5. All 44 fail the
+  same way on the code before task C (abdef2c + 7149352); the first sweep of task C found 9 more (Margin, 2" OG
+  corners, Gable or Oval top), made by the first form of the hair-leg rule and fixed before the commit. **Still open:**
+  - **A bevel along part of an edge with 2" OG corners** (28 stones): 3 to 11 open edges, 1 to 3 gaps. Ridge and Apex
+    (part of the left side, 2" to 0.4 of the height; 4 borders each, all three sizes), flat 36 and 48 and gable 36 and
+    oval 48 with no border (part of the top, middle half).
+  - **A bevel along part of the top with no-margin Scalloped and 6" round or OG corners, 48 x 10 x 30** (4 stones): 0
+    open, 1 edge on four triangles.
+  - **Ridge or Apex top, sharp corners, Shell Rock along the top, a Margin down both side arrises** (6 stones, all
+    sizes): 0 open, 8 edges on more than two triangles, 2 places.
+  - **Serpentine top, sharp corners, Scalloped all round, 48 x 10 x 30** (6 stones, whatever the edge, with margin; and
+    no margin with 1" bevels): 13 open edges in 2 places, where the band's inner line folds back at the top corner
+    (the panel's outline runs down to 19.9" and back up to 22.1" at x = -22.9).
   - Owner to confirm: (1) both lines of a four-slope top count as drawn, the Height stays as typed and the shoulder
     moves (the reviewers expected the shoulder to stay); (2) dragging the peak in the 2D view scales the side profile
     with it; (3) the Top gets its earlier finish back when a Ridge or Apex top is taken off; (4) on a corner that runs

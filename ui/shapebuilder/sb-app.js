@@ -1062,6 +1062,17 @@ function insetRing(pcs){
     const least=w=>Math.max(0.02*w,Math.min(0.03,w/6)); pc.none=pc.ws.map(()=>false);
     if(wA<1e-9&&wB>0) for(let i=0;i<pc.ws.length&&pc.ws[i]<least(wB);i++){pc.ws[i]=0;pc.none[i]=true;}
     if(wB<1e-9&&wA>0) for(let i=pc.ws.length-1;i>=0&&pc.ws[i]<least(wA);i--){pc.ws[i]=0;pc.none[i]=true;}
+    /* owner, 2026-12-10: a leg with a hair of width next to a side that has its edge (the first leg of an OG corner runs
+       nearly square off the side, in line with the plain top: 0.0002") has none: its two inner points then lie on its own
+       line, as on a check corner. The edge's mitre with it lay 0.0002" off that line, the section there ran along the leg
+       and the strip folded back over itself (a Margin down both side arrises, 2" OG corners, a Serpentine top: 2 edges
+       with four triangles on them). Only where that first leg is longer than the edge is wide, so the mitre lies on it (a
+       1" bevel past a short leg is closed up as before), and only where it is a true hair, under 1/50 of the edge's width;
+       the legs after it then go too while they are too narrow to build. A first leg 0.003" wide (2" OG corners on a Gable
+       or Oval top) is left as it was: taking it away folded the strip the same way. It keeps its depth (not one of none) */
+    const hair=0.02*Math.max(wA,wB), thin=least(Math.max(wA,wB)), L=pc.p.length-1;
+    if(wA>0&&dist(pc.p[0],pc.p[1])>wA&&pc.ws[0]<hair) for(let i=0;i<pc.ws.length&&pc.ws[i]<thin;i++) pc.ws[i]=0;
+    if(wB>0&&dist(pc.p[L-1],pc.p[L])>wB&&pc.ws[L-1]<hair) for(let i=pc.ws.length-1;i>=0&&pc.ws[i]<thin;i--) pc.ws[i]=0;
   });
   const segs=[]; pcs.forEach((pc,pi)=>{pc.inner=pc.p.slice();const w=pc.w||0;for(let i=0;i<pc.p.length-1;i++) if(dist(pc.p[i],pc.p[i+1])>1e-7) segs.push(pc.ws?{a:pc.p[i],b:pc.p[i+1],wa:pc.ws[i],wb:pc.ws[i],pi,i}:{a:pc.p[i],b:pc.p[i+1],wa:w*(pc.m?pc.m[i]:1),wb:w*(pc.m?pc.m[i+1]:1),pi,i});});
   const n=segs.length, nr=q=>{const u=norm(sub(q.b,q.a));return V(-u.y,u.x);};
@@ -1110,6 +1121,14 @@ function insetRing(pcs){
       any=true; k0=Math.max(k0,j);
     }
     if(!any) break;
+  }
+  /* owner, 2026-12-10: two points of the inner line closer together than 0.004" are made one. A fold closed up next to a
+     run that was not leaves its point a hair from the next one, nearly in line with the point before (0.0015" apart and
+     0.0004" off the line on Shell Rock all round a Serpentine or Oval top with OG corners): closer than the export can
+     tell apart, so its sealing split the same few triangles round and round and left the stone open there (6 edges) */
+  for(let k=0;k<n;k++){
+    const q=segs[k], a=gi(q,0), b=gi(q,1), d=dist(a,b); if(!(d>0&&d<0.004)) continue;
+    const nx=segs[(k+1)%n]; si(q,1,a); if(nx!==q&&dist(q.b,nx.a)<1e-4&&nx.pi!==q.pi) si(nx,0,a);
   }
   return pcs;
 }
@@ -1171,6 +1190,11 @@ function bandEnds(pcs){
     const own=q=>{if(!q.own2){q.p=q.p.slice();q.own2=true;}};
     if(best){
       const q=pcs[best.j]; let idx=q.p.findIndex(z=>dist(z,best.at)<1e-6);
+      /* owner, 2026-12-10: a point of the piece a hair away (under 0.03", not its first or last) is moved there instead of
+         another being put beside it. Put 0.016" from a point of an OG corner, the point left was 0.0007" off the line
+         through its neighbours: closer than the export can tell from a line, and the stone was open there (Shell Rock along
+         the top of an Oval or Serpentine top 48 x 10 x 30, 6 open edges) */
+      if(idx<0) for(const k of [best.m,best.m+1]) if(k>0&&k<q.p.length-1&&dist(q.p[k],best.at)<0.03&&idx<0){own(q);q.p[k]=best.at;q.inner[k]=best.at;idx=k;}
       if(idx<0){own(q);idx=best.m+1;q.p.splice(idx,0,best.at);q.inner.splice(idx,0,best.at);if(q.ws)q.ws.splice(best.m,0,q.ws[best.m]);if(q.none)q.none.splice(best.m,0,q.none[best.m]);if(q.mix)q.mix.splice(best.m,0,q.mix[best.m]);}
       end=q.p[idx];
       for(let s=0;s<=best.s;s++){const z=pcs[walk[s]], last=s===best.s, N=z.p.length;
@@ -1302,7 +1326,7 @@ function borderOutline(o,e,crown){
   const margin=B.margin&&run&&!o.wings?Object.assign({},B.margin,{run:run*B.margin.faces.length}):null;
   return Object.assign({},o,closeOutline(pieces),{border:{t:B.t,run:band?along*band.faces.length:run,fin:B.fin,pitch:R.pitch,depth:R.depth,band,margin}});
 }
-function crownOf(e,H){
+function crownOf(e,H,W){
   if(e.outlineMode==='special') return null;
   const t=typeOf(e.top,'top'); if(!t||!t.crown||!t.nodes) return null;
   let tn=t.nodes; if(e.flip&&!isSym(tn,'top')) tn=mirrorPath(tn,'top');
@@ -1323,7 +1347,12 @@ function crownOf(e,H){
       if(q&&((qy<M-1e-9&&y>M+1e-9)||(qy>M+1e-9&&y<M-1e-9))) o.push({x:c01(q.x+(p.x-q.x)*(M-qy)/(y-qy)),s:1});
       if(y<=M+1e-9||i===0||i===n-1) o.push({x:c01(p.x),s:Math.min(y,M)/M});});
     return o;};
-  return {R,M,sil:cut(S),side:gy>0.001?cut(G):null};
+  /* owner, 2026-12-10: a point of the side profile within 0.02" of where the profile starts or ends (on the stone) is left
+     out. One drawn 0.0024 of the thickness in from the edge, under a curved front line with a low Rise (0.5", 4" thick),
+     made a first slope 0.01" wide and 0.004" high along the whole edge, thinner than the export can tell from a line, and
+     the stone was open along it (32 edges) */
+  const near=(p,q)=>W>0&&Math.hypot((p.x-q.x)*W,(p.s-q.s)*R)<0.02, tidy=L=>L.filter((p,i)=>i===0||i===L.length-1||(!near(p,L[0])&&!near(p,L[L.length-1])));
+  return {R,M,sil:cut(S),side:gy>0.001?tidy(cut(G)):null};
 }
 function rectProf(W,H){return Object.assign(closeOutline([{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,H)]},{tag:'top',p:[V(W,H),V(0,H)]},{tag:'front',p:[V(0,H),V(0,0)]}]),{faces:FD.rect});}
 function profileOf(e,W,H){
@@ -1429,7 +1458,7 @@ function buildParts(e){
     ];
   }
   if(it.family==='upright'){
-    const cr=crownOf(e,H);
+    const cr=crownOf(e,H,W);
     const o=notchOutline(borderOutline(e.outlineMode==='special'?specialOutline(e,L,H):(cr?builtOutline(Object.assign({},e,{top:'top:flat'}),L,H-cr.R):builtOutline(e,L,H)),e,!!cr),e);
     /* the crown sits on the stone's own top (with wings: on the middle part, not on a wing's top). line: its line seen from
        the front; poly: the area under that line, down to the shoulder; whole: the stone's outline with the crown on it, as it

@@ -975,7 +975,44 @@ if (B && B.LAST) {
             for (const [top, ed, band] of [['flat', 'edge:bevel', 5], ['flat', 'edge:margin', 2], ['flat', 'edge:margin', 5], ['flat', 'edge:round', 5], ['serp', 'edge:margin', 2], ['serp', 'edge:margin', 5]]) {
               const what = 'shell rock along the top of ' + band + '", ' + ed + ' on both side arrises, OG corners, ' + top + ' top';
               const r = stone(P => { P.top = 'top:' + top; pol(P); cnr(P, 'og', 2); P.border = shell('top', { band }); bevels(P, ['left', 'right'].map(k => [k, ed, ed === 'edge:margin' ? '' : '1'])); });
-              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              // (measured again 2026-12-10: they tile the front exactly, and the edge strips are the same left and right)
+              check(near(cover(r), area(r.o.poly), 0.01), what + ': the band, the edges and the panel cover ' + cover(r).toFixed(3) + ' of the front, not ' + area(r.o.poly).toFixed(3));
+            }
+            // (docs\Later.md, second review 2026-12-10, the cases still open, each closed now)
+            {
+              const size = (P, L, W, H, rise) => { P.dims.length = L; P.dims.width = W; P.dims.height = H; P.rise = rise; };
+              const margins = P => bevels(P, [['left', 'edge:margin', ''], ['right', 'edge:margin', '']]);
+              for (const [what, set] of [
+                // a fold closed up at an OG corner left its point 0.0015" from the next (insetRing: points under 0.004" made one)
+                ['shell rock all round, 4" OG corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'og', 4); P.border = shell('all', { band: 2 }); }],
+                ['shell rock all round, 2" OG corners, oval top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:oval'; cnr(P, 'og', 2); P.border = shell('all', { band: 2 }); }],
+                // the band's end put a point 0.016" from a point of the corner (bandEnds: that point is moved there)
+                ['shell rock 1" along the top, 4" OG corners, oval top 48 x 10 x 30', P => { size(P, 48, 10, 30, 5); P.top = 'top:oval'; cnr(P, 'og', 4); P.border = shell('top', { band: 1 }); }],
+                ['shell rock 2" along the top, 6" OG corners, oval top 48 x 10 x 30', P => { size(P, 48, 10, 30, 5); P.top = 'top:oval'; cnr(P, 'og', 6); P.border = shell('top', { band: 2 }); }],
+                ['shell rock 1" along the top, 4" round corners, serpentine top 48 x 10 x 30', P => { size(P, 48, 10, 30, 5); P.top = 'top:serp'; cnr(P, 'round', 4); P.border = shell('top', { band: 1 }); }],
+                // the Margin's 0.0019" chamfer lay 0.0007" from the hip line (p3-mesh.js inLine: four triangles on one edge)
+                ['a Margin on both side arrises, apex top 24 x 6 x 18', P => { size(P, 24, 6, 18, 4); P.top = 'top:apex'; margins(P); }],
+                ['a Margin on both side arrises, apex top 48 x 10 x 30', P => { size(P, 48, 10, 30, 3); P.top = 'top:apex'; margins(P); }],
+                // the Margin's mitre with the OG corner's first leg lay on that leg (insetRing: a leg with a hair of width has none)
+                ['a Margin on both side arrises, 2" OG corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 4); P.top = 'top:serp'; cnr(P, 'og', 2); margins(P); }],
+                // (that leg is 0.003" wide on a Gable or an Oval top: it is left, as taking it away folded the strip the same way)
+                ['a Margin on both side arrises, 2" OG corners, gable top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:gable'; cnr(P, 'og', 2); margins(P); }],
+                ['a Margin on both side arrises, 2" OG corners, oval top', P => { P.top = 'top:oval'; cnr(P, 'og', 2); margins(P); }],
+                // a few from the sweep of tops, corners, borders and edges (2026-12-10, 3,780 stones in three sizes; docs\Later.md)
+                ['a bevel along the middle half of the top, 2" round corners', P => { cnr(P, 'round', 2); P.edges = { 'main.front~top': { type: 'edge:bevel', size: '1', finish: 'polished', run: { from: 9, to: 27, out: 0 } } }; }],
+                ['a Scalloped border all round with no margin, check corners, apex top, a Margin on both side arrises', P => { P.top = 'top:apex'; cnr(P, 'check', 2); P.border = Object.assign(scal('all'), { margin: 0 }); margins(P); }],
+                ['Shell Rock all round, 6" OG corners, oval top 48 x 10 x 30, 1" bevels', P => { size(P, 48, 10, 30, 5); P.top = 'top:oval'; cnr(P, 'og', 6); P.border = shell('all'); bevels(P, [['top', 'edge:bevel', '1'], ['left', 'edge:bevel', '1'], ['right', 'edge:bevel', '1']]); }],
+                ['a Scalloped border along the top, 6" round corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'round', 6); P.border = scal('top'); }]
+              ]) { const r = stone(set); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); }
+              // a tablet on a base with a Bevel Front: the tablet's bottom lies on the base and is left out of the file on purpose,
+              // which is not a gap (Export 3D and Make AR file say nothing), and the base is closed
+              const P = C.newPiece('tablet'); P.top = 'top:serp'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; P.rise = 4; cnr(P, 'og', 2); P.border = scal('all'); C.P = P; C.refresh(true);
+              const B = C.newPiece('base'); B.dims.length = 48; B.dims.width = 14; B.dims.height = 8; B.edges = { 'main.front~top': { type: 'edge:bevelfront', size: '', finish: 'polished' } }; K.win.SBPlace.addPiece(C.ROOT, 'base', B); C.refresh(true);
+              const root = new T.Group(); root.add(C.T3.group);
+              const c = X.collect(root, T), rep = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))).report, [ts, bs] = rep.stones;
+              check(rep.stones.length === 2 && ts.open > 0 && ts.leftOut === ts.open && ts.gaps === 0 && ts.nonManifold === 0 && bs.open === 0 && bs.gaps === 0 && bs.nonManifold === 0 && X.gaps(rep) === '',
+                'a tablet on a base with a Bevel Front: the tablet\'s bottom is left out on purpose and nothing else is open: ' + JSON.stringify(rep.stones.map(s => [s.name, s.open, s.leftOut, s.gaps, s.nonManifold])));
             }
             // owner, 2026-12-10: the Scalloped border's bevelled margin in 3D: its own surface on the faces it is on, and the
             // margin, the panel and the corners tile the front with no gap and no overlap; the stone exports closed (a 1" bevel
@@ -1075,6 +1112,10 @@ if (B && B.LAST) {
                 ['ridge front, a side profile with a point 0.0024 from each edge', RIDGE, [n2(0, 0), n2(0.0024, 0.00725), n2(0.5, 1), n2(0.9976, 0.00725), n2(1, 0)]]]) {
                 const r = crown(nodes, side, 4); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
               }
+              // (docs\Later.md, second review: the same side profile under a curved front line with a low Rise, 4" thick, was
+              // open along its first slope, 0.01" wide: 32 to 46 edges. A side profile point within 0.02" of the edge is left out)
+              { const CURVE = [n2(0, 0, null, [0.2, 0.6]), n2(0.5, 1, [-0.2, 0], [0.2, 0]), n2(1, 0, [-0.2, 0.6], null)], side = [n2(0, 0), n2(0.0024, 0.00725), n2(0.5, 1), n2(0.9976, 0.00725), n2(1, 0)];
+                for (const rise of [0.5, 1]) { const what = 'a curved front, a side profile with a point 0.0024 from each edge, rise ' + rise + ', 4" thick', r = crown(CURVE, side, rise, 4); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); } }
               // both lines as drawn: a front line drawn to half the top guide under a full triangle side profile is a top of
               // half the Rise with a level strip (Top Flat), on a shoulder at 22
               { const r = crown([n2(0, 0), n2(0.2, 0.5), n2(0.8, 0.5), n2(1, 0)], TRI, 4), tm = r.ms.filter(m => /\.t_/.test(m.userData.key)), bx = new T.Box3(); tm.forEach(m => bx.expandByObject(m));

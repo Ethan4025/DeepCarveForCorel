@@ -102,7 +102,8 @@
       const glb = await send(f.glb), usdz = await send(f.usdz);
       const r = await window.P3Host.call('saveAr', { glb, usdz, drawing: last.drawing, stones: shown.length });
       status('Saved', 'good');
-      said(((r && r.message) || 'AR files saved.') + (f.note ? ' ' + f.note : ''), 'good');
+      // owner, 2026-12-10: a stone that is not quite closed is said (f.gaps), in amber
+      said(((r && r.message) || 'AR files saved.') + (f.note ? ' ' + f.note : ''), f.gaps ? 'warn' : 'good');
     } catch (err) {
       console.error(err);
       status('Not saved', 'bad');
