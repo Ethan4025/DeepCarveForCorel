@@ -262,6 +262,40 @@ if (B && B.LAST) {
           check(/<svg /.test(by('t_left').file) && B.exportDesign().parts[0].front.height === 24, t.name + ': no face page or drawing');
         }
       }
+      // review 2026-12-10: an edge on the side arrises only (none on the top's own arris) cuts the two corners of the top; the
+      // whole slope was set back by that edge's depth (Top Front Slope 36 x 5.00, ends 7 wide). The slopes keep their size
+      for (const top of ['top:ridge', 'top:apex']) for (const [ek, type, size] of [['main.front~left', 'edge:bevel', '1'], ['main.front~left', 'edge:margin', '2'], ['main.back~left', 'edge:round', '1']]) {
+        const fs = faces(T => { T.top = top; T.faces = { 'main.top': { finish: 'polished', billing: 'finishing' } }; T.edges = { [ek]: { type, size, finish: 'polished' } }; }), by = k => fs.find(f => f.key === 'main.' + k);
+        check(by('e_' + ek.slice(5)) && near(by('t_front').w, 36) && near(by('t_front').h, SL) && near(by('t_back').h, SL) && near(by('t_left').w, 8) && near(by('t_right').w, 8),
+          top + ' with ' + type + ' on ' + ek + ' only: the slopes are ' + ['t_front', 't_back', 't_left', 't_right'].map(k => by(k).w + ' x ' + by(k).h).join(', ') + ', not their full size');
+      }
+      // review 2026-12-10: a Notch cuts the top in two. The crown was put on one piece and laid out once per piece: every
+      // slope page held the same shape twice and half the top had nothing. Each piece carries its own length of the crown,
+      // cut upright at the notch
+      {
+        const notch = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }];
+        const fs = faces(T => { T.top = 'top:ridge'; T.additions = notch; }), by = k => fs.find(f => f.key === 'main.' + k), cr = B.LAST.parts[0].front.crown;
+        const crp = (cr && cr.parts) || [];
+        check(cr && near(cr.xa, 0) && near(cr.xb, 36) && crp.length === 2 && crp.map(c => c.xa + '-' + c.xb).sort().join() === '0-15,21-36', 'ridge top with a notch: the crown is not on both pieces of the top: ' + JSON.stringify(cr && [cr.xa, cr.xb, crp.map(c => [c.xa, c.xb])]));
+        for (const k of ['t_front', 't_back']) {
+          const f = by(k), xs = f.shapes.map(s => s.poly.map(p => p.x)).map(a => [Math.min(...a), Math.max(...a)]).sort((a, b) => a[0] - b[0]);
+          // each: 15" at the foot, 7.8" at the ridge (the hip takes 7.2"), as long as the slope
+          check(f.shapes.length === 2 && f.items.every(o => near(area(o.sh.poly), (15 + 7.8) / 2 * SL)) && near(f.h, SL), 'ridge top with a notch: the ' + f.name + ' is not the two lengths of the slope');
+          check(xs.length === 2 && xs[0][1] < xs[1][0] + 1e-6, 'ridge top with a notch: the ' + f.name + ' has the same shape twice');
+        }
+        // each end: its hip, and the upright cut at the notch (8 wide, 4 high at the ridge)
+        for (const k of ['t_left', 't_right']) check(by(k).shapes.length === 2 && near(by(k).items.reduce((t, o) => t + area(o.sh.poly), 0), 8 * Math.hypot(7.2, 4) / 2 + 16), 'ridge top with a notch: the ' + by(k).name + ' is not a hip and the cut at the notch');
+        const fr = B.exportDesign().parts[0].front; check(fr.bands.filter(b => b.kind === 'band' && b.key === 'main.top' && b.w === 0).length === 2 && near(fr.height, 24), 'ridge top with a notch: CorelDRAW is not sent the top line of each piece');
+        const level = faces(T => { T.top = 'top:flat'; T.additions = notch; }).find(f => f.key === 'main.top');
+        check(level && level.shapes.length === 2 && near(level.h, 8), 'a level top with a notch changed');
+      }
+      // review 2026-12-10: a new tablet's Top is Rock Pitch, so every slope of a new ridge or apex top is Locked. The reason
+      // names the Top and says what to do; any other Rock Pitch face keeps the short reason
+      {
+        const fs = faces(T => { T.top = 'top:apex'; }), sl = fs.filter(f => /\.t_/.test(f.key));
+        check(sl.length === 4 && sl.every(f => f.ok === false && /Rock Pitch is never engraved/.test(f.why) && /the Top is Rock Pitch/.test(f.why) && /another finish/.test(f.why)), 'apex top: a locked slope does not say that the Top is Rock Pitch and what to do: ' + (sl[0] && sl[0].why));
+        check(fs.find(f => f.key === 'main.left').why === 'Rock Pitch is never engraved', 'a Rock Pitch end face got the slope\'s reason');
+      }
     }
     // borders: a repeat run along the outline. The ends of each side stay put, nothing goes outside the stone's own line
     for (const [bt, where] of [['border:scallop', 'top'], ['border:scallop', 'all']]) {
@@ -399,6 +433,56 @@ if (B && B.LAST) {
         check(o.poly.length > plain.poly.length + 20 && area(o.poly) < a0 - 1 && o.border.band && o.border.band.w === 2 && o.border.pitch === 4, 'a border with a repeat and a band: the outline is not cut, or there is no band');
         check(area(pl) < area(o.poly) - 100 && face('front').w < 33 && !facets().some(f => /\.b_/.test(f.key)) && ln && ln.label === 'Border: Scallop Rock, 2"' && ln.group === 'b_scallop', 'a border with a repeat and a band: the panel or the quote line is wrong: ' + JSON.stringify(ln && ln.label));
       }
+      // review 2026-12-10: a band along the top only. It was carried as an edge that runs out at the two top corners, and
+      // "an edge that ends against a plain side stays within that side": on a curved side (1.2" segments) and at a check
+      // corner (a 2" step) that pinched the band to about an inch at its ends, whatever width was typed, and the drawing
+      // did not agree with the panel. The band is as wide as typed all the way along; its interior contour runs on to
+      // the stone's outline; the panel, the drawing and the quote agree
+      {
+        const selfX = pl => { const o3 = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x), n = pl.length; let c = 0; for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue; const a = pl[i], b = pl[(i + 1) % n], c2 = pl[j], d = pl[(j + 1) % n]; if (o3(a, b, c2) * o3(a, b, d) < -1e-9 && o3(c2, d, a) * o3(c2, d, b) < -1e-9) c++; } return c; };
+        const drawn = () => B.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.b_front');
+        const drawnArea = () => drawn().reduce((t, b) => t + area(b.points.map(q => ({ x: q[0], y: q[1] }))), 0);
+        for (const w of [2, 5]) {
+          // curved sides: the contour is the level line the width below the top, from the outline to the outline
+          for (const side of ['side:convex', 'side:concave']) {
+            const what = 'shell rock along the top, ' + side + ', ' + w + '"', pt = mk(T => { T.top = 'top:flat'; T.leftType = T.rightType = side; T.leftAmt = T.rightAmt = 2; T.border = shell('top', { band: w }); }), o = pt.front, fr = face('front'), pl = onStone(fr);
+            const top = pl.filter(p => near(p.y, 24 - w, 1e-6));
+            check(near(fr.h, 24 - w) && top.length >= 2 && pl.every(p => p.y < 24 - w + 1e-6), what + ': the panel does not stop at the line ' + w + '" below the top (it is ' + fr.h + ' tall)');
+            check(top.length >= 2 && near(toRun({ x: Math.min(...top.map(p => p.x)), y: 24 - w }, o, ['left']), 0, 1e-6) && near(toRun({ x: Math.max(...top.map(p => p.x)), y: 24 - w }, o, ['right']), 0, 1e-6), what + ': the interior contour does not run to the outline at both sides');
+            const inn = drawn()[0] && drawn()[0].inner;
+            check(inn && inn.every(q => near(q[1], 24 - w, 1e-3)) && near(drawnArea(), area(o.poly) - area(pl), 0.05) && selfX(pl) === 0, what + ': the band drawn is not the strip between the outline and the panel (band ' + drawnArea().toFixed(2) + ', outline less panel ' + (area(o.poly) - area(pl)).toFixed(2) + ')');
+          }
+          // check corners: the band is the width typed along the top, not the height of the check's step
+          {
+            const what = 'shell rock along the top, check corners, ' + w + '"', pt = mk(T => { T.top = 'top:flat'; T.corners.tl.type = T.corners.tr.type = 'corner:check'; T.border = shell('top', { band: w }); }), o = pt.front, fr = face('front'), pl = onStone(fr);
+            check(near(fr.h, 24 - w) && near(fr.w, 36) && near(area(pl), 36 * (24 - w), 1e-6), what + ': the panel is ' + fr.w + ' x ' + fr.h + ' (area ' + area(pl) + '), not all of the front below the band');
+            check(near(drawnArea(), area(o.poly) - area(pl), 0.05), what + ': the band drawn is not the strip between the outline and the panel');
+          }
+        }
+        // shaped corners with the band along the top only: the corner does not carry the band, the contour is one clean
+        // line (it folded back on itself at an OG corner), the same on both sides of the stone
+        for (const cn of ['corner:og', 'corner:round', 'corner:check']) for (const top of ['top:flat', 'top:oval', 'top:serp']) {
+          const what = 'shell rock along the top, ' + cn + ', ' + top, pt = mk(T => { T.top = top; T.corners.tl.type = T.corners.tr.type = cn; T.border = shell('top'); }), o = pt.front, fr = face('front'), pl = onStone(fr);
+          check(selfX(pl) === 0 && near(drawnArea(), area(o.poly) - area(pl), 0.05), what + ': the panel crosses itself, or the band drawn is not the rest of the front');
+          const xs = pl.map(p => p.x.toFixed(4) + ',' + p.y.toFixed(4)), mir = pl.map(p => (36 - p.x).toFixed(4) + ',' + p.y.toFixed(4));
+          // (where the stone's own outline is the same left and right: an OG corner on a curved top is not, on main either)
+          const os = o.poly.map(p => p.x.toFixed(4) + ',' + p.y.toFixed(4)), same = o.poly.every(p => os.includes((36 - p.x).toFixed(4) + ',' + p.y.toFixed(4)));
+          check(!same || mir.every(q => xs.includes(q)), what + ': the panel is not the same on the left and on the right');
+        }
+        // a new Shell Rock border goes along the top and both sides; a new Scalloped one along the top; changing between two
+        // of the same sort keeps where it goes, and a stone saved with "the top" keeps it
+        const nb = (t, was) => (typeof B.newBorder === 'function' ? B.newBorder(t, was) : {});
+        check(nb('border:shell', null).where === 'all' && nb('border:scallop', null).where === 'top', 'a new border starts along ' + nb('border:shell', null).where + ' (Shell Rock) and ' + nb('border:scallop', null).where + ' (Scalloped)');
+        check(nb('border:shell', { type: 'border:scallop', where: 'top' }).where === 'all' && nb('border:shell', { type: 'border:shell', where: 'top', faces: 'both' }).where === 'top' && nb('border:shell', { type: 'border:shell', where: 'top', faces: 'both' }).faces === 'both', 'changing the border does not keep, or wrongly keeps, where it goes');
+        check(mk(T => { T.top = 'top:flat'; T.border = { type: 'border:shell', where: 'top' }; }).front.border.run === 36, 'a stone saved with Shell Rock along the top no longer has it along the top');
+        // the quote: the run is every piece that carries the band, a shaped corner between the top and a side with them
+        for (const [cn, r] of [['corner:round', 6], ['corner:round', 3], ['corner:check', 0], ['corner:og', 0]]) for (const where of ['all', 'top']) {
+          const what = 'shell rock, ' + cn + (r ? ' ' + r : '') + ', ' + where, pt = mk(T => { T.top = 'top:flat'; ['tl', 'tr'].forEach(k => { T.corners[k].type = cn; if (r) T.corners[k].r = r; }); T.border = shell(where); }), o = pt.front, ln = line();
+          const carry = runOf(o, where === 'all' ? ['top', 'left', 'right', 'c_tl', 'c_tr'] : ['top']);
+          check(near(o.border.run, carry) && ln && near(ln.qty, ftOf(carry)), what + ': the quote counts ' + o.border.run.toFixed(2) + '", the band runs along ' + carry.toFixed(2) + '"');
+          if (where === 'all') check(o.border.run > runOf(o, ['top', 'left', 'right']) + 3, what + ': the corners are not in the run');
+        }
+      }
       // the 3D view (the real three.js): the band is its own rock pitch surface from the outline in to the interior contour,
       // level with the face along both lines and chipped back into the stone between them (never in front of the panel);
       // the panel is flat; band and panel together cover the outline exactly once; the export is one closed mesh
@@ -436,6 +520,52 @@ if (B && B.LAST) {
             const root = new T.Group(); root.add(C.T3.group);
             const c = X.collect(root, T), sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))), s = sc.report.stones[0];
             check(X.problems(sc.report) === null && s && s.closed === true && s.open === 0 && s.inward === 0 && s.zero === 0 && s.nonManifold === 0 && s.tJunctions === 0, what + ': the stone does not export as one closed mesh (a gap or an overlap at the band): ' + JSON.stringify(s));
+          }
+          // review 2026-12-10: the cases two reviewers found open or wrong. Each must export as one closed mesh, with the
+          // front covered exactly once (band and panel, less a through cutout)
+          const more = [
+            ['convex sides, top, 5"', P => { P.top = 'top:flat'; P.leftType = P.rightType = 'side:convex'; P.leftAmt = P.rightAmt = 2; P.border = shell('top', { band: 5 }); }],
+            ['check corners, top, 5"', P => { P.top = 'top:flat'; P.corners.tl.type = P.corners.tr.type = 'corner:check'; P.border = shell('top', { band: 5 }); }],
+            ['OG corners, top', P => { P.top = 'top:flat'; P.corners.tl.type = P.corners.tr.type = 'corner:og'; P.border = shell('top'); }],
+            ['oval, OG corners, top, 5", front and back', P => { P.top = 'top:oval'; P.corners.tl.type = P.corners.tr.type = 'corner:og'; P.border = shell('top', { band: 5, faces: 'both' }); }],
+            ['serp, check corners, top', P => { P.top = 'top:serp'; P.corners.tl.type = P.corners.tr.type = 'corner:check'; P.border = shell('top'); }],
+            ['serp, concave sides, top, 5"', P => { P.top = 'top:serp'; P.leftType = P.rightType = 'side:concave'; P.leftAmt = P.rightAmt = 2; P.border = shell('top', { band: 5 }); }],
+            ['gothic, convex sides, top, 5"', P => { P.top = 'top:gothic'; P.leftType = P.rightType = 'side:convex'; P.leftAmt = P.rightAmt = 2; P.border = shell('top', { band: 5 }); }],
+            ['a cutout across the contour, top, 5"', P => { P.top = 'top:flat'; P.additions = [{ uid: 'h1', def: 'cutout', variant: 'cross', x: 18, y: 20, w: 4, h: 4 }]; P.border = shell('top', { band: 5 }); }],
+            // (a band wider than the notch beside it is deep is cut straight down the wall of the notch)
+            ['serp, a notch, all, 5"', P => { P.top = 'top:serp'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; P.border = shell('all', { band: 5 }); }],
+            ['a notch, top, 5"', P => { P.top = 'top:flat'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; P.border = shell('top', { band: 5 }); }],
+            ['a cutout inside the band, all, 5"', P => { P.top = 'top:flat'; P.additions = [{ uid: 'h1', def: 'cutout', variant: 'cross', x: 18, y: 21.5, w: 3, h: 3 }]; P.border = shell('all', { band: 5 }); }],
+            ['ridge, a bevel on the front and left end only', P => { P.top = 'top:ridge'; P.rise = 4; P.edges = { 'main.front~left': { type: 'edge:bevel', size: '1', finish: 'polished' } }; }],
+            ['apex, a round on the back and left end only', P => { P.top = 'top:apex'; P.rise = 4; P.edges = { 'main.back~left': { type: 'edge:round', size: '1', finish: 'polished' } }; }],
+            ['ridge, a notch', P => { P.top = 'top:ridge'; P.rise = 4; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; }]
+          ];
+          for (const [name, set] of more) {
+            const what = 'in 3D, ' + name, P = C.newPiece('tablet'); P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; set(P); C.P = P;
+            let err = ''; try { C.refresh(true); } catch (e) { err = e.message; }
+            check(!err, what + ': ' + err); if (err) continue;
+            const ms = []; C.T3.group.traverse(o => { if (o.isMesh && o.userData.key) ms.push(o); });
+            const a2 = m => { const p = m.geometry.attributes.position, ix = m.geometry.index ? m.geometry.index.array : null, n = ix ? ix.length : p.count; let t = 0; for (let i = 0; i < n; i += 3) { const a = ix ? ix[i] : i, b = ix ? ix[i + 1] : i + 1, c = ix ? ix[i + 2] : i + 2; t += Math.abs((p.getX(b) - p.getX(a)) * (p.getY(c) - p.getY(a)) - (p.getY(b) - p.getY(a)) * (p.getX(c) - p.getX(a))) / 2; } return t; };
+            const box = (m, k) => { const p = m.geometry.attributes.position; let lo = 1e9, hi = -1e9; for (let i = 0; i < p.count; i++) { const v = k === 0 ? p.getX(i) : k === 1 ? p.getY(i) : p.getZ(i); lo = Math.min(lo, v); hi = Math.max(hi, v); } return [lo, hi]; };
+            const pt = C.LAST.parts[0], o = pt.front, holes = (pt.holes || []).reduce((t, hh) => t + area(hh), 0);
+            if (P.border) {
+              const cov = ms.filter(m => /^main\.(b_front|front)$/.test(m.userData.key)).reduce((t, m) => t + a2(m), 0);
+              check(near(cov, area(o.poly) - holes, 0.05), what + ': the band and the panel cover ' + cov.toFixed(2) + ' of the front, not ' + (area(o.poly) - holes).toFixed(2) + ' (the outline less its cutouts)');
+            } else {
+              // a crown top: no leftover level face under the Top's key, every slope from the full front line
+              const tf = ms.filter(m => m.userData.key === 'main.t_front'), keys = ['t_front', 't_back', 't_left', 't_right'];
+              check(!ms.some(m => m.userData.key === 'main.top'), what + ': a face is keyed main.top, which has no page');
+              check(tf.length >= 1 && tf.every(m => near(box(m, 2)[1], 4, 1e-5) && near(box(m, 2)[0], 0, 1e-5)), what + ': the front slope does not start at the front line of the stone');
+              if (/notch/.test(name)) {
+                // two lengths of the crown, one on each piece of the top, none over the notch; no slope twice in one place
+                check(keys.every(k => ms.filter(m => m.userData.key === 'main.' + k).length === 2), what + ': not two of each slope: ' + ms.map(m => m.userData.key).join());
+                const xs = tf.map(m => box(m, 0)).sort((a, b) => a[0] - b[0]);
+                check(xs.length === 2 && near(xs[0][0], -18, 1e-5) && near(xs[0][1], -3, 1e-5) && near(xs[1][0], 3, 1e-5) && near(xs[1][1], 18, 1e-5), what + ': the front slopes are over ' + JSON.stringify(xs) + ', not over each piece of the top');
+              }
+            }
+            const root = new T.Group(); root.add(C.T3.group);
+            const c = X.collect(root, T), sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))), s = sc.report.stones[0];
+            check(X.problems(sc.report) === null && s && s.closed === true && s.open === 0 && s.inward === 0 && s.zero === 0 && s.nonManifold === 0 && s.tJunctions === 0, what + ': the stone does not export as one closed mesh: ' + JSON.stringify(s));
           }
         }
       }

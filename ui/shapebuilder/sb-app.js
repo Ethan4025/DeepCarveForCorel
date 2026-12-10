@@ -808,7 +808,9 @@ const CORNER_EDGE={tl:'top~left',tr:'top~right',bl:'bottom~left',br:'bottom~righ
 const cornerOfEdge=id=>Object.keys(CORNER_EDGE).find(c=>CORNER_EDGE[c]===id)||null;
 /* the edge between a cap and a piece of the outline. A corner carries the edge of the top, or of its side, so edges join. */
 function capEdge(e,pt,cap,tag){
-  const g=e.border?((c,f)=>bandEdge(e,pt,c,f)||edgeGet(e,pt,c,f)):((c,f)=>edgeGet(e,pt,c,f));
+  /* a border's band first: on a side it runs along, and round a corner only when it runs along both sides of that corner */
+  const bd=e.border?bandEdge(e,pt,cap,tag):null; if(bd) return bd;
+  const g=(c,f)=>edgeGet(e,pt,c,f);
   if(tag.startsWith('e_')){const fs=tag.slice(2).split('~');return g(cap,fs[0])||g(cap,fs[1]);}
   if(tag==='c_tl'||tag==='c_tr') return g(cap,'top')||g(cap,tag==='c_tl'?'left':'right');
   if(tag==='c_bl') return g(cap,'left')||g(cap,'bottom');
@@ -822,17 +824,22 @@ function capEdge(e,pt,cap,tag){
    follows a face's edges then follows the band: the face is the panel inside the interior contour (3D, the faces laid
    flat for engraving, the drawing), mitred at the corners like any edge. Its surface has its own key, '<part>.b_front' or
    '<part>.b_back', and the band's finish. An edge set on the same edges is left out while the band is on (edgeGet).
-   Not made on a stone with wings: the wings' faces are set back and are not built with a band. */
+   Not made on a stone with wings: the wings' faces are set back and are not built with a band.
+   A corner piece (round, check, OG) carries the band only when the band runs along both sides of that corner. Along the
+   top only, the band is the top's: it ends where its interior contour meets the stone's outline (bandEnds), so it is as
+   wide as typed all the way along. (It used to be carried round the corners and run out to nothing there, which pinched
+   it at shaped corners and on curved sides.) */
 const BAND_SECT=[N(1,0),N(0,1)];
+const bandSides=tag=>tag==='c_tl'?['top','left']:tag==='c_tr'?['top','right']:tag==='c_bl'?['left','bottom']:tag==='c_br'?['right','bottom']:tag.startsWith('e_')?tag.slice(2).split('~'):[tag];
 function bandOn(e,pt,cap,tag){
-  if(!pt||pt.kind!=='upright'||(cap!=='front'&&cap!=='back')||(pt.front&&pt.front.wings)) return null;
-  const B=borderOf(e); return B&&B.band&&B.band.faces.includes(cap)&&B.where.includes(tag)?B:null;
+  if(!pt||!tag||pt.kind!=='upright'||(cap!=='front'&&cap!=='back')||(pt.front&&pt.front.wings)) return null;
+  const B=borderOf(e); return B&&B.band&&B.band.faces.includes(cap)&&bandSides(tag).every(f=>B.where.includes(f))?B:null;
 }
 function bandEdge(e,pt,cap,tag){
   const B=bandOn(e,pt,cap,tag); if(!B) return null;
-  const on={}; on[cap]=B.band.w; on[tag]=0;
-  return {t:{id:B.t.id,name:B.t.name,group:B.t.group||'',nodes:BAND_SECT},band:true,mem:null,size:'',fin:B.band.fin,look:lookOf(B.band.fin),id:edgeId(cap,tag),key:pt.id+'.b_'+cap,
-    name:B.t.name+' Border',on,p1:cap,p2:tag,taper:false,fade:'auto',minus:null};
+  const side=bandSides(tag)[0], on={}; on[cap]=B.band.w; on[side]=0;
+  return {t:{id:B.t.id,name:B.t.name,group:B.t.group||'',nodes:BAND_SECT},band:true,mem:null,size:'',fin:B.band.fin,look:lookOf(B.band.fin),id:edgeId(cap,side),key:pt.id+'.b_'+cap,
+    name:B.t.name+' Border',on,p1:cap,p2:side,taper:false,fade:'auto',minus:null};
 }
 /* cut the edges that run the length of a profile piece into its end profile, in the edge's real cross-section */
 function cutProfile(pr,pt,e){
@@ -890,7 +897,9 @@ function insetRing(pcs){
   pcs.forEach((pc,k)=>{
     pc.ws=null; pc.mix=null; if(!pc.join||n0<2||pc.p.length<2) return;
     const pv=pcs[(k-1+n0)%n0], nx=pcs[(k+1)%n0]; if(pv.p.length<2||nx.p.length<2) return;
-    const wA=pv.join?0:(pv.w||0)*(pv.m?pv.m[pv.p.length-1]:1), wB=nx.join?0:(nx.w||0)*(nx.m?nx.m[0]:1);
+    /* a border's band does not run on round a corner that carries nothing (the band ends there: bandEnds) */
+    const lend=q=>!(q.join||(q.ed&&q.ed.band&&!pc.ed));
+    const wA=lend(pv)?(pv.w||0)*(pv.m?pv.m[pv.p.length-1]:1):0, wB=lend(nx)?(nx.w||0)*(nx.m?nx.m[0]:1):0;
     const dA=norm(sub(pv.p[pv.p.length-1],pv.p[pv.p.length-2])), dB=norm(sub(nx.p[1],nx.p[0]));
     pc.ws=[]; pc.mix=[];
     for(let i=0;i<pc.p.length-1;i++){const sg=norm(sub(pc.p[i+1],pc.p[i])), ta=Math.pow(sg.x*dA.x+sg.y*dA.y,2), tb=Math.pow(sg.x*dB.x+sg.y*dB.y,2), t=(ta+tb)>1e-9?tb/(ta+tb):0.5;pc.ws.push(wA+(wB-wA)*t);pc.mix.push(t);}
@@ -937,6 +946,108 @@ function insetRing(pcs){
   }
   return pcs;
 }
+/* owner, 2026-12-10: where a border's band (Shell Rock) ends against a plain side. pcs: the outline's pieces after insetRing.
+   A band along the top only ends at the two top corners, and the plain sides have no width to mitre with: the edge code
+   kept such an end "within that side", which on a curved side (short segments) or at a check corner pinched the band to
+   about an inch whatever width was typed. A band is not an edge that runs out; it is a strip of one width, so its end is
+   worked out here instead:
+   - its interior contour is carried straight on (or cut back) to where it meets the stone's outline (X). The outline
+     between the corner and X is the band's too: those points get X as their inner point, and X is added to the piece it
+     lies on, so the panel, the band, the side and the drawing all share it;
+   - where the contour does not run into the outline nearby (a top that turns smoothly into the side), the band is cut
+     square across at the corner.
+   Sets on the band's piece: pre, post (the outline it also takes, before and after its own points); sw on a plain piece
+   it takes part of. A piece that gets X is given its own copy of its points first. */
+function bandEnds(pcs){
+  const n=pcs.length, isB=r=>!!(r.ed&&r.ed.band&&r.w>0&&r.p.length>1), plain=r=>!r.ed, cr=(a,b)=>a.x*b.y-a.y*b.x, dot=(a,b)=>a.x*b.x+a.y*b.y;
+  pcs.forEach(r=>{r.pre=null;r.post=null;r.sw=false;});
+  if(n<2||!pcs.some(isB)) return pcs;
+  const segD=(p,a,b)=>{const d=sub(b,a), l=dot(d,d), t=l?Math.max(0,Math.min(1,dot(sub(p,a),d)/l)):0;return dist(p,add(a,mul(d,t)));};
+  /* where the line a-b (b not included unless open: then it runs on past b) first meets c-d: how far along a-b, or null */
+  const meet=(a,b,c,d)=>{const r=sub(b,a), q=sub(d,c), den=cr(r,q); if(Math.abs(den)<1e-12) return null;
+    const t=cr(sub(c,a),q)/den, f=cr(sub(c,a),r)/den; return f>=-1e-9&&f<=1+1e-9?{t,at:f<1e-7?c:f>1-1e-7?d:null}:null;};
+  const endOf=(r,i,dir)=>{
+    const L=r.p.length-1, e=dir>0?L:0, w=r.w, far=k=>dir>0?k:L-k;       /* far(k): the k-th point counted towards this end */
+    /* the half of the piece nearest this end, walking out to the corner, without points that repeat */
+    const m0=dir>0?Math.floor(L/2):Math.ceil(L/2), seq=[]; for(let k=m0;;k+=dir){if(!seq.length||dist(r.p[seq[seq.length-1]],r.p[k])>1e-7)seq.push(k);if(k===e)break;}
+    if(seq.length<2||seq[seq.length-1]!==e) return;
+    const P=seq.map(k=>r.p[k]), S=P.length-1, b=P[S];
+    const nOf=t=>{const v=norm(sub(P[t+1],P[t])), u=dir>0?v:mul(v,-1);return V(-u.y,u.x);};       /* into the face, for the run P[t]..P[t+1] */
+    const nrm=nOf(S-1), v=norm(sub(b,P[S-1])), Q=add(b,mul(nrm,w));
+    /* the contour of this half, worked out for the band alone: each point of the outline moved in by the width, mitred;
+       a point that comes closer to the band's own line than the width (a tight curve folds the contour over) is left out */
+    const okPt=q=>{for(let k=0;k<L;k++) if(segD(q,r.p[k],r.p[k+1])<w-1e-6) return false; return true;};
+    const C=[{q:m0===(dir>0?0:L)?add(lerp(P[0],P[1],0.5),mul(nOf(0),w)):r.inner[m0],t:0}];
+    for(let t=1;t<S;t++){
+      /* the true mitre: the width away from both runs (never further out than 1.6 times the width, as insetRing has it) */
+      const n1=nOf(t-1), n2=nOf(t), k=1+dot(n1,n2), q=add(P[t],mul(add(n1,n2),w/Math.max(k,2/(1.6*1.6))));
+      if(okPt(q)) C.push({q,t});
+    }
+    const qOk=okPt(Q); if(qOk) C.push({q:Q,t:S});
+    /* the plain pieces that follow the corner, in the order they are met */
+    const walk=[]; let ext=0, lead=true;
+    for(let s=1;s<n;s++){const j=((i+dir*s)%n+n)%n, q=pcs[j]; if(!plain(q)) break; walk.push(j);
+      if(!q.join) lead=false; else if(lead) q.p.forEach(z=>{ext=Math.max(ext,dot(sub(z,b),v));});}
+    if(!walk.length) return;
+    const hit=(a,c,open,lim)=>{let best=null;
+      walk.forEach((j,s)=>{const q=pcs[j];for(let m=0;m<q.p.length-1;m++){const x=meet(a,c,q.p[m],q.p[m+1]);if(!x||x.t<1e-9||(!open&&x.t>1+1e-9)||(open&&x.t>lim))continue;
+        if(!best||x.t<best.t-1e-9)best={t:x.t,j,m,s,at:x.at||add(a,mul(sub(c,a),x.t))};}});
+      return best;};
+    /* 1. the contour runs into the outline before it gets to the corner (a side that leans or curves in): it stops there */
+    let best=null, cut=C.length-1;
+    for(let k=0;k<C.length-1&&!best;k++){best=hit(C[k].q,C[k+1].q,false);if(best)cut=k;}
+    /* 2. it gets to the corner and is carried straight on to the outline, when that is near (shaped corners count as near) */
+    if(!best&&qOk){const reach=2*w+ext+1e-6, len=1; best=hit(Q,add(Q,mul(v,len)),true,reach);
+      /* a line that lies along the contour (a check corner as tall as the band is wide): the first of its points */
+      if(!best) walk.forEach((j,s)=>pcs[j].p.forEach((z,m)=>{const zq=sub(z,Q), tz=dot(zq,v);if(Math.abs(cr(zq,v))<1e-6&&tz>-1e-6&&tz<=reach&&(!best||tz<best.t))best={t:tz,j,m:Math.max(0,m-1),s,at:z};}));}
+    const take=[]; let end;
+    const own=q=>{if(!q.own2){q.p=q.p.slice();q.own2=true;}};
+    if(best){
+      const q=pcs[best.j]; let idx=q.p.findIndex(z=>dist(z,best.at)<1e-6);
+      if(idx<0){own(q);idx=best.m+1;q.p.splice(idx,0,best.at);q.inner.splice(idx,0,best.at);if(q.ws)q.ws.splice(best.m,0,q.ws[best.m]);if(q.mix)q.mix.splice(best.m,0,q.mix[best.m]);}
+      end=q.p[idx];
+      for(let s=0;s<=best.s;s++){const z=pcs[walk[s]], last=s===best.s, N=z.p.length;
+        for(let c=0;c<N;c++){const m=dir>0?c:N-1-c; if(last&&(dir>0?m>=idx:m<=idx)) break; z.inner[m]=end; z.sw=true; take.push(z.p[m]);}}
+      take.push(end);
+    } else {
+      /* 3. neither (a top that turns smoothly into the side, or a band wider than the notch beside it is deep): cut
+         across at the corner, as far as the contour. Square across; or straight on along the piece that follows, when
+         that goes into the face nearly square (the wall of a notch), so no sliver is left between the cut and that wall */
+      const nb=pcs[walk[0]], N=nb.p.length, g0=nb.p[dir>0?0:N-1], g1=nb.p[dir>0?1:N-2], dn=norm(sub(g1,g0)), dc=dist(g0,g1)>1e-7&&dot(dn,nrm)>0.82?dn:nrm;
+      let tc=3*w; end=null;
+      for(let k=0;k<C.length-1;k++){const x=meet(b,add(b,dc),C[k].q,C[k+1].q);if(x&&x.t>1e-9&&x.t<tc-1e-9){tc=x.t;end=add(b,mul(dc,x.t));cut=k;}}
+      if(!end){end=qOk?Q:C[C.length-1].q;cut=C.length-1;}
+      /* points of the outline that lie on that cut are the band's too (a notch beside the band) */
+      const len=dist(b,end), on=z=>{const zb=sub(z,b), tt=dot(zb,dc);return Math.abs(cr(zb,dc))<1e-6&&tt>-1e-9&&tt<len+1e-6;};
+      let stop=0; for(let c=0;c<N;c++){const m=dir>0?c:N-1-c;if(!on(nb.p[m]))break;stop=c;}
+      const X=nb.p[dir>0?stop:N-1-stop];
+      for(let c=0;c<=stop;c++){const m=dir>0?c:N-1-c;nb.inner[m]=X;take.push(nb.p[m]);if(c<stop)nb.sw=true;}
+    }
+    /* the piece's inner points, point for point with its own: the contour up to where it stops, the stop after that */
+    const keep=C.slice(0,cut+1); let c=0;
+    for(let t=1;t<=S;t++){
+      while(c<keep.length-1&&keep[c+1].t<=t) c++;
+      const at=keep[c].t===t?keep[c].q:(c<keep.length-1?keep[c+1].q:end), from=seq[t-1], to=seq[t];
+      for(let k=from+dir;;k+=dir){r.inner[k]=at;if(k===to)break;}
+    }
+    r.inner[e]=end;
+    if(dir>0) r.post=take; else r.pre=take.reverse();
+  };
+  const conn=(a,b)=>dist(a.p[a.p.length-1],b.p[0])<1e-4, ends=[];
+  pcs.forEach((r,i)=>{
+    if(!isB(r)) return; const nx=pcs[(i+1)%n], pv=pcs[(i-1+n)%n];
+    if(plain(nx)&&nx.p.length>1&&conn(r,nx)) ends.push([r,i,1]);
+    if(plain(pv)&&pv.p.length>1&&conn(pv,r)) ends.push([r,i,-1]);
+  });
+  /* the plain pieces a band ends against have no width: their inner points are their own points (insetRing, working the
+     band's end out as an edge's, may have moved them), but for an end that meets a real edge further round */
+  const near=new Set(); ends.forEach(([r,i,dir])=>{for(let s=1;s<n;s++){const j=((i+dir*s)%n+n)%n;if(!plain(pcs[j]))break;near.add(j);}});
+  near.forEach(j=>{const q=pcs[j], N=q.p.length-1, free=o=>plain(o)||isB(o);
+    q.inner=q.p.map((z,m)=>(m===0&&!free(pcs[(j-1+n)%n]))||(m===N&&!free(pcs[(j+1)%n]))?q.inner[m]:z);});
+  ends.forEach(a=>endOf(a[0],a[1],a[2]));
+  pcs.forEach(r=>{delete r.own2;});
+  return pcs;
+}
 function tagRun(path,tagOf,pieces){
   let cur=null;
   for(let i=0;i<path.length-1;i++){
@@ -973,12 +1084,16 @@ function borderOf(e){
   return {t,rep,band,where:b.where==='all'?['top','left','right']:['top'],fin:band?band.fin:(b.finish||'polished')};
 }
 /* the piece's border as it is kept (P.border): the type, where it goes, and the sizes typed ('' is the type's own) */
-const newBorder=(type,was)=>({type,where:(was&&was.where)||'top',pitch:'',depth:'',band:'',faces:(was&&was.faces)||'front'});
+/* owner, 2026-12-10: a band (Shell Rock) starts along the top and both sides, where the rock pitch of the sides comes onto
+   the face; a repeat (Scalloped) starts along the top. Changing between two borders of the same sort keeps where it goes. */
+const borderBand=id=>{const t=id?typeOf(id,'border'):null;return !!(t&&t.id===id&&t.band&&+t.band.w>0);};
+const newBorder=(type,was)=>({type,where:was&&was.where&&borderBand(was.type)===borderBand(type)?was.where:(borderBand(type)?'all':'top'),pitch:'',depth:'',band:'',faces:(was&&was.faces)||'front'});
 function borderOutline(o,e){
   const B=borderOf(e); if(!B) return o;
   /* the band: priced by the length it runs along, on each face that carries it. Not made on a stone with wings (bandOn) */
   const band=B.band&&!o.wings?B.band:null, cut=!!(B.rep&&B.rep.depth>0);
-  const along=o.pieces.filter(pc=>B.where.includes(pc.tag)&&pc.p.length>1).reduce((t,pc)=>t+plen(pc.p),0);
+  /* every piece that carries it: the sides it goes along, and a shaped corner (round, check, OG) between two of them */
+  const along=o.pieces.filter(pc=>pc.tag&&bandSides(pc.tag).every(f=>B.where.includes(f))&&pc.p.length>1).reduce((t,pc)=>t+plen(pc.p),0);
   if(!cut) return band?Object.assign({},o,{border:{t:B.t,run:along*band.faces.length,fin:B.fin,band}}):o;
   const R=B.rep;
   let ar=0; o.poly.forEach((p,i)=>{const q=o.poly[(i+1)%o.poly.length];ar+=p.x*q.y-q.x*p.y;});
@@ -1122,13 +1237,15 @@ function buildParts(e){
     /* the crown sits on the stone's own top (with wings: on the middle part, not on a wing's top). line: its line seen from
        the front; poly: the area under that line, down to the shoulder; whole: the stone's outline with the crown on it, as it
        is seen from the front (the 2D view's sizes and the CorelDRAW drawing; the front face itself still stops at the shoulder) */
-    if(cr){const tp=o.pieces.find(p=>p.tag==='top'&&!p.wing);
-      if(tp){const xs=tp.p.map(p=>p.x), xa=Math.min(...xs), xb=Math.max(...xs), y0=tp.p[0].y;cr.xa=xa;cr.xb=xb;cr.y0=y0;o.crown=cr;
-        cr.line=cr.sil.map(q=>V(xa+(xb-xa)*q.x,y0+cr.R*q.s));
-        const a=tp.p[0], b=tp.p[tp.p.length-1], run=a.x<=b.x?cr.line:cr.line.slice().reverse();
-        cr.poly=joinPts([V(xa,y0)],cr.line,[V(xb,y0)]);
-        cr.whole=joinPts(...o.pieces.map(pc=>pc===tp?[a].concat(run,[b]):pc.p));
-        o.zlines=(o.zlines||[]).concat([cr.line]);}}
+    /* parts: a Notch cuts the top in two; each piece of the top carries its own length of the crown, cut upright at the
+       notch (SB.crownCut), with its own line and area. One part when the top is whole. */
+    if(cr){const tps=o.pieces.filter(p=>p.tag==='top'&&!p.wing&&p.p.length>1);
+      if(tps.length){const xs=[].concat(...tps.map(tp=>tp.p.map(p=>p.x))), xa=Math.min(...xs), xb=Math.max(...xs), y0=tps[0].p[0].y;cr.xa=xa;cr.xb=xb;cr.y0=y0;o.crown=cr;
+        const lineOf=c=>c.sil.map(q=>V(c.xa+(c.xb-c.xa)*q.x,y0+c.R*q.s)), polyOf=c=>joinPts([V(c.xa,y0)],c.line,[V(c.xb,y0)]);
+        cr.line=lineOf(cr); cr.poly=polyOf(cr);
+        cr.parts=tps.map(tp=>{const px=tp.p.map(p=>p.x), c=window.SB.crownCut(cr,Math.min(...px),Math.max(...px));c.line=lineOf(c);c.poly=polyOf(c);return c;});
+        cr.whole=joinPts(...o.pieces.map(pc=>{const k=tps.indexOf(pc);if(k<0)return pc.p;const a=pc.p[0], b=pc.p[pc.p.length-1], ln=cr.parts[k].line;return [a].concat(a.x<=b.x?ln:ln.slice().reverse(),[b]);}));
+        o.zlines=(o.zlines||[]).concat(cr.parts.map(c=>c.line));}}
     return [{id:'main',name:it.name,kind:'upright',item:it,dims:d,pos:[0,0,0],front:o,prof:rectProf(W,H),fdefs:o.wings?FD.upright.concat(FD.wings.filter(f=>o.wings.polys.some(w=>w.key===f.id))):FD.upright,std:Object.assign({wingL:'polished',wingR:'polished'},it.std||STD_UP),holes:holesOf(e,L,H),flutes:flutesOf(e,L,H),extras:extrasOf(e)}];
   }
   const pr0=profileOf(e,W,H), lift=topLift(e,L,W,H), pr=lift?pr0:cutProfile(pr0,{id:'main',kind:'profile',dims:e.dims},e);
@@ -1357,7 +1474,7 @@ const LIVE={
 };
 /* ---------- 3D view and rock pitch: in shapebuilder/sb-3d.js (SB.make3D), moved there unchanged on 2026-12-07 ---------- */
 const {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,orientPiece}=window.SB.make3D({
-  $,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,insetRing,gOf,
+  $,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,insetRing,bandEnds,gOf,
   lookForKey,select,refresh,sbFinishOfKey,LIVE});
 
 /* ---------- 2D views ---------- */
@@ -1511,7 +1628,8 @@ function bandsFor(e,pt,face,pieces){
   const pcs=ringWidths(pieces,pc=>{const pr=pair(pc);return cap?capEdge(e,pt,F,pc.tag||''):((pc.tag||'').startsWith('e_')?null:edgeGet(e,pt,pr[0],pr[1]));},face==='back'||face==='left')
     .map(r=>{const pr=pair(r), w=r.ed?(r.ed.on[cap?F:pr[0]]||0)*(cap?1:pr[2]):0;return Object.assign(r,{w:r.ed?Math.max(w,0.085):0,rw:w});});
   const out=[];
-  if(pcs.some(x=>x.w>0)){insetRing(pcs);pcs.filter(x=>x.w>0).forEach(x=>out.push({p:x.p,inner:x.inner,w:x.rw,look:x.ed.look,fin:x.ed.fin,key:x.ed.key,name:x.ed.band?x.ed.name:edgeTitle(pt,x.ed.id)+' edge'}));}
+  /* a band (Shell Rock) is drawn with the outline it takes at its ends (bandEnds), as the 3D view and the face pages have it */
+  if(pcs.some(x=>x.w>0)){bandEnds(insetRing(pcs));pcs.filter(x=>x.w>0).forEach(x=>out.push({p:x.pre||x.post?joinPts(x.pre||[],x.p,x.post||[]):x.p,inner:x.inner,w:x.rw,look:x.ed.look,fin:x.ed.fin,key:x.ed.key,name:x.ed.band?x.ed.name:edgeTitle(pt,x.ed.id)+' edge'}));}
   /* the line across the front where the sloping face meets the upright one carries an edge too */
   if(face==='front'&&pt.kind==='profile') (pt.front.zedges||[]).forEach(z=>{
     const ed=edgeGet(e,pt,z.up,z.dn); if(!ed) return;
@@ -1548,8 +1666,8 @@ function drawFront(e,parts,target){
       faceKey:pt.id+'.'+(back?'back':(pt.kind==='upright'?'front':(pt.prof.frontFace||'front'))),holes:pt.holes,
       flutes:(pt.flutes||[]).filter(f=>f.face===pt.id+(back?'.back':'.front')),extras:back?[]:(pt.extras||[]),
       wings:(wg?wg.polys.map(w=>({key:pt.id+'.'+(back?'back':w.key),poly:w.poly,own:!back&&wg.faces!=='back',shade})):[]).concat(back?[]:(pt.front.zones||[]).map(z=>({key:pt.id+'.'+z.key,poly:z.poly,own:true,shade:false})))
-        .concat(pt.front.crown?[{key:pt.id+'.top',poly:pt.front.crown.poly,own:true,shade:false,out:true}]:[]),
-      steps:(wg&&shade?wg.steps:[]).concat(back?(pt.front.crown?[{p:pt.front.crown.line}]:[]):(pt.front.zlines||[]).map(p=>({p}))),
+        .concat(pt.front.crown?pt.front.crown.parts.map(c=>({key:pt.id+'.top',poly:c.poly,own:true,shade:false,out:true})):[]),
+      steps:(wg&&shade?wg.steps:[]).concat(back?(pt.front.crown?pt.front.crown.parts.map(c=>({p:c.line})):[]):(pt.front.zlines||[]).map(p=>({p}))),
       hot:(one&&pt.front.hot&&!ED.open&&!POINTS&&edit)?Object.keys(pt.front.hot).map(k=>({key:pt.id+'.c_'+k,p:pt.front.hot[k]})):[]};
     if(back){flipShape(sh,pt.dims.length);sh.ox=-pt.pos[0]-pt.dims.length/2;}
     sh.bands=bandsFor(e,pt,back?'back':'front',sh.pieces);
@@ -2660,7 +2778,9 @@ const engFinishName=id=>id==='*'?'any finish':finOf(id).name;
 const engSelText=s=>{const fin=s.finish==='*'?'':finOf(s.finish).name+' ', t=s.shape==='*'?'surfaces':s.shape==='face'?'faces':s.shape==='corner'?'corners':engShapeName(s.shape).replace(' (edge)','')+' edges';return s.shape==='*'&&s.finish==='*'?'every surface':fin+t;};
 /* f: {item, faces:[face ids it touches], shape:'face'|edge type id|'corner', finish, look} */
 function engravable(f){
-  if(f.look==='rock') return {ok:false,why:'Rock Pitch is never engraved'};
+  /* owner, 2026-12-10: a slope of a ridge or apex top has the Top's finish, and a new tablet's Top is Rock Pitch: say so,
+     and what to do about it, so "Locked" on every slope is not a riddle */
+  if(f.look==='rock') return {ok:false,why:f.key&&crownName(String(f.key).split('.').pop())?'Rock Pitch is never engraved, and the Top is Rock Pitch. Give the Top another finish (Finishing) to engrave this slope':'Rock Pitch is never engraved'};
   const R=engraveRules(), hit=s=>(s.shape==='*'||s.shape===f.shape)&&(s.finish==='*'||s.finish===f.finish);
   const ex=R.exempt.find(hit); if(ex) return {ok:true,why:'Allowed by the exemption for '+engSelText(ex)};
   const of=R.offFinish.find(hit); if(of) return {ok:false,why:'Engraving is off for '+engSelText(of)};
@@ -3518,10 +3638,10 @@ function sbBandsOf(e,pt,K){
   (fr.zones||[]).forEach(z=>area('zone',pt.id+'.'+z.key,z.key,z.poly));
   /* a ridge or apex top seen from the front: its area in the Top's finish (when that is not the part's), and the line where
      it meets the front face (a band with no width is drawn as its inner line, SbDraw.DrawBands) */
-  if(fr.crown&&fr.crown.poly&&fr.crown.poly.length>2){
-    const k=pt.id+'.top', c=fr.crown; area('zone',k,'top',c.poly);
+  if(fr.crown) (fr.crown.parts||[]).forEach(c=>{
+    if(!c.poly||c.poly.length<3) return; const k=pt.id+'.top'; area('zone',k,'top',c.poly);
     out.push({kind:'band',key:K(k),name:'top line',finish:sbFinishOfKey(e,k),look:lookForKey(e,k)||null,w:0,points:XY(c.poly),inner:XY([V(c.xa,c.y0),V(c.xb,c.y0)])});
-  }
+  });
   return out;
 }
 /* the end view of one piece's parts: x is the part's z from the root's (the setback shows), y its height from the root's.
@@ -3718,7 +3838,7 @@ window.SBCore={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;},
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
-  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
+  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
 };

@@ -48,6 +48,23 @@ SB.crownFaces=function(cr,zF,zB){
   return out.filter(f=>f.quads.length);
 };
 
+/* owner, 2026-12-10: a Notch cuts the top in two, and the crown with it. Each piece of the top carries its own length of
+   the crown, cut upright where the notch is (the crown used to be put on one piece only and drawn once per piece: the
+   same faces twice over half the top, nothing over the other half).
+   crownCut: the crown cr between a and b along the length -> {R, y0, xa, xb, sil}, the same line with its ends at a and b.
+   crownPart: the piece of the crown that sits on the outline points p (a piece of the top), or null. */
+SB.crownCut=function(cr,a,b){
+  const S=cr.sil||[], span=(cr.xb-cr.xa)||1, u0=Math.max(0,(a-cr.xa)/span), u1=Math.min(1,(b-cr.xa)/span), out={R:cr.R,y0:cr.y0,xa:a,xb:b,sil:S};
+  if(u0<1e-9&&u1>1-1e-9||!(u1-u0>1e-9)||S.length<2) return out;
+  const at=u=>{for(let k=1;k<S.length;k++){if(u<=S[k].x+1e-12||k===S.length-1){const p=S[k-1],q=S[k],t=q.x-p.x>1e-12?Math.max(0,Math.min(1,(u-p.x)/(q.x-p.x))):0;return p.s+(q.s-p.s)*t;}}return 0;};
+  out.sil=[{x:0,s:at(u0)}].concat(S.filter(q=>q.x>u0+1e-9&&q.x<u1-1e-9).map(q=>({x:(q.x-u0)/(u1-u0),s:q.s})),[{x:1,s:at(u1)}]);
+  return out;
+};
+SB.crownPart=function(cr,p){
+  if(!cr||!p||!p.length) return null; let a=1e9,b=-1e9; p.forEach(q=>{a=Math.min(a,q.x);b=Math.max(b,q.x);});
+  return (cr.parts||[cr]).find(c=>Math.abs(c.xa-a)<1e-4&&Math.abs(c.xb-b)<1e-4)||null;
+};
+
 SB.makeFlatten=function({V,add,sub,mul,dist,norm,itemOf,joinPts,edgeTitle,capRing,ringCurve,engravable,surfaceInfo,layoutFacet}){
 /* ---------- laying a surface flat ----------
    A curved or sloping surface is handled as a strip between two edge lines (A and B), cut into narrow quads at the
@@ -175,7 +192,7 @@ function facetsOf(e,parts){
           put(info,{poly:tidy(c.pts.map(p=>V(U(p[2]),p[1]))),holes:[],cap:q=>[x-L/2,cr.y0+q.y,c.side>0?W/2-q.x:q.x-W/2],n:[c.side,0,0]});});
       });
     };
-    const crownAt=pc=>pt.front.crown&&pc.tag==='top'&&!pc.wing?pt.front.crown:null;
+    const crownAt=pc=>pt.front.crown&&pc.tag==='top'&&!pc.wing?SB.crownPart(pt.front.crown,pc.p):null;
     const capF=q=>[q.x-L/2,q.y,W/2], capB=q=>[L/2-q.x,q.y,-W/2], capL=q=>[-L/2,q.y,q.x-W/2], capR=q=>[L/2,q.y,W/2-q.x];
     if(pt.kind==='upright'){
       const wg=pt.front.wings, across=(p,t)=>[p.x-L/2,p.y,W/2-t*W], pF=(q,dp)=>[q.x-L/2,q.y,W/2-dp], pB=(q,dp)=>[q.x-L/2,q.y,-W/2+dp], holes=pt.holes||[];
@@ -189,7 +206,9 @@ function facetsOf(e,parts){
         const pass1=capRing(e,pt,'front',pt.front.pieces,0.4*W), rB=capRing(e,pt,'back',pass1.map(r=>({tag:r.tag,p:r.p})),0.4*W), rF=capRing(e,pt,'front',rB.map(r=>({tag:r.tag,p:r.p})),0.4*W);
         put(surfaceInfo(e,pt,'front'),{poly:joinPts(...rF.map(x=>x.inner)),holes,cap:capF,n:[0,0,1]});
         put(surfaceInfo(e,pt,'back'),{poly:mirrorX(joinPts(...rB.map(x=>x.inner)),L),holes:holes.map(hh=>mirrorX(hh,L)),cap:capB,n:[0,0,-1]});
-        rF.forEach((r,i)=>crownAt(r)?crownPut(crownAt(r),W/2-Math.max(...r.D),-W/2+Math.max(...rB[i].D)):strip(r.tag,r.p.map((q,k)=>across(q,r.D[k]/W)),r.p.map((q,k)=>across(q,1-rB[i].D[k]/W))));
+        /* the slopes start at the top's own edge (own). An edge on the side arrises only cuts the two corners of the top, not
+           its length: the slopes stay their full size (they were set back by that edge's whole depth) */
+        rF.forEach((r,i)=>crownAt(r)?crownPut(crownAt(r),W/2-r.own,-W/2+rB[i].own):strip(r.tag,r.p.map((q,k)=>across(q,r.D[k]/W)),r.p.map((q,k)=>across(q,1-rB[i].D[k]/W))));
         runs(rF,'front',pF); runs(rB,'back',pB);
       }
     } else if(pt.lift){

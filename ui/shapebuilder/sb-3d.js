@@ -9,7 +9,7 @@
 const SB=window.SB=window.SB||{};
 
 SB.make3D=function({$,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,
-  insetRing,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE}){
+  insetRing,bandEnds,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE}){
 /* ---------- 3D view ----------
    Back in the CorelDRAW add-on on 2026-12-05 at the owner's request, as in the web page: the granite-textured model of every part,
    click a face to set its finish, drag to turn, scroll to zoom. The granite pictures are the same files the 2D views use (tileOf). */
@@ -212,7 +212,8 @@ function rockCap(poly,holes,map3,nrm,seed,o){
   holes=holes||[]; const loops=[poly].concat(holes), rnd=rng(seed*7919+13), nz=rockNoise(seed*131+7), reach=(o&&o.reach)||2.2, out=o&&o.sink?-o.sink:1;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9, area=0; poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length];area+=p.x*q.y-q.x*p.y;x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
   const hstep=(o&&o.step)||Math.max(1.05,Math.sqrt(Math.abs(area)/2/620)), pts=[], edge=[];
-  loops.forEach(lp=>densify(lp,hstep*0.9,true).forEach(p=>{pts.push(p);edge.push(0);}));
+  /* a hole that is only partly on this face (a cutout across a band's interior contour): only its points on the face */
+  loops.forEach((lp,li)=>densify(lp,hstep*0.9,true).forEach(p=>{if(li&&!pip(p,poly)&&loopDist(p,[poly])>1e-6)return;pts.push(p);edge.push(0);}));
   for(let r=0,y=y0+hstep*0.5;y<y1;y+=hstep*0.87,r++) for(let x=x0+(r%2?hstep*0.5:0);x<x1;x+=hstep){
     const p=V(x+(rnd()-0.5)*hstep*0.55,y+(rnd()-0.5)*hstep*0.55);
     if(!pip(p,poly)||holes.some(hh=>pip(p,hh))) continue;
@@ -312,7 +313,9 @@ function addPointAt(p,s){
 /* Everything needed to build the edges round one flat end of a piece (cap). For each piece of the outline:
    p     its points, with one added a short way in from a corner where the neighbouring edge is a different size
    inner where the edge ends on the flat end
-   D     how deep the edge is at each point. At a corner both pieces use the deeper of the two, so they meet cleanly. */
+   D     how deep the edge is at each point. At a corner both pieces use the deeper of the two, so they meet cleanly.
+   own   how deep the piece's own edge is along its length
+   pre, post, sw   where a border's band ends against a plain side (bandEnds in sb-app.js) */
 function capRing(e,pt,cap,pieces,maxDep,noInsert){
   const isJoin=t=>t.startsWith('c_')||t.startsWith('e_');
   const base=pieces.map(pc=>{const tag=pc.tag||'', ed=capEdge(e,pt,cap,tag), j=isJoin(tag);return {tag,p:pc.p,ed,join:j,w0:ed&&!j?Math.max(ed.on[cap],0.02):0,d0:ed&&!j?Math.min(maxDep,ed.on[ed.p1===cap?ed.p2:ed.p1]):0};});
@@ -324,6 +327,7 @@ function capRing(e,pt,cap,pieces,maxDep,noInsert){
   });
   const rows=ringWidths(base,r=>r.ed,false); rows.forEach((r,k)=>{r.w=base[k].w0;});
   insetRing(rows);
+  bandEnds(rows);
   const endD=(k,atEnd)=>base[k].join?0:base[k].d0*(rows[k].m?rows[k].m[atEnd?rows[k].p.length-1:0]:1);
   rows.forEach((r,k)=>{
     const last=r.p.length-1, pk=(k-1+n)%n, nk=(k+1)%n; r.o=r.p;
@@ -337,6 +341,8 @@ function capRing(e,pt,cap,pieces,maxDep,noInsert){
       if(n>1&&conn(r,rows[nk])) r.D[last]=Math.max(r.D[last],endD(nk,false));
     }
     r.has=r.D.some(v=>v>1e-6)||r.p.some((q,i)=>dist(q,r.inner[i])>1e-6);
+    /* own: how deep this piece's own edge is along its length (not what a neighbour cuts out of its two ends) */
+    r.own=base[k].join||!r.ed?0:(r.m?Math.max(...r.D):base[k].d0);
   });
   return rows;
 }
@@ -348,12 +354,28 @@ function capRing(e,pt,cap,pieces,maxDep,noInsert){
    add(key, geo, look) takes each surface. -> the rows it made (so the caller does not make them again), each with the size
    of its chips, or 0 for a plain strip: the panel is given the same points along the interior contour (bandInner), so the
    two surfaces meet point for point. */
-const bandInner=(rows,done)=>joinPts(...rows.map((r,i)=>done.get(i)?densify(r.inner,done.get(i)*0.9,false):r.inner));
+/* a through cutout (holes) can lie in the band, or across its interior contour: the band is cut out round it too, and
+   where a hole crosses the contour that point is put on the contour (r.cx) and on the hole (done.holes), so the band,
+   the panel and the hole all have it. (The band used to be made with no holes at all and covered the cutout.) */
+const segX=(a,b,c,d)=>{const r=V(b.x-a.x,b.y-a.y), s=V(d.x-c.x,d.y-c.y), den=r.x*s.y-r.y*s.x; if(Math.abs(den)<1e-12) return null;
+  const t=((c.x-a.x)*s.y-(c.y-a.y)*s.x)/den, u=((c.x-a.x)*r.y-(c.y-a.y)*r.x)/den; return t>1e-9&&t<1-1e-9&&u>-1e-9&&u<1+1e-9?t:null;};
+const cutInto=(line,closed,others)=>{const out=[], n=line.length, m=closed?n:n-1;
+  for(let i=0;i<m;i++){const a=line[i], b=line[(i+1)%n], ts=[];
+    others.forEach(o=>{for(let k=0;k<o.n;k++){const t=segX(a,b,o.p[k],o.p[(k+1)%o.p.length]);if(t!=null)ts.push(t);}});
+    out.push(a); ts.sort((x,y)=>x-y).forEach((t,k)=>{if(!k||t-ts[k-1]>1e-9)out.push(lerp(a,b,t));});}
+  if(!closed) out.push(line[n-1]); return out;};
+const bandInner=(rows,done)=>joinPts(...rows.map((r,i)=>done.get(i)?densify(r.cx||r.inner,done.get(i)*0.9,false):r.inner));
 const bandPanel=(look,rows,done,holes,map3,nrm,seed)=>{const poly=bandInner(rows,done), chip=[...done.values()].some(v=>v>0);
-  return chip&&look!=='rock'&&poly.length>2?rockCap(poly,holes,map3,nrm,seed,{flat:true}):faceGeo(look,poly,holes,map3,nrm,seed);};
-function bandRuns(rows,cap,map3,nrm,place,seed,add){
+  return chip&&look!=='rock'&&poly.length>2?rockCap(poly,done.holes||holes,map3,nrm,seed,{flat:true}):faceGeo(look,poly,holes,map3,nrm,seed);};
+function bandRuns(rows,cap,map3,nrm,place,seed,add,holes){
   const n=rows.length, is=r=>!!(r.ed&&r.ed.band&&r.has), done=new Map();
   if(!rows.some(is)) return done;
+  holes=(holes||[]).filter(hh=>hh&&hh.length>2);
+  if(holes.length){
+    const lines=rows.filter(is).map(r=>({p:r.inner,n:r.inner.length-1}));
+    rows.forEach(r=>{if(is(r))r.cx=cutInto(r.inner,false,holes.map(hh=>({p:hh,n:hh.length})));});
+    done.holes=holes.map(hh=>cutInto(hh,true,lines));
+  }
   /* where a band runs out to nothing against a plain side (a top-only band, round a shaped corner), its two lines are
      brought together at the end, and the side's with them, so no sliver a hundredth of an inch wide is left there */
   rows.forEach((r,i)=>{
@@ -366,8 +388,9 @@ function bandRuns(rows,cap,map3,nrm,place,seed,add){
     const i=(s+k)%n; if(!is(rows[i])||done.has(i)) continue;
     const run=[], at=[]; for(let j=i;is(rows[j])&&!done.has(j);j=(j+1)%n){run.push(rows[j]);at.push(j);done.set(j,0);}
     const ed=run[0].ed, w=Math.max(0.25,+ed.on[cap]||0), level=run.every(r=>r.D.every(v=>v<1e-6)), step=Math.max(0.35,Math.min(1.05,w/3));
-    const poly=joinPts(joinPts(...run.map(r=>r.o)),joinPts(...run.map(r=>r.inner)).reverse());
-    if(ed.look==='rock'&&level&&poly.length>2){add(ed.key,rockCap(poly,[],map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.5,0.5*w)}),ed.look);at.forEach(j=>done.set(j,step));}
+    /* with the outline the band takes at each end (bandEnds): from where its contour meets the outline, round to there again */
+    const poly=joinPts(joinPts(run[0].pre||[],...run.map(r=>r.o),run[run.length-1].post||[]),joinPts(...run.map(r=>r.cx||r.inner)).reverse());
+    if(ed.look==='rock'&&level&&poly.length>2){add(ed.key,rockCap(poly,done.holes||[],map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.5,0.5*w)}),ed.look);at.forEach(j=>done.set(j,step));}
     else run.forEach(r=>add(ed.key,ringLoft(r,cap,place),ed.look));
   }
   return done;
@@ -392,6 +415,18 @@ function cornerPatch(a,b,cap,place){
   const pos=[],uv=[],idx=[], o=poly[0], ex=A[A.length-1], ux=d3(ex,o)||1, X=[(ex[0]-o[0])/ux,(ex[1]-o[1])/ux,(ex[2]-o[2])/ux];
   poly.forEach(q=>{const r=[q[0]-o[0],q[1]-o[1],q[2]-o[2]],t=r[0]*X[0]+r[1]*X[1]+r[2]*X[2],w=Math.hypot(r[0]-t*X[0],r[1]-t*X[1],r[2]-t*X[2]);pos.push(q[0],q[1],q[2]);uv.push(t,w);});
   for(let i=1;i<poly.length-1;i++) idx.push(0,i,i+1);
+  const g=geoFrom(pos,uv,idx); g.userData.nolines=true; return g;
+}
+/* under the corner of a crown top (ridge, apex): an edge on the side arris cuts the corner of the stone away below the
+   shoulder, and the crown's slopes still start at the full front (or back) line. The small level face under that corner,
+   from the corner (k: 0 or the last point of the top piece q) to the end of the neighbour's edge (nb), is closed here. */
+function crownUnder(q,k,nb,cap,place){
+  if(!(q.D[k]>1e-6)||!nb) return null;
+  const c=ringCurve(nb,cap,place,k===0?nb.p.length-1:0), o=place(q.p[k],0), d3=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);
+  if(c.length<2||d3(c[0],c[c.length-1])<1e-6) return null;
+  const pos=o.slice(), uv=[0,0], idx=[];
+  c.forEach(v=>{pos.push(v[0],v[1],v[2]);uv.push(v[0]-o[0],v[2]-o[2]);});
+  for(let i=1;i<c.length;i++) idx.push(0,i,i+1);
   const g=geoFrom(pos,uv,idx); g.userData.nolines=true; return g;
 }
 /* a surface through rows of points (one row per station), with the stone grain at its true size */
@@ -561,7 +596,7 @@ function rebuild3DMesh(e,parts,name){
       else{const pass1=capRing(e,pt,'front',pt.front.pieces,0.4*W);rB=capRing(e,pt,'back',pass1.map(r=>({tag:r.tag,p:r.p})),0.4*W);rF=capRing(e,pt,'front',rB.map(r=>({tag:r.tag,p:r.p})),0.4*W);}
       const pF=(q,dp)=>[q.x-L/2+px,q.y+py,W/2-dp+pz], pB=(q,dp)=>[q.x-L/2+px,q.y+py,-W/2+dp+pz];
       /* a border's band (Shell Rock) on the front, and on the back when it is on both; the face inside it is the panel */
-      const bF=wg?new Map():bandRuns(rF,'front',F,[0,0,1],pF,pi*11+3,addMesh), bB=wg?new Map():bandRuns(rB,'back',B,[0,0,-1],pB,pi*11+4,addMesh);
+      const bF=wg?new Map():bandRuns(rF,'front',F,[0,0,1],pF,pi*11+3,addMesh,pt.holes), bB=wg?new Map():bandRuns(rB,'back',B,[0,0,-1],pB,pi*11+4,addMesh,pt.holes);
       if(wg&&fr){addMesh(pt.id+'.front',faceGeo(lookForKey(e,pt.id+'.front'),wg.main,pt.holes,F,[0,0,1],pi*11+1),lookForKey(e,pt.id+'.front'));wg.polys.forEach((w,wi)=>addMesh(pt.id+'.'+w.key,faceGeo(lookForKey(e,pt.id+'.'+w.key),w.poly,[],p=>[p.x-L/2+px,p.y+py,W/2-w.rd+pz],[0,0,1],pi*11+5+wi),lookForKey(e,pt.id+'.'+w.key)));}
       else addMesh(pt.id+'.front',wg?faceGeo(lookForKey(e,pt.id+'.front'),pt.front.poly,pt.holes,F,[0,0,1],pi*11+1):bandPanel(lookForKey(e,pt.id+'.front'),rF,bF,pt.holes,F,[0,0,1],pi*11+1),lookForKey(e,pt.id+'.front'));
       if(wg&&bkR){addMesh(pt.id+'.back',faceGeo(lookForKey(e,pt.id+'.back'),wg.main,pt.holes,B,[0,0,-1],pi*11+2),lookForKey(e,pt.id+'.back'));wg.polys.forEach((w,wi)=>addMesh(pt.id+'.back',faceGeo(lookForKey(e,pt.id+'.back'),w.poly,[],p=>[p.x-L/2+px,p.y+py,-W/2+w.rd+pz],[0,0,-1],pi*11+7+wi),lookForKey(e,pt.id+'.back')));}
@@ -570,15 +605,22 @@ function rebuild3DMesh(e,parts,name){
       if(!wg){
         const cF=rF, cB=rB, np=cF.length;
         /* a plain side beside a band is trimmed to nothing on the face (the band has no depth): no surface with no size */
-        const thin=r=>!r.ed&&r.D.every(v=>v<1e-6)&&Math.abs(joinPts(r.p,r.inner.slice().reverse()).reduce((t,q,k,a)=>{const z=a[(k+1)%a.length];return t+q.x*z.y-z.x*q.y;},0))<1e-6;
+        /* nor has a plain side where the band has taken the top of it (bandEnds: sw) */
+        const thin=r=>!r.ed&&r.D.every(v=>v<1e-6)&&(r.sw||Math.abs(joinPts(r.p,r.inner.slice().reverse()).reduce((t,q,k,a)=>{const z=a[(k+1)%a.length];return t+q.x*z.y-z.x*q.y;},0))<1e-6);
         cF.forEach((r,i)=>{
-          const key=pt.id+'.'+r.tag, look=lookForKey(e,key), rb=cB[i], nx=(i+1)%np;
-          if(r.has&&!bF.has(i)&&!thin(r)) addMesh(r.ed?r.ed.key:key,ringLoft(r,'front',pF),r.ed?r.ed.look:look);
-          if(rb.has&&!bB.has(i)&&!thin(rb)) addMesh(rb.ed?rb.ed.key:key,ringLoft(rb,'back',pB),rb.ed?rb.ed.look:look);
-          if(np>1&&(r.has||cF[nx].has)){const g=cornerPatch(r,cF[nx],'front',pF), own=r.ed||cF[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
-          if(np>1&&(rb.has||cB[nx].has)){const g=cornerPatch(rb,cB[nx],'back',pB), own=rb.ed||cB[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
-          const crn=r.tag==='top'?pt.front.crown:null;
-          if(crn) crownGeo(crn,W/2-Math.max(...r.D),-W/2+Math.max(...rb.D),(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
+          const key=pt.id+'.'+r.tag, look=lookForKey(e,key), rb=cB[i], nx=(i+1)%np, pv=(i-1+np)%np;
+          /* a ridge or apex top sits on this piece of the top (its own length of the crown, when a notch cuts the top) */
+          const crn=r.tag==='top'?SB.crownPart(pt.front.crown,r.p):null;
+          /* under a crown a top with no edge of its own has no level corners: the crown covers them. What an edge on the
+             side arris cuts away under the crown's corner is closed instead (crownUnder) */
+          const cover=q=>!!(q.tag==='top'&&!q.ed&&SB.crownPart(pt.front.crown,q.p));
+          if(r.has&&!bF.has(i)&&!thin(r)&&!cover(r)) addMesh(r.ed?r.ed.key:key,ringLoft(r,'front',pF),r.ed?r.ed.look:look);
+          if(rb.has&&!bB.has(i)&&!thin(rb)&&!cover(rb)) addMesh(rb.ed?rb.ed.key:key,ringLoft(rb,'back',pB),rb.ed?rb.ed.look:look);
+          if(np>1&&(r.has||cF[nx].has)&&!cover(r)&&!cover(cF[nx])){const g=cornerPatch(r,cF[nx],'front',pF), own=r.ed||cF[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
+          if(np>1&&(rb.has||cB[nx].has)&&!cover(rb)&&!cover(cB[nx])){const g=cornerPatch(rb,cB[nx],'back',pB), own=rb.ed||cB[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
+          if(crn&&np>1) [[r,cF,'front',pF],[rb,cB,'back',pB]].forEach(([q,rows,cap,place])=>{if(!cover(q))return;
+            [[rows[pv],0],[rows[nx],q.p.length-1]].forEach(([nb,k])=>{const g=crownUnder(q,k,nb,cap,place);if(g)addMesh(nb.ed?nb.ed.key:pt.id+'.'+nb.tag,g,nb.ed?nb.ed.look:lookForKey(e,pt.id+'.'+nb.tag),false);});});
+          if(crn) crownGeo(crn,W/2-r.own,-W/2+rb.own,(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
           else addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
         });
       } else
@@ -592,7 +634,7 @@ function rebuild3DMesh(e,parts,name){
         if(dF>0) addMesh(ed?ed.key:key,wg?wallGeo(pc.p,across,outv,t0,TF,false,1,W):(ed?loftEdge(pc.p,rF[i].inner,ed,'front',dF,pF,mF):flatLoft(pc.p,rF[i].inner,dF,pF)),ed?ed.look:look);
         if(dB>0) addMesh(eb?eb.key:key,wg?wallGeo(pc.p,across,outv,TB,t1,false,1,W):(eb?loftEdge(pc.p,rB[i].inner,eb,'back',dB,pB,mB):flatLoft(pc.p,rB[i].inner,dB,pB)),eb?eb.look:look);
         /* a ridge or apex top over a stone with wings sits on the middle part, as deep as the stone */
-        const crn=pc.tag==='top'&&!pc.wing?pt.front.crown:null;
+        const crn=pc.tag==='top'&&!pc.wing?SB.crownPart(pt.front.crown,pc.p):null;
         if(crn) crownGeo(crn,W/2,-W/2,(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
         else addMesh(key,wallGeo(pc.p,across,outv,TF,TB,rock,i*7+3,W),look);
       });
