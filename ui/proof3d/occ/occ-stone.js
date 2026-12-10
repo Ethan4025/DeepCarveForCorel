@@ -3,8 +3,12 @@
  * a curved run one B-spline through its points (so a serpentine or oval side is one smooth face). Holes go through, then
  * the edge profiles are cut (occ-edges.js). The edges of the outline at any t come from the same runs, so a sweep follows
  * the stone's own edge exactly.
+ * owner, 2026-12-10: a ridge or apex top (spec.crowns) is put on last, on what the edges leave of the top (occ-crown.js).
+ * owner, 2026-12-10: a border's band (spec.bands) is a line on the face, cut into it after the edges (occ-band.js).
  */
 import { applyEdges } from './occ-edges.js';
+import { applyCrowns } from './occ-crown.js';
+import { applyBands } from './occ-band.js';
 
 const TURN = Math.cos(25 * Math.PI / 180);   // a sharper turn than 25 degrees starts a new run
 
@@ -128,6 +132,8 @@ export function buildSolid(R, oc, spec) {
       } catch (x) { notes.push('a pocket was not cut (' + ((x && x.message) || x) + ')'); geo.failed = true; } finally { free(made); }
     }
     shape = applyEdges(R, oc, shape, spec, geo, notes);
+    if (spec.bands && spec.bands.length && !geo.failed) shape = applyBands(R, oc, shape, spec, geo, notes);
+    if (spec.crowns && spec.crowns.length && !geo.failed) shape = applyCrowns(R, oc, shape, spec, geo, notes);
   } catch (x) { free(shape); throw x; }
   return { shape, geo, notes };
 }

@@ -15,6 +15,9 @@
  * takes it up, never while it waits behind another one. A build is one piece a request. Only a piece that itself was too
  * slow, or that OpenCascade itself refused, is kept as failed; a request rejected only because the worker was stopped
  * (setting off, renewal, another piece too slow) is asked again at the next rebuild.
+ * owner, 2026-12-10 (review): Save STEP leaves out, and names in skipped, a part this page already has as failed (too slow,
+ * refused, not exact): the worker would build it again with no time limit of its own, so a part the view gave up on as
+ * too slow went into the file, or made the whole file fail with the other parts. With no part left it says so.
  */
 (function (root) {
   'use strict';
@@ -128,9 +131,12 @@
     return out;
   }
   async function step(items) {
+    const send = [], gave = [];
+    (items || []).forEach(it => { const c = S.cache.get(it.sig); if (c && !c.ok) gave.push(it.name || (it.spec && it.spec.id) || 'part'); else send.push(it); });
+    if (!send.length) throw new Error('no part of the stone is exact' + (gave.length ? ' (' + gave.join(', ') + ')' : ''));
     await start();
-    const r = await call('step', { items }, Math.max(15000, PIECE_MS * items.length * 2));
-    return { bytes: new Uint8Array(r.bytes), skipped: r.skipped || [] };
+    const r = await call('step', { items: send }, Math.max(15000, PIECE_MS * send.length * 2));
+    return { bytes: new Uint8Array(r.bytes), skipped: gave.concat(r.skipped || []) };
   }
 
   root.OccClient = {

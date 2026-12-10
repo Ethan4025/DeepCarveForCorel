@@ -10,6 +10,12 @@
  * leaving out a part that is not exact, and the worker client's limits (a slow load counted as failed, one request at a
  * time, a stopped request asked again, a slow piece kept as failed, OpenCascade stopping). Prints one line per problem and the times; exit code 1 on
  * a problem. The last line is "exact 3D OK" or "exact 3D: N problems".
+ * owner, 2026-12-10: also ridge and apex tops (2b): each built on the standard mesh and exact, the volumes and every slope's
+ * area the same, the faces keyed as the Engraving pages have them, the export closed, and a STEP file read back.
+ * owner, 2026-12-10: also rock pitch and Shell Rock (2c): built exactly (no longer kept on the standard mesh), the volume
+ * the polished stone's, the rock pitch faces chipped in the view and closed against their exact neighbours, the band's
+ * interior contour a real edge (the band and the panel two faces, the volume unchanged), and in the STEP file each rock
+ * pitch face named and coloured at its nominal plane, read back as one solid of the same volume.
  */
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -116,19 +122,7 @@ if (core) {
     if (label === 'bevel front base') check(occMeshes(S0.C).some(m => m.userData.key === 'main.e_front~top'), label + ': the bevel is not an exact face');
   }
   // owner, 2026-12-10: "Shell rock is where the rock pitch comes onto the face of the granite by x amount, it would be an
-  // interior contour of the shape that would be rock pitch". A shell rock tablet (every face polished, so only the band is
-  // rock pitch) is not sent to OpenCascade: it stays on the standard mesh, where the band is drawn, with the usual note,
-  // and nothing throws. Save STEP still has its solid (the band is a finish, not a shape). Its export is one closed mesh.
-  for (const faces of ['front', 'both']) {
-    const label = 'shell rock tablet (' + faces + ')';
-    const S0 = await builder(C => { const P = C.newPiece('tablet'); P.top = 'top:oval'; P.border = { type: 'border:shell', where: 'all', pitch: '', depth: '', band: '', faces }; POL(P); C.P = P; C.refresh(true); }, label);
-    const ks = keysOf(S0.C), notes = S0.C.T3.occNotes;
-    check(S0.log.length === 0 && !occMeshes(S0.C).length, label + ': sent to OpenCascade, or shown with exact faces');
-    check(notes.length === 1 && /rock pitch faces/.test(notes[0]) && /shown with the standard mesh/.test(notes[0]), label + ': the note is not the rock pitch one: ' + notes.join(' | '));
-    check(ks.has('main.b_front') && ks.has('main.front') && ks.has('main.b_back') === (faces === 'both'), label + ': the band is not drawn on the right faces: ' + [...ks].join());
-    check(S0.C.T3.occItems.length === 1 && !!S0.C.T3.occItems[0].spec && S0.C.T3.occItems[0].spec.looks['main.b_front'] === 'rock', label + ': Save STEP has no solid for it, or the band is not in its finishes');
-    exportClosed(label, S0.C, S0.T);
-  }
+  // interior contour of the shape that would be rock pitch". A shell rock tablet is built exactly now: see 2c.
 
   // ---- 1. the builder's sample: a French-top tablet (round-over front edges, polished top) on a base with a polish margin
   {
@@ -205,6 +199,225 @@ if (core) {
     { const e = exportClosed(label, S.C, S.T); times.push(label + ' export ' + e.t + ' ms'); }
     check(S.log.length >= 1 && S.log.every(x => x.r.ok && x.r.check && x.r.check.valid), label + ': not built exact: ' + S.log.map(x => x.r.why || JSON.stringify(x.r.check)).join(' | '));
     check(!S.C.T3.occNotes.length && occMeshes(S.C).length > 0, label + ': kept the standard mesh: ' + S.C.T3.occNotes.join(' | '));
+  }
+
+  // ---- 2b. owner, 2026-12-10: ridge and apex tops (crowns) built exactly (occ-crown.js). Each stone is built twice through
+  //          the page path, on the standard mesh and exact: the exact solid is closed and valid, its volume is the standard
+  //          mesh's, every slope (main.t_front ...) comes out as an exact face of the same area (so the Engraving pages,
+  //          laid out from the same points, land on it), every face key of the builder's faces has a mesh, and the
+  //          export is one closed mesh. Then a STEP file of a crown read back is one solid of the same volume.
+  {
+    const N2 = (x, y, hi, ho) => ({ x, y, s: false, hi: hi ? { dx: hi[0], dy: hi[1] } : null, ho: ho ? { dx: ho[0], dy: ho[1] } : null });
+    const TRI = [N2(0, 0), N2(0.5, 1), N2(1, 0)], RIDGE = [N2(0, 0), N2(0.2, 1), N2(0.8, 1), N2(1, 0)];
+    const mk = (id, nodes, side) => Object.assign({ id, kind: 'top', name: id, crown: true, nodes }, side ? { side } : {});
+    const pol = () => { const o = {}; ['top', 'left', 'right', 'bottom', 'front', 'back'].forEach(f => { o['main.' + f] = { finish: 'polished', billing: 'granite' }; }); return o; };
+    const job = (t, extra) => C => C.loadAsset({ itemType: 'tablet', piece: Object.assign({ top: t.id, rise: 4, dims: { length: 36, width: 8, height: 24 }, faces: pol() }, extra || {}), types: [t] });
+    const std = (top, more) => C => { const P = C.newPiece('tablet'); P.top = top; POL(P); if (more) more(P); C.P = P; C.refresh(true); };
+    const edge = (P, k, type, size) => { P.edges['main.' + k] = { type, size, finish: 'polished' }; };
+    const notch = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }];
+    // the area of each face key, and the volume of the stones, of what the 3D view shows
+    const areas = C => {
+      const a = {}; C.T3.group.traverse(m => {
+        if (!m.isMesh || !m.userData || !m.userData.key) return;
+        const p = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : p.count, I = k => ix ? ix.getX(k) : k; let s = 0;
+        for (let t = 0; t < n; t += 3) {
+          const A = [p.getX(I(t)), p.getY(I(t)), p.getZ(I(t))], B = [p.getX(I(t + 1)), p.getY(I(t + 1)), p.getZ(I(t + 1))], D = [p.getX(I(t + 2)), p.getY(I(t + 2)), p.getZ(I(t + 2))];
+          const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [D[0] - A[0], D[1] - A[1], D[2] - A[2]];
+          s += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+        }
+        a[m.userData.key] = (a[m.userData.key] || 0) + s;
+      });
+      return a;
+    };
+    const volumeOf = (C, T) => { const root = new T.Group(); root.add(C.T3.group); const c = X.collect(root, T), v = M.statsOfParts(c.parts.filter(p => p.kind === 'stone')).volume; C.T3.scene.add(C.T3.group); return v; };
+    async function standard(setup) {
+      const K = kit.loadBuilder({ real: true, pictures: true }), { C } = K;
+      setup(C); for (let i = 0; i < 4; i++) await tick();
+      return { a: areas(C), v: volumeOf(C, K.THREE) };
+    }
+    const cases = [
+      ['ridge top', std('top:ridge'), ['t_front', 't_back', 't_left', 't_right']],
+      ['apex top', std('top:apex'), ['t_front', 't_back', 't_left', 't_right']],
+      ['ridge top, bevel on the front top', std('top:ridge', P => edge(P, 'front~top', 'edge:bevel', '1')), ['t_front', 't_back', 't_left', 't_right', 'e_front~top']],
+      ['ridge top, 2" bevel on a side arris', std('top:ridge', P => edge(P, 'front~left', 'edge:bevel', '2')), ['t_front', 't_back', 't_left', 't_right', 'e_front~left']],
+      ['ridge top, round-overs on the front', std('top:ridge', P => ['top', 'left', 'right'].forEach(k => edge(P, 'front~' + k, 'edge:pencil', '0.5'))), ['t_front', 'e_front~top', 'e_front~left']],
+      ['apex top, OG front and cove back', std('top:apex', P => { edge(P, 'front~top', 'edge:og', '1'); edge(P, 'back~top', 'edge:cove', '1'); }), ['t_front', 't_back', 'e_front~top', 'e_back~top']],
+      ['ridge top, rounded and check corners', std('top:ridge', P => { Object.assign(P.corners.tl, { type: 'corner:round', r: 3 }); Object.assign(P.corners.tr, { type: 'corner:check', w: 2, d: 2 }); }), ['t_front', 't_left', 't_right']],
+      ['notched ridge top', std('top:ridge', P => { P.additions = notch; }), ['t_front', 't_back', 't_left', 't_right'], 2],
+      ['flat-topped ridge', job(mk('job:oc-flat', RIDGE, [N2(0, 0), N2(0.25, 1), N2(0.75, 1), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right', 't_flat']],
+      ['rounded side profile', job(mk('job:oc-round', RIDGE, [N2(0, 0, null, [0, 0.55]), N2(0.5, 1, [-0.28, 0], [0.28, 0]), N2(1, 0, [0, 0.55], null)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['off-centre ridge', job(mk('job:oc-offr', [N2(0, 0), N2(0.1, 1), N2(0.4, 1), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['off-centre apex (side)', job(mk('job:oc-offa', TRI, [N2(0, 0), N2(0.25, 1), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['apex, side to half rise', job(mk('job:oc-half', TRI, [N2(0, 0), N2(0.5, 0.5), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['curved front line', job(mk('job:oc-curve', [N2(0, 0, null, [0.2, 0.6]), N2(0.5, 1, [-0.2, 0], [0.2, 0]), N2(1, 0, [-0.2, 0.6], null)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['gable (an upright end)', job(mk('job:oc-gable', [N2(0, 0.5), N2(0.3, 1), N2(1, 1)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['side over the shoulder', job(mk('job:oc-over', RIDGE, [N2(0, 0.5), N2(0.5, 1), N2(1, 0.25)])), ['t_front', 't_back']],
+      ['side with a level step', job(mk('job:oc-step', RIDGE, [N2(0, 0), N2(0.2, 0.5), N2(0.4, 0.5), N2(0.5, 1), N2(1, 0)])), ['t_front', 't_back']],
+      // owner, 2026-12-10 (review): the faces named as the builder names them (a whole run of the front line by its net
+      // climb), and the shoulder where a line runs along it named for the builder's face there, never main.top
+      ['pediment (level shoulders)', job(mk('job:oc-ped', [N2(0, 0), N2(0.3, 0), N2(0.5, 1), N2(0.7, 0), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['double peak (a valley)', job(mk('job:oc-dbl', [N2(0, 0), N2(0.25, 1), N2(0.5, 0.3), N2(0.75, 1), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['two humps down to the shoulder', job(mk('job:oc-hump', [N2(0, 0), N2(0.2, 1), N2(0.4, 0), N2(0.6, 0), N2(0.8, 1), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['a narrow front peak', job(mk('job:oc-tiny', [N2(0, 0), N2(0.49, 0), N2(0.5, 1), N2(0.51, 0), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['side along the shoulder', job(mk('job:oc-sshd', TRI, [N2(0, 0), N2(0.2, 0), N2(0.5, 1), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']]
+    ];
+    const crownSpecs = {};
+    for (const [label, setup, want, parts] of cases) {
+      const t0 = performance.now();
+      const s = await standard(setup), S = await builder(setup, label);
+      const t = ms(t0);
+      check(S.log.length === 1, label + ': not sent to OpenCascade once: ' + S.log.length + ' ' + S.C.T3.occNotes.join(' | '));
+      const x = S.log[0]; if (!x) continue;
+      times.push(label + ' ' + t + ' ms (exact build ' + (x.r.ms ? x.r.ms.build + ' + mesh ' + x.r.ms.mesh : '?') + ' ms)');
+      const sp = S.C.T3.occItems[0] && S.C.T3.occItems[0].spec;
+      check(sp && sp.crowns && sp.crowns.length === (parts || 1), label + ': the spec has ' + (sp && sp.crowns ? sp.crowns.length : 0) + ' crowns, expected ' + (parts || 1));
+      if (sp) crownSpecs[label] = { spec: sp, sig: S.C.T3.occItems[0].sig, v: x.r.check && x.r.check.volume };
+      check(x.r.ok && x.r.check && x.r.check.valid && x.r.check.solids === 1 && !(x.r.notes || []).length, label + ': not built exact: ' + (x.r.why || JSON.stringify(x.r.check)) + ' ' + (x.r.notes || []).join(' '));
+      check(!S.C.T3.occNotes.length, label + ': notes: ' + S.C.T3.occNotes.join(' | '));
+      check(x.r.check && Math.abs(x.r.check.volume - s.v) / s.v < 0.005, label + ': the exact volume ' + (x.r.check && x.r.check.volume.toFixed(3)) + ' is not the standard mesh\'s ' + s.v.toFixed(3));
+      const om = new Set(occMeshes(S.C).map(m => m.userData.key)), a = areas(S.C);
+      want.forEach(k => check(om.has('main.' + k), label + ': main.' + k + ' is not an exact face: ' + [...om].join(' ')));
+      // each face of the top has the standard mesh's area: the same slope under the same key
+      Object.keys(s.a).filter(k => /\.t_/.test(k)).forEach(k => check(Math.abs((a[k] || 0) - s.a[k]) <= 0.005 * s.a[k] + 1e-6, label + ': ' + k + ' is ' + (a[k] || 0).toFixed(3) + ' sq in exact, ' + s.a[k].toFixed(3) + ' on the standard mesh'));
+      Object.keys(a).filter(k => /\.t_/.test(k)).forEach(k => check(s.a[k] > 0, label + ': ' + k + ' is a face the standard mesh does not have'));
+      check(!om.has('main.top'), label + ': the top under the crown came out as a face of its own');
+      try {
+        const facets = (S.C.facesSVG(S.C.LAST.e, S.C.LAST.parts).facets || []).map(f => f.key || f.id).filter(Boolean), ks = keysOf(S.C);
+        const miss = facets.filter(k => !ks.has(k));
+        check(!miss.length && facets.some(k => /\.t_front$/.test(k)), label + ': face keys of facesSVG with no mesh: ' + miss.join(' '));
+      } catch (e) { check(false, label + ': facesSVG not read: ' + e.message); }
+      exportClosed(label, S.C, S.T);
+    }
+    // still refused, with the reason: a crown with wings (a crown with a rock pitch top, the builder's default, is built: 2c)
+    {
+      const S = await builder(std('top:ridge', P => { P.wings.on = true; }), 'ridge with wings');
+      check(S.log.length === 0 && S.C.T3.occNotes.some(n => /wings are not built exactly/.test(n)), 'ridge with wings: not refused with its reason: ' + S.C.T3.occNotes.join(' | '));
+    }
+    // owner, 2026-12-10 (review): both lines along the shoulder (one face of the stone's top under a slope of each, which
+    // cannot be named as the builder names it) is refused with its reason, before OpenCascade is asked
+    {
+      const S = await builder(job(mk('job:oc-both', [N2(0, 0), N2(0.3, 0), N2(0.5, 1), N2(1, 0)], [N2(0, 0), N2(0.2, 0), N2(0.5, 1), N2(1, 0)])), 'both lines along the shoulder');
+      check(S.log.length === 0 && S.C.T3.occNotes.some(n => /both run along the shoulder/.test(n)) && !S.C.T3.occItems.length, 'both lines along the shoulder: not refused with its reason: ' + S.C.T3.occNotes.join(' | '));
+    }
+    // owner, 2026-12-10 (review): a top drawn with more points than the exact view builds in time is not built, quickly, with
+    // its note (the standard mesh), and left out of STEP; one just under the limit is built
+    {
+      const many = n => { const a = []; for (let i = 0; i < n; i++) { const x = i / (n - 1); a.push(N2(x, Math.sin(Math.PI * x) * (0.85 + 0.15 * Math.cos(9 * Math.PI * x)), [-0.3 / n, 0], [0.3 / n, 0])); } a[0].y = 0; a[n - 1].y = 0; return a; };
+      const S = await builder(job(mk('job:oc-many', many(60))), 'a top of 60 curved nodes'), x = S.log[0];
+      check(x && !x.r.ok && /more than the 600/.test(x.r.why || '') && x.r.ms.build < 2000, 'a top of 60 curved nodes: not refused in time: ' + (x && (x.r.why + ' ' + JSON.stringify(x.r.ms))));
+      check(S.C.T3.occNotes.some(n => /more than the 600/.test(n) && /standard mesh/.test(n)) && !occMeshes(S.C).length, 'a top of 60 curved nodes: no note, or exact meshes shown: ' + S.C.T3.occNotes.join(' | '));
+      const it = S.C.T3.occItems[0];
+      if (it) { const st = core.step([{ sig: it.sig, spec: it.spec, name: 'Many' }, { sig: 'many-ok', spec: crownSpecs['ridge top'].spec, name: 'Ridge' }]); check(st.skipped.length === 1 && st.skipped[0] === 'Many', 'a top of 60 curved nodes: not left out of STEP: ' + JSON.stringify(st.skipped)); }
+      const S2 = await builder(job(mk('job:oc-some', many(26))), 'a top of 26 curved nodes'), y = S2.log[0];
+      check(y && y.r.ok && !S2.C.T3.occNotes.length, 'a top of 26 curved nodes: not built exactly: ' + (y && y.r.why) + ' ' + S2.C.T3.occNotes.join(' | '));
+      if (y) times.push('a top of 26 curved nodes: exact build ' + y.r.ms.build + ' + mesh ' + y.r.ms.mesh + ' ms');
+    }
+    // a crown the worker cannot build (its side line does not rise) is refused with a precise note, and left out of STEP
+    {
+      const ok = crownSpecs['ridge top'];
+      if (ok) {
+        const flat = JSON.parse(JSON.stringify(ok.spec)); flat.crowns[0].side = flat.crowns[0].side.map(q => [q[0], 0]);
+        const r = core.build(flat, 'crown-flat');
+        check(!r.ok && /ridge or apex top was not built/.test(r.why || ''), 'a crown that cannot be built: not refused with a note: ' + r.why);
+        const st = core.step([{ sig: ok.sig, spec: ok.spec, name: 'Ridge' }, { sig: 'crown-flat', spec: flat, name: 'Flat' }]);
+        check(st.skipped.length === 1 && st.skipped[0] === 'Flat', 'a crown that cannot be built: not left out of STEP: ' + JSON.stringify(st.skipped));
+      }
+    }
+    // STEP: a crown written and read back is one solid of the same volume
+    for (const label of ['ridge top', 'rounded side profile', 'notched ridge top']) {
+      const c = crownSpecs[label]; if (!c || !c.v) continue;
+      const t0 = performance.now();
+      try {
+        const st = core.step([{ sig: c.sig, spec: c.spec, off: [0, 0, 0], name: 'Tablet' }]);
+        const txt = await st.blob.text(), back = await R.importSTEP(st.blob);
+        const n = back.solids ? back.solids.length : 0, v = R.measureVolume(back); back.delete();
+        times.push('STEP ' + label + ' ' + ms(t0) + ' ms, ' + Math.round(txt.length / 1024) + ' KB');
+        check(!st.skipped.length && n === 1 && Math.abs(v - c.v) / c.v < 0.001, 'STEP ' + label + ': read back as ' + n + ' solids of ' + v.toFixed(3) + ' cu in, built ' + c.v.toFixed(3));
+      } catch (e) { check(false, 'STEP ' + label + ': ' + ((e && e.message) || e)); }
+    }
+  }
+
+  // ---- 2c. owner, 2026-12-10: rock pitch and Shell Rock built exactly. A rock pitch face is the flat face at its nominal
+  //          plane in the solid (and in STEP, named and coloured), drawn chipped in the view on the exact face's own edges
+  //          (occ-rock.js). Each stone is built through the page path: the solid is closed and valid with no notes, its
+  //          volume is the same stone's polished on the standard mesh, every rock pitch face is an exact mesh drawn chipped
+  //          (it stands off its plane) and flagged rock, every face key of the builder's faces has a mesh, the export is one
+  //          closed mesh (the chipped faces meet their exact neighbours point for point), and the STEP file names each rock
+  //          pitch face and reads back as one solid of the same volume. A Shell Rock band is a line on the face: the band
+  //          and the panel are two faces, the volume the stone's without the band, the band's area the face's less the
+  //          panel's.
+  {
+    const meshArea = m => { let a = 0; for (let t = 0; t < m.idx.length; t += 3) { const P = i => [m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]], A = P(m.idx[t]), B = P(m.idx[t + 1]), D = P(m.idx[t + 2]), u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [D[0] - A[0], D[1] - A[1], D[2] - A[2]]; a += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2; } return a; };
+    // how far a mesh stands off a plane: the smallest side of its box (a flat face of the stone: 0)
+    const thick = m => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < m.pos.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], m.pos[i + k]); hi[k] = Math.max(hi[k], m.pos[i + k]); } return Math.min(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]); };
+    // the volume inside a closed set of meshes (exact for flat faces: the same surfaces give the same volume)
+    const meshVolume = ms => { let v = 0; ms.forEach(m => { for (let t = 0; t < m.idx.length; t += 3) { const a = m.idx[t] * 3, b = m.idx[t + 1] * 3, c = m.idx[t + 2] * 3, P = m.pos; v += (P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) - P[a + 1] * (P[b] * P[c + 2] - P[b + 2] * P[c]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c])) / 6; } }); return Math.abs(v); };
+    const shoelace = p => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; } return Math.abs(a) / 2; };
+    const stdVolume = async setup => { const K = kit.loadBuilder({ real: true, pictures: true }), { C } = K; setup(C); for (let i = 0; i < 4; i++) await tick(); const root = new K.THREE.Group(); root.add(C.T3.group); const c = X.collect(root, K.THREE); return M.statsOfParts(c.parts.filter(p => p.kind === 'stone')).volume; };
+    const tab = (more, pol) => C => { const P = C.newPiece('tablet'); if (more) more(P); if (pol) POL(P); C.P = P; C.refresh(true); };
+    const shell = (where, faces, top) => P => { if (top) P.top = top; P.border = { type: 'border:shell', where, pitch: '', depth: '', band: '', faces }; };
+    const cases = [
+      // label, setup, the same stone polished with no band (its volume), the faces built polished (the rest of the builder's default is rock pitch)
+      ['rock pitch tablet', tab(), tab(null, true)],
+      ['rock pitch base', C => { const P = C.newPiece('base'); C.P = P; C.refresh(true); }, C => { const P = C.newPiece('base'); POL(P); C.P = P; C.refresh(true); }],
+      ['rock pitch tablet, bevel on the front top', tab(P => { P.edges['main.front~top'] = { type: 'edge:bevel', size: '1', finish: 'polished' }; }), tab(P => { P.edges['main.front~top'] = { type: 'edge:bevel', size: '1', finish: 'polished' }; }, true)],
+      ['rock pitch serpentine, bevels on the front', tab(P => { P.top = 'top:serp'; ['top', 'left', 'right'].forEach(k => { P.edges['main.front~' + k] = { type: 'edge:bevel', size: '1', finish: 'polished' }; }); }), tab(P => { P.top = 'top:serp'; ['top', 'left', 'right'].forEach(k => { P.edges['main.front~' + k] = { type: 'edge:bevel', size: '1', finish: 'polished' }; }); }, true)],
+      ['rock pitch apex', tab(P => { P.top = 'top:apex'; }), tab(P => { P.top = 'top:apex'; }, true)],
+      ['shell rock tablet (front)', C => { const P = C.newPiece('tablet'); shell('all', 'front', 'top:oval')(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:oval'; }, true)],
+      ['shell rock tablet (both)', C => { const P = C.newPiece('tablet'); shell('all', 'both', 'top:oval')(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:oval'; }, true)],
+      ['shell rock along the top, rock pitch sides', tab(shell('top', 'front')), tab(null, true)]
+    ];
+    for (const [label, setup, polished] of cases) {
+      const t0 = performance.now();
+      const S = await builder(setup, label), v0 = await stdVolume(polished);
+      const t = ms(t0), x = S.log[0];
+      check(S.log.length === 1, label + ': not sent to OpenCascade once: ' + S.log.length + ' ' + S.C.T3.occNotes.join(' | '));
+      if (!x) continue;
+      times.push(label + ' ' + t + ' ms (exact build ' + (x.r.ms ? x.r.ms.build + ' + mesh and chips ' + x.r.ms.mesh : '?') + ' ms)');
+      const it = S.C.T3.occItems[0], sp = it && it.spec;
+      check(x.r.ok && x.r.check && x.r.check.valid && x.r.check.solids === 1 && !(x.r.notes || []).length, label + ': not built exact: ' + (x.r.why || JSON.stringify(x.r.check)) + ' ' + (x.r.notes || []).join(' '));
+      check(!S.C.T3.occNotes.length, label + ': notes: ' + S.C.T3.occNotes.join(' | '));
+      check(sp && sp.rock && Object.keys(sp.rock).length > 0, label + ': no rock pitch face in the spec');
+      check(x.r.check && Math.abs(x.r.check.volume - v0) / v0 < 0.005, label + ': the exact volume ' + (x.r.check && x.r.check.volume.toFixed(3)) + ' is not the polished stone\'s ' + v0.toFixed(3));
+      // every rock pitch face that comes out is drawn chipped, and the view has an exact mesh for it
+      const om = occMeshes(S.C), byKey = new Map(om.map(m => [m.userData.key, m]));
+      const rockOut = x.r.meshes.filter(m => sp && sp.rock && sp.rock[m.key]);
+      check(rockOut.length > 0 && rockOut.every(m => m.rock && thick(m) > 0.05), label + ': a rock pitch face is not chipped: ' + rockOut.map(m => m.key + (m.rock ? '' : ' (not flagged)') + ' ' + thick(m).toFixed(3)).join(', '));
+      check(rockOut.every(m => byKey.has(m.key) && byKey.get(m.key).geometry.userData.rock && byKey.get(m.key).userData.look === 'rock'), label + ': a chipped face is not drawn as rock pitch on the page');
+      check(x.r.meshes.filter(m => !m.rock && sp.kind === 'upright' && (m.key === sp.keys.hi || m.key === sp.keys.lo)).every(m => thick(m) < 1e-4), label + ': a polished face is not flat');
+      try {
+        const facets = (S.C.facesSVG(S.C.LAST.e, S.C.LAST.parts).facets || []).map(f => f.key || f.id).filter(Boolean), ks = keysOf(S.C);
+        const miss = facets.filter(k => !ks.has(k));
+        check(!miss.length, label + ': face keys of facesSVG with no mesh: ' + miss.join(' '));
+      } catch (e) { check(false, label + ': facesSVG not read: ' + e.message); }
+      exportClosed(label, S.C, S.T);
+      // the band: a real edge on the face, the band and the panel two faces, the volume the stone's without it
+      if (sp && sp.bands) {
+        sp.bands.forEach(b => check(byKey.has(b.key) && byKey.has(b.cap === 'hi' ? sp.keys.hi : sp.keys.lo), label + ': the band ' + b.key + ' or its panel is not an exact face'));
+        const plain = JSON.parse(JSON.stringify(sp)); delete plain.bands; delete plain.rock;
+        const flat = JSON.parse(JSON.stringify(sp)); delete flat.rock; flat.bands.forEach(b => { flat.looks[b.key] = 'polished'; });
+        const p = core.build(plain, it.sig + '-plain'), f = core.build(flat, it.sig + '-flat');
+        // the same surfaces: the meshes' volumes the same (OpenCascade's own measure of a face cut in two differs by its rounding, 1e-5)
+        const pv = p.ok ? meshVolume(p.meshes) : 0, fv = f.ok ? meshVolume(f.meshes) : 0;
+        check(p.ok && f.ok && Math.abs(fv - pv) <= 1e-6 * pv && Math.abs(x.r.check.volume - p.check.volume) <= 1e-5 * p.check.volume, label + ': the band changed the volume: ' + pv + ' / ' + fv + ' (measured ' + (p.check && p.check.volume) + ' / ' + x.r.check.volume + ')');
+        if (p.ok && f.ok) sp.bands.forEach(b => {
+          const cap = b.cap === 'hi' ? sp.keys.hi : sp.keys.lo, A = k => f.meshes.filter(m => m.key === k).reduce((s, m) => s + meshArea(m), 0);
+          const whole = p.meshes.filter(m => m.key === cap).reduce((s, m) => s + meshArea(m), 0), band = A(b.key), panel = A(cap);
+          check(Math.abs(band + panel - whole) <= 1e-3 * whole && Math.abs(panel - shoelace(b.panel)) <= 0.01 * shoelace(b.panel) && band > 0, label + ': the band ' + band.toFixed(3) + ' and the panel ' + panel.toFixed(3) + ' sq in are not the face ' + whole.toFixed(3) + ' (panel drawn ' + shoelace(b.panel).toFixed(3) + ')');
+        });
+      }
+      // STEP: each rock pitch face named at its nominal plane, read back as one solid of the same volume
+      try {
+        const t1 = performance.now(), st = core.step([{ sig: it.sig, spec: sp, off: [0, 0, 0], name: 'Tablet' }]);
+        const txt = await st.blob.text(), back = await R.importSTEP(st.blob);
+        const n = back.solids ? back.solids.length : 0, v = R.measureVolume(back); back.delete();
+        const named = new Set((txt.match(/rock pitch \(nominal plane\): [^']+/g) || []).map(q => q.replace(/.*: /, '')));
+        times.push('STEP ' + label + ' ' + ms(t1) + ' ms, ' + Math.round(txt.length / 1024) + ' KB, ' + st.rockFaces + ' rock pitch faces');
+        check(!st.skipped.length && n === 1 && Math.abs(v - x.r.check.volume) / x.r.check.volume < 0.001, 'STEP ' + label + ': read back as ' + n + ' solids of ' + v.toFixed(3) + ' cu in, built ' + x.r.check.volume.toFixed(3));
+        check(st.rockFaces > 0 && rockOut.every(m => named.has(m.key)), 'STEP ' + label + ': the rock pitch faces are not named: ' + [...named].join(', ') + ' (' + st.rockFaces + ')');
+        check(txt.length < 400 * 1024, 'STEP ' + label + ': ' + Math.round(txt.length / 1024) + ' KB (the chips are not in the file)');
+      } catch (e) { check(false, 'STEP ' + label + ': ' + ((e && e.message) || e)); }
+    }
   }
 
   // ---- 3. every Shape Builder edge type (sb-data.js), on the front top edge of a tablet
@@ -292,14 +505,7 @@ if (core) {
     check(h.ok && h.meshes.some(x => x.key === 'main.front~hole') && Math.abs(h.check.volume - (24 * 30 - 64) * 6) < 1e-3, 'cut-out: ' + (h.why || JSON.stringify(h.check)));
   }
 
-  // ---- 6b. rock pitch (the builder's default sides): the whole stone stays on the standard mesh, with a note, and closed
-  {
-    const S = await builder(C => { const P = C.newPiece('tablet'); C.P = P; C.refresh(true); });
-    check(S.C.T3.occNotes.some(n => /rock pitch/.test(n)) && occMeshes(S.C).length === 0, 'rock pitch: not kept whole on the standard mesh: ' + S.C.T3.occNotes.join(' | ') + ' exact meshes ' + occMeshes(S.C).length);
-    check(S.log.length === 0, 'rock pitch: the stone was sent to OpenCascade anyway');
-    check(S.C.T3.occItems.length === 1, 'rock pitch: the stone is not in the STEP list');
-    exportClosed('rock pitch', S.C, S.T);
-  }
+  // ---- 6b. (owner, 2026-12-10) rock pitch, the builder's default sides, is built exactly: see 2c
   // ---- 6c. a margin 0.5 in on a base with a polished tablet (a polish band 0.004 in wide): the export closed and quick
   {
     const S = await builder((C, win) => {
@@ -320,6 +526,11 @@ if (core) {
     check(S.win.OccClient.builds === before, 'finish change: the solid was built again (' + before + ' -> ' + S.win.OccClient.builds + ')');
     const fr = occMeshes(S.C).find(m => m.userData.key === 'main.front');
     check(fr && fr.userData.look !== 'polished', 'finish change: the front still has the old finish: ' + (fr && fr.userData.look));
+    // owner, 2026-12-10: a face turned to rock pitch is a different view (spec.rock is in the signature): drawn chipped
+    S.C.P.faces['main.left'] = { finish: 'rock', billing: 'granite' }; S.C.refresh(true);
+    for (let i = 0; i < 4; i++) await tick();
+    const lf = occMeshes(S.C).find(m => m.userData.key === 'main.left');
+    check(S.win.OccClient.builds === before + 1 && lf && lf.geometry.userData.rock && lf.userData.look === 'rock', 'finish change to rock pitch: not drawn chipped (' + (lf && lf.userData.look) + ', builds ' + S.win.OccClient.builds + ')');
   }
   // ---- 6e. the 3D Proof's hold: a request lets go of only its own hold (a newer build still running keeps the page waiting)
   {
@@ -427,6 +638,21 @@ if (core) {
     check(e && O.cached('dead') && O.cached('dead').ok === false && O.state === 'off', 'client: OpenCascade stopping: ' + O.state + ' ' + JSON.stringify(O.cached('dead')));
     await O.build([it('c')]);
     check(made() === 3 && O.cached('c') && O.cached('c').ok, 'client: no new worker after OpenCascade stopped: workers ' + made());
+  }
+  // owner, 2026-12-10 (review): Save STEP leaves out a part this page has as failed (too slow) and names it; the worker is
+  // not asked to build it again. With no part left it stops with the reason, without asking the worker
+  {
+    let sent = null;
+    const { O } = runClient(m => {
+      if (m.cmd === 'init') return { ok: true, ms: 1, heapMB: 1 };
+      if (m.cmd === 'step') { sent = m.items.map(x => x.sig); return { ok: true, bytes: new ArrayBuffer(4), skipped: [] }; }
+      return m.items[0].sig === 'slow' ? null : res(m.items[0].sig);
+    }, { load: 200, piece: 40 });
+    await O.build([it('slow'), it('b')]);
+    const st = await O.step([{ sig: 'slow', spec: {}, name: 'Slow' }, { sig: 'b', spec: {}, name: 'B' }]);
+    check(sent && sent.join() === 'b' && st.skipped.join() === 'Slow', 'client: Save STEP sent a part the view gave up on: sent ' + JSON.stringify(sent) + ' skipped ' + JSON.stringify(st.skipped));
+    sent = null; let e = null; try { await O.step([{ sig: 'slow', spec: {}, name: 'Slow' }]); } catch (x) { e = x; }
+    check(e && /no part/.test(e.message) && /Slow/.test(e.message) && sent === null, 'client: Save STEP with only a failed part: ' + (e && e.message) + ' sent ' + JSON.stringify(sent));
   }
   // a request stopped because the setting was turned off is not kept as failed (asked again later)
   {

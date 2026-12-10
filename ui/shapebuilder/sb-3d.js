@@ -391,6 +391,8 @@ function bandRuns(rows,cap,map3,nrm,place,seed,add,holes){
     const ed=run[0].ed, w=Math.max(0.25,+ed.on[cap]||0), level=run.every(r=>r.D.every(v=>v<1e-6)), step=Math.max(0.35,Math.min(1.05,w/3));
     /* with the outline the band takes at each end (bandEnds): from where its contour meets the outline, round to there again */
     const poly=joinPts(joinPts(run[0].pre||[],...run.map(r=>r.o),run[run.length-1].post||[]),joinPts(...run.map(r=>r.cx||r.inner)).reverse());
+    /* owner, 2026-12-10: with no add (bandLine, for the exact solid), only each run's interior contour */
+    if(!add){(done.lines=done.lines||[]).push({key:ed.key,line:joinPts(...run.map(r=>r.cx||r.inner))});continue;}
     if(ed.look==='rock'&&level&&poly.length>2){add(ed.key,rockCap(poly,done.holes||[],map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.5,0.5*w)}),ed.look);at.forEach(j=>done.set(j,step));}
     else run.forEach(r=>add(ed.key,ringLoft(r,cap,place),ed.look));
   }
@@ -736,7 +738,17 @@ function rebuild3DMesh(e,parts,name){
    surface bulges past the outline, so an exact face next to it left the stone open at the seam. A signature already being
    built is not sent again (T3.occFlight). Each request holds the 3D Proof once (__p3.pending) and lets go of only its own
    hold, after the rebuild that swaps its solids in has run (a frame after the refresh), or when it fails. */
+/* owner, 2026-12-10: rock pitch is built exactly too (OccSpec rockOf): the solid has the nominal faces, and the worker chips
+   the exact face itself on its own edges (occ/occ-rock.js), so the stone stays closed and the chips still show. */
 T3.occNotes=[]; T3.occItems=[]; T3.occFlight=new Map(); T3.occWant=new Set();
+/* owner, 2026-12-10: the interior contour of a border's band (Shell Rock) on the front or back of an upright, from the same
+   capRing and bandRuns the standard mesh draws it with, for the exact solid (OccSpec bandsOf) -> {runs:[{key,line}], panel} */
+function bandLine(e,pt,cap){
+  if(pt.kind!=='upright'||pt.front.wings) return null;
+  const W=pt.dims.width, p1=capRing(e,pt,'front',pt.front.pieces,0.4*W), rB=capRing(e,pt,'back',p1.map(r=>({tag:r.tag,p:r.p})),0.4*W), rF=capRing(e,pt,'front',rB.map(r=>({tag:r.tag,p:r.p})),0.4*W), rows=cap==='back'?rB:rF;
+  const done=bandRuns(rows,cap,null,null,null,0,null,pt.holes);
+  return done.lines?{runs:done.lines,panel:bandInner(rows,new Map())}:null;
+}
 const occHold=()=>{const P=window.__p3;let held=!!P;if(P)P.pending=(P.pending|0)+1;
   return ()=>{if(!held)return;held=false;const Q=window.__p3;if(Q)Q.pending=Math.max(0,(Q.pending|0)-1);};};
 // the refresh's own frame was asked for first, so this one runs after the rebuild it does
@@ -749,6 +761,7 @@ function occMesh(G,e,pt,pre,key,geo,look){
   const gid=gOf(e,pt.id), lib=libFace(gid,libFin(e,key,look),geo);
   const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:lib?(lib.map||null):tex(gid),side:THREE.DoubleSide,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
   mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null,occ:true}; setMat(mesh); G.add(mesh); T3.meshes.push(mesh);
+  if(geo.userData.rock) return;   // chipped rock pitch: no lines, as the standard mesh's
   const ln=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),new THREE.LineBasicMaterial({color:0x4c5257,transparent:true,opacity:0.45}));ln.userData={};G.add(ln);mesh.userData.line=ln;
 }
 /* the part's standard meshes swapped for the exact ones -> '' or why not. The finish of each face is the one of now (spec:
@@ -756,7 +769,6 @@ function occMesh(G,e,pt,pre,key,geo,look){
 function occSwap(G,item,pt,res,spec){
   const pre=item.pre||'', P=pre?pre+'|':'', pref=P+pt.id+'.', mine=o=>o.isMesh&&o.userData&&o.userData.key&&String(o.userData.key).startsWith(pref);
   const old=G.children.filter(mine);
-  if(old.some(o=>o.userData.look==='rock')) return 'it has rock pitch faces (the whole stone keeps them, so it stays closed)';
   const got=new Set(res.meshes.map(m=>P+m.key)), miss=[...new Set(old.map(o=>o.userData.key))].filter(k=>!got.has(k));
   if(miss.length) return 'the face '+miss[0].replace(/^[^|]*|/,'')+' did not come out';
   const looks=(spec&&spec.looks)||{}, lookOfKey=k=>Object.prototype.hasOwnProperty.call(looks,k)&&looks[k]?looks[k]:(lookForKey(item.e,k)||null);
@@ -769,7 +781,9 @@ function occBuild(list){
   const O=window.OccClient, S=window.OccSpec; T3.occNotes=[]; T3.occItems=[]; T3.occWant=new Set();
   if(!O||!S||!window.OccThree||!T3.ok) return;
   if(!O.enabled()){if(O.note)T3.occNotes.push('off ('+O.note+'); shown with the standard mesh.');occNoteShow();return;}
-  const want=[], why=new Map(), kit={capEdge,lookForKey};
+  /* owner, 2026-12-10: crownSide, the side line of a ridge or apex top, so the exact top is the one drawn here; crownFaces,
+     so its faces get the names they have here */
+  const want=[], why=new Map(), kit={capEdge,lookForKey,crownSide:SB.crownSide,crownFaces:SB.crownFaces,bandLine};
   list.forEach((item,gi)=>{
     const G=T3.group.children[gi]; if(!G) return;
     item.parts.forEach(pt=>{
@@ -778,7 +792,6 @@ function occBuild(list){
       const sig=S.sig(r.spec);
       // the STEP file has every part's exact solid (rock pitch is a finish, not a shape)
       T3.occItems.push({sig,spec:r.spec,off:item.off||[0,0,0],name:item.name||pt.name||pt.id});
-      if(S.hasRock&&S.hasRock(r.spec)){why.set(label,'it has rock pitch faces (the whole stone keeps them, so it stays closed)');return;}
       T3.occWant.add(sig);
       const hit=O.cached(sig);
       if(!hit){if(!T3.occFlight.has(sig)&&!want.some(w=>w.sig===sig))want.push({sig,spec:r.spec});return;}
