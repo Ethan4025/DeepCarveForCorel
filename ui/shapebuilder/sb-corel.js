@@ -73,6 +73,19 @@
     return { id: it.id, name: it.name, family: it.family, axis: it.axis, deepcarve: dc ? { name: dc, certain: true } : null };
   }
   const graniteInfo = id => ({ id, name: C.GRANITE[id] || id, key: libraryKey(id) });
+  /* owner, 2026-12-10 (review): why the stone on screen cannot go to CorelDRAW, a quote or a 3D file now ('' when it can): the
+     point editor or the Model Builder is open (the stone shown is its draft), or a model piece has no model or no parts */
+  const editorRefusal = () => (C && C.modelRefusal ? C.modelRefusal() : (C && C.ED && C.ED.open ? 'Finish the point editor first: Save or Cancel.' : ''));
+  /* a model's part goes on the quote as the DeepCarve item type it is priced as: its own when that is certain, else the one its
+     price is read from (a bench leg or pedestal as a Tablet, as the builder prices it); the owner's rule (map only where
+     certain) is kept: no name is guessed */
+  function partItemInfo(it) {
+    if (it && !DC_ITEM[it.id] && it.priceFrom && DC_ITEM[it.priceFrom]) {
+      const src = C.itemOf(it.priceFrom), o = itemInfo(src);
+      return Object.assign(o, { pricedAs: o.name, partItem: { id: it.id, name: it.name } });
+    }
+    return itemInfo(it);
+  }
 
   /* ---------------------------------------------------------------- prices: from Request Quote only (2026-12-07, round 6)
      Nothing is asked of DeepCarve while the user works (the owner turned the background price check off). Each line is in
@@ -544,7 +557,7 @@
      CorelDRAW has no way for an add-on to float, dock or size a docker (docs\ShapeBuilder_Bridge.md 3.13). */
   function setAway(on) {
     on = !!on;
-    if (C && C.ED && C.ED.open && on) { window.SBHost.note('Finish the point editor first: Save or Cancel.'); return; }
+    { const no = on ? editorRefusal() : ''; if (no && (C.ED.open || (C.MED && C.MED.open))) { window.SBHost.note(no); return; } }
     const was = ST.away; ST.away = on;
     document.body.classList.toggle('sb-away', on);
     const d = $('#dock'); if (d) d.hidden = !on;
@@ -609,7 +622,7 @@
   /* ---------------------------------------------------------------- CorelDRAW: insert, edit the selected stone */
   async function insert() {
     if (!C || !C.LAST || ST.updating) return;
-    if (C.ED && C.ED.open) { window.SBHost.note('Finish the point editor first: Save or Cancel.'); return; }
+    { const no = editorRefusal(); if (no) { window.SBHost.note(no); return; } }
     // the stone open here belongs to another drawing than the one in front: never built into this one without asking
     let asNew = false;
     if (otherDrawing(ST)) {
@@ -701,6 +714,8 @@
   async function open(r, opts) {
     if (!C || !r) return;
     opts = opts || {};
+    // owner, 2026-12-10 (review): while the Model Builder is open its draft is on screen: a stone is not opened over it
+    if ((r.piece || r.legacy) && C.MED && C.MED.open) { if (!opts.auto) window.SBHost.note('Finish the Model Builder first: Use on This Piece, Save as New Type or Cancel.'); return; }
     // changes to the stone being edited that are not in the drawing yet: ask before they are thrown away
     if ((r.piece || r.legacy) && !(await confirmReplace())) return;
     if ((r.piece || r.legacy) && !opts.auto) setAway(false);
@@ -1218,7 +1233,7 @@
     if (!window.SBHost.inHost) { window.SBHost.note('Export 3D works inside CorelDRAW.'); return; }
     if (!T || !T3 || !T3.ok || C.VIEW !== '3d') { window.SBHost.note('Open the 3D view first, then click Export 3D.'); return; }
     if (!window.P3Export || !window.P3Glb || !window.P3Usdz || !C.exportScene3D) { window.SBHost.note('The 3D export is not loaded. Close and open the Shape Builder, then try again.', 'error'); return; }
-    if (C.ED && C.ED.open) { window.SBHost.note('Finish the point editor first: Save or Cancel.'); return; }
+    { const no = editorRefusal(); if (no) { window.SBHost.note(no); return; } }
     EXP.busy = true; if (btn) btn.disabled = true;
     window.SBHost.note('Making the 3D file…');
     try {
@@ -1318,6 +1333,7 @@
   function quoteRefusal() {
     if (!window.SBHost.inHost) return 'Quotes are requested from CorelDRAW only.';
     if (ST.locked) return ST.lockMsg || 'Sign in to DeepCarve with an active subscription to use the DeepCarve tools.';
+    { const no = editorRefusal(); if (no) return no; }
     // an order's stone makes no quote: the button is Request Change (round 7, batch cr), with its own refusals
     if (ST.order) return changeRefusal();
     if (!ST.signedIn) return SB_SIGNED_OUT;
@@ -1374,7 +1390,7 @@
         size: { length: e.dims.length, width: e.dims.width, height: e.dims.height },
         parts: parts.map(p => Object.assign({ id: p.id, name: p.name, granite: graniteInfo(p.granite), size: p.dims,
           finishing: (asks[p.id] && asks[p.id].finishing) || [], services: (asks[p.id] && asks[p.id].services) || [], shape: (asks[p.id] && asks[p.id].shape) || null },
-          ex.many || p.own ? { itemType: itemInfo(p.item), piece: p.piece } : {}))
+          ex.many || p.own ? { itemType: p.own ? partItemInfo(p.item) : itemInfo(p.item), piece: p.piece } : {}))
       };
       let r = await window.SBHost.call('quote.send', body);
       // a revision of a quote with finishing, services or adjustments added in DeepCarve: ask each time (owner answer 5)
@@ -1450,7 +1466,7 @@
       itemType: itemInfo(), granite: graniteInfo(e.granite), stone: ST.stone, name: quoteName(),
       size: { length: e.dims.length, width: e.dims.width, height: e.dims.height },
       parts: ex.parts.map(p => Object.assign({ id: p.id, name: p.name, granite: graniteInfo(p.granite), size: p.dims,
-        services: (asks[p.id] && asks[p.id].services) || [] }, ex.many || p.own ? { itemType: itemInfo(p.item), piece: p.piece } : {}))
+        services: (asks[p.id] && asks[p.id].services) || [] }, ex.many || p.own ? { itemType: p.own ? partItemInfo(p.item) : itemInfo(p.item), piece: p.piece } : {}))
     };
   }
   const changeKey = () => (ST.order ? ST.order.number : '') + '|' + (ST.stone || '') + '|' + designSig();

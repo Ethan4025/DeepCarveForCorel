@@ -94,13 +94,16 @@ const BENCHES=[
       {id:'pedW',name:'Pedestal Width',def:10,min:4,max:24,step:0.25,unit:'in',note:'Along the length of the bench.'},
       {id:'pedD',name:'Pedestal Depth',def:18,min:8,max:36,step:0.25,unit:'in',note:'Front to back.'},
       {id:'pedH',name:'Pedestal Height',def:14,min:4,max:48,step:0.25,unit:'in'},
-      {id:'drop',name:'Seat Below the Pedestal Tops',def:0,min:0,max:36,step:0.25,unit:'in',show:{eq:['seatAt','between']},note:'0: the seat is flush with the tops of the pedestals.'}]),
-    vars:[{id:'SL',rule:'seatL'}],
+      {id:'drop',name:'Seat Below the Pedestal Tops',def:0,min:0,max:36,step:0.25,unit:'in',show:{eq:['seatAt','between']},note:'0: the seat is flush with the tops of the pedestals. At most the pedestal height less the seat thickness: then the seat is on the ground.'}]),
+    /* owner, 2026-12-10 (review): on top, the seat is never shorter than the two pedestals side by side with 2" between them
+       (they are flush with its ends); between, sy is how far the seat's bottom is off the ground, never below it, so the
+       pedestals always stand on the ground */
+    vars:[{id:'SL',rule:{max:['seatL',{mul:[{eq:['seatAt','top']},'2*pedW+2']}]}},{id:'sy',rule:{max:[0,'pedH-drop-seatT']}}],
     parts:[
       {id:'pedL',name:'Left Pedestal',item:'benchPed',role:'pedestal',dims:{length:'pedW',width:'pedD',height:'pedH'},anchor:{to:'ground'}},
-      benchSeat({to:'pedL',face:{pick:'seatAt',of:{top:'top',between:'right'}},align:{pick:'seatAt',of:{top:'left'},else:''},offset:{y:{pick:'seatAt',of:{between:'pedH-drop-seatT'},else:0}}}),
+      benchSeat({to:'pedL',face:{pick:'seatAt',of:{top:'top',between:'right'}},align:{pick:'seatAt',of:{top:'left'},else:''},offset:{y:{pick:'seatAt',of:{between:'sy'},else:0}}}),
       {id:'pedR',name:'Right Pedestal',item:'benchPed',role:'pedestal',dims:{length:'pedW',width:'pedD',height:'pedH'},
-        anchor:{to:'seat',face:{pick:'seatAt',of:{top:'bottom',between:'right'}},align:{pick:'seatAt',of:{top:'right'},else:''},offset:{y:{pick:'seatAt',of:{between:'seatT+drop-pedH'},else:0}}}}],
+        anchor:{to:'seat',face:{pick:'seatAt',of:{top:'bottom',between:'right'}},align:{pick:'seatAt',of:{top:'right'},else:''},offset:{y:{pick:'seatAt',of:{between:'-sy'},else:0}}}}],
     counts:[]}];
 const BUILTIN=[
   {id:'top:flat',kind:'top',name:'Flat Top',group:'standard',nodes:[N(0,0),N(1,0)]},
@@ -174,7 +177,7 @@ const BUILTIN=[
      The Columbarium: single-sided, the niches open on the front only, one door set in front of each niche (two leaves for
      double doors). The walls, shelves and dividers leave each niche a real opening; the cap and the base are optional
      styles. Parts are priced like the pieces they are (item). */
-  {id:'model:columbarium',kind:'model',name:'Columbarium',items:['columbarium'],primary:['door.front'],
+  {id:'model:columbarium',kind:'model',name:'Columbarium',items:['columbarium'],primary:['door.front','doorR.front'],
     params:[
       {id:'nx',name:'Niches Across',def:4,min:1,max:12,step:1},
       {id:'ny',name:'Niches High',def:4,min:1,max:8,step:1},
@@ -183,7 +186,7 @@ const BUILTIN=[
       {id:'nd',name:'Niche Depth',def:15,min:6,max:36,step:0.25,unit:'in'},
       {id:'wall',name:'Wall Thickness',def:2,min:1,max:6,step:0.25,unit:'in'},
       {id:'doors',name:'Doors',def:'single',choices:[['single','Single door',1],['double','Double doors',2]]},
-      {id:'reveal',name:'Door Reveal',def:1,min:0,max:4,step:0.125,unit:'in',note:'The wall face left showing between the doors.'},
+      {id:'reveal',name:'Door Reveal',def:1,min:0,max:4,step:0.125,unit:'in',note:'The wall face left showing between the doors. Never more than the wall thickness, so each door still covers its niche; double doors meet in the middle of their niche.'},
       {id:'dt',name:'Door Thickness',def:1.25,min:0.75,max:4,step:0.125,unit:'in'},
       {id:'cap',name:'Cap',def:'flat',choices:[['flat','Flat'],['bevel','Bevelled'],['serp','Serp top'],['gable','Rooftop (gable)']]},
       {id:'capH',name:'Cap Height',def:4,min:2,max:12,step:0.25,unit:'in',note:'At the ends, under any rise.'},
@@ -199,8 +202,12 @@ const BUILTIN=[
       {id:'IH',rule:'ny*nh+(ny+1)*wall'},
       {id:'L',rule:'IW+2*wall'},
       {id:'D',rule:'nd+wall'},
-      {id:'dw',rule:'(nw+wall-reveal-(doors-1)*reveal)/doors'},
-      {id:'dh',rule:'nh+wall-reveal'},
+      /* owner, 2026-12-10 (review): the reveal is held to the wall thickness (rv), so a door always reaches past its niche's
+         opening onto the walls and shelves round it. A niche's two leaves of double doors meet in its middle: the reveal is
+         between niches only (a slot between the leaves would look into the niche). dw: one leaf's width */
+      {id:'rv',rule:{min:['reveal','wall']}},
+      {id:'dw',rule:'(nw+wall-rv)/doors'},
+      {id:'dh',rule:'nh+wall-rv'},
       {id:'rise',rule:{pick:'cap',of:{serp:{p:'capRise'},gable:{p:'capRise'}},else:0}}],
     parts:[
       {id:'base',name:'Base',item:'base',role:'base',when:{eq:['base','flat']},dims:{length:'L+2*pj',width:'D+dt+2*pj',height:'bh'},anchor:{to:'ground'}},
@@ -209,7 +216,8 @@ const BUILTIN=[
       {id:'back',name:'Back Wall',item:'tablet',role:'back',dims:{length:'IW',width:'wall',height:'IH'},anchor:{to:'lwall',face:'right',align:'back'}},
       {id:'shelf',name:'Shelf',item:'flush',role:'shelf',dims:{length:'IW',width:'nd',height:'wall'},repeat:{ny:'ny+1',gapY:'nh'},anchor:{to:'lwall',face:'right',align:'front'}},
       {id:'divider',name:'Divider',item:'tablet',role:'wall',dims:{length:'wall',width:'nd',height:'nh'},repeat:{nx:'nx-1',ny:'ny',gapX:'nw',gapY:'wall'},anchor:{to:'lwall',face:'right',align:'front',offset:{x:'nw',y:'wall'}}},
-      {id:'door',name:'Door',item:'tablet',role:'door',dims:{length:'dw',width:'dt',height:'dh'},repeat:{nx:'nx*doors',ny:'ny',gapX:'reveal',gapY:'reveal'},anchor:{to:'lwall',face:'front',align:'left bottom',offset:{x:'(wall+reveal)/2',y:'(wall+reveal)/2'}}},
+      {id:'door',name:'Door',item:'tablet',role:'door',dims:{length:'dw',width:'dt',height:'dh'},repeat:{nx:'nx',ny:'ny',gapX:'nw+wall-dw',gapY:'rv'},anchor:{to:'lwall',face:'front',align:'left bottom',offset:{x:'(wall+rv)/2',y:'(wall+rv)/2'}}},
+      {id:'doorR',name:'Right Door Leaf',item:'tablet',role:'door',when:{eq:['doors','double']},dims:{length:'dw',width:'dt',height:'dh'},repeat:{nx:'nx',ny:'ny',gapX:'nw+wall-dw',gapY:'rv'},anchor:{to:'lwall',face:'front',align:'left bottom',offset:{x:'(wall+rv)/2+dw',y:'(wall+rv)/2'}}},
       {id:'cap',name:'Cap',item:'base',role:'cap',dims:{length:'L+2*over',width:'D+dt+2*over',height:'capH+rise'},anchor:{to:'lwall',face:'top',align:'left back',offset:{x:'-over',z:'-over'}},
         shape:{top:{pick:'cap',of:{serp:'top:serp',gable:'top:gable'}},rise:'rise'},
         edges:{'front~top':{type:'edge:bevel',size:'1',finish:'polished',when:{eq:['cap','bevel']}},'top~left':{type:'edge:bevel',size:'1',finish:'polished',when:{eq:['cap','bevel']}},'top~right':{type:'edge:bevel',size:'1',finish:'polished',when:{eq:['cap','bevel']}}}}],

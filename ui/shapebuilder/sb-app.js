@@ -1343,7 +1343,9 @@ function flutesOf(e,L,H){
    edges, granite and price. The piece's size is the whole model's (tidyPiece). */
 function modelOfPiece(e){
   if(!e||!e.model||!e.model.type) return null;
-  const t=typeOf(e.model.type,'model'); if(!t||t.kind!=='model') return null;
+  /* owner, 2026-12-10 (review): only the model the piece names. A model that is not found (deleted, or from another PC) is
+     not swapped for the first one in the library: the piece keeps its own settings and size until it is back */
+  const t=typeOf(e.model.type,'model'); if(!t||t.kind!=='model'||t.id!==e.model.type) return null;
   return {t,lay:SBP.modelLayout(t,e.model.params||{})};
 }
 /* a part's sizes as its own item type reads them: an upright piece's thickness is its smaller way across */
@@ -1355,15 +1357,20 @@ const sharpCorner=()=>({type:'corner:sharp',w:2,d:2,r:1,finish:'sawn'});
 function modelParts(e,md){
   const it=itemOf(e.itemType), box=(id,name,d,pos,x)=>{const p0=rectProf(d.width,d.height);
     return Object.assign({id,name,kind:'profile',item:it,dims:d,pos,prof0:p0,prof:cutProfile(p0,{id,kind:'profile',dims:d},e),front:rectFront(d.length,d.height),fdefs:FD.rect,std:MODEL_STD,holes:[],flutes:[]},x||{});};
-  /* a model that is not there (or has no parts at these settings): one plain box of the piece's size, so the piece still shows */
-  if(!md||!md.lay.parts.length) return [box('main',it.name,{length:e.dims.length,width:e.dims.width,height:e.dims.height},[0,0,0])];
+  /* a model that is not there (or has no parts at these settings): one plain box of the piece's size, so the piece still shows.
+     owner, 2026-12-10 (review): it is only a stand-in (ghost): it is not priced, and Place in CorelDRAW, Request Quote and
+     Export 3D are refused while it is all there is (modelRefusal) */
+  if(!md||!md.lay.parts.length) return [box('main',it.name,{length:e.dims.length,width:e.dims.width,height:e.dims.height},[0,0,0],{ghost:true})];
   if(!e.edges) e.edges={};
   return md.lay.parts.map(p=>{
     const pit=itemOf(p.item), d=p.dims, std=Object.assign({},MODEL_STD,p.finish);
     /* an edge the model gives a part (the Bevelled cap) is the part's own until one is set on it by hand */
     Object.keys(p.edges||{}).forEach(k=>{const key=p.id+'.'+k;if(!e.edges[key])e.edges[key]=Object.assign({},p.edges[k]);});
-    const x={tid:p.tid,role:p.role,std,calc:modelCalc(pit,d),priceItem:pit,priceDims:priceDimsOf(pit,d),model:md.t.name};
+    /* turned: priced as an upright piece with its length and width swapped (a side wall), so its faces are asked by the names
+       they have on that piece (sbQuoteAsksOf). topId: the part's own top shape for the quote (a serp cap), flat for a box */
     const tT=p.shape&&p.shape.top?typeOf(p.shape.top,'top'):null;
+    const x={tid:p.tid,role:p.role,std,calc:modelCalc(pit,d),priceItem:pit,priceDims:priceDimsOf(pit,d),model:md.t.name,
+      turned:pit.family==='upright'&&d.width>d.length,topId:tT&&tT.kind==='top'&&tT.nodes&&!tT.crown?tT.id:'top:flat'};
     if(tT&&tT.kind==='top'&&tT.nodes&&!tT.crown){
       const sub=Object.assign({},e,{top:tT.id,rise:+p.shape.rise||0,flip:false,sym:true,leftType:'side:straight',rightType:'side:straight',leftAmt:0,rightAmt:0,
         corners:{tl:sharpCorner(),tr:sharpCorner(),bl:sharpCorner(),br:sharpCorner()},wings:null,outlineMode:'built'});
@@ -1495,6 +1502,7 @@ function priceAll(e,parts){
     lines.push(Object.assign({kind,label,detail,rate:null,qty,amount:site?Number(o.amount):null,state:site?'site':(o.state==='site'?'quote':o.state||'ask'),note:o.note||''},x));};
   const main=parts[0], it=main.item;
   parts.forEach(pt=>{
+    if(pt.ghost) return;   // owner, 2026-12-10: the stand-in for a model that builds nothing is not priced
     const d=pt.dims; let src,a,b,key,pattern,thick;
     if(pt.calc){src=pt.calc.src;a=pt.calc.a;b=pt.calc.b;thick=pt.calc.t;key=nearestBr(thick);pattern='sqft';}
     else{
@@ -2426,10 +2434,37 @@ function stepShape(box){
    One row per setting: a number held to its smallest and largest, or a list for a choice. Each change rebuilds the model
    at once and is one undo step like any other change. Settings that do not matter as the others are set are not shown
    (the Cap Rise of a flat cap). */
+/* owner, 2026-12-10 (review): the shapes a model's parts name (a top, an end profile, an edge) that are not on this PC (deleted,
+   or saved on another PC): the part is built without it (a flat top), so the form and the Model Settings say so */
+function modelShapeProblems(m){
+  const out=[], seen=new Set(), words=v=>{if(typeof v==='string')return [v];if(v&&typeof v==='object'&&!Array.isArray(v)&&Object.prototype.hasOwnProperty.call(v,'pick')){const of=v.of&&typeof v.of==='object'?v.of:{};return [].concat(...Object.keys(of).map(k=>words(of[k])),words(v.else));}return [];};
+  const known=(id,kind)=>{const t=typeOf(id,kind);return !!t&&t.id===id&&t.kind===kind;};
+  ((m&&Array.isArray(m.parts))?m.parts:[]).forEach((t,i)=>{
+    if(!t||typeof t!=='object') return;
+    const where=`Part "${t.name||t.id||i+1}"`, sh=t.shape&&typeof t.shape==='object'?t.shape:{}, say=(id,what,then)=>{const k=where+id;if(seen.has(k))return;seen.add(k);out.push({where,text:`Its ${what} "${id}" is not in the library on this PC, so it is built ${then}.`});};
+    words(sh.top).filter(Boolean).forEach(id=>{if(!known(id,'top'))say(id,'top shape','with a flat top');});
+    words(sh.profile).filter(Boolean).forEach(id=>{if(!known(id,'profile'))say(id,'end profile','square');});
+    Object.keys(t.edges&&typeof t.edges==='object'?t.edges:{}).forEach(k=>{const x=t.edges[k];words(x&&x.type).filter(Boolean).forEach(id=>{if(!known(id,'edge'))say(id,'edge','without it');});});
+  });
+  return out;
+}
+/* every mistake of a model: its rules (sb-place.js modelCheck) and the shapes it names */
+const modelProblems=m=>SBP.modelCheck(m).concat(modelShapeProblems(m));
+/* owner, 2026-12-10 (review): why the stone cannot go to CorelDRAW, a quote or a 3D file now ('' when it can): an editor is
+   open (the stone on screen is its draft), or a piece made from a model has no model on this PC or builds no parts */
+function modelRefusal(){
+  if(ED.open) return 'Finish the point editor first: Save or Cancel.';
+  if(MED.open) return 'Finish the Model Builder first: Use on This Piece, Save as New Type or Cancel.';
+  let why='';
+  (ROOT?allPieces():[]).forEach(x=>{const e=x.piece;if(why||!e||!e.model||!e.model.type)return;const md=modelOfPiece(e);
+    if(!md) why='The model this piece was made from is not in the library on this PC.';
+    else if(!md.lay.parts.length) why=`${md.t.name} builds no parts at these settings. Change its Model Settings in step 1.`;});
+  return why;
+}
 const modelSummary=lay=>lay.counts.map(c=>c.n+' '+(c.n===1?c.one:c.name)).concat([lay.parts.length+(lay.parts.length===1?' part':' parts')]).join(', ');
 function modelSection(){
   const md=modelOfPiece(P);
-  if(!md) return h('section',null,h('h2',{text:'Model Settings'}),h('div',{class:'sub',text:'The model this piece was made from is not in the library on this PC.'}));
+  if(!md) return h('section',null,h('h2',{text:'Model Settings'}),h('div',{class:'sub warn',role:'status',text:'The model this piece was made from is not in the library on this PC. The piece keeps its settings; it cannot be placed in CorelDRAW or quoted until the model is back.'}));
   const t=md.t, lay=md.lay; if(!P.model.params) P.model.params={};
   const pr=P.model.params, models=allTypes('model').filter(x=>x.id===t.id||forItem(x,P.itemType));
   const numBox=p=>h('input',{type:'number',min:p.min,max:p.max,step:p.step||0.25,value:lay.params[p.id],'aria-label':p.name,
@@ -2446,7 +2481,12 @@ function modelSection(){
     rows,
     lay.full?h('div',{class:'sub',text:`Only the first ${SBP.MAX_PARTS} parts are built. Use fewer niches.`}):null,
     /* owner, 2026-12-10: a model of the shop's with a mistake in it says what (sb-place.js modelCheck) */
-    !MED.open&&lay.problems&&lay.problems.length?h('div',{class:'sub warn',role:'status',text:'This model has a mistake: '+lay.problems[0].where+': '+lay.problems[0].text}):null,
+    (probs=>!MED.open&&probs.length?h('div',{class:'sub warn',role:'status',text:'This model has a mistake: '+probs[0].where+': '+probs[0].text}):null)((lay.problems||[]).concat(modelShapeProblems(t))),
+    /* owner, 2026-12-10 (review): what is wrong at these settings only (a part left out, no parts at all) */
+    (lay.notes||[]).length?h('div',{class:'sub warn',role:'status',text:lay.notes.map(x=>x.where+': '+x.text).join(' ')}):null,
+    /* owner, 2026-12-10 (review): the model of this piece opens in the Model Builder again (a model made for this stone only
+       too): a standard model as a copy, the shop's for Update */
+    !MED.open?h('div',{class:'macts',style:'margin:6px 0'},h('button',{type:'button',disabled:ED.open,title:t.builtIn?'Opens a copy of this standard model in the Model Builder.':'Opens this model in the Model Builder.',onclick:()=>openModelEditor({typeId:t.id,asCopy:!!t.builtIn,back:PAGE})},t.builtIn?'Copy and Edit Model':'Edit Model')):null,
     h('div',{class:'sub',text:'Each part is a real stone part: priced like the piece it is, with its own faces and finishes, and its own granite in step 2.'+(t.primary&&t.primary.length?' The faces to engrave are checked in step 4.':'')}));
 }
 
@@ -2541,8 +2581,9 @@ const BLANK_MODEL=()=>({params:[{id:'L',name:'Length',def:48,min:12,max:120,step
 function openModelEditor(o){
   o=o||{}; if(MED.open||ED.open) return;
   const t=o.typeId?typeOf(o.typeId,'model'):null; if(o.typeId&&(!t||t.kind!=='model'||t.id!==o.typeId)) return;
-  const mine=!o.asCopy&&t&&String(t.id).startsWith('c:')?t:null, item=modelItem(t);
-  MED.draft=Object.assign({id:'__model',kind:'model',custom:true,name:mine?t.name:(t?t.name+' Copy':''),set:t&&!t.builtIn?t.set||'':'',tags:t&&t.tags?t.tags.slice():[],items:[item]},clone((t&&modelData(t))||BLANK_MODEL()));
+  /* owner, 2026-12-10 (review): a model made for this stone only (Use on This Piece, a job type) opens again under its own name */
+  const mine=!o.asCopy&&t&&String(t.id).startsWith('c:')?t:null, item=modelItem(t), own=!o.asCopy&&t&&String(t.id).startsWith('job:');
+  MED.draft=Object.assign({id:'__model',kind:'model',custom:true,name:mine||own?t.name:(t?t.name+' Copy':''),set:t&&!t.builtIn?t.set||'':'',tags:t&&t.tags?t.tags.slice():[],items:[item]},clone((t&&modelData(t))||BLANK_MODEL()));
   if(!MED.draft.parts.length) Object.assign(MED.draft,BLANK_MODEL());
   MED.typeId=mine?mine.id:null; MED.srcId=t?t.id:null; MED.back=o.back||PAGE; MED.msg=''; MED.openPart={};
   MED.keep={root:ROOT,P,ACTIVE,PART};
@@ -2567,7 +2608,9 @@ function draftModel(name){
 function draftOk(){
   const d=MED.draft, name=String(d.name||'').trim();
   if(!name){MED.msg='Give the model a name first.';refresh(true);return null;}
-  if(SBP.modelCheck(d).length){MED.msg='Put right what is listed above first.';refresh(true);return null;}
+  if(modelProblems(d).length){MED.msg='Put right what is listed above first.';refresh(true);return null;}
+  /* owner, 2026-12-10 (review): a model that builds nothing as it starts is not used or saved */
+  if(!SBP.modelLayout(d,{}).parts.length){MED.msg='At its default settings the model builds no parts. Give each part a size above 0 at the defaults.';refresh(true);return null;}
   return name;
 }
 function useModelHere(){
@@ -2581,6 +2624,7 @@ function useModelHere(){
   openWin('shape'); refresh(true);
 }
 async function saveModel(asNew){
+  if(SBHost.inHost&&!SBHost.admin){MED.msg='Saving to the shop library needs a DeepCarve admin. Use on This Piece keeps the model with this stone.';refresh(true);return;}
   const name=draftOk(); if(!name) return;
   const base=!asNew&&MED.typeId?customTypes().find(x=>x.id===MED.typeId):null;
   const t=Object.assign(draftModel(name),{status:'approved',ver:base?(base.ver||1)+1:1,lineage:base?(base.lineage||''):''});
@@ -2595,7 +2639,10 @@ function tidyRep(t){const r=t.repeat;if(r&&[r.nx,r.ny].every(v=>v==null||v===1||
 function freeId(base,taken){let id=String(base||'part').replace(/[^A-Za-z0-9_]/g,'')||'part';if(!/^[A-Za-z]/.test(id))id='p'+id;if(!taken.includes(id))return id;let n=2;while(taken.includes(id+'_'+n))n++;return id+'_'+n;}
 function modelEditor(box){
   const d=MED.draft; if(!d){ap(box,h('div',{class:'sub',text:'No model is open.'}));return;}
-  const md=modelOfPiece(P), lay=md?md.lay:SBP.modelLayout(d,{}), probs=SBP.modelCheck(d), now=lay.vars||{};
+  const md=modelOfPiece(P), lay=md?md.lay:SBP.modelLayout(d,{}), probs=modelProblems(d).concat(lay.notes||[]), now=lay.vars||{};
+  /* owner, 2026-12-10 (review): the shop library is saved by a DeepCarve admin only (SbStore.RequireAdmin, the add-on's rule);
+     anyone else builds a model and uses it on the stone */
+  const shopOk=!SBHost.inHost||!!SBHost.admin, noShop='Saving to the shop library needs a DeepCarve admin. Use on This Piece keeps the model with this stone.';
   const pids=()=>(d.params||[]).map(p=>p.id), tids=()=>(d.parts||[]).map(p=>p.id);
   /* a new default is tried on the stone at once */
   const tryIt=(id,v)=>{if(P.model&&P.model.params&&id)P.model.params[id]=v;};
@@ -2609,9 +2656,10 @@ function modelEditor(box){
     MED.msg?h('div',{class:'sub warn',role:'status',text:MED.msg}):null,
     h('div',{class:'macts'},
       h('button',{type:'button',class:'primary',onclick:useModelHere},'Use on This Piece'),
-      h('button',{type:'button',onclick:()=>saveModel(true)},'Save as New Type'),
-      MED.typeId?h('button',{type:'button',title:'Saves the change as a new version of this model. Stones already built keep the version they have.',onclick:()=>saveModel(false)},'Update'):null,
-      h('button',{type:'button',class:'link',onclick:()=>closeModelEditor(false)},'Cancel'))));
+      h('button',{type:'button',disabled:!shopOk,title:shopOk?'Saves the model in the shop library for every PC.':noShop,onclick:()=>saveModel(true)},'Save as New Type'),
+      MED.typeId?h('button',{type:'button',disabled:!shopOk,title:shopOk?'Saves the change as a new version of this model. Stones already built keep the version they have.':noShop,onclick:()=>saveModel(false)},'Update'):null,
+      h('button',{type:'button',class:'link',onclick:()=>closeModelEditor(false)},'Cancel')),
+    shopOk?null:h('div',{class:'sub',text:noShop})));
   /* the settings tried on the stone: the same Model Settings a designer sees in step 1 */
   ap(box,modelSection());
   /* the settings: each one a name to use in sums, a label, and a default with its smallest and largest, or a list of choices */
@@ -3883,7 +3931,7 @@ function renderTabs(){
 function renderTab(viewOnly){
   const app=$('#app'), page=$('#page'), host=$('#wins');
   app.classList.toggle('paged',PAGE!=='builder'); page.classList.toggle('gone',PAGE==='builder');
-  const ins=$('#sbInsert'); if(ins) ins.classList.toggle('dim',!!(typeof ED!=='undefined'&&ED.open));
+  const ins=$('#sbInsert'); if(ins) ins.classList.toggle('dim',!!(typeof ED!=='undefined'&&ED.open)||MED.open);
   if(PAGE!=='builder'){ if(!viewOnly){const act=document.activeElement;if(act&&page.contains(act)&&act.tagName==='INPUT'&&act.type==='range')return;page.innerHTML='';if(PAGE==='admin'&&ADMIN)adminPage(page);else{PAGE='library';libraryPage(page);}} return; }
   if(page.firstChild) page.innerHTML='';
   /* the point editor needs the whole viewer, so the panel steps aside while it is open */
@@ -4072,6 +4120,12 @@ function sbView(e,pt,shape,holes,areas,kf){
 }
 const SB_ROLE={tablet:'die',base:'base',flush:'flush',bevel:'bevel',slant:'slant',benchTop:'bench-top',benchLegs:'bench-leg',benchPed:'bench-pedestal',ledger:'ledger',vase:'vase',cross:'cross',coping:'coping',footstone:'footstone',pedestal:'pedestal',custom:'custom',
   lwall:'wall',rwall:'wall',back:'back',shelf:'shelf',door1:'door',door2:'door',cap:'cap'};
+/* owner, 2026-12-10 (review): a model part's role as the add-on knows it (where the stone stands in the 3D Proof, the piece
+   type of its tag): the part's own role when the add-on knows that word (wall, door, cap, pedestal ...), else the role of the
+   item type it is priced as (the seat a bench top, a leg a bench leg, an urn floor a base), so a bench stands beside the
+   monument as it did before models, not on its base row */
+const ADDON_ROLES=new Set(Object.values(SB_ROLE));
+const modelRole=pt=>{const r=String(pt.role||SB_ROLE[pt.id]||pt.id);return ADDON_ROLES.has(r)?r:((pt.priceItem&&SB_ROLE[pt.priceItem.id])||r);};
 /* ---- the stone's pieces at the edge to the add-on (round 14, owner, 2026-12-08; docs\ShapeBuilder_Bridge.md A1-A5) ----
    Every export below is made per piece (the ...Of functions, each given one entry of LAST.all) and renamed only here: the root's
    ids and keys stay as they always were ('main', 'main.front'); an added piece's 'main' becomes its uid ('p2', 'p2.front'). A
@@ -4097,7 +4151,7 @@ function sbExportOf(a,ref,many){
     const faces={}; pt.fdefs.filter(f=>hasTag(pt,f.id)).forEach(f=>{faces[f.id]=faceState(e,pt.id+'.'+f.id).finish;});
     const bands=sbBandsOf(e,pt,K);
     const gid=gOf(e,pt.id), rel=k=>+((off[k]+pt.pos[k])-(ref.off[k]+ref.pos[k])).toFixed(4);
-    const o={id:R(pt.id),role:many&&a.role==='subbase'?'sub-base':(asm?(pt.role||SB_ROLE[pt.id]||pt.id):(SB_ROLE[it.id]||'custom')),name:pt.name,
+    const o={id:R(pt.id),role:many&&a.role==='subbase'?'sub-base':(asm?modelRole(pt):(SB_ROLE[it.id]||'custom')),name:pt.name,
       granite:{id:gid,name:GRANITE[gid]||gid,key:SBX.libraryKey(gid)},
       size:{length:pt.dims.length,width:pt.dims.width,height:pt.dims.height},
       position:{x:rel(0),y:rel(1),z:rel(2)},
@@ -4214,11 +4268,15 @@ function sbFinishGrid(){const a=sbAll()[0];return asPiece(a,()=>sbFinishGridOf(a
    Include it at a finish that is NOT its standard is still sent (DeepCarve makes it), but not marked standard, so one DeepCarve
    has nothing for is an Add in DeepCarve row, never left off quietly. Same keys as priceAll's lines (ask, else key),
    under the ids the add-on knows the piece by (an added piece's additions are '<uid>.a_<id>', contract A5). */
+/* owner, 2026-12-10 (review): a model's part priced with its length and width swapped (a side wall or a divider, as a tablet)
+   is turned a quarter round, so its big faces are the tablet's front and back and its narrow edges the tablet's ends */
+const TURN_FACE={left:'front',right:'back',front:'right',back:'left'};
+const askFace=(pt,id)=>pt&&pt.turned&&TURN_FACE[id]?TURN_FACE[id]:id;
 function sbQuoteAsksOf(a){
   const e=a.e, parts=a.parts, out={}, K=k=>SBP.key(a.uid,k);
   const tp=e.outlineMode==='special'?null:typeOf(e.top,'top'), lt=typeOf(e.leftType,'side'), rt=typeOf(e.rightType,'side');
   parts.forEach(pt=>{
-    const list=[];
+    const list=[], fa=id=>askFace(pt,id);
     /* the services this piece's faces show (a face in Starburst, or a shop finish that Looks Like it): the add-on says so when
        none is found on the face pages, never leaves it off quietly (round 8: presence only, one Starburst per piece) */
     const services=pt.fdefs.some(f=>hasTag(pt,f.id)&&lookOf(faceState(e,pt.id+'.'+f.id).finish)==='starburst')?['Starburst']:[];
@@ -4226,13 +4284,16 @@ function sbQuoteAsksOf(a){
       const standard=st.billing!=='finishing'&&st.finish===((pt.std&&pt.std[f.id])||'polished');
       /* owner, 2026-12-08: 'It should send everything that is not standard': a face at its standard finish stays off the quote */
       if(standard) return;
-      list.push({key:K(k),kind:'face',face:f.id,finish:st.finish,finishName:finOf(st.finish).name,label:f.label,standard:false});});
+      list.push({key:K(k),kind:'face',face:fa(f.id),finish:st.finish,finishName:finOf(st.finish).name,label:f.label,standard:false});});
     partEdges(pt).forEach(x=>{const ed=edgeGet(e,pt,x.a,x.b); if(!ed) return;
       if(x.kind==='ring'&&pt.kind==='upright'&&!pt.front.pieces.some(pc=>pc.tag==='e_'+x.id)) return;
-      list.push({key:K(ed.key),kind:'edge',faces:[x.a,x.b],type:ed.t.id,group:ed.t.group||null,size:ed.size?String(ed.size):'',finish:ed.fin,finishName:finOf(ed.fin).name,label:edgeTitle(pt,ed.id)+' Edge'});});
+      list.push({key:K(ed.key),kind:'edge',faces:[fa(x.a),fa(x.b)],type:ed.t.id,group:ed.t.group||null,size:ed.size?String(ed.size):'',finish:ed.fin,finishName:finOf(ed.fin).name,label:edgeTitle(pt,ed.id)+' Edge'});});
     if(pt===parts[0]) (e.additions||[]).forEach(ad=>{const d=addDef(ad); if(!d) return; const fin=addFinish(ad);
       list.push({key:K('main.a_'+ad.uid),kind:'addition',addition:d.id,variant:ad.variant||(d.variants?d.variants[0]:null),qty:Math.max(1,ad.qty||1),finish:fin,finishName:finOf(fin).name,label:d.name});});
-    out[SBP.partId(a.uid,pt.id)]={finishing:list,services,shape:{top:tp?tp.id:null,topName:tp?tp.name:null,outline:e.outlineMode==='special'?'special':null,left:lt?lt.id:null,right:rt?rt.id:null,kind:pt.kind}};
+    /* owner, 2026-12-10 (review): a model's part has its own top (a serp cap; a box is flat) and straight ends */
+    const mt=pt.tid?typeOf(pt.topId||'top:flat','top'):null;
+    out[SBP.partId(a.uid,pt.id)]={finishing:list,services,shape:pt.tid?{top:mt.id,topName:mt.name,outline:null,left:'side:straight',right:'side:straight',kind:pt.kind}
+      :{top:tp?tp.id:null,topName:tp?tp.name:null,outline:e.outlineMode==='special'?'special':null,left:lt?lt.id:null,right:rt?rt.id:null,kind:pt.kind}};
   });
   return out;
 }
@@ -4334,7 +4395,7 @@ window.SBCore={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
-  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,
+  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelProblems, modelRefusal, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, saveModel, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
 };

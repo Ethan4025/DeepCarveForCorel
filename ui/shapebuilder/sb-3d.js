@@ -594,16 +594,19 @@ function rebuild3DMesh(e,parts,name){
   list.forEach(item=>{
   const e=item.e, parts=item.parts, off=item.off||[0,0,0], pre=item.pre||'', G=new THREE.Group();
   G.position.set(+off[0]||0,+off[1]||0,+off[2]||0); G.userData={piece:pre||'active',name:item.name||null}; T3.group.add(G); if(!pre) T3.pg=G;
-  let map=tex(e.granite), gid=e.granite;
+  let map=tex(e.granite), gid=e.granite, stone=null;
   const addMesh=(key,geo,look,pickable)=>{
     const lib=libFace(gid,libFin(e,key,look),geo);
     const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:lib?(lib.map||null):map,side:THREE.DoubleSide,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
-    mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null}; setMat(mesh); G.add(mesh); if(pickable!==false) T3.meshes.push(mesh);
+    mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null}; if(stone)mesh.userData.stone=stone; setMat(mesh); G.add(mesh); if(pickable!==false) T3.meshes.push(mesh);
     if(!geo.userData.rock&&!geo.userData.nolines){const ln=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),new THREE.LineBasicMaterial({color:0x4c5257,transparent:true,opacity:0.45}));ln.userData={};G.add(ln);mesh.userData.line=ln;}
   };
   parts.forEach((pt,pi)=>{
     const d=pt.dims, L=d.length, W=d.width, px=pt.pos[0], py=pt.pos[1], pz=pt.pos[2];
     gid=gOf(e,pt.id); map=tex(gid);
+    /* owner, 2026-12-10 (review): each part of a model is a stone of its own (a door, a wall, a bench leg are separate pieces of
+       granite), so Export 3D makes each one closed on its own instead of welding parts that meet edge to edge */
+    stone=pt.tid?pt.id:null;
     if(pt.kind==='upright'){
       const wg=pt.front.wings, fr=wg&&wg.faces!=='back', bkR=wg&&wg.faces!=='front', F=p=>[p.x-L/2+px,p.y+py,W/2+pz], B=p=>[p.x-L/2+px,p.y+py,-W/2+pz];
       /* the same points are used for the front and the back edge of each side, so the side between them is one clean surface */
@@ -748,7 +751,7 @@ function occNoteShow(){
 function occMesh(G,e,pt,pre,key,geo,look){
   const gid=gOf(e,pt.id), lib=libFace(gid,libFin(e,key,look),geo);
   const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:lib?(lib.map||null):tex(gid),side:THREE.DoubleSide,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
-  mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null,occ:true}; setMat(mesh); G.add(mesh); T3.meshes.push(mesh);
+  mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null,occ:true}; if(pt.tid)mesh.userData.stone=pt.id; setMat(mesh); G.add(mesh); T3.meshes.push(mesh);
   const ln=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),new THREE.LineBasicMaterial({color:0x4c5257,transparent:true,opacity:0.45}));ln.userData={};G.add(ln);mesh.userData.line=ln;
 }
 /* the part's standard meshes swapped for the exact ones -> '' or why not. The finish of each face is the one of now (spec:

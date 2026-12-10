@@ -239,11 +239,14 @@
     return o;
   }
   const MAX_PARTS = 2000;
+  /* owner, 2026-12-10 (review): every table kept by an id a designer types is an empty map with nothing inherited, so a part
+     or setting named valueOf, toString or constructor is an id like any other */
+  const bag = () => Object.create(null);
   function modelLayout(model, given) {
-    const params = modelParams(model, given), pdef = {}, vars = {}, tpl = {}, order = [];
+    const params = modelParams(model, given), pdef = bag(), vars = {}, tpl = bag(), order = [], notes = [];
     ((model && model.params) || []).forEach(p => { if (p && own(params, p.id) && !pdef[p.id]) pdef[p.id] = p; });
     ((model && model.parts) || []).forEach(t => { if (t && ID_RE.test(String(t.id)) && !tpl[t.id]) { tpl[t.id] = t; order.push(t.id); } });
-    const dimMemo = {}, busyDim = {}, boxMemo = {}, busyBox = {}, repMemo = {};
+    const dimMemo = bag(), busyDim = bag(), boxMemo = bag(), busyBox = bag(), repMemo = bag();
     const env = {
       num: id => {
         if (own(params, id)) { if (typeof params[id] !== 'string') return params[id]; const c = choicesOf(pdef[id]).find(x => x.id === params[id]); return c ? c.value : 0; }
@@ -278,19 +281,25 @@
       // owner, 2026-12-10 (bench units): the part it is set against, the face and the alignment may be picked by a choice too
       const a = tpl[id].anchor && typeof tpl[id].anchor === 'object' ? tpl[id].anchor : {}, aw = v => (v == null ? null : evalWord(v, env));
       const toW = aw(a.to), to = toW == null || toW === '' || toW === 'ground' ? null : String(toW);
-      const T = (to && to !== id ? boxOf(to) : null) || { x: 0, y: 0, z: 0, L: 0, W: 0, H: 0 };   // the ground, or a part that is not there
+      const got = to && to !== id ? boxOf(to) : null, T = got || { x: 0, y: 0, z: 0, L: 0, W: 0, H: 0 };   // the ground, or a part that is not there
       const p = anchorAt(T, me, to ? String(aw(a.face) || 'top') : 'top', aw(a.align)), off = a.offset && typeof a.offset === 'object' ? a.offset : {};
       const o = { x: p.x + evalRule(off.x, env), y: p.y + evalRule(off.y, env), z: p.z + evalRule(off.z, env), L: me.L, W: me.W, H: me.H };
+      /* owner, 2026-12-10 (review): set against a copy that is not built at these settings ('door16' with fewer niches), or
+         against a part that is: it has no place, so it is left out and the layout says why (never put at the middle) */
+      const lost = got ? got.lost : (to && to !== id && copyRef(to) ? to : null);
+      if (lost) o.lost = lost;
       busyBox[id] = false;
       return (boxMemo[id] = o);
     }
+    // 'door3': a copy of a repeated part (the part's id), else null
+    function copyRef(id) { const m = /^(.*?)(\d+)$/.exec(id); return m && tpl[m[1]] && tpl[m[1]].repeat ? m[1] : null; }
     // a part's box: a part id gives all its copies together, 'door3' the third copy of door
     function boxOf(id) {
       if (tpl[id]) return groupBox(id);
       const m = /^(.*?)(\d+)$/.exec(id); if (!m || !tpl[m[1]] || !tpl[m[1]].repeat) return null;
       const r = repOf(m[1]), k = +m[2] - 1; if (!(k >= 0 && k < r.nx * r.ny)) return null;
       const g = groupBox(m[1]), d = dimsOf(m[1]), c = cell(r, k);
-      return { x: g.x - g.L / 2 + c.i * (d.length + r.gx) + d.length / 2, y: g.y + c.j * (d.height + r.gy), z: g.z, L: d.length, W: d.width, H: d.height };
+      return { x: g.x - g.L / 2 + c.i * (d.length + r.gx) + d.length / 2, y: g.y + c.j * (d.height + r.gy), z: g.z, L: d.length, W: d.width, H: d.height, lost: g.lost };
     }
     const words = o => { const out = {}; if (o && typeof o === 'object') Object.keys(o).forEach(k => { const w = evalWord(o[k], env); if (w) out[k] = w; }); return out; };
     const parts = [], used = new Set();
@@ -298,7 +307,9 @@
       const t = tpl[id], d = dimsOf(id), r = repOf(id);
       if (t.when != null && !(evalRule(t.when, env) > 0)) return;
       if (!(d.length > 1e-6 && d.width > 1e-6 && d.height > 1e-6) || r.nx < 1 || r.ny < 1) return;
-      const g = groupBox(id), sh = t.shape && typeof t.shape === 'object' ? t.shape : {}, shape = {};
+      const g = groupBox(id);
+      if (g.lost) { notes.push({ where: `Part "${String(t.name || id)}"`, text: `It is set against "${g.lost}", which is not built at these settings, so it is left out.` }); return; }
+      const sh = t.shape && typeof t.shape === 'object' ? t.shape : {}, shape = {};
       ['top', 'profile'].forEach(k => { const w = evalWord(sh[k], env); if (w) shape[k] = w; });
       if (sh.rise != null) shape.rise = Math.max(0, evalRule(sh.rise, env));
       const edges = {};
@@ -323,7 +334,9 @@
     const counts = ((model && model.counts) || []).filter(c => c && c.name).map(c => ({ name: String(c.name), one: String(c.one || c.name), n: c.role != null ? parts.filter(p => p.role === String(c.role)).length : Math.max(0, Math.round(evalRule(c.rule, env))) }));
     // the settings that matter as the others are set (a setting with show: 0 is left off the panel)
     const shown = {}; Object.keys(pdef).forEach(id => { shown[id] = pdef[id].show == null || evalRule(pdef[id].show, env) > 0; });
-    return { params, vars, parts, size, counts, shown, full: parts.length >= MAX_PARTS, problems: modelCheck(model) };
+    // owner, 2026-12-10 (review): what is wrong at these settings only (notes), apart from mistakes in the model (problems)
+    if (!parts.length && order.length) notes.unshift({ where: 'Model', text: 'At these settings it builds no parts: every part is 0 in size or not built.' });
+    return { params, vars, parts, size, counts, shown, full: parts.length >= MAX_PARTS, problems: modelCheck(model), notes };
   }
 
   /* owner, 2026-12-10 (the model builder for every designer): what is wrong with a model, in plain words, so the Model
@@ -338,7 +351,7 @@
     const out = [], say = (where, text) => { if (out.length < 60) out.push({ where, text }); };
     try {
       const m = model && typeof model === 'object' ? model : {}, params = Array.isArray(m.params) ? m.params : [], vars = Array.isArray(m.vars) ? m.vars : [], parts = Array.isArray(m.parts) ? m.parts : [];
-      const pids = new Set(), vids = new Set(), tids = new Set(), choice = new Set(), nameOf = {};
+      const pids = new Set(), vids = new Set(), tids = new Set(), choice = new Set(), nameOf = bag();
       const idOk = (id, what, where) => { if (!ID_RE.test(String(id == null ? '' : id))) { say(where, `${what} "${id == null ? '' : id}" cannot be used in a sum: start with a letter, then letters, digits or _ only.`); return false; } return true; };
       params.forEach((p, i) => {
         if (!p || typeof p !== 'object') return;
@@ -379,7 +392,7 @@
         if (own(r, 'part')) acc.ids.push(String(r.part) + '.' + String(r.dim || 'height'));
         return acc;
       }
-      const sizeDeps = {};   // part id -> the parts whose sizes its own sizes read
+      const sizeDeps = bag();   // part id -> the parts whose sizes its own sizes read
       function rule(r, where, label, known, self) {
         const acc = namesIn(r, { ids: [], choices: [], bad: [] });
         acc.bad.forEach(b => say(where, `${label}: "${String(b).slice(0, 40)}" is not a sum that can be read. Use numbers, setting names, part sizes (seat.height), + - * / and brackets.`));
@@ -404,7 +417,7 @@
         rule(v.rule, where, 'Rule', allV, null); allV.add(v.id);
       });
       parts.forEach(t => { if (t && tids.has(t.id)) sizeDeps[t.id] = new Set(); });
-      const anchorTo = {};
+      const anchorTo = bag();
       parts.forEach(t => {
         if (!t || typeof t !== 'object' || !tids.has(t.id) || anchorTo[t.id]) return;
         const where = `Part "${nameOf[t.id]}"`, d = t.dims && typeof t.dims === 'object' ? t.dims : {};
@@ -428,7 +441,7 @@
       });
       // loops: parts set against each other round about (anchor loop), and sizes that need themselves
       const loops = (edges, text) => {
-        const state = {}, seen = new Set();
+        const state = bag(), seen = new Set();
         const visit = (id, path) => {
           if (state[id] === 2) return; if (state[id] === 1) { const cyc = path.slice(path.indexOf(id)).concat([id]), key = cyc.slice(0, -1).slice().sort().join(); if (!seen.has(key)) { seen.add(key); text(cyc); } return; }
           state[id] = 1; (edges[id] ? [...edges[id]] : []).forEach(n => visit(n, path.concat([id]))); state[id] = 2;

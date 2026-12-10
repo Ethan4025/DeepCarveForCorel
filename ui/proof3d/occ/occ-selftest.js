@@ -97,6 +97,20 @@ if (core) {
     check(t < 20000, label + ': the export took ' + t + ' ms');
     return { sc, t };
   };
+  /* owner, 2026-12-10 (review): a model's parts are stones of their own in the export (as a die on a base is): each is sound
+     (no side shared by three faces, none pointing in, none of no size), and with the faces where parts touch kept (they are
+     left out of the AR file) each part is one closed solid */
+  const exportParts = (label, S0) => {
+    const { C, T, win } = S0, root = new T.Group(); root.add(C.T3.group);
+    const c = X.collect(root, T), t0 = performance.now();
+    const sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) })));
+    const by = new Map(); c.parts.filter(p => p.kind === 'stone').forEach(p => { const k = p.piece == null ? 'auto' : p.piece; if (!by.has(k)) by.set(k, { name: p.pieceName, parts: [] }); by.get(k).parts.push({ pos: p.pos, nrm: p.nrm, uv: null, idx: p.idx, mat: 0, rock: p.rock, smooth: p.smooth, exact: p.exact }); });
+    const kept = win.P3Mesh.clean([...by.values()], { keepHidden: true }).map(M => win.P3Mesh.stats(M)), n = C.LAST.parts.length, t = ms(t0);
+    check(sc.report.stones.length === n && kept.length === n, label + ': ' + sc.report.stones.length + ' stones exported for its ' + n + ' parts');
+    sc.report.stones.forEach(s => check(s.inward === 0 && s.zero === 0 && s.nonManifold === 0, label + ': export ' + s.name + ' is not sound: ' + JSON.stringify(s)));
+    kept.forEach(s => check(s.closed === true && s.open === 0 && s.nonManifold === 0 && s.inward === 0 && s.zero === 0, label + ': a part is not one closed solid: ' + JSON.stringify(s)));
+    check(t < 20000, label + ': the export took ' + t + ' ms');
+  };
   const occMeshes = C => { const o = []; C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.occ) o.push(m); }); return o; };
   const keysOf = C => { const o = new Set(); C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.key) o.add(m.userData.key); }); return o; };
 
@@ -127,7 +141,7 @@ if (core) {
     });
     check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
     if (st.cap === 'bevel') check(occMeshes(S0.C).some(m => m.userData.key === 'cap.e_front~top'), label + ': the cap\'s bevel is not an exact face');
-    exportClosed(label, S0.C, S0.T);
+    exportParts(label, S0);
   }
   // owner, 2026-12-10: the bench units are models too: one exact solid per part (seat, legs, back, pedestals, the walls,
   // floor and niche doors of an urn compartment), each closed and valid; a seat edge is an exact face
@@ -142,7 +156,7 @@ if (core) {
     });
     check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
     if (st.edge === 'bevel') check(occMeshes(S0.C).some(m => m.userData.key === 'seat.e_front~top'), label + ': the seat\'s bevel is not an exact face');
-    exportClosed(label, S0.C, S0.T);
+    exportParts(label, S0);
   }
   // owner, 2026-12-10: "Shell rock is where the rock pitch comes onto the face of the granite by x amount, it would be an
   // interior contour of the shape that would be rock pitch". A shell rock tablet (every face polished, so only the band is
