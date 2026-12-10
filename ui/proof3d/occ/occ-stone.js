@@ -63,8 +63,10 @@ export function geometryOf(R, spec) {
     ? R.makeLine([r[0][0], r[0][1], t], [r[r.length - 1][0], r[r.length - 1][1], t])
     : R.makeBSplineApproximation(r.map(q => [q[0], q[1], t]), { tolerance: 1e-3 });
   const tangent = (a, b) => { const d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]) || 1; return [d[0] / l, d[1] / l]; };
+  const pocketSegs = [];
+  (spec.pockets || []).forEach((h, j) => { for (let k = 0; k < h.p.length; k++) pocketSegs.push(segment(h.p[k], h.p[(k + 1) % h.p.length], j)); });
   return {
-    runs, segs, holeSegs,
+    runs, segs, holeSegs, pocketSegs,
     /* the edges of pieces ids (in order) at t; a: the start point and tangent, b: the end point and tangent */
     edgesOf(ids, t) {
       const edges = [];
@@ -94,6 +96,15 @@ export function buildSolid(R, oc, spec) {
       const hw = R.assembleWire(es), tool = R.basicFaceExtrusion(R.makeFace(hw), new R.Vector([0, 0, T + 0.2]));
       const next = shape.cut(tool); shape.delete(); tool.delete(); hw.delete(); shape = next;
     } catch (x) { notes.push('a cut-out was not cut (' + ((x && x.message) || x) + ')'); geo.failed = true; }
+  }
+  // pockets: flat-bottom cuts down from the hi cap (a recessed panel; phase 2: the lettering's real cuts), depth in inches
+  for (const pk of spec.pockets || []) {
+    const r = pk.p.concat([pk.p[0]]), es = [], z0 = T - pk.depth;
+    for (let k = 0; k < r.length - 1; k++) if (Math.hypot(r[k + 1][0] - r[k][0], r[k + 1][1] - r[k][1]) > 1e-7) es.push(R.makeLine([r[k][0], r[k][1], z0], [r[k + 1][0], r[k + 1][1], z0]));
+    try {
+      const pw = R.assembleWire(es), tool = R.basicFaceExtrusion(R.makeFace(pw), new R.Vector([0, 0, pk.depth + 0.1]));
+      const next = shape.cut(tool); shape.delete(); tool.delete(); pw.delete(); shape = next;
+    } catch (x) { notes.push('a pocket was not cut (' + ((x && x.message) || x) + ')'); geo.failed = true; }
   }
   shape = applyEdges(R, oc, shape, spec, geo, notes);
   return { shape, geo, notes };

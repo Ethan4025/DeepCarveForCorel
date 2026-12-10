@@ -474,7 +474,7 @@ function render3D(){
    before, so picking and finishes work as they always have); for the others their uid, and their surfaces' keys read
    '<uid>|<key>' (picking one makes that piece the one being worked on, sb-app.js select). T3.pg is the group of the piece
    being worked on: its additions are cut there (marks3D). */
-function rebuild3D(e,parts,name){
+function rebuild3DMesh(e,parts,name){
   if(!T3.ok) return;
   const list=Array.isArray(e)?e:[{e,parts,off:[0,0,0],pre:'',name}];
   const drop=o=>{while(o.children.length){const c=o.children.pop();drop(c);if(c.geometry)c.geometry.dispose();if(c.material)c.material.dispose();}};
@@ -596,7 +596,74 @@ function rebuild3D(e,parts,name){
   T3.fit=Math.max(12,size.length()*0.5/Math.sin(THREE.MathUtils.degToRad(16))*1.08);
   render3D();
 }
-return {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,orientPiece};
+/* ---------- exact 3D (OpenCascade, branch opencascade, owner 2026-12-09: "you can start rebuilding the 3D model") ----------
+   rebuild3D always builds the standard mesh first (rebuild3DMesh, unchanged), so the view is there at once. With the setting
+   "Exact 3D (OpenCascade)" on (OccClient, proof3d/occ-load.js), each part is then sent to the OpenCascade worker as a plain
+   spec (OccSpec.partSpec); when its exact solid comes back it is kept by the spec's signature and the builder refreshes,
+   and the next rebuild swaps the part's meshes for the exact ones at once (same group, keys, looks and pickable list, so
+   picking, finishes, the face designs, the carving and Export 3D work as before). Rock pitch faces keep the builder's own
+   chipped surface. A part the worker cannot build exactly (slant tops, wings, diminishing edges, a refused solid, a face
+   missing) keeps the standard mesh, and the reason is noted (T3.occNotes, shown under the view and by the 3D Proof). */
+T3.occNotes=[]; T3.occItems=[]; T3.occHeld=0; T3.occGen=0;
+const occHold=n=>{T3.occHeld+=n;const P=window.__p3;if(P)P.pending=(P.pending|0)+n;};
+const occRelease=()=>{const P=window.__p3;if(P&&T3.occHeld)P.pending=Math.max(0,(P.pending|0)-T3.occHeld);T3.occHeld=0;};
+function occNoteShow(){
+  const el=typeof document!=='undefined'&&document.getElementById?document.getElementById('occNote'):null; if(!el) return;
+  const t=T3.occNotes.length?'Exact 3D: '+T3.occNotes.join(' '):''; el.textContent=t; el.classList.toggle('gone',!t||LIVE.VIEW!=='3d');
+}
+function occMesh(G,e,pt,pre,key,geo,look){
+  const gid=gOf(e,pt.id), lib=libFace(gid,libFin(e,key,look),geo);
+  const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:lib?(lib.map||null):tex(gid),side:THREE.DoubleSide,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
+  mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null,occ:true}; setMat(mesh); G.add(mesh); T3.meshes.push(mesh);
+  const ln=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),new THREE.LineBasicMaterial({color:0x4c5257,transparent:true,opacity:0.45}));ln.userData={};G.add(ln);mesh.userData.line=ln;
+}
+/* the part's standard meshes swapped for the exact ones -> '' or why not */
+function occSwap(G,item,pt,res){
+  const pre=item.pre||'', P=pre?pre+'|':'', pref=P+pt.id+'.', mine=o=>o.isMesh&&o.userData&&o.userData.key&&String(o.userData.key).startsWith(pref);
+  const old=G.children.filter(mine), rock=new Set(old.filter(o=>o.userData.look==='rock').map(o=>o.userData.key));
+  const got=new Set(res.meshes.map(m=>P+m.key)), miss=[...new Set(old.map(o=>o.userData.key))].filter(k=>!rock.has(k)&&!got.has(k));
+  if(miss.length) return 'the face '+miss[0].replace(/^[^|]*\|/,'')+' did not come out';
+  const gone=new Set();
+  old.forEach(o=>{if(rock.has(o.userData.key))return;gone.add(o);G.remove(o);if(o.userData.line){G.remove(o.userData.line);o.userData.line.geometry.dispose();o.userData.line.material.dispose();}o.geometry.dispose();o.material.dispose();});
+  T3.meshes=T3.meshes.filter(m=>!gone.has(m));
+  res.meshes.forEach(m=>{if(rock.has(P+m.key))return;const look=m.look||lookForKey(item.e,m.key);occMesh(G,item.e,pt,pre,m.key,OccThree.geometry(THREE,m),look);});
+  return '';
+}
+function occBuild(list){
+  const O=window.OccClient, S=window.OccSpec; T3.occNotes=[]; T3.occItems=[];
+  if(!O||!S||!window.OccThree||!T3.ok){occRelease();return;}
+  if(!O.enabled()){if(O.note)T3.occNotes.push('off ('+O.note+'); shown with the standard mesh.');occRelease();occNoteShow();return;}
+  const want=[], why=new Map(), kit={capEdge,lookForKey};
+  list.forEach((item,gi)=>{
+    const G=T3.group.children[gi]; if(!G) return;
+    item.parts.forEach(pt=>{
+      const r=S.partSpec(item.e,pt,kit), label=(item.name||'stone')+' '+pt.id;
+      if(!r.spec){why.set(label,r.why);return;}
+      const sig=S.sig(r.spec), hit=O.cached(sig);
+      T3.occItems.push({sig,spec:r.spec,off:item.off||[0,0,0],name:item.name||pt.name||pt.id});
+      if(!hit){want.push({sig,spec:r.spec});return;}
+      if(!hit.ok){why.set(label,hit.why);return;}
+      let w=''; try{w=occSwap(G,item,pt,hit);}catch(err){w=(err&&err.message)||String(err);}
+      if(w) why.set(label,w);
+    });
+  });
+  why.forEach((w,k)=>T3.occNotes.push(k+': '+w+'; shown with the standard mesh.'));
+  occNoteShow();
+  if(!want.length){occRelease();return;}
+  /* the 3D Proof waits for the exact stone (p3-engine.js settle: __p3.pending), released when it is swapped in or fails */
+  const gen=++T3.occGen; occHold(1);
+  O.build(want).then(()=>{if(gen===T3.occGen)refresh();else occRelease();},err=>{
+    if(gen!==T3.occGen) return;
+    T3.occNotes.push('off ('+((err&&err.message)||err)+'); shown with the standard mesh.'); occNoteShow(); occRelease();
+  });
+}
+function rebuild3D(e,parts,name){
+  rebuild3DMesh(e,parts,name);
+  if(!T3.ok) return;
+  try{occBuild(Array.isArray(e)?e:[{e,parts,off:[0,0,0],pre:'',name}]);}catch(err){console.warn('Shape Builder 3D: exact 3D not used',err);occRelease();}
+  render3D();
+}
+return {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,rebuild3DMesh,orientPiece};
 };
 
 SB.make3DCuts=function({lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE,orientPiece}){

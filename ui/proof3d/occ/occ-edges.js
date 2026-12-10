@@ -8,6 +8,7 @@
  */
 
 export const EPS = 0.05;          // how far a cutter reaches outside the stone (in)
+export const BAND = 0.004;   // inches: how far a band's nodes on a face go in
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const len = a => Math.hypot(a[0], a[1]);
@@ -54,19 +55,22 @@ function sectionPoint(S, tau, depthDir, u, v) {
 
 /* the cutter's section: the region between the stone's corner and the profile, reaching EPS outside the stone */
 function sectionWire(R, ed, S, tau, depthDir) {
-  const w = ed.w, d = ed.d, P = (u, v) => sectionPoint(S, tau, depthDir, u, v), sc = q => [q[0] * w, q[1] * d];
-  const ns = ed.nodes, edges = [];
+  const w = ed.w, d = ed.d, P = (u, v) => sectionPoint(S, tau, depthDir, u, v), sc0 = q => [q[0] * w, q[1] * d];
+  const ns = ed.nodes, edges = [], last = ns.length - 1;
+  // a node lying on the cap or the side (a margin's polish band) goes BAND in, so the band is a face of its own
+  // (else it would be part of the cap or side, keyed and finished with it); BAND is far below what can be seen
+  const sc = (q, i) => { const r = sc0(q); if (i > 0 && i < last) { if (r[1] < BAND) r[1] = BAND; if (r[0] < BAND) r[0] = BAND; } return r; };
   for (let i = 0; i < ns.length - 1; i++) {
-    const a = ns[i], b = ns[i + 1], A = sc([a.x, a.y]), B = sc([b.x, b.y]);
+    const a = ns[i], b = ns[i + 1], A = sc([a.x, a.y], i), B = sc([b.x, b.y], i + 1);
     if (len(sub(A, B)) < 1e-9) continue;
     if (a.ho || b.hi) {
-      const c1 = a.ho ? sc([a.x + a.ho[0], a.y + a.ho[1]]) : A, c2 = b.hi ? sc([b.x + b.hi[0], b.y + b.hi[1]]) : B;
+      const c1 = a.ho ? sc0([a.x + a.ho[0], a.y + a.ho[1]]) : A, c2 = b.hi ? sc0([b.x + b.hi[0], b.y + b.hi[1]]) : B;
       edges.push(R.makeBezierCurve([P(...A), P(...c1), P(...c2), P(...B)]));
     } else edges.push(R.makeLine(P(...A), P(...B)));
   }
-  const first = sc([ns[0].x, ns[0].y]), last = sc([ns[ns.length - 1].x, ns[ns.length - 1].y]);
+  const first = sc0([ns[0].x, ns[0].y]), end = sc0([ns[last].x, ns[last].y]);
   // round the outside: (0, d) -> (-EPS, d) -> (-EPS, -EPS) -> (w, -EPS) -> (w, 0)
-  const ring = [last, [-EPS, last[1]], [-EPS, -EPS], [first[0], -EPS], first];
+  const ring = [end, [-EPS, end[1]], [-EPS, -EPS], [first[0], -EPS], first];
   for (let i = 0; i < ring.length - 1; i++) if (len(sub(ring[i], ring[i + 1])) > 1e-9) edges.push(R.makeLine(P(...ring[i]), P(...ring[i + 1])));
   return R.assembleWire(edges);
 }

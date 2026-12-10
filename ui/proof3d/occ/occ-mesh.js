@@ -6,9 +6,15 @@
  */
 import { capEdges } from './occ-edges.js';
 
+function inside(poly, x, y) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / ((b[1] - a[1]) || 1e-12) + a[0]) c = !c; }
+  return c;
+}
+
 export function tessellate(R, shape, spec, geo, opts) {
   const o = opts || {};
-  const m = shape.mesh({ tolerance: o.tolerance || 0.01, angularTolerance: o.angularTolerance || 0.1 });
+  const m = shape.mesh({ tolerance: o.tolerance || 0.02, angularTolerance: o.angularTolerance || 0.3 });
   const V = m.vertices, Nn = m.normals, I = m.triangles, nt = I.length / 3, T = spec.T;
   // the solid's triangles point out (replicad turns reversed faces); the signed volume says so, else all are turned
   let vol = 0;
@@ -21,8 +27,11 @@ export function tessellate(R, shape, spec, geo, opts) {
   const side = i => spec.id + '.' + spec.loop[i].tag;
   const near = (x, y) => { let i = -1, d = 1e9; for (const s of geo.segs) { const q = s.dist(x, y); if (q < d) { d = q; i = s.i; } } return { i, d }; };
   const nearHole = (x, y) => { let d = 1e9; for (const s of geo.holeSegs) d = Math.min(d, s.dist(x, y)); return d; };
+  const nearPocket = (x, y) => { let d = 1e9; for (const s of geo.pocketSegs || []) d = Math.min(d, s.dist(x, y)); return d; };
+  const inPocket = (x, y, t) => (spec.pockets || []).some(pk => T - t > 1e-4 && T - t <= pk.depth + 1e-4 && inside(pk.p, x, y));
   const keyOf = (c, nz) => {
     const dHi = T - c[2], dLo = c[2], o = near(c[0], c[1]);
+    if (spec.pockets && spec.pockets.length && (inPocket(c[0], c[1], c[2]) || (Math.abs(nz) < 0.05 && dHi < 1e-3 + Math.max(...spec.pockets.map(p => p.depth)) && nearPocket(c[0], c[1]) < o.d && nearPocket(c[0], c[1]) < 1e-3))) return spec.keys.pocket || spec.keys.hi;
     if (Math.abs(nz) > 0.995) {
       const cap = dHi <= dLo ? 'hi' : 'lo', ed = E[cap][o.i];
       return ed && o.d < ed.w - 1e-3 ? ed.key : spec.keys[cap];
