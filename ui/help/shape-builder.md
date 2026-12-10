@@ -79,6 +79,18 @@ A stone can be made of several pieces: one or more dies, a base under them and a
 - The end view leaves out a die that is hidden behind another die of the same size on the same base.
 - **One project.** The small view lists every piece (name, size and granite) under the project's name (the pieces' names joined, such as *Tablet + Base + Sub-base*, unless you typed a stone name) with the total of them all; **Open large to edit** opens the whole project. The **Engraving** step shows, counts and imports the faces of every piece at once, grouped by piece.
 
+## Models (Columbarium)
+
+A **model** is a stone made of many parts that follow a few settings. The **Columbarium** is one: pick **Columbarium** as the Item Type in step 1. (Owner, 2026-12-10: the model builder. Bench units come later.)
+
+- **Model Settings** (step 1, where the old Columbarium Parts were) lists its settings: **Niches Across** and **Niches High**, **Niche Width**, **Niche Height** and **Niche Depth**, **Wall Thickness**, **Doors** (Single door or Double doors, two leaves a niche), **Door Reveal** (the gap around each door), **Door Thickness**, **Cap** (Flat, Bevelled, Serp top or Rooftop (gable)) with its **Cap Height** (and its **Cap Rise** for a serp or rooftop cap), **Cap Overhang**, **Base** (No base or Flat base) with its **Base Height** and **Base Projection**. A number is held to its smallest and largest (the limits are beside it). A setting that does not matter is not shown (the cap's rise on a flat cap). Each change rebuilds the stone at once and is one **Undo** step.
+- The **Size** of a model is the whole stone's, worked out from the settings: it is shown, not typed, and the drag handles are off.
+- The columbarium is single-sided: the niches open on the front only. It is built of real parts: the base, the two side walls, the back wall, a shelf above and below each row, a divider between niches, a door in front of each niche (two with double doors) and the cap. Door 1 is the top left niche; they are numbered across, then down.
+- **Prices**: each part is priced like the piece it is (a wall or a door like a tablet of its size, a shelf like a flush marker, the cap and base like a base). The price list starts with the model's name and its count of niches, doors and parts. **Request Quote** sends each part with its own item type.
+- **Granite**: with more than 8 parts, step 2 picks the part from a list (**Granite of**) instead of tabs.
+- **Engraving**: the doors' fronts are the faces checked to engrave as a new stone starts. **Admin tools** lists a repeated part once (Door, not Door 1 to Door 16) for faces that cannot be engraved.
+- **3D**, **Place in CorelDRAW**, the face pages and **Save** and **Load** work as for any stone with parts; the settings are kept in the stone, and the model goes with the stone into the drawing. In exact 3D each part is its own solid.
+
 ## Place in CorelDRAW
 
 One [[Ctrl+Z]] removes everything it drew.

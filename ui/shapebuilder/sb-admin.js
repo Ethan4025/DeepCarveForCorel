@@ -136,7 +136,8 @@ function engraveAdmin(){
 /* the parts of an assembly item type, for listing their faces */
 function assemblyParts(it){
   const keep=LIVE.P; let parts=[];
-  try{LIVE.P=newPiece(it.id);parts=buildParts(eff()).map(p=>({id:p.id,name:p.name,faces:p.fdefs}));}catch(err){parts=[];}
+  /* owner, 2026-12-10: a model's repeated parts are listed once, by their template (Door, not Door 1 to Door 16) */
+  try{LIVE.P=newPiece(it.id);const seen=new Set();parts=buildParts(eff()).map(p=>({id:p.tid||p.id,name:p.tid&&p.tid!==p.id?String(p.name).replace(/ \d+$/,''):p.name,faces:p.fdefs})).filter(p=>!seen.has(p.id)&&seen.add(p.id));}catch(err){parts=[];}
   LIVE.P=keep; return parts;
 }
 function itemTypeList(){

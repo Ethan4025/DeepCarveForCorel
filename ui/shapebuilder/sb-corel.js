@@ -1366,6 +1366,7 @@
         return;
       }
       // each piece's finishing (every face, standard ones marked: owner, 2026-12-08; edges, additions) with its top and end shapes
+      // owner, 2026-12-10: a model's part (p.own) carries its own item type, so DeepCarve prices it like the piece it is
       const asks = ex.asks;
       const body = {
         customer,
@@ -1373,7 +1374,7 @@
         size: { length: e.dims.length, width: e.dims.width, height: e.dims.height },
         parts: parts.map(p => Object.assign({ id: p.id, name: p.name, granite: graniteInfo(p.granite), size: p.dims,
           finishing: (asks[p.id] && asks[p.id].finishing) || [], services: (asks[p.id] && asks[p.id].services) || [], shape: (asks[p.id] && asks[p.id].shape) || null },
-          ex.many ? { itemType: itemInfo(p.item), piece: p.piece } : {}))
+          ex.many || p.own ? { itemType: itemInfo(p.item), piece: p.piece } : {}))
       };
       let r = await window.SBHost.call('quote.send', body);
       // a revision of a quote with finishing, services or adjustments added in DeepCarve: ask each time (owner answer 5)
@@ -1449,7 +1450,7 @@
       itemType: itemInfo(), granite: graniteInfo(e.granite), stone: ST.stone, name: quoteName(),
       size: { length: e.dims.length, width: e.dims.width, height: e.dims.height },
       parts: ex.parts.map(p => Object.assign({ id: p.id, name: p.name, granite: graniteInfo(p.granite), size: p.dims,
-        services: (asks[p.id] && asks[p.id].services) || [] }, ex.many ? { itemType: itemInfo(p.item), piece: p.piece } : {}))
+        services: (asks[p.id] && asks[p.id].services) || [] }, ex.many || p.own ? { itemType: itemInfo(p.item), piece: p.piece } : {}))
     };
   }
   const changeKey = () => (ST.order ? ST.order.number : '') + '|' + (ST.stone || '') + '|' + designSig();

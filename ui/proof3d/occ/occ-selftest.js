@@ -115,6 +115,20 @@ if (core) {
     check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
     if (label === 'bevel front base') check(occMeshes(S0.C).some(m => m.userData.key === 'main.e_front~top'), label + ': the bevel is not an exact face');
   }
+  // owner, 2026-12-10: the model builder. A columbarium is one exact solid per part (base, walls, shelves, dividers, doors,
+  // cap), each closed and valid; a bevelled cap's bevels and a serp cap (an upright part shaped by a top) are built too
+  for (const [label, st] of [['columbarium 2 x 1, bevelled cap', { nx: 2, ny: 1, cap: 'bevel' }], ['columbarium 1 x 1, serp cap, double doors', { nx: 1, ny: 1, cap: 'serp', doors: 'double' }]]) {
+    const S0 = await builder(C => { const P = C.newPiece('columbarium'); Object.assign(P.model.params, st); C.P = P; C.refresh(true); }, label);
+    const n = S0.C.LAST.parts.length;
+    check(n > 8 && S0.log.length === n, label + ': ' + S0.log.length + ' of its ' + n + ' parts sent to OpenCascade');
+    S0.log.forEach(x => {
+      check(x.r.ok, label + ': ' + x.id + ' not built: ' + x.r.why);
+      if (x.r.check) check(x.r.check.valid && x.r.check.solids === 1 && x.r.check.volume > 0, label + ': ' + x.id + ' is not closed and valid: ' + JSON.stringify(x.r.check));
+    });
+    check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
+    if (st.cap === 'bevel') check(occMeshes(S0.C).some(m => m.userData.key === 'cap.e_front~top'), label + ': the cap\'s bevel is not an exact face');
+    exportClosed(label, S0.C, S0.T);
+  }
   // owner, 2026-12-10: "Shell rock is where the rock pitch comes onto the face of the granite by x amount, it would be an
   // interior contour of the shape that would be rock pitch". A shell rock tablet (every face polished, so only the band is
   // rock pitch) is not sent to OpenCascade: it stays on the standard mesh, where the band is drawn, with the usual note,

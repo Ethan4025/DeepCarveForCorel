@@ -1308,8 +1308,9 @@ if (B && B.LAST) {
         check(JSON.stringify(sl) === JSON.stringify(['main.face']) && JSON.stringify(bv) === JSON.stringify(['main.top']) && JSON.stringify(fl) === JSON.stringify(['main.top']),
           'default checks: a slant has its slant face checked, a bevel and a flush marker their top: ' + JSON.stringify([sl, bv, fl]));
         // review 2026-12-10: a new columbarium (parts, no 'main' piece) has its doors' fronts checked, nothing else
-        const col = only('columbarium');
-        check(JSON.stringify(col.slice().sort()) === JSON.stringify(['door1.front', 'door2.front']) && B.facesSVGAll().facets.length > 8,
+        // (owner, 2026-12-10, the model builder: the columbarium is a model now, 4 x 4 niches with a door on each as it starts)
+        const col = only('columbarium'), doors16 = Array.from({ length: 16 }, (_, i) => 'door' + (i + 1) + '.front');
+        check(JSON.stringify(col.slice().sort()) === JSON.stringify(doors16.slice().sort()) && B.facesSVGAll().facets.length > 8,
           'default checks: a new columbarium has only its doors\' fronts checked: ' + JSON.stringify(col));
         check(JSON.stringify(B.primaryFaceKeys(it('tablet'), null, keys(['main.back', 'main.front']))) === JSON.stringify(['main.front']) && B.primaryFaceKeys(it('tablet'), null, keys(['main.left'])).length === 0
           && JSON.stringify(B.primaryFaceKeys(it('columbarium'), null, keys(['base.front', 'cap.top']))) === JSON.stringify(['base.front']), 'primary faces: one for a stone, the doors\' fronts (else the first front) for an assembly');
@@ -1568,6 +1569,164 @@ if (B && B.LAST) {
   // the granite pictures are answered on the UI thread (owner's log 2026-12-09 09:27:19): no await left in the docker's ServeFill
   const sf = dock.slice(dock.indexOf('void ServeFill('), dock.indexOf('MaxFillBytes ='));
   check(sf.length > 0 && !/await|async/.test(sf) && /WebServe\.Deferred\(/.test(sf), 'ShapeBuilderDocker.cs ServeFill still awaits off the UI thread');
+}
+
+// ---- owner, 2026-12-10: models (columbarium, bench units). The model builder, plan step 3: a model is a shape type of kind
+// 'model' (settings, values worked out from them, parts placed against each other: sb-place.js modelLayout); the
+// Columbarium is one (single-sided, niches open on the front, a door in front of each niche). The fixed columbarium and its
+// tests are gone (owner: nothing has shipped, no saved designs to keep).
+{
+  const fs = require('fs'), os = require('os'), cp = require('child_process'), ui = path.dirname(__dirname);
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  // 1. the rules: sums over settings with + - * / and brackets only; anything else is 0, nothing is run as code
+  {
+    const env = { num: id => ({ nx: 4, nw: 12, wall: 2 })[id] || 0, choice: id => (id === 'doors' ? 'double' : ''), part: (id, k) => (id === 'base' && k === 'height' ? 6 : 0) };
+    const R = r => S.evalRule(r, env);
+    check(R('nx*nw+(nx-1)*wall') === 54 && R('2*(3+4)-1') === 13 && R('-wall+base.height') === 4 && R('nw/0') === 0 && R(' 1.5 + .5 ') === 2, 'model rules: the sums are not worked out');
+    check(R('process.exit(1)') === 0 && R('constructor') === 0 && R('__proto__') === 0 && R('nx; 5') === 0 && R('nx**2') === 0 && R('(nx') === 0 && R('') === 0 && R(null) === 0,
+      'model rules: text that is not a sum is not 0');
+    check(R({ sum: [1, 'nx', { p: 'wall' }] }) === 7 && R({ mul: [2, 'nw'] }) === 24 && R({ sub: [10, 3, 2] }) === 5 && R({ div: [9, 3] }) === 3 && R({ div: [9, 0] }) === 0 && R({ max: [1, 'nx'] }) === 4 && R({ min: [1, 'nx'] }) === 1,
+      'model rules: the data rules are not worked out');
+    check(R({ eq: ['doors', 'double'] }) === 1 && R({ eq: ['doors', 'single'] }) === 0 && R({ pick: 'doors', of: { single: 1, double: 'nx*2' } }) === 8 && R({ pick: 'doors', of: { single: 1 }, else: 3 }) === 3 && R({ part: 'base', dim: 'height' }) === 6,
+      'model rules: choices and parts are not read');
+    check(S.evalWord({ pick: 'doors', of: { double: 'top:serp' } }, env) === 'top:serp' && S.evalWord({ pick: 'doors', of: {} }, env) === null && S.evalWord('top:gable', env) === 'top:gable', 'model rules: a shape picked by a choice');
+    const p = { id: 'nx', def: 4, min: 1, max: 12, step: 1 }, c = { id: 'doors', def: 'single', choices: [['single', 'Single', 1], ['double', 'Double', 2]] };
+    check(S.paramValue(p, 99) === 12 && S.paramValue(p, 0) === 1 && S.paramValue(p, 2.6) === 3 && S.paramValue(p, 'x') === 4 && S.paramValue(c, 'triple') === 'single' && S.paramValue(c, 'double') === 'double',
+      'model settings: not held to their limits and choices');
+  }
+  // 2. the three stacking roles are anchor presets, and a part is set against another box by its face and alignment
+  {
+    check(S.canSit('die', 'base') && S.canSit('die', 'subbase') && S.canSit('base', 'subbase') && !S.canSit('base', 'base') && !S.canSit('subbase', 'base') && !S.canSit('constructor', 'base') && !S.canSit('x', 'base'),
+      'stacking presets: what sits on what changed');
+    const T = { x: 0, y: 6, z: 0, L: 40, W: 20, H: 10 }, me = { L: 4, W: 2, H: 3 }, at = (f, a) => S.anchorAt(T, me, f, a);
+    check(JSON.stringify(at('top')) === JSON.stringify({ x: 0, y: 16, z: 0 }) && near(at('top', 'left back').x, -18) && near(at('top', 'left back').z, -9) && near(at('front', 'right top').z, 11) && near(at('front', 'right top').x, 18) && near(at('front', 'right top').y, 13)
+      && near(at('left').x, -22) && near(at('right').x, 22) && near(at('back').z, -11) && near(at('bottom').y, 3) && near(at('inside', 'middle').y, 9.5), 'anchors: a box is not set against its target as asked');
+  }
+  // 3. the Columbarium model: parts, counts and places
+  const D = (() => { const w = { window: {} }; w.window = w; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, 'sb-data.js'), 'utf8'), w); return w.SB.dataShapes(); })();
+  const COL = D.BUILTIN.find(t => t.id === 'model:columbarium');
+  check(!!COL && COL.kind === 'model' && D.KIND_NAME.model && D.KIND_ONE.model, 'the Columbarium model is not in the standard library');
+  if (COL) {
+    const L = g => S.modelLayout(COL, g), ids = (lay, t) => lay.parts.filter(p => p.tid === t), one = (lay, id) => lay.parts.find(p => p.id === id);
+    const d = L({}), by = t => ids(d, t).length;
+    check(d.parts.length === 38 && by('base') === 1 && by('lwall') === 1 && by('rwall') === 1 && by('back') === 1 && by('shelf') === 5 && by('divider') === 12 && by('door') === 16 && by('cap') === 1,
+      'columbarium 4 x 4: the parts are not base, two side walls, back, 5 shelves, 12 dividers, 16 doors and a cap: ' + d.parts.map(p => p.id).join());
+    check(JSON.stringify(d.counts.map(c => c.n)) === '[16,16]' && near(d.size.length, 62) && near(d.size.width, 22.25) && near(d.size.height, 68),
+      'columbarium 4 x 4: counts or size: ' + JSON.stringify([d.counts, d.size]));
+    // each niche is a real opening: door k sits centred on its niche, in front of the walls; door 1 is the top left
+    const lw = one(d, 'lwall'), d1 = one(d, 'door1'), d16 = one(d, 'door16'), wallFront = lw.pos[2] + lw.dims.width / 2;
+    check(near(d1.pos[0], lw.pos[0] + 1 + 12 / 2) && near(d1.pos[1] + d1.dims.height / 2, 6 + 2 + 3 * 14 + 6) && near(d1.pos[2] - d1.dims.width / 2, wallFront) && near(d1.dims.length, 13) && near(d1.dims.height, 13),
+      'columbarium: door 1 is not centred on the top left niche in front of the walls: ' + JSON.stringify(d1));
+    check(near(d16.pos[0], -d1.pos[0]) && near(d16.pos[1] + 6.5, 6 + 2 + 6), 'columbarium: door 16 is not on the bottom right niche');
+    const sh = ids(d, 'shelf'), dv = ids(d, 'divider');
+    check(sh.every(p => near(p.pos[2] + p.dims.width / 2, wallFront) && near(p.dims.length, 54)) && near(Math.min(...sh.map(p => p.pos[1])), 6) && near(Math.max(...sh.map(p => p.pos[1] + p.dims.height)), 64)
+      && dv.every(p => near(p.dims.height, 12) && p.pos[1] >= 8 - 1e-9), 'columbarium: the shelves and dividers do not frame the niches');
+    // no two parts take the same room (the niches are open, the parts do not overlap)
+    const over = (a, b) => ['x', 'y', 'z'].every((k, i) => { const s = i === 0 ? 'length' : i === 1 ? 'height' : 'width', lo = p => (i === 1 ? p.pos[1] : p.pos[i] - p.dims[s] / 2), hi = p => lo(p) + p.dims[s]; return Math.min(hi(a), hi(b)) - Math.max(lo(a), lo(b)) > 1e-6; });
+    let clash = null; d.parts.forEach((a, i) => d.parts.slice(i + 1).forEach(b => { if (!clash && over(a, b)) clash = a.id + ' / ' + b.id; }));
+    check(!clash, 'columbarium: two parts overlap: ' + clash);
+    const dbl = L({ doors: 'double', nx: 3, ny: 2 }), nb = L({ base: 'none', cap: 'serp' }), big = L({ nx: 12, ny: 8, doors: 'double' });
+    check(ids(dbl, 'door').length === 12 && near(one(dbl, 'door1').dims.length, (12 + 2 - 2) / 2) && dbl.counts[1].n === 12 && dbl.counts[0].n === 6, 'columbarium: double doors are not two leaves a niche');
+    check(!one(nb, 'base') && near(one(nb, 'lwall').pos[1], 0) && one(nb, 'cap').shape.top === 'top:serp' && near(one(nb, 'cap').dims.height, 7) && nb.shown.capRise && !nb.shown.baseH && !d.shown.capRise,
+      'columbarium: no base, a serp cap, or the settings shown');
+    check(big.parts.length === 1 + 2 + 1 + 9 + 88 + 192 + 1 && !big.full && near(big.size.length, 12 * 12 + 13 * 2 + 4), 'columbarium 12 x 8 double: ' + big.parts.length + ' parts');
+    check(JSON.stringify(L({ cap: 'bevel' }).parts.find(p => p.id === 'cap').edges['front~top']) === JSON.stringify({ type: 'edge:bevel', size: '1', finish: 'polished' }) && !Object.keys(one(d, 'cap').edges).length,
+      'columbarium: the bevelled cap does not carry its bevels');
+    check(near(L({ nx: 1, ny: 1 }).size.length, 12 + 4 + 4) && ids(L({ nx: 1, ny: 1 }), 'divider').length === 0, 'columbarium 1 x 1: no dividers, three walls round one niche');
+  }
+  // 4. in the builder: the piece, its parts, faces, quote, Save and Load, 3D and exact 3D
+  let K = null; try { K = kit.loadBuilder({ real: true }); } catch (e) { check(false, 'models: the builder did not load with three.js: ' + e.message); }
+  const C = K && K.C;
+  if (C && C.LAST) {
+    C.P = C.newPiece('columbarium'); C.refresh(true);
+    const P = C.P, parts = () => C.LAST.parts;
+    check(P.model && P.model.type === 'model:columbarium' && !('asm' in P) && P.model.params.nx === 4 && near(P.dims.length, 62) && near(P.dims.height, 68) && parts().length === 38,
+      'columbarium piece: no model, or its size is not the model\'s: ' + JSON.stringify([P.model, P.dims]));
+    check(parts().every(p => p.kind === 'profile' && p.calc && p.priceItem) && parts().find(p => p.id === 'door3').priceItem.id === 'tablet' && parts().find(p => p.id === 'shelf2').priceItem.id === 'flush' && parts().find(p => p.id === 'cap').priceItem.id === 'base',
+      'columbarium piece: the parts are not priced like the pieces they are');
+    const lw = parts().find(p => p.id === 'lwall');
+    check(JSON.stringify(lw.calc) === JSON.stringify({ src: 'tablet', a: 17, b: 58, t: 2 }) && JSON.stringify(lw.priceDims) === JSON.stringify({ length: 17, width: 2, height: 58 }), 'columbarium: a side wall is not priced as a 17 x 58 tablet, 2" thick: ' + JSON.stringify(lw.calc));
+    const q = C.LAST.q, gran = q.lines.filter(l => l.kind === 'granite');
+    check(gran.length === 38 && gran.some(l => l.label === 'Door 1: Granite (Georgia Grey)') && near(gran.find(l => l.part === 'door1').qty, 14 * 14 / 144), 'columbarium quote: one granite line per part: ' + gran.length);
+    const ex = C.exportAll(), xd = ex.parts.find(p => p.id === 'door2');
+    check(!ex.many && xd && xd.own === true && xd.item.id === 'tablet' && JSON.stringify(xd.dims) === JSON.stringify({ length: 13, width: 1.25, height: 13 }), 'columbarium: a door is not sent to DeepCarve as a tablet of its size: ' + JSON.stringify(xd && [xd.item.id, xd.dims, xd.own]));
+    const drawn = C.exportDesign();
+    check(drawn.parts.length === 38 && drawn.parts.find(p => p.id === 'door5').role === 'door' && drawn.parts.find(p => p.id === 'divider1').role === 'wall' && drawn.parts.find(p => p.id === 'shelf1').role === 'shelf',
+      'columbarium: the parts are not drawn with their roles');
+    check(C.modelSummary(C.modelOfPiece(P).lay) === '16 niches, 16 doors, 38 parts', 'columbarium: the summary does not count the niches and doors');
+    let panelOk = true; try { C.modelSection(); } catch (e) { panelOk = false; }
+    check(panelOk, 'columbarium: the Model Settings panel throws');
+    // a setting held to its limits, the size follows, and a bevelled cap's edges are on the quote
+    P.model.params.nx = 40; P.model.params.cap = 'bevel'; P.model.params.doors = 'double'; C.refresh(true);
+    check(P.model.params.nx === 12 && near(P.dims.length, 12 * 12 + 13 * 2 + 4) && parts().filter(p => p.tid === 'door').length === 96 && C.LAST.q.lines.filter(l => /^Cap, .* Edge: Bevel or Chamfer 1"/.test(l.label)).length === 3,
+      'columbarium: 40 across is not held to 12, or the bevelled cap\'s edges are not priced: ' + JSON.stringify([P.model.params.nx, P.dims]));
+    // faces laid flat: every door's front is its own engravable page, checked as it starts
+    const fs1 = C.facesSVGAll().facets, df = fs1.filter(f => /^door\d+\.front$/.test(f.key));
+    check(df.length === 96 && df.every(f => f.ok && !f.engraveOff && f.tid === 'door') && fs1.filter(f => !f.engraveOff).length === 96, 'columbarium: the doors\' fronts are not engravable pages, checked');
+    // Save and Load: the settings are in the piece, the model travels with the stone
+    const saved = JSON.parse(JSON.stringify(C.ROOT)), types = C.usedTypes();
+    check(types.some(t => t.id === 'model:columbarium' && t.kind === 'model' && t.std && t.parts.length === 8) && types.some(t => t.id === 'edge:bevel'), 'columbarium: its model is not saved with the stone');
+    C.loadAsset({ itemType: 'columbarium', piece: saved, types }); C.refresh(true);
+    check(C.P !== P && C.P.model.params.doors === 'double' && C.P.model.params.cap === 'bevel' && parts().length === 1 + 2 + 1 + 5 + 44 + 96 + 1, 'columbarium: not the same after Save and Load: ' + parts().length);
+    // the encoding of a model (shop library, job types) keeps its data and is read back
+    const enc = C.encodeType(C.typeOf('model:columbarium', 'model')), dec = C.decodeType(Object.assign({ id: 'x1' }, JSON.parse(JSON.stringify(enc))));
+    check(enc.kind === 'model' && dec && dec.kind === 'model' && dec.id === 'c:x1' && JSON.stringify(dec.parts) === JSON.stringify(COL.parts) && JSON.stringify(dec.params) === JSON.stringify(COL.params) && !C.decodeType({ id: 'x2', kind: 'model', name: 'Empty', parts: [] }),
+      'models: a model is not written and read back as data');
+    // 3D: every part has its meshes; exact 3D: one solid spec per part, none refused
+    C.P = C.newPiece('columbarium'); Object.assign(C.P.model.params, { cap: 'serp', nx: 2, ny: 2 }); C.refresh(true);
+    const keys = new Set(); C.T3.group.traverse(o => { if (o.isMesh && o.userData && o.userData.key) keys.add(String(o.userData.key).split('.')[0]); });
+    check(parts().length > 10 && parts().every(p => keys.has(p.id)) && parts().find(p => p.id === 'cap').kind === 'upright', 'columbarium 3D: a part has no mesh: ' + parts().filter(p => !keys.has(p.id)).map(p => p.id).join());
+    const O = require(path.join(ui, 'proof3d', 'occ-spec.js'));
+    const why = parts().map(pt => O.partSpec(C.LAST.e, pt, { capEdge: () => null, lookForKey: () => 'polished' })).filter(r => !r.spec);
+    check(!why.length, 'columbarium exact 3D: parts refused: ' + why.map(r => r.why).join());
+  }
+  // 5. a plain upright, base and sub-base give the same parts, faces, quote, drawing and 3D as main (main's files read with
+  //    git show into a temp folder). Skipped where there is no git or no main (an installed copy).
+  let tmp = null;
+  try {
+    const root = path.dirname(ui), show = p => cp.execFileSync('git', ['show', 'main:' + p], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 });
+    const files = ['sb-nodekit.js', 'sb-data.js', 'sb-place.js', 'sb-flatten.js', 'sb-3d.js', 'sb-app.js'].map(f => ['ui/shapebuilder/' + f, show('ui/shapebuilder/' + f)]).concat([['ui/proof3d/p3-mesh.js', show('ui/proof3d/p3-mesh.js')]]);
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-main-'));
+    fs.mkdirSync(path.join(tmp, 'ui', 'shapebuilder', 'vendor'), { recursive: true }); fs.mkdirSync(path.join(tmp, 'ui', 'proof3d'), { recursive: true });
+    files.forEach(([p, t]) => fs.writeFileSync(path.join(tmp, p), t));
+    fs.copyFileSync(path.join(__dirname, 'vendor', 'three.min.js'), path.join(tmp, 'ui', 'shapebuilder', 'vendor', 'three.min.js'));
+  } catch (e) { tmp = null; }
+  if (tmp) {
+    try {
+      const kitMain = require(path.join(tmp, 'ui', 'shapebuilder', 'sb-nodekit.js'));
+      const r4 = v => (typeof v === 'number' ? +v.toFixed(4) : v);
+      const pts = a => (a || []).map(p => r4(p.x) + ',' + r4(p.y)).join(' ');
+      const sig = (Kt) => {
+        const B2 = Kt.C, out = [];
+        (B2.LAST.all || []).forEach(a => out.push(['piece', a.uid, a.role, a.off.map(r4).join()].join('|'), ...a.parts.map(pt => [pt.id, pt.kind, ['length', 'width', 'height'].map(k => r4(pt.dims[k])).join('x'), pt.pos.map(r4).join(), pts(pt.front && pt.front.poly), pts(pt.prof && pt.prof.poly)].join('|'))));
+        B2.facesSVGAll().facets.forEach(f => out.push(['face', f.key, r4(f.w), r4(f.h), f.ok, !!f.engraveOff, f.finish].join('|')));
+        ((B2.LAST.qAll || B2.LAST.q).lines || []).forEach(l => out.push(['line', l.label, r4(l.qty), l.key || '', l.unit, l.part || ''].join('|')));
+        out.push('drawn|' + JSON.stringify(B2.exportDesign(), (k, v) => (typeof v === 'number' ? r4(v) : v)));
+        const T = Kt.THREE, box = new T.Box3(); let n = 0; const mk = [];
+        B2.T3.group.traverse(o => { if (o.isMesh) { n++; const g = o.geometry, pa = g && g.attributes && g.attributes.position; mk.push((o.userData && o.userData.key) + ':' + (pa ? pa.count : 0)); } });
+        box.setFromObject(B2.T3.group);
+        out.push('3d|' + n + '|' + mk.join(',') + '|' + box.min.toArray().map(r4).join() + '|' + box.max.toArray().map(r4).join());
+        return out;
+      };
+      const designs = [
+        ['a tablet', (B2) => { B2.P = B2.newPiece('tablet'); }],
+        ['a tablet on a base', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); }],
+        ['a tablet on a base on a sub-base, set back', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); SP.addPiece(B2.ROOT, 'subbase', B2.newPiece('base')); B2.ROOT.place.setback = 2; }],
+        ['two dies and a slant on a base', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('tablet')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('slant')); }]
+      ];
+      for (const [label, make] of designs) {
+        const got = [];
+        for (const k of [kit, kitMain]) {
+          const Kt = k.loadBuilder({ real: true });
+          make(Kt.C, Kt.win.SBPlace); Kt.C.refresh(true);
+          got.push(sig(Kt));
+        }
+        const a = got[0], b = got[1], i = a.findIndex((x, j) => x !== b[j]);
+        check(a.length === b.length && i < 0, 'plain stones as on main: ' + label + ' differs' + (i >= 0 ? ': ' + String(a[i]).slice(0, 160) + ' / main: ' + String(b[i]).slice(0, 160) : ' in its number of parts, faces or lines'));
+      }
+    } catch (e) { check(false, 'plain stones as on main: ' + ((e && e.stack) || e)); }
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* a temp folder left behind does no harm */ }
+  }
 }
 
 bad.forEach(b => console.log('sb-selftest: ' + b));

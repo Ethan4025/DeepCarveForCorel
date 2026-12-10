@@ -244,7 +244,7 @@ function facetsOf(e,parts){
     const d=pt.dims, L=d.length, W=d.width, H=d.height, C=[0,H/2,0];
     const put=(info,shape,meta)=>{
       if(!shape||!shape.poly||shape.poly.length<3) return;
-      let f=out.find(x=>x.key===info.key); if(!f){f=Object.assign({item:it.id,itemName:it.name,partId:pt.id,part:many?pt.name:'',pos:pt.pos||[0,0,0],shapes:[],meta:null},info);out.push(f);}
+      let f=out.find(x=>x.key===info.key); if(!f){f=Object.assign({item:it.id,itemName:it.name,partId:pt.id,part:many?pt.name:'',pos:pt.pos||[0,0,0],shapes:[],meta:null},pt.tid?{tid:pt.tid}:{},info);out.push(f);}
       f.shapes.push(shape); if(meta) f.meta=f.meta?{straight:f.meta.straight+meta.straight,flat:f.meta.flat+meta.flat}:{straight:meta.straight,flat:meta.flat};
     };
     const edInfo=ed=>({key:ed.key,name:edgeTitle(pt,ed.id)+' Edge',shape:ed.t.id,shapeName:ed.t.name,finish:ed.fin,look:ed.look,faces:ed.id.split('~')});

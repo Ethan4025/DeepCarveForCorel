@@ -82,6 +82,51 @@ const BUILTIN=[
      it is. Its points are not used. */
   {id:'border:scallop',kind:'border',name:'Scalloped',group:'b_scallop',def:{w:4,h:0.75},nodes:[N(0,1,null,[0.1,-0.75]),N(0.5,0,[-0.24,0],[0.24,0],1),N(1,1,[-0.1,-0.75],null)]},
   {id:'border:shell',kind:'border',name:'Shell Rock',group:'b_shell',repeat:false,band:{w:2,finish:'rock'},nodes:[N(0,1,null,[0.12,-0.6]),N(0.45,0,[-0.2,0.02],[0.2,0.02],1),N(1,1,[-0.14,-0.65],null)]},
+  /* A model (owner, 2026-12-10: the model builder, plan step 3): settings the user types (params), values worked out from
+     them (vars) and its parts, each a real stone part set against another (sb-place.js modelLayout has the rules).
+     The Columbarium: single-sided, the niches open on the front only, one door set in front of each niche (two leaves for
+     double doors). The walls, shelves and dividers leave each niche a real opening; the cap and the base are optional
+     styles. Parts are priced like the pieces they are (item). */
+  {id:'model:columbarium',kind:'model',name:'Columbarium',
+    params:[
+      {id:'nx',name:'Niches Across',def:4,min:1,max:12,step:1},
+      {id:'ny',name:'Niches High',def:4,min:1,max:8,step:1},
+      {id:'nw',name:'Niche Width',def:12,min:6,max:36,step:0.25,unit:'in'},
+      {id:'nh',name:'Niche Height',def:12,min:6,max:36,step:0.25,unit:'in'},
+      {id:'nd',name:'Niche Depth',def:15,min:6,max:36,step:0.25,unit:'in'},
+      {id:'wall',name:'Wall Thickness',def:2,min:1,max:6,step:0.25,unit:'in'},
+      {id:'doors',name:'Doors',def:'single',choices:[['single','Single door',1],['double','Double doors',2]]},
+      {id:'reveal',name:'Door Reveal',def:1,min:0,max:4,step:0.125,unit:'in',note:'The wall face left showing between the doors.'},
+      {id:'dt',name:'Door Thickness',def:1.25,min:0.75,max:4,step:0.125,unit:'in'},
+      {id:'cap',name:'Cap',def:'flat',choices:[['flat','Flat'],['bevel','Bevelled'],['serp','Serp top'],['gable','Rooftop (gable)']]},
+      {id:'capH',name:'Cap Height',def:4,min:2,max:12,step:0.25,unit:'in',note:'At the ends, under any rise.'},
+      {id:'capRise',name:'Cap Rise',def:3,min:0.5,max:12,step:0.25,unit:'in',show:{sum:[{eq:['cap','serp']},{eq:['cap','gable']}]}},
+      {id:'over',name:'Cap Overhang',def:1,min:0,max:6,step:0.25,unit:'in'},
+      {id:'base',name:'Base',def:'flat',choices:[['none','No base'],['flat','Flat base']]},
+      {id:'baseH',name:'Base Height',def:6,min:2,max:16,step:0.25,unit:'in',show:{eq:['base','flat']}},
+      {id:'proj',name:'Base Projection',def:2,min:0,max:8,step:0.25,unit:'in',show:{eq:['base','flat']},note:'How far the base comes out past the doors and the walls.'}],
+    vars:[
+      {id:'pj',rule:{mul:[{eq:['base','flat']},{p:'proj'}]}},
+      {id:'bh',rule:{mul:[{eq:['base','flat']},{p:'baseH'}]}},
+      {id:'IW',rule:'nx*nw+(nx-1)*wall'},
+      {id:'IH',rule:'ny*nh+(ny+1)*wall'},
+      {id:'L',rule:'IW+2*wall'},
+      {id:'D',rule:'nd+wall'},
+      {id:'dw',rule:'(nw+wall-reveal-(doors-1)*reveal)/doors'},
+      {id:'dh',rule:'nh+wall-reveal'},
+      {id:'rise',rule:{pick:'cap',of:{serp:{p:'capRise'},gable:{p:'capRise'}},else:0}}],
+    parts:[
+      {id:'base',name:'Base',item:'base',role:'base',when:{eq:['base','flat']},dims:{length:'L+2*pj',width:'D+dt+2*pj',height:'bh'},anchor:{to:'ground'}},
+      {id:'lwall',name:'Left Wall',item:'tablet',role:'wall',dims:{length:'wall',width:'D',height:'IH'},anchor:{to:'base',face:'top',align:'left back',offset:{x:'pj',z:'pj'}}},
+      {id:'rwall',name:'Right Wall',item:'tablet',role:'wall',dims:{length:'wall',width:'D',height:'IH'},anchor:{to:'base',face:'top',align:'right back',offset:{x:'-pj',z:'pj'}}},
+      {id:'back',name:'Back Wall',item:'tablet',role:'back',dims:{length:'IW',width:'wall',height:'IH'},anchor:{to:'lwall',face:'right',align:'back'}},
+      {id:'shelf',name:'Shelf',item:'flush',role:'shelf',dims:{length:'IW',width:'nd',height:'wall'},repeat:{ny:'ny+1',gapY:'nh'},anchor:{to:'lwall',face:'right',align:'front'}},
+      {id:'divider',name:'Divider',item:'tablet',role:'wall',dims:{length:'wall',width:'nd',height:'nh'},repeat:{nx:'nx-1',ny:'ny',gapX:'nw',gapY:'wall'},anchor:{to:'lwall',face:'right',align:'front',offset:{x:'nw',y:'wall'}}},
+      {id:'door',name:'Door',item:'tablet',role:'door',dims:{length:'dw',width:'dt',height:'dh'},repeat:{nx:'nx*doors',ny:'ny',gapX:'reveal',gapY:'reveal'},anchor:{to:'lwall',face:'front',align:'left bottom',offset:{x:'(wall+reveal)/2',y:'(wall+reveal)/2'}}},
+      {id:'cap',name:'Cap',item:'base',role:'cap',dims:{length:'L+2*over',width:'D+dt+2*over',height:'capH+rise'},anchor:{to:'lwall',face:'top',align:'left back',offset:{x:'-over',z:'-over'}},
+        shape:{top:{pick:'cap',of:{serp:'top:serp',gable:'top:gable'}},rise:'rise'},
+        edges:{'front~top':{type:'edge:bevel',size:'1',finish:'polished',when:{eq:['cap','bevel']}},'top~left':{type:'edge:bevel',size:'1',finish:'polished',when:{eq:['cap','bevel']}},'top~right':{type:'edge:bevel',size:'1',finish:'polished',when:{eq:['cap','bevel']}}}}],
+    counts:[{name:'niches',one:'niche',rule:'nx*ny'},{name:'doors',one:'door',role:'door'}]},
   {id:'profile:rect',kind:'profile',name:'Rectangle',gen:'rect',faces:'rect',sect:[['bottom',0,0],['back',{W:1},0],['top',{W:1},{H:1}],['front',0,{H:1}]]},
   {id:'profile:slant',kind:'profile',name:'Slant',gen:'slant',faces:'slant',frontFace:'face',frontTop:['topNosing','face'],
     params:[{id:'topNosing',name:'Top Nosing',room:'W'},{id:'frontNosing',name:'Front Nosing',room:'H'}],paramsTitle:'Nosings',
@@ -93,11 +138,11 @@ const BUILTIN=[
 ];
 BUILTIN.forEach(t=>t.builtIn=true);
 const DEFAULTS={border:[N(0,1),N(0.5,0),N(1,1)],edge:[N(1,0),N(0,1)],extra:[N(0,0),N(1,0),N(1,1),N(0,1),N(0,0)],top:[N(0,0),N(0.5,0.6),N(1,0)],side:[N(0,0),N(0,1)],corner:[N(0,1),N(1,0)],outline:[N(0.2,0),N(0,0.6),N(0.5,1),N(1,0.6),N(0.8,0)],profile:[N(0,0),N(0,0.7),N(0.4,1),N(1,1),N(1,0)]};
-const KIND_NAME={top:'Top Shapes',side:'Side Shapes',corner:'Corners',outline:'Shapes',profile:'End Profiles',edge:'Edges',extra:'Extras',border:'Borders'};
-const KIND_ONE={top:'Top Shape',side:'Side Shape',corner:'Corner',outline:'Shape',profile:'End Profile',edge:'Edge',extra:'Extra',border:'Border'};
+const KIND_NAME={top:'Top Shapes',side:'Side Shapes',corner:'Corners',outline:'Shapes',profile:'End Profiles',edge:'Edges',extra:'Extras',border:'Borders',model:'Models'};
+const KIND_ONE={top:'Top Shape',side:'Side Shape',corner:'Corner',outline:'Shape',profile:'End Profile',edge:'Edge',extra:'Extra',border:'Border',model:'Model'};
 const CATS=[['top','Top Shapes'],['side','Side Shapes'],['corner','Corners'],['edge','Edges'],['extra','Extras'],['outline','Shapes'],['border','Borders']];
 const catOf=t=>t.kind==='profile'?'edge':t.kind;
-const SET_DEFAULT={top:'Tops',side:'Ends',corner:'Corners',outline:'Shapes',profile:'Edges',edge:'Edges',extra:'Extras',border:'Borders'};
+const SET_DEFAULT={top:'Tops',side:'Ends',corner:'Corners',outline:'Shapes',profile:'Edges',edge:'Edges',extra:'Extras',border:'Borders',model:'Models'};
 const setOf=t=>t.set||SET_DEFAULT[t.kind];
 /* finishing types (members): how a shape is sized and priced */
 const DEF_MEMBERS=[
@@ -165,7 +210,7 @@ const DEF_ITEMS=[
   {id:'coping',name:'Coping',family:'profile',profile:'profile:rect',pattern:'linear',axis:'size',dims:[36,6,6],labels:['Length','Width','Height'],std:STD_FLAT},
   {id:'footstone',name:'Footstone',family:'profile',profile:'profile:rect',pattern:'per_piece',axis:'piece',dims:[8,4,6],labels:['Length','Width','Height'],std:STD_FLAT},
   {id:'pedestal',name:'Pedestal',family:'upright',pattern:'per_piece',axis:'piece',dims:[20,10,8],labels:['Length','Thickness','Height'],std:STD_UP},
-  {id:'columbarium',name:'Columbarium',family:'assembly',pattern:'parts',dims:[36,24,48],labels:['Length','Depth','Height']},
+  {id:'columbarium',name:'Columbarium',family:'assembly',model:'model:columbarium',pattern:'parts',dims:[58,20.25,72],labels:['Length','Depth','Height']},
   {id:'custom',name:'Custom',family:'profile',profile:'profile:rect',pattern:'sqft_lh',axis:'manual',dims:[24,8,24],labels:['Length','Width','Height'],std:STD_FLAT}
 ];
 const PATTERNS=[['sqft_lh','Square foot, length × height'],['sqft_lw','Square foot, length × width'],['linear','Linear foot'],['per_piece','Per piece']];
