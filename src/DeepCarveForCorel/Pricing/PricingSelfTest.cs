@@ -235,6 +235,21 @@ namespace DeepCarve.Corel.Tools
                         new JObject { ["key"] = "main.b_front", ["kind"] = "border", ["type"] = "border:scallop", ["group"] = "b_scallop", ["part"] = "margin", ["finish"] = "steeled", ["finishName"] = "Steeled" }), ["shape"] = new JObject() });
                     Check(bw.Count == 2 && bw.All(w => w.Why == null && w.Groups.SequenceEqual(new[] { "Scalloped Border" }) && w.Sides.SequenceEqual(new[] { "front" })) && bw[0].RowKey == "border:scallop" && bw[1].RowKey == "border:scallop:margin",
                           "SbFinishing.Map: a scalloped border and its margin are not both Scalloped Border on the front (" + string.Join(" | ", bw.Select(w => w.RowKey + " " + (w.Why ?? string.Join(",", w.Groups)))) + ")");
+                    // owner, 2026-12-10: an edge that runs part of its side, and a segment of a profile in another finish (its own
+                    // key, "main.e_front~top#2"), are asked for under the edge's own group, as the whole edge is
+                    JObject Ed(string key, string finish, JObject more)
+                    {
+                        var o = new JObject { ["key"] = key, ["kind"] = "edge", ["faces"] = new JArray("front", "top"), ["type"] = "edge:ogee", ["group"] = "e_og", ["size"] = "2", ["finish"] = finish, ["finishName"] = finish, ["label"] = "Front / Top Edge" };
+                        if (more != null) foreach (var p in more.Properties()) o[p.Name] = p.Value;
+                        return o;
+                    }
+                    var ew = SbFinishing.Map("Tablet", new JObject { ["finishing"] = new JArray(
+                        Ed("main.e_front~top", "polished", null),
+                        Ed("main.e_front~top", "polished", new JObject { ["run"] = new JObject { ["from"] = 6, ["to"] = 24, ["out"] = 0 } }),
+                        Ed("main.e_front~top#2", "steeled", new JObject { ["segment"] = 2, ["share"] = 0.5 })), ["shape"] = new JObject() });
+                    Check(ew.Count == 3 && ew.All(w => w.RowKey == ew[0].RowKey && w.Why == ew[0].Why && w.Groups.SequenceEqual(ew[0].Groups) && w.Sides.SequenceEqual(ew[0].Sides))
+                          && PricingMapDefaults.RowOf("Tablet", Ed("main.e_front~top#2", "steeled", null), new JObject()).Key == PricingMapDefaults.RowOf("Tablet", Ed("main.e_front~top", "polished", null), new JObject()).Key,
+                          "SbFinishing.Map: a part run or a segment of an edge is not asked for as the edge is (" + string.Join(" | ", ew.Select(w => w.RowKey + " " + (w.Why ?? string.Join(",", w.Groups)))) + ")");
                 });
 
                 // ------------------------------------------------------------ the finishing lookup fix (E3.2)

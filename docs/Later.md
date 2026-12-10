@@ -1295,6 +1295,25 @@ standard. Left for later or to check live:
 - **DeepCarve:** a margin is sent under Scalloped Border on the front, the same group as the scallops, so DeepCarve may
   count it as more scalloped border. The owner to say whether DeepCarve has (or should have) its own margin group.
 
+## Edges that run part of their side, and a finish per segment (2026-12-10; branch borders-2026-12-10, code only, not yet tried in CorelDRAW)
+- **Where a part run is offered:** only the edges round the front and the back of an upright piece with no wings (not
+  the top under a Ridge or Apex top). The long edges of a base or slant are cut into its end profile along the whole
+  length (`cutProfile`); a part run there needs that cut made per stretch. Wings: `edgeRunOf` says no. A Diminishing
+  Chamfer has its own run-out and takes no part run.
+- **Square end:** the edge comes up to full size over 0.02" (`SIDE_RUN`; 0.01" left the back-face run open on export).
+  The small end of the cut is not on the edge's face page (the page is the length it runs, square-ended).
+- **Exact 3D:** a part run is not cut in the exact solid. As the margin, the stone keeps the standard mesh with a note and
+  Save STEP has it without that edge. The way to do it: sweep the profile along the run only and cut it from the prism,
+  a square end as a planar cut, a run-out as a loft to nothing.
+- **DeepCarve's feet:** SbFinishing sends no length; DeepCarve works the feet out from the stone and the sides. A part run
+  is sent with `run` {from, to, out}, and a segment in another finish as the edge's ask with its own finish and
+  `share` (its part of the length). Until DeepCarve reads those, its price is for the whole edge, and a segment in
+  another finish may be billed for the whole edge again. The Shape Builder's own quote has the true lengths.
+- **Face pages per segment:** the edge keeps one face page; a design on it is not split onto the segments' surfaces
+  (the 3D Proof finds no page for `<edge>#n`). The 2D drawing and the artboard draw the edge in its own finish.
+- **Two edges on one side:** a side has one edge (one entry per side); two runs of different edges on one side are not
+  offered.
+
 ## 3D files to the PDM (owner, 2026-12-10; branch save-3d, code only, not yet tried in CorelDRAW)
 Owner: "make a place for the 3D shape/object to be saved for each order, so that when we push the export 3D or Save STEP
 it can go into the PDM (It will only be able to save local for now). Also add the option in the Save STEP to only include

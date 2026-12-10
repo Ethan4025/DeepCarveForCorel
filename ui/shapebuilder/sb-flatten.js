@@ -225,9 +225,21 @@ function edgeRuns(rows,cap,place){
   const out=[]; let cur=null;
   rows.forEach(r=>{
     if(!(r.has&&r.ed)||r.ed.band){cur=null;return;}
-    const A=r.p.map((_,k)=>place(r.o[k],r.D[k])), B=r.inner.map(q=>place(q,0));
-    if(cur&&cur.ed.key===r.ed.key&&d3(cur.A[cur.A.length-1],A[0])<1e-3){cur.A.push(...A.slice(1));cur.B.push(...B.slice(1));cur.rows.push(r);}
-    else{cur={ed:r.ed,A,B,rows:[r]};out.push(cur);}
+    /* owner, 2026-12-10: an edge that runs part of its side is laid flat only where it runs (each stretch its own run). A
+       square end (the edge comes up to full size over a few hundredths, sb-app.js runWidths) is the end of the cut, not
+       part of the edge's face: left out, so the edge lays flat square-ended and its true length */
+    const n=r.p.length, sp=[], end=i=>(r.m[i]<=1e-9||r.m[i+1]<=1e-9)&&dist(r.p[i],r.p[i+1])<0.05;
+    if(r.ed.run&&r.m){for(let i=0;i<n-1;i++){if(!(r.m[i]>1e-9||r.m[i+1]>1e-9)||end(i))continue;const l=sp[sp.length-1];if(l&&l[1]===i)l[1]=i+1;else sp.push([i,i+1]);}}
+    else sp.push([0,n-1]);
+    if(!sp.length){cur=null;return;}
+    sp.forEach(([i0,i1])=>{
+      if(i0>0) cur=null;
+      const ks=[]; for(let k=i0;k<=i1;k++) ks.push(k);
+      const A=ks.map(k=>place(r.o[k],r.D[k])), B=ks.map(k=>place(r.inner[k],0));
+      if(cur&&cur.ed.key===r.ed.key&&d3(cur.A[cur.A.length-1],A[0])<1e-3){cur.A.push(...A.slice(1));cur.B.push(...B.slice(1));cur.rows.push(r);}
+      else{cur={ed:r.ed,A,B,rows:[r]};out.push(cur);}
+      if(i1<n-1) cur=null;
+    });
   });
   out.forEach(run=>{
     let best=null; run.rows.forEach(r=>r.D.forEach((dv,k)=>{if(!best||dv>best.d)best={d:dv,r,k};}));

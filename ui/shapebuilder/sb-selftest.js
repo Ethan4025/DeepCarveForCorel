@@ -988,6 +988,55 @@ if (B && B.LAST) {
               check(mf.length > 0 && mf.every(m => m.userData.look === (more.mfinish || 'polished')) && mb === (more.faces === 'both'), what + ': the margin is not its own surface on the right faces: ' + r.ms.map(m => m.userData.key + '/' + m.userData.look).join());
               check(near(cover(r), area(r.o.poly), 0.01), what + ': the margin, the corners and the panel cover ' + cover(r).toFixed(3) + ' of the front, not ' + area(r.o.poly).toFixed(3));
             }
+            // owner, 2026-12-10: an edge that runs part of its side, ending square or running out; and a profile with a finish
+            // per segment. Each exports as one closed mesh; the edge is built, laid flat, drawn and quoted only where it runs
+            {
+              const E = (type, size, more) => Object.assign({ type, size, finish: 'polished' }, more || {});
+              const runs = [
+                ['a 1" Bevel on the top from 6" to 24", square', { 'main.front~top': E('edge:bevel', '1', { run: { from: 6, to: 24, out: 0 } }) }, 'main.e_front~top', 6, 24],
+                ['a 1" Bevel on the top from 6" to 24", running out over 3"', { 'main.front~top': E('edge:bevel', '1', { run: { from: 6, to: 24, out: 3 } }) }, 'main.e_front~top', 6, 24],
+                ['a 1" Bevel on the top from the left corner to 20", Bevels on both sides', { 'main.front~top': E('edge:bevel', '1', { run: { from: 0, to: 20, out: 0 } }), 'main.front~left': E('edge:bevel', '1') }, 'main.e_front~top', 0, 20],
+                ['a 1" Bevel on the top from 10" to the right corner, Bevels on both sides', { 'main.front~top': E('edge:bevel', '1', { run: { from: 10, to: 36, out: 0 } }), 'main.front~left': E('edge:bevel', '1') }, 'main.e_front~top', 10, 36],
+                ['a 2" Ogee on both sides from 4" to 18", running out over 1"', { 'main.front~left': E('edge:ogee', '2', { run: { from: 4, to: 18, out: 1 } }) }, 'main.e_front~left', 4, 18],
+                ['a 1" Round-Over on the back top from 2" to 10"', { 'main.back~top': E('edge:round', '1', { run: { from: 2, to: 10, out: 0 } }) }, 'main.e_back~top', 2, 10]
+              ];
+              for (const [name, edges, key, from, to] of runs) for (const polished of [false, true]) {
+                const what = 'part run, ' + name + (polished ? ', polished sides' : ''), r = stone(P => { if (polished) pol(P); P.edges = JSON.parse(JSON.stringify(edges)); });
+                check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err || polished) continue;
+                const ln = C.LAST.q.lines.find(l => l.key === key), len = Math.max(/Bevel/.test(name) ? 36 : 24, to - from); // a Bevel's least is 36"
+                check(!!ln && ln.label.includes(', ' + from + '" to ' + to + '"') && near(ln.qty, len / 12, 1e-6), what + ': the quote line is ' + JSON.stringify(ln && { label: ln.label, qty: ln.qty }));
+                check(C.quoteAsks().main.finishing.some(a => a.kind === 'edge' && a.key === key && a.run && a.run.from === from && a.run.to === to), what + ': the quote ask does not say where it runs');
+              }
+              // the front laid flat has the notch only where the top's 1" Bevel runs; the drawing has it there only; the edge
+              // laid flat is the length it runs
+              {
+                const r = stone(P => { P.edges = { 'main.front~top': E('edge:bevel', '1', { run: { from: 6, to: 24, out: 0 } }) }; });
+                const fs = r.err ? [] : C.facesSVG(C.LAST.e, C.LAST.parts).facets, fr = fs.find(f => f.key === 'main.front'), ef = fs.find(f => f.key === 'main.e_front~top');
+                const pl = fr ? fr.items[0].sh.poly : [], has = (x, y) => pl.some(p => near(p.x, x, 1e-6) && near(p.y, y, 1e-6));
+                check(!!fr && has(6, 24) && has(6.02, 23) && has(23.98, 23) && has(24, 24) && pl.filter(p => p.y < 24 - 1e-6 && p.y > 22.5).length === 2 && near(area(pl), 36 * 24 - 17.98, 1e-6), 'part run: the front laid flat is not notched 1" from 6" to 24" only (' + pl.map(p => p.x.toFixed(2) + ',' + p.y.toFixed(2)).join(' ') + ')');
+                check(!!ef && ef.w > 17.9 && ef.w < 18.05, 'part run: the edge laid flat is ' + (ef ? ef.w.toFixed(3) : 'not there') + '" long, not 18"');
+                const bs = C.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.e_front~top'), xs = [].concat(...bs.map(b => b.points)).map(q => q[0]);
+                check(bs.length === 1 && Math.min(...xs) > 6 - 1e-6 && Math.max(...xs) < 24 + 1e-6, 'part run: the drawing has the edge from ' + Math.min(...xs) + ' to ' + Math.max(...xs));
+              }
+              // a run on a profile's long edge (a base) or under a diminishing chamfer is not taken: the whole edge, as before
+              { const P = C.newPiece('base'); P.dims.length = 48; P.dims.width = 14; P.dims.height = 8; P.edges = { 'main.front~top': E('edge:bevel', '1', { run: { from: 6, to: 24, out: 0 } }) }; C.P = P; C.refresh(true);
+                const ln = C.LAST.q.lines.find(l => l.key === 'main.e_front~top'); check(!!ln && !/ to /.test(ln.label) && near(ln.qty, 4, 1e-6), 'part run on a base: the quote line is ' + JSON.stringify(ln && { label: ln.label, qty: ln.qty })); }
+              // a finish per segment: a 2" Ogee in Polished with its second segment Steeled
+              for (const [segs, run] of [[{ 2: 'steeled' }, null], [{ 1: 'sawn' }, { from: 5, to: 25, out: 2 }]]) {
+                const what = 'segments ' + JSON.stringify(segs) + (run ? ', run 5" to 25"' : ''), r = stone(P => { P.edges = { 'main.front~top': E('edge:ogee', '2', Object.assign({ segs }, run ? { run } : {})) }; });
+                const n = +Object.keys(segs)[0], fin = segs[n], sk = 'main.e_front~top#' + n;
+                check(!r.err && r.prob === null && !!r.s && r.s.closed === true && r.s.open === 0 && r.s.inward === 0 && r.s.zero === 0 && r.s.tJunctions === 0, what + ': the stone does not export closed: ' + why(r)); if (r.err) continue;
+                check(r.ms.some(m => m.userData.key === sk && m.userData.look === fin) && r.ms.some(m => m.userData.key === 'main.e_front~top' && m.userData.look === 'polished'), what + ': the segment is not its own surface in its finish: ' + r.ms.map(m => m.userData.key + '/' + m.userData.look).filter(k => /e_/.test(k)).join());
+                const ls = C.LAST.q.lines.filter(l => /^main\.e_front~top/.test(l.key)), sl = ls.find(l => l.key === sk), ml = ls.find(l => l.key === 'main.e_front~top'), tot = Math.max(24, run ? 20 : 36) / 12;
+                check(ls.length === 2 && !!sl && sl.finish === fin && /Segment \d/.test(sl.label) && !!ml && ml.finish === 'polished' && near(sl.qty + ml.qty, tot, 1e-6) && sl.qty > 0.2 * tot && ml.qty > 0.2 * tot, what + ': the quote lines are ' + JSON.stringify(ls.map(l => [l.key, l.label, l.qty])));
+                const as = C.quoteAsks().main.finishing.filter(a => a.kind === 'edge');
+                check(as.length === 2 && as.some(a => a.key === sk && a.finish === fin && a.segment === n && a.group === 'e_og') && as.some(a => a.key === 'main.e_front~top' && a.finish === 'polished') && near(as.reduce((t, a) => t + a.share, 0), 1, 1e-3), what + ': the quote asks are ' + JSON.stringify(as));
+              }
+              // a segment set to the edge's own finish is no choice: the stone is as with none
+              { const a = stone(P => { P.edges = { 'main.front~top': E('edge:ogee', '2', { segs: { 2: 'polished' } }) }; }), la = C.LAST.q.lines.map(l => l.label + l.qty).join();
+                const b = stone(P => { P.edges = { 'main.front~top': E('edge:ogee', '2') }; }), lb = C.LAST.q.lines.map(l => l.label + l.qty).join();
+                check(la === lb && a.ms.length === b.ms.length && a.s && b.s && a.s.tris === b.s.tris, 'a segment in the edge\'s own finish changes the stone'); }
+            }
             // the sweep: every top with every corner and every border builds, lays its faces flat under keys of their own with
             // the front among them, exports as one closed mesh, and is quoted in numbers
             const notNum = v => typeof v === 'number' ? !isFinite(v) : typeof v === 'string' && /NaN/.test(v);

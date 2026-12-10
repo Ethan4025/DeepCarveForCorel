@@ -49,7 +49,11 @@
     // OpenCascade's own fillet only for a true quarter round (as wide as it is deep)
     let op = pf ? pf.op : 'sweep';
     if (op === 'fillet' && Math.abs(w - d) > 1e-4) op = 'sweep';
-    return { key: ed.key, type: t.id || '', op, w: r6(w), d: r6(d), nodes: nodesOf(t.nodes), look: ed.look || null };
+    const o = { key: ed.key, type: t.id || '', op, w: r6(w), d: r6(d), nodes: nodesOf(t.nodes), look: ed.look || null };
+    // owner, 2026-12-10: a profile with a finish per segment: each segment's key (the edge's, or '<edge key>#n' for one in
+    // another finish), so occ-mesh.js keys each part of the cut by the segment it lies on. Only on such an edge
+    if (ed.segs && ed.segs.length === o.nodes.length - 1) o.seg = ed.segs.map((f, i) => (f === ed.fin ? ed.key : ed.key + '#' + (i + 1)));
+    return o;
   }
 
   function partSpec(e, pt, kit) {
@@ -83,7 +87,12 @@
           // inside OpenCascade. The solid is the scalloped stone without it (Save STEP has it, and says so), and the view
           // keeps the standard mesh, where the margin is built, with a note. Its finish is kept under its own key.
           if (ce && ce.margin) { approx = 'the scalloped border’s margin is not built exactly yet'; looks[ce.key] = ce.look || null; ed[c] = null; return; }
+          // owner, 2026-12-10: an edge that runs part of its side is not cut in the exact solid yet (a sweep along the part it
+          // runs, ending square or running out, is to come). As the margin: the solid without it is in the STEP file, and the
+          // view keeps the standard mesh, where it is built, with a note
+          if (ce && ce.run) { approx = 'an edge that runs part of its side is not built exactly yet'; looks[ce.key] = ce.look || null; ed[c] = null; return; }
           ed[c] = edgeSpec(ce, caps[c], maxDep); if (ed[c]) looks[ed[c].key] = ed[c].look;
+          if (ed[c] && ed[c].seg) ed[c].seg.forEach((k, i) => { looks[k] = ce.segLooks[i] || null; });
           // a border's band on the face (Shell Rock; owner, 2026-12-10) has no depth, so it is not an edge of the solid: its
           // finish is kept under its own key. In rock pitch the part then stays on the standard mesh (hasRock), where the
           // band is drawn; in any other finish the page keeps the standard mesh because the band's face does not come out.
