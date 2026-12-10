@@ -2583,12 +2583,14 @@ function tabEngrave(box){
     const g=groupOf.get(f);
     if(g&&g!==lastGroup){
       lastGroup=g;
-      const t=groupToggle(g.faces);
+      /* review 2026-12-09: both buttons always shown (a partly checked piece offers both); one that would change nothing is
+         greyed */
+      const btns=groupButtons(g.faces).map(t=>h('button',{type:'button',class:'epiecetoggle','aria-label':t.label+': every face of '+g.name,title:t.label+': every face of '+g.name,
+          disabled:t.disabled||null,onclick:()=>setOffMany(g.faces,t.off)},t.label));
       ap(body,h('tr',{class:'epiece'},h('td',{colspan:'5'},h('div',{class:'epiecehead'},
         h('b',{text:g.name}),
         h('span',{class:'epiececount',text:g.faces.filter(x=>!x.engraveOff).length+' of '+g.faces.length+' checked'}),
-        h('button',{type:'button',class:'epiecetoggle','aria-label':t.label+': every face of '+g.name,title:t.label+': every face of '+g.name,
-          onclick:()=>setOffMany(g.faces,t.off)},t.label)))));
+        h('span',{class:'epiecebtns'},...btns)))));
     }
     /* review, owner 2026-12-08: a rule-locked face (Rock Pitch) is still brought in by Import All Faces, so it can be switched
        off too ("if it is off then it should keep it from being brought into the artboard"); its status stays Locked while on */
@@ -2602,7 +2604,9 @@ function tabEngrave(box){
       h('td',null,h('b',{text:(f.part?f.part+', ':'')+f.name})),
       h('td',null,`${finOf(f.finish).name}${f.shape==='face'?'':', '+f.shapeName} · ${inch(f.w)}" × ${inch(f.h)}"`,
         curved?h('small',{text:`Curved: ${inch(f.meta.straight)}" straight, ${inch(f.meta.flat)}" laid flat`}):null),
-      h('td',null,h('span',{class:'sbstatus '+(f.engrave?'ok':'off'),text:st}),f.ok||!f.why?null:h('small',{text:f.why}))));
+      /* review 2026-12-09: a checked face that cannot be engraved (Rock Pitch) gets its page only from Import All Faces */
+      h('td',null,h('span',{class:'sbstatus '+(f.engrave?'ok':'off'),text:st}),f.ok||!f.why?null:h('small',{text:f.why}),
+        !f.ok&&!f.engraveOff?h('small',{class:'eallonly',text:'Page only with Import All Faces'}):null)));
   });
   ap(tb,body);
   ap(box,h('section',null,h('h2',{text:'Each Face'}),tb),
@@ -3462,6 +3466,12 @@ function groupToggle(faces){
   const anyOff=(faces||[]).some(f=>f.engraveOff);
   return anyOff?{label:'Select all',off:false}:{label:'Deselect all',off:true};
 }
+/* both buttons of one piece (pure; review 2026-12-09): Select all (disabled when every face is checked) and Deselect all
+   (disabled when none is) */
+function groupButtons(faces){
+  const fs=faces||[], anyOff=fs.some(f=>f.engraveOff), anyOn=fs.some(f=>!f.engraveOff);
+  return [{label:'Select all',off:false,disabled:!anyOff},{label:'Deselect all',off:true,disabled:!anyOn}];
+}
 function projectName(){
   const r=ROOT||P, own=String((r&&r.projectName)||'').trim()||String((r&&r.name)||'').trim();
   if(own) return own;
@@ -3493,7 +3503,7 @@ window.SBCore={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;},
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
-  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
+  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
 };

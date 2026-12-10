@@ -191,9 +191,27 @@ namespace DeepCarve.Corel.ShapeBuilder
             else if (state == "undone" && Matches(now, post)) undo = false;
             else
             {
-                if (state == "done" && !Matches(now, post)) KeepOriginals(d, j);
-                seen = links;
-                return false;
+                // a step that unlinked a face page (SbFaces.Prune) took it out of the links: tried linked again (Undo) or
+                // unlinked again (Redo), kept only when the drawing then matches
+                var tried = TryUnlinked(d, j, state == "done", links);
+                bool hit = false;
+                if (tried.Count > 0)
+                {
+                    links = Snapshot(d, out now, out _);
+                    hit = state == "done" ? Matches(now, pre) : Matches(now, post);
+                    if (!hit)
+                    {
+                        foreach (var t in tried) WriteMark(t.Page, t.Was);
+                        links = Snapshot(d, out now, out _);
+                    }
+                }
+                if (hit) undo = state == "done";
+                else
+                {
+                    if (state == "done" && !Matches(now, post)) KeepOriginals(d, j);
+                    seen = links;
+                    return false;
+                }
             }
 
             var marks = (undo ? j["before"] : j["after"]) as JObject;
@@ -225,6 +243,51 @@ namespace DeepCarve.Corel.ShapeBuilder
             ToolKit.SetDocTag(d, StepTag, j.ToString(Formatting.None));
             Log.Write("shape builder: " + (undo ? "Undo" : "Redo") + " of a face link seen: face page marks and " + tagged + " linked-copy tags follow it, nothing copied");
             return true;
+        }
+
+        // Review 2026-12-09: a step that unlinked a face page (SbFaces.Prune: its face unchecked, a design on it) took the
+        // page out of Links (its mark lost "link"), so after Undo the drawing never matched the fingerprints from before the
+        // step, the Undo went unseen and the page stayed unlinked. The pages whose key the step took away (in its marks
+        // from before, not in those from after) are tried: for Undo, a page marked unlinked gets its mark from before the
+        // step back (linked); for Redo, a linked one is unlinked again as Prune did. Gives back what was written, with the
+        // mark it had, so the caller can put it back when the drawing still does not match. A deleted page needs nothing
+        // here: Undo brings it back with its mark.
+        private static List<(Page Page, JObject Was)> TryUnlinked(Document d, JObject j, bool undo, List<Link> links)
+        {
+            var tried = new List<(Page Page, JObject Was)>();
+            if (!(j["before"] is JObject before) || !(j["after"] is JObject after)) return tried;
+            var linked = new HashSet<string>((links ?? new List<Link>()).Select(KeyOf));
+            foreach (Page p in d.Pages)
+            {
+                var m = Mark(p);
+                if (m == null) continue;
+                var k = (string)m["stone"] + "|" + (string)m["key"];
+                if (before[k]?.Type != JTokenType.String || after[k] != null) continue;
+                try
+                {
+                    if (undo)
+                    {
+                        if ((bool?)m["unlinked"] != true || linked.Contains(k)) continue;
+                        var was = JObject.Parse((string)before[k]);
+                        if (!(was["link"] is JObject)) continue;
+                        tried.Add((p, m));
+                        WriteMark(p, was);
+                        linked.Add(k);
+                    }
+                    else
+                    {
+                        if (!(m["link"] is JObject)) continue;
+                        var un = (JObject)m.DeepClone();
+                        un.Remove("link");
+                        un.Remove("sync");
+                        un["unlinked"] = true;
+                        tried.Add((p, m));
+                        WriteMark(p, un);
+                    }
+                }
+                catch { }
+            }
+            return tried;
         }
 
         // Undo of the last link and then more drawn before the next look (the drawing is then not exactly as before the

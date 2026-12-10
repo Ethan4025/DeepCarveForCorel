@@ -171,7 +171,7 @@ namespace DeepCarve.Corel.Proof3D
         /// then, and events left off by something else must not make the 3D view wait for ever). Text being typed ->
         /// "typing", a mouse button down -> "mouse" (always). Only for an automatic refresh (review 2026-12-09: the user's own
         /// Update or 3D switch is never held back by these): the Text tool in hand -> "tool", until QuietMs (500 ms) after the last
-        /// edit -> "edit", and LinkQuietMs (700 ms) after the last face link copy -> "link"; design 2026-12-09: any tool but Pick, Zoom or Pan in hand
+        /// edit -> "edit", and LinkQuietMs (1000 ms) after the last face link copy -> "link"; design 2026-12-09: any tool but Pick, Zoom or Pan in hand
         /// (<paramref name="otherTool"/>, <see cref="LooksOnly"/>) -> "tool" too. Every request, the user's too, already runs only
         /// once CorelDRAW is idle (the dockers defer faceArt to ApplicationIdle), never inside the page's message.
         /// </summary>
@@ -215,8 +215,8 @@ namespace DeepCarve.Corel.Proof3D
         public const int QuietMs = 500;
 
         /// <summary>How long after a face link copy the face designs wait: a little longer than after an edit (the 1500 ms wait
-        /// came after CorelDRAW closed right after a copy, crash review 2026-12-09; the copy's own late events settle first).</summary>
-        public const int LinkQuietMs = 700;
+        /// came after CorelDRAW closed right after a copy, crash review 2026-12-09; the copy's own late events settle first; kept at 1000 ms, review 2026-12-09, until it has been tried in CorelDRAW).</summary>
+        public const int LinkQuietMs = 1000;
 
         /// <summary>For a wait of <see cref="RunGate"/> that ends by itself ("edit", "link"): how many ms are left (pure), so
         /// the page asks again right then; null for the others (the page waits longer and longer).</summary>

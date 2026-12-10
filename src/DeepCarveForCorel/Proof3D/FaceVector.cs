@@ -607,7 +607,12 @@ namespace DeepCarve.Corel.Proof3D
             why = null;
             if (string.IsNullOrWhiteSpace(font)) { why = "its font has no name"; return null; }
             var key = font.Trim() + "|" + bold + "|" + italic;
-            lock (FontsSeen) { if (FontsSeen.TryGetValue(key, out var seen)) { why = seen.Why; return seen.Font; } }
+            // review 2026-12-09: a font that could not be used is tried again after FontRetryMs (one installed while CorelDRAW
+            // is open, or whose names were still being read); a font found is kept for the session
+            lock (FontsSeen)
+            {
+                if (FontsSeen.TryGetValue(key, out var seen) && (seen.Font != null || Proof3DSteps.Since(seen.Tick) < FontRetryMs)) { why = seen.Why; return seen.Font; }
+            }
             FaceText.Font found = null;
             string how;
             var gf = LetteringFonts.WindowsFace(font, bold, italic, out var elsewhere, out var file);
@@ -644,12 +649,16 @@ namespace DeepCarve.Corel.Proof3D
                     why = elsewhere ? "its font (" + font + ") is not installed in Windows' own font folders" : "its font (" + font + ") could not be matched to an installed Windows font";
             }
             Log.Write("3d vectors: font \"" + font + "\"" + (bold ? " bold" : "") + (italic ? " italic" : "") + " " + how);
-            lock (FontsSeen) { FontsSeen[key] = (found, why); }
+            int now = Environment.TickCount;
+            lock (FontsSeen) { FontsSeen[key] = (found, why, now == 0 ? 1 : now); }
             return found;
         }
 
-        // the fonts looked up this session (one log line each)
-        private static readonly Dictionary<string, (FaceText.Font Font, string Why)> FontsSeen = new Dictionary<string, (FaceText.Font, string)>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>How long a font that could not be used is not looked up again (ms).</summary>
+        internal const int FontRetryMs = 60000;
+
+        // the fonts looked up this session (one log line each; a font not used again after FontRetryMs)
+        private static readonly Dictionary<string, (FaceText.Font Font, string Why, int Tick)> FontsSeen = new Dictionary<string, (FaceText.Font, string, int)>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// The letters laid out and put through the text's matrix (or the matrix without its scale), moved onto CorelDRAW's

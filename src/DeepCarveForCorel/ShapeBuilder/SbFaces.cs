@@ -328,7 +328,9 @@ namespace DeepCarve.Corel.ShapeBuilder
                         }
                         catch { }
                     }
-                    foreach (var s in builder) { try { if (s.Locked) s.Locked = false; s.Delete(); } catch (Exception ex) { Log.Write("shape builder: an old face shape was not deleted: " + ex.Message); } }
+                    string pn = "";
+                    try { pn = page.Name ?? ""; } catch { }
+                    foreach (var s in Releasing(builder, pn, notes)) { try { if (s.Locked) s.Locked = false; s.Delete(); } catch (Exception ex) { Log.Write("shape builder: an old face shape was not deleted: " + ex.Message); } }
                     var design = new List<Shape>();
                     foreach (Layer l in page.Layers) { try { if (l.Master || l.IsSpecialLayer) continue; foreach (Shape s in l.Shapes) design.Add(s); } catch { } }
                     // the design keeps its place from the middle of the page. CorelDRAW reports boxes and page.CenterX/Y from
@@ -466,7 +468,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             var message = fresh == 1 ? "1 face is on a new page." : fresh + " faces are on new pages.";
             if (off > 0) message += off == 1 ? " 1 face is switched off (not engravable) and was left out." : " " + off + " faces are switched off (not engravable) and were left out.";
             if (got.Updated > 0) message += got.Updated == 1 ? " 1 face already had a page; it was brought up to date." : " " + got.Updated + " faces already had pages; they were brought up to date.";
-            if (stone == null) message += " They are not linked with a stone yet: they link with the stone when you put it in CorelDRAW.";
+            if (stone == null) message += " They are not linked with a stone yet: they link with the stone when you press Import into CorelDRAW.";
             else if (!got.MainFound) message += " The stone is not in this drawing, so the faces are not linked with it yet.";
             else if (got.Linked > 0) message += " Linked with the stone: what you draw on a face page shows on the stone, and the other way round, when you switch pages.";
             var said = notes.Distinct().ToList();
@@ -628,11 +630,12 @@ namespace DeepCarve.Corel.ShapeBuilder
                 bool design = true;   // when it cannot be read, it counts as a design (kept)
                 try { design = HasDesign(PageShapes(page)); }
                 catch (Exception ex) { Log.Write("shape builder: face page \"" + name + "\" not checked for a design: " + ex.Message); }
-                if (!design)
+                bool last = false;
+                try { last = d.Pages.Count <= 1; } catch { last = true; }
+                if (!design && !last)
                 {
                     try
                     {
-                        if (d.Pages.Count <= 1) continue;
                         page.Delete();
                         r.Removed++;
                         Log.Write("shape builder: face page \"" + name + "\" removed (its face is unchecked and nothing is drawn on it)");
@@ -645,7 +648,9 @@ namespace DeepCarve.Corel.ShapeBuilder
                 mark["unlinked"] = true;
                 SbLinks.WriteMark(page, mark);
                 r.Unlinked++;
-                notes?.Add("Face page \"" + name + "\" has a design on it, so it was kept and unlinked (its face is unchecked). Delete the page yourself if you do not need it, or check the face again to link it.");
+                notes?.Add(design
+                    ? "Face page \"" + name + "\" has a design on it, so it was kept and unlinked (its face is unchecked). Delete the page yourself if you do not need it, or check the face again to link it."
+                    : "Face page \"" + name + "\" was kept and unlinked (its face is unchecked; it is the only page of the drawing).");
             }
             return r;
         }
@@ -662,10 +667,82 @@ namespace DeepCarve.Corel.ShapeBuilder
                 {
                     bool guide = false;
                     try { guide = s.Type == cdrShapeType.cdrGuidelineShape; } catch { }
-                    list.Add((ToolKit.GetTag(s, Tag) != null, guide));
+                    // a face shape only counts as DeepCarve's own when nothing of the owner's is inside it (a photo
+                    // PowerClipped into the face outline, a shape dragged into a margin group): review 2026-12-09
+                    list.Add((ToolKit.GetTag(s, Tag) != null && !HoldsDesign(s, 0), guide));
                 }
             }
             return list;
+        }
+
+        /// <summary>Whether one of DeepCarve's face shapes holds something of the owner's: PowerClip contents, or (a group)
+        /// a shape without the face tag, at any depth (Lay tags every shape inside its groups). When it cannot be read it
+        /// counts as holding a design.</summary>
+        private static bool HoldsDesign(Shape s, int depth)
+        {
+            if (depth > 32) return true;
+            try
+            {
+                PowerClip pc = null;
+                try { pc = s.PowerClip; } catch { }
+                if (pc != null && pc.Shapes.Count > 0) return true;
+                if (!ToolKit.IsGroup(s)) return false;
+                foreach (Shape c in s.Shapes)
+                {
+                    if (ToolKit.GetTag(c, Tag) == null) return true;
+                    if (HoldsDesign(c, depth + 1)) return true;
+                }
+                return false;
+            }
+            catch { return true; }
+        }
+
+        /// <summary>
+        /// Never a design lost (review 2026-12-09): before DeepCarve's old face shapes on a page are deleted (Rebuild), what
+        /// the owner put inside them is taken out and stays on the page: a PowerClip's contents are extracted, a group holding
+        /// a shape without the face tag is taken apart (its tagged pieces are looked at again). Gives back the face shapes
+        /// that hold nothing (to delete); a shape that still holds a design loses its face tag and stays, said in a note.
+        /// </summary>
+        private static List<Shape> Releasing(List<Shape> builder, string pageName, List<string> notes)
+        {
+            var del = new List<Shape>();
+            int kept = 0, freed = 0;
+            var work = new Queue<(Shape S, int Depth)>();
+            foreach (var b in builder) work.Enqueue((b, 0));
+            while (work.Count > 0)
+            {
+                var (s, depth) = work.Dequeue();
+                if (!HoldsDesign(s, 0)) { del.Add(s); continue; }
+                try { if (s.Locked) s.Locked = false; } catch { }
+                PowerClip pc = null;
+                try { pc = s.PowerClip; } catch { }
+                if (pc != null)
+                {
+                    try { if (pc.Shapes.Count > 0) { pc.ExtractShapes(); freed++; } }
+                    catch (Exception ex) { Log.Write("shape builder: a PowerClip's contents on face page \"" + pageName + "\" were not taken out: " + ex.Message); }
+                }
+                if (ToolKit.IsGroup(s) && depth < 16 && HoldsDesign(s, 0))
+                {
+                    var parts = Ungroup(s);
+                    if (parts != null)
+                    {
+                        freed++;
+                        foreach (var c in parts) if (ToolKit.GetTag(c, Tag) != null) work.Enqueue((c, depth + 1));
+                        continue;
+                    }
+                }
+                if (!HoldsDesign(s, 0)) { del.Add(s); continue; }
+                try { ToolKit.SetTag(s, Tag, null); } catch { }
+                try { ToolKit.SetTag(s, SbLinks.OutlineTag, null); } catch { }
+                kept++;
+            }
+            if (freed > 0) Log.Write("shape builder: face page \"" + pageName + "\": " + freed + " face shape(s) held a design; it was taken out and kept");
+            if (kept > 0)
+            {
+                Log.Write("shape builder: face page \"" + pageName + "\": " + kept + " old face shape(s) still hold a design and were kept as design");
+                notes?.Add("Face page \"" + pageName + "\": an old face shape had your design inside it (a PowerClip or a group), so it was kept as part of the design. Delete it yourself if you do not need it.");
+            }
+            return del;
         }
 
         /// <summary>Whether a face page has any design (pure): any shape that is not one of DeepCarve's own face shapes

@@ -146,7 +146,7 @@ namespace DeepCarve.Corel.Tools
                 Check(G(edit: 0) == "edit" && G(edit: Proof3DSteps.QuietMs - 1) == "edit" && G(edit: Proof3DSteps.QuietMs) == null, "gate: QuietMs after the last edit");
                 Check(G(link: 0) == "link" && G(link: Proof3DSteps.LinkQuietMs - 1) == "link" && G(link: Proof3DSteps.LinkQuietMs) == null, "gate: LinkQuietMs after the last face link copy");
                 // owner, 2026-12-09 ("it takes a little while for it to update"): about half a second of quiet, a little more after a link copy
-                Check(Proof3DSteps.QuietMs <= 600 && Proof3DSteps.LinkQuietMs >= Proof3DSteps.QuietMs && Proof3DSteps.LinkQuietMs <= 1000, "gate: the quiet times are about half a second");
+                Check(Proof3DSteps.QuietMs <= 600 && Proof3DSteps.LinkQuietMs >= Proof3DSteps.QuietMs && Proof3DSteps.LinkQuietMs <= 1000, "gate: the quiet times are half a second after an edit, at most a second after a link copy");
                 Check(Proof3DSteps.RetryMs("edit", 200, int.MaxValue) == Proof3DSteps.QuietMs - 200 && Proof3DSteps.RetryMs("link", int.MaxValue, 100) == Proof3DSteps.LinkQuietMs - 100
                       && Proof3DSteps.RetryMs("typing", 0, 0) == null && Proof3DSteps.RetryMs("edit", 9000, 0) == 0, "gate: the time left to wait is given for an edit or a link copy only");
                 Check(G(edit: 0, user: true) == null && G(link: 0, user: true) == null && G(edit: 0, link: 0, tool: true, user: true) == null,

@@ -345,6 +345,10 @@ if (B && B.LAST) {
       check(one.length === 1 && one[0].name === 'Serp Top 24' && one[0].faces.length === 2, 'select all: a single stone is one group with its name');
       check(B.groupToggle(g[0].faces).label === 'Select all' && B.groupToggle(g[0].faces).off === false, 'select all: a piece with an unchecked face offers Select all');
       check(B.groupToggle(g[1].faces).label === 'Deselect all' && B.groupToggle(g[1].faces).off === true, 'select all: a piece with every face checked offers Deselect all');
+      // review 2026-12-09: both buttons on every piece, the one that changes nothing greyed
+      const b0 = B.groupButtons(g[0].faces), b1 = B.groupButtons(g[1].faces), b2 = B.groupButtons([{ engraveOff: true }]);
+      check(b0.length === 2 && b0[0].label === 'Select all' && !b0[0].disabled && b0[1].label === 'Deselect all' && !b0[1].disabled, 'select all: a partly checked piece offers both');
+      check(b1[0].disabled && !b1[1].disabled && !b2[0].disabled && b2[1].disabled && b1[1].off === true && b2[0].off === false, 'select all: the button that changes nothing is greyed');
       // the base's faces in the project (each group's toggle switches only its own piece's faces)
       const SBP = globalThis.SBPlace;
       const R = B.newPiece('tablet'); B.P = R; B.refresh(true); SBP.addPiece(B.ROOT, 'base', B.newPiece('base')); B.refresh(true);
@@ -353,7 +357,7 @@ if (B && B.LAST) {
       const css = fs.readFileSync(path.join(__dirname, 'sb-theme.css'), 'utf8');
       check(has(css, 'td.echk input[type=checkbox]{width:20px;height:20px', 'label.echkbox{display:flex;align-items:center;justify-content:center;width:44px'), 'sb-theme.css: the face checkboxes are 20 px with a 44 px click area');
       const app = fs.readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
-      check(has(app, 'setOffMany(g.faces,t.off)', "class:'epiecetoggle','aria-label':", "h('label',{class:'echkbox'"), 'sb-app.js: each piece row has its Select all / Deselect all, each checkbox a label');
+      check(has(app, 'setOffMany(g.faces,t.off)', "class:'epiecetoggle','aria-label':", "h('label',{class:'echkbox'", 'groupButtons(g.faces)', 'Page only with Import All Faces'), 'sb-app.js: each piece row has its Select all and Deselect all, each checkbox a label, a locked checked face says it comes only with Import All Faces');
     } else check(false, 'select all: SBCore.engraveGroups / groupToggle not found');
     // the vector notes' words come from P3Vec.flatNote (it sets globalThis.P3Vec, as the page's window.P3Vec)
     require(path.join(ui, 'proof3d', 'p3-vec.js'));

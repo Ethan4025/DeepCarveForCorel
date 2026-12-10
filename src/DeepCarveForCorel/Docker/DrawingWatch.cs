@@ -124,9 +124,13 @@ namespace DeepCarve.Corel
             // switches pages and documents), not the owner's edit; it must not start the timer again
             if (Proof3DArt.ExportEnded != 0 && unchecked(Environment.TickCount - Proof3DArt.ExportEnded) < QuietMs) return;
             // owner, 2026-12-09: nor the late echo of a face link copy just made (it held the 3D view back by its own wait)
-            if (CopyEcho(Proof3DSteps.Since(SbLinks.LastCopyTick))) return;
-            LastEditTick = Environment.TickCount;
-            if (LastEditTick == 0) LastEditTick = 1;
+            // review 2026-12-09: such an event only does not count as the owner's edit (LastEditTick); it still starts the
+            // timer, so an edit made within that window, and the copy itself, always reach the 3D view
+            if (!CopyEcho(Proof3DSteps.Since(SbLinks.LastCopyTick)))
+            {
+                LastEditTick = Environment.TickCount;
+                if (LastEditTick == 0) LastEditTick = 1;
+            }
             try
             {
                 _dispatcher.BeginInvoke(new Action(() =>

@@ -323,6 +323,8 @@ namespace DeepCarve.Corel.Tools
                 int r = NameMatch(font, kv.Key);
                 if (r >= 0) hits.Add((kv.Value, r * 10, Prefers(kv.Key)));
             }
+            // review 2026-12-09: the font files' own names are read only when the registry has no name for it
+            if (hits.Count == 0)
             foreach (var e in FontNames())
             {
                 int r = e.Names.Select(n => NameMatch(font, n)).Where(x => x >= 0).DefaultIfEmpty(-1).Min();
@@ -411,7 +413,37 @@ namespace DeepCarve.Corel.Tools
         /// </summary>
         internal static List<(string File, List<string> Names, string Style)> FontNames()
         {
-            lock (Gate) { if (_fontNames != null) return _fontNames; }
+            // review 2026-12-09: a shop with thousands of fonts must not hold CorelDRAW up: they are read on a background
+            // thread, waited for at most FontNamesWaitMs; until they are read none is given (the 3D view tries the font
+            // again later, FaceVector.FontRetryMs)
+            System.Threading.Tasks.Task<List<(string File, List<string> Names, string Style)>> t;
+            lock (Gate)
+            {
+                if (_fontNames != null) return _fontNames;
+                if (_fontNamesTask == null) _fontNamesTask = System.Threading.Tasks.Task.Run(() => ReadFontNames());
+                t = _fontNamesTask;
+            }
+            try
+            {
+                if (t.Wait(FontNamesWaitMs)) return t.Result;
+            }
+            catch (Exception ex)
+            {
+                Log.Write("lettering: the installed fonts' names were not read: " + (ex.InnerException ?? ex).Message);
+                lock (Gate) { if (_fontNamesTask == t) _fontNamesTask = null; }
+                return new List<(string, List<string>, string)>();
+            }
+            Log.Write("lettering: the installed fonts' names are still being read (in the background); a font found only by them is tried again later");
+            return new List<(string, List<string>, string)>();
+        }
+
+        private static System.Threading.Tasks.Task<List<(string File, List<string> Names, string Style)>> _fontNamesTask;
+
+        /// <summary>How long a lookup waits for the installed fonts' names to be read (ms; they go on in the background).</summary>
+        internal const int FontNamesWaitMs = 1500;
+
+        private static List<(string File, List<string> Names, string Style)> ReadFontNames()
+        {
             var list = new List<(string, List<string>, string)>();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             foreach (var dir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Fonts),

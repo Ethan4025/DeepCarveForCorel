@@ -348,7 +348,10 @@ label.swl{display:inline-flex;align-items:center;gap:8px;font:400 13px/1 var(--f
 /* owner, 2026-12-09: each granite piece's row: its name, how many faces are checked, and Select all / Deselect all */
 .tbl .epiecehead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .tbl .epiecehead .epiececount{font:400 12px/1.2 var(--font);color:var(--muted)}
-.tbl .epiecehead button.epiecetoggle{margin-left:auto;height:30px;padding:0 12px;font:500 13px/1 var(--font)}
+.tbl .epiecehead .epiecebtns{margin-left:auto;display:flex;gap:6px}
+.tbl .epiecehead button.epiecetoggle{height:30px;padding:0 12px;font:500 13px/1 var(--font)}
+.tbl .epiecehead button.epiecetoggle:disabled{opacity:.45;cursor:default}
+.tbl small.eallonly{display:block;color:var(--muted)}
 .tbl td input[type=checkbox]{margin:0;cursor:pointer}
 .tbl td input[type=checkbox]:disabled{cursor:not-allowed}
 ol.erules{margin:4px 0 0;padding-left:20px;font:400 13px/1.5 var(--font);color:var(--body)}

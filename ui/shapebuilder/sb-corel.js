@@ -767,7 +767,7 @@
       ST.stone = null; ST.stoneName = ''; ST.legacyOpen = r.stone || null;
       ST.baseSig = null; artClear(); paintChanged();
       const roofOff = String(r.legacy.top || '').toLowerCase() === 'roof' && Math.abs(+r.legacy.topOffset || 0) > 1e-6;
-      window.SBHost.note('This stone was made with the old Shapes tab. Its die is open here; Put in CorelDRAW draws a new die and leaves the old stone, base and vases as they are.'
+      window.SBHost.note('This stone was made with the old Shapes tab. Its die is open here; Import into CorelDRAW draws a new die and leaves the old stone, base and vases as they are.'
         + (roofOff ? ' The roof peak is centered here: the old off-center peak is not carried over.' : ''));
     } else { window.SBHost.note('Select a stone made with the Shape Builder first.'); return; }
     paintTop();
@@ -850,10 +850,10 @@
     open(s, { say: 'Loaded ' + (s.name || 'the stone') + ' from this drawing.' });
   }
 
-  // a stone no longer drawn: opened as a new design (Put in CorelDRAW draws it again)
+  // a stone no longer drawn: opened as a new design (Import into CorelDRAW draws it again)
   function redraw(id) {
     const s = projStone(id); if (!s || !s.piece) return;
-    open(Object.assign({}, s, { stone: null }), { say: (s.name || 'The stone') + ' is open as a new design. Put in CorelDRAW draws it again.' });
+    open(Object.assign({}, s, { stone: null }), { say: (s.name || 'The stone') + ' is open as a new design. Import into CorelDRAW draws it again.' });
   }
 
   async function forget(id) {
