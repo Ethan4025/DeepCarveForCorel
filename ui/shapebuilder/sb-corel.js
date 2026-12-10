@@ -964,11 +964,12 @@
     if (d.reason === 'align') return `${lab} design not shown: it could not be lined up with the face exactly.`;
     if (d.reason === 'picture') return `${lab} design not shown: its picture could not be read${x.error ? ' (' + x.error + ')' : ''}.`;
     // design 2026-12-09: the add-on reads the designs as vectors; what it could not read is shown flat (or not at all from behind)
+    // owner test 2026-12-09 (a plain Family name was said to have "a picture, a PowerClip or an effect"): the reason in
+    // words is P3Vec.flatNote's (proof3d/p3-vec.js), the same note the 3D Proof shows; each text reason has its own words
     if (d.reason === 'vector') {
-      const sk = x.skipped || {};
-      if (+sk.back > 0) return `${lab} design not shown: CorelDRAW could not read it while its face page is not in front. Click Make picture the old way.`;
-      if (x.partial && !Object.keys(sk).some(k => +sk[k] > 0)) return `${lab} design shown flat: it is too detailed for the live 3D view. Click Make picture the old way to see all of it.`;
-      return `${lab} design shown flat: it has a picture, a PowerClip or an effect the 3D view cannot read. Click Make picture the old way to see it.`;
+      const V = (typeof globalThis !== 'undefined' && globalThis.P3Vec) || null;
+      if (V && V.flatNote) return V.flatNote(lab, { skipped: x.skipped || {}, partial: !!x.partial });
+      return lab + ' design shown flat: the live 3D view could not read all of it.';
     }
     return d.text || (lab + ' design not shown.');
   }
@@ -1183,7 +1184,8 @@
     const dropped = (r && Array.isArray(r.dropped)) ? r.dropped : [], placedKeys = (r && r.placedKeys) || [];
     // owner, 2026-12-09: a design whose carving could not be read is shown flat, and said so under the 3D view
     const flat = ((r && r.notes) || []).filter(n => /shown flat/.test(n));
-    if (placedKeys.length || dropped.length) ART.drawNotes = dropped.map(dropText).concat(flat);
+    // the same words can come from dress and from dropText: each line once
+    if (placedKeys.length || dropped.length) ART.drawNotes = [...new Set(dropped.map(dropText).concat(flat))];
     ART.flat = V ? V.flatFaces(dropped, ST.stone).map(x => { const a = ART.arts.find(z => z.key === x.key); return a && a.vec ? Object.assign(x, { hash: a.vec.hash }) : null; }).filter(Boolean) : [];
     artNote(); artLog(placedKeys, dropped);
     C.render3D();
