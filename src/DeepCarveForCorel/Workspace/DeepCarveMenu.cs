@@ -141,6 +141,8 @@ namespace DeepCarve.Corel.Workspace
                     case "proof3d": DeepCarve.Corel.Proof3D.Proof3DDocker.Show(true); break;
                     // the Pricing docker (owner, 2026-12-09): the shop's table of our names against DeepCarve's
                     case "pricing": DeepCarve.Corel.Pricing.PricingDocker.Show(true); break;
+                    // Make proof (owner, 2026-12-09): the Proofs tab is gone; the Orders docker starts a proof of the open order
+                    case "proof": DeepCarveCommands.Run("proof"); break;
                     case "window": WindowDocker.Toggle(); break;
                 }
             }
@@ -245,6 +247,8 @@ namespace DeepCarve.Corel.Workspace
         public void Proof3D() => Later(() => DeepCarveMenu.Command("proof3d"));
         /// <summary>DeepCarve &gt; Pricing: opens the Pricing docker (owner, 2026-12-09).</summary>
         public void Pricing() => Later(() => DeepCarveMenu.Command("pricing"));
+        /// <summary>DeepCarve &gt; Make proof: a proof of the open order in the Orders docker (owner, 2026-12-09).</summary>
+        public void Proof() => Later(() => DeepCarveMenu.Command("proof"));
         /// <summary>Window &gt; Dockers &gt; DeepCarve and DeepCarve &gt; Show DeepCarve window: the floating DeepCarve
         /// window on/off (it is no longer a docker, so CorelDRAW's own *Docker() check cannot show it).</summary>
         public void Window() => Later(() => DeepCarveMenu.Command("window"));
