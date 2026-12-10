@@ -2551,7 +2551,7 @@ function facesSVG(e,parts,o){
 }
 
 /* Save All as ZIP and the per-face Save and Copy are gone (the owner's request, 2026-12-06): faces go to CorelDRAW pages
-   with Import Engravable Faces, and are linked with the stone. facesSVG above still builds every face for those pages. */
+   with Import into CorelDRAW (since 2026-12-09 the one button that draws the stone too), and are linked with the stone. facesSVG above still builds every face for those pages. */
 
 /* ---------- the Engraving step ---------- */
 function tabEngrave(box){
@@ -2568,28 +2568,49 @@ function tabEngrave(box){
   const tb=h('table',{class:'tbl'},h('thead',null,h('tr',null,h('th',{text:'Engravable',title:ENG_TIP}),h('th',{'aria-label':'Finish'}),h('th',{text:'Face'}),h('th',{text:'Finish · size'}),h('th',{text:'Status'}))));
   const body=h('tbody');
   /* owner, 2026-12-08: the Engravable switch, kept on the face's own piece by its own key (undoable, saved with the piece) */
-  const setOff=(f,off)=>{
+  const setOne=(f,off)=>{
     const pc=(f.piece!=null?pieceOf(f.piece):P)||P, k=f.localKey||f.key;
     if(off){pc.engraveOff=pc.engraveOff||{};pc.engraveOff[k]=true;}
     else if(pc.engraveOff){delete pc.engraveOff[k];if(!Object.keys(pc.engraveOff).length)delete pc.engraveOff;}
-    refresh(true);
   };
-  let lastPiece=null;
+  const setOff=(f,off)=>{setOne(f,off);refresh(true);};
+  /* owner, 2026-12-09: Select all / Deselect all for one granite piece: every face of it switched, then ONE rebuild (one
+     undo step here) */
+  const setOffMany=(list,off)=>{(list||[]).forEach(f=>setOne(f,off));refresh(true);};
+  /* owner, 2026-12-09 ("a select/deselect all button per granite piece"): every piece, a single stone too, has a row naming
+     it with its own toggle */
+  const groups=engraveGroups(ex.facets,(P&&P.name||'').trim()||itemOf(LAST.e.itemType).name);
+  const groupOf=new Map();groups.forEach(g=>g.faces.forEach(f=>groupOf.set(f,g)));
+  let lastGroup=null;
   ex.facets.forEach(f=>{
     const curved=f.meta&&f.meta.flat-f.meta.straight>0.005;
-    /* an assembly: the faces grouped under a row naming their piece */
-    if(f.piece!=null&&f.piece!==lastPiece){lastPiece=f.piece;ap(body,h('tr',{class:'epiece'},h('td',{colspan:'5'},h('b',{text:f.pieceName||pieceName(f.piece)}))));}
+    const g=groupOf.get(f);
+    if(g&&g!==lastGroup){
+      lastGroup=g;
+      /* review 2026-12-09: both buttons always shown (a partly checked piece offers both); one that would change nothing is
+         greyed */
+      const btns=groupButtons(g.faces).map(t=>h('button',{type:'button',class:'epiecetoggle','aria-label':t.label+': every face of '+g.name,title:t.label+': every face of '+g.name,
+          disabled:t.disabled||null,onclick:()=>setOffMany(g.faces,t.off)},t.label));
+      ap(body,h('tr',{class:'epiece'},h('td',{colspan:'5'},h('div',{class:'epiecehead'},
+        h('b',{text:g.name}),
+        h('span',{class:'epiececount',text:g.faces.filter(x=>!x.engraveOff).length+' of '+g.faces.length+' checked'}),
+        h('span',{class:'epiecebtns'},...btns)))));
+    }
     /* review, owner 2026-12-08: a rule-locked face (Rock Pitch) is still brought in by Import All Faces, so it can be switched
        off too ("if it is off then it should keep it from being brought into the artboard"); its status stays Locked while on */
     const st=f.engraveOff?'Not imported':!f.ok?'Locked':'Engravable';
     ap(body,h('tr',{class:f.engrave?'':'off'},
-      h('td',null,h('input',{type:'checkbox',checked:!f.engraveOff,title:f.ok?ENG_TIP:((f.why||'This face cannot be engraved')+'. Import All Faces still brings it in unless this is off.'),'aria-label':'Engravable: '+f.name,
-        onchange:ev=>setOff(f,!ev.target.checked)})),
+      /* owner, 2026-12-09: a bigger checkbox, the whole first cell clicks it */
+      h('td',{class:'echk'},h('label',{class:'echkbox',title:f.ok?ENG_TIP:((f.why||'This face cannot be engraved')+'. Import All Faces still brings it in unless this is off.')},
+        h('input',{type:'checkbox',checked:!f.engraveOff,'aria-label':'Engravable: '+(f.pieceName?f.pieceName+', ':'')+f.name,
+          onchange:ev=>setOff(f,!ev.target.checked)}))),
       h('td',null,h('i',{class:'fdot f-'+(f.look||'polished'),'aria-hidden':'true'})),
       h('td',null,h('b',{text:(f.part?f.part+', ':'')+f.name})),
       h('td',null,`${finOf(f.finish).name}${f.shape==='face'?'':', '+f.shapeName} · ${inch(f.w)}" × ${inch(f.h)}"`,
         curved?h('small',{text:`Curved: ${inch(f.meta.straight)}" straight, ${inch(f.meta.flat)}" laid flat`}):null),
-      h('td',null,h('span',{class:'sbstatus '+(f.engrave?'ok':'off'),text:st}),f.ok||!f.why?null:h('small',{text:f.why}))));
+      /* review 2026-12-09: a checked face that cannot be engraved (Rock Pitch) gets its page only from Import All Faces */
+      h('td',null,h('span',{class:'sbstatus '+(f.engrave?'ok':'off'),text:st}),f.ok||!f.why?null:h('small',{text:f.why}),
+        !f.ok&&!f.engraveOff?h('small',{class:'eallonly',text:'Page only with Import All Faces'}):null)));
   });
   ap(tb,body);
   ap(box,h('section',null,h('h2',{text:'Each Face'}),tb),
@@ -3429,8 +3450,32 @@ function facesSVGAll(){
 /* owner, 2026-12-08: the name of the whole project (every piece of an assembly): a saved projectName, else the stone's own
    name, else the pieces' names joined ("Tablet + Base + Sub-base"). A single stone keeps the name it always had. */
 /* owner, 2026-12-08: the faces Import Faces brings in: Engravable, those that can be engraved and are switched on; All, every
-   face not switched off under Engravable (sb-corel.js importFaces and its counts) */
+   face not switched off under Engravable (the counts of sb-corel.js facePagesButton; the add-on gets each face's flags,
+   faceSyncFlags) */
 const importable=(facets,all)=>(facets||[]).filter(f=>all?!f.engraveOff:!!f.engrave);
+/* owner, 2026-12-09: the Engraving tab's faces by granite piece, in their order (pure; sb-selftest.js): [{ piece, name, faces }].
+   A single stone's faces (no piece) are one group named one (the stone's name). */
+function engraveGroups(facets,one){
+  const out=[], by=new Map();
+  (facets||[]).forEach(f=>{
+    const k=f.piece!=null?String(f.piece):'';
+    let g=by.get(k);
+    if(!g){g={piece:f.piece!=null?f.piece:null,name:(f.piece!=null?(f.pieceName||pieceName(f.piece)):'')||one||'This stone',faces:[]};by.set(k,g);out.push(g);}
+    g.faces.push(f);
+  });
+  return out;
+}
+/* the toggle of one piece (pure): Select all while any face of it is unchecked, else Deselect all; off: what it sets */
+function groupToggle(faces){
+  const anyOff=(faces||[]).some(f=>f.engraveOff);
+  return anyOff?{label:'Select all',off:false}:{label:'Deselect all',off:true};
+}
+/* both buttons of one piece (pure; review 2026-12-09): Select all (disabled when every face is checked) and Deselect all
+   (disabled when none is) */
+function groupButtons(faces){
+  const fs=faces||[], anyOff=fs.some(f=>f.engraveOff), anyOn=fs.some(f=>!f.engraveOff);
+  return [{label:'Select all',off:false,disabled:!anyOff},{label:'Deselect all',off:true,disabled:!anyOn}];
+}
 function projectName(){
   const r=ROOT||P, own=String((r&&r.projectName)||'').trim()||String((r&&r.name)||'').trim();
   if(own) return own;
@@ -3462,7 +3507,7 @@ window.SBCore={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;},
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
-  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
+  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
 };

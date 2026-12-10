@@ -1001,7 +1001,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         private static Page Stay(Page facePage, List<string> notes)
         {
             notes.Add("The stone is on the engraving face page \"" + PageName(facePage) + "\", so its face pages cannot link with it. "
-                + "Move the stone to a page that is not a face page, or delete it there and use Put in CorelDRAW from another page.");
+                + "Move the stone to a page that is not a face page, or delete it there and use Import into CorelDRAW from another page.");
             try { facePage.Activate(); } catch { }
             return facePage;
         }

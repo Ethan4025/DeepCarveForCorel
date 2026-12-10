@@ -115,7 +115,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 if (_noPartnerSaid.Add(KeyOf(l)))
                     Log.Write("shape builder: face \"" + l.Key + "\" is not linked: " + (l.MainPage == null
                         ? "its stone is not on any page of the drawing (redrawn as a new stone, or deleted)"
-                        : "its part has no view on the stone's page and the face has no face view (Import Engravable Faces again)"));
+                        : "its part has no view on the stone's page and the face has no face view (click Update in CorelDRAW)"));
             }
             // linked copies that sit on another face of the stone now (OwnerOf)
             var moved = new List<(int Id, int Own, int Now)>();

@@ -318,7 +318,7 @@ namespace DeepCarve.Corel.Tools
                       && Proof3DDocker.ChangeReady(false, false, false, false, false, true, true, true) == DeepCarve.Corel.ShapeBuilder.SbLinks.Live.Wait
                       && Proof3DDocker.ChangeReady(false, false, false, true, false, true, true, false) == DeepCarve.Corel.ShapeBuilder.SbLinks.Live.Wait,
                       "changed: told when idle; waits while exporting, just after, busy, typing, mouse down");
-                Check(Proof3DDocker.ChangeMs > 900, "changed waits longer than the face links");
+                Check(Proof3DDocker.ChangeMs > ShapeBuilder.SbLinks.LiveMs && Proof3DDocker.ChangeMs <= 800, "changed waits longer than the face links, and not long (owner 2026-12-09)");
             });
 
             // ---------------------------------------------------------------- batch p3c: Save Picture and Make AR file

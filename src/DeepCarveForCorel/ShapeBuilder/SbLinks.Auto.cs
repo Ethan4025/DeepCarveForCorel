@@ -54,7 +54,9 @@ namespace DeepCarve.Corel.ShapeBuilder
         private static bool _liveUndo;
         private static int _liveWaits;
         private static int _retries;
-        private const int LiveMs = 900, PageMs = 400;
+        // owner, 2026-12-09 ("it takes a little while for it to update"): 400 ms after the last edit (900 before)
+        internal const int LiveMs = 400;
+        private const int PageMs = 400;
         // a wait (mouse down, another tool, another drawing in front) is given up after this many ticks (about 15 minutes);
         // the next edit or page switch starts again. A wait only for typing (Text tool in hand, text being edited) is not
         // counted: it lasts until the user leaves the Text tool (WaitCounts)
@@ -63,7 +65,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         internal static bool Busy;
 
         /// <summary>Environment.TickCount when the last face link copy ended (0: none yet; set by Sync when it copied, and
-        /// after each automatic link). An automatic 3D refresh waits 1500 ms after it (crash review 2026-12-09,
+        /// after each automatic link). An automatic 3D refresh waits Proof3DSteps.LinkQuietMs after it (crash review 2026-12-09,
         /// Proof3DSteps.RunGate).</summary>
         internal static int LastCopyTick;
 

@@ -294,6 +294,71 @@ if (B && B.LAST) {
       go(9000);
       check(runs === 1, 'debounce: not again without a new edit');
     }
+    // owner, 2026-12-09 ('it takes a little while for it to update'): the news is only merged briefly (the add-on waits for
+    // quiet), a wait for an edit or a link copy is retried when it ends, and the time from the edit to placed is logged
+    {
+      const m = /const ART_MERGE_MS = (\d+);/.exec(corel);
+      check(m && +m[1] <= 300 && /debounce\(\(\) => \{ ART\.busyTries = 0; fetchArt\(false\); \}, ART_MERGE_MS\)/.test(corel), 'sb-corel.js: the drawing news waits ' + (m ? m[1] : '?') + ' ms before asking (at most 300)');
+      const retry = fnOf('artRetryMs'), timing = fnOf('artTimingText');
+      check(typeof retry === 'function' && typeof timing === 'function', 'sb-corel.js artRetryMs / artTimingText not found');
+      if (retry) {
+        check(retry({ busy: true, wait: 'edit', retryMs: 300 }, 0) === 350, 'retry: an edit wait is asked again when it ends: ' + retry({ retryMs: 300 }, 0));
+        check(retry({ busy: true, wait: 'link', retryMs: 0 }, 3) === 150, 'retry: never sooner than 150 ms');
+        check(retry({ busy: true, wait: 'typing' }, 0) === 2500 && retry({ busy: true, wait: 'mouse' }, 2) === 10000 && retry({ busy: true }, 9) === 30000, 'retry: typing, a mouse button or a tool: 2.5 s doubling up to 30 s');
+      }
+      if (timing) {
+        const t = timing({ sinceEdit: 600, readMs: 120, sentAt: 1000, answeredAt: 1200 }, 1300);
+        check(t === '3d: placed 900 ms after the last edit (wait 600, read 120, draw 100)', 'timing: the log line: ' + t);
+        check(timing(null, 5) === '', 'timing: nothing without an answer');
+      }
+      check(/artSoon\(0\);/.test(corel) && /artTimingText\(ART\.timing, Date\.now\(\)\)/.test(corel), 'sb-corel.js: a fresh answer is drawn at once and its timing logged');
+    }
+    // owner, 2026-12-09: ONE button (Import into CorelDRAW, then Update in CorelDRAW) draws the stone and its face pages together
+    {
+      const label = fnOf('corelLabel'), flags = fnOf('faceSyncFlags');
+      check(typeof label === 'function' && typeof flags === 'function', 'sb-corel.js corelLabel / faceSyncFlags not found');
+      if (label) check(label(null) === 'Import into CorelDRAW' && label('') === 'Import into CorelDRAW' && label('ab12') === 'Update in CorelDRAW', 'one button: Import first, then Update');
+      if (flags) {
+        const j = o => JSON.stringify(o);
+        check(j(flags({ engrave: true, ok: true }, false)) === j({ engrave: true, make: true }), 'one button: a checked engravable face gets a page');
+        check(j(flags({ engrave: false, ok: false }, false)) === j({ engrave: true, make: false }), 'one button: a Rock Pitch face only gets a page with Import All Faces');
+        check(j(flags({ engrave: false, ok: false }, true)) === j({ engrave: true, make: true }), 'one button: Import All Faces makes a page for a Rock Pitch face');
+        check(j(flags({ engrave: false, ok: true, engraveOff: true }, true)) === j({ engrave: false, make: false }), 'one button: an unchecked face never gets a page (its page is removed or unlinked)');
+      }
+      const ins = (() => { const i = corel.indexOf('async function insert('); return i < 0 ? '' : corel.slice(i, corel.indexOf('\n  }\n', i)); })();
+      const has = (t, ...w) => w.every(x => t.includes(x));
+      check(has(ins, 'syncFacesArgs(all)') && corel.includes('syncFaces: true') && !['updateFacesArgs', 'importFaces', 'ST.updateFaces', 'Also update the face pages'].some(w => corel.includes(w)),
+        'sb-corel.js: insert sends the faces with the stone every time, and the old Import / Also update the face pages are gone');
+      check(has(corel, 'onPress(main, () => insert(false))', 'insert(true)', 'corelLabel(ST.stone)'),
+        'sb-corel.js: the Engraving tab button is the same Import / Update, its arrow Import All Faces');
+      const host = fs.readFileSync(path.join(src, 'ShapeBuilder', 'SbHost.cs'), 'utf8'), faces = fs.readFileSync(path.join(src, 'ShapeBuilder', 'SbFaces.cs'), 'utf8');
+      check(has(host, 'syncFaces', 'SbFaces.Apply(d, id, args, notes)') && has(faces, 'internal static Pruned Prune(', 'mark["unlinked"] = true;'),
+        'SbHost.cs / SbFaces.cs: insert with syncFaces makes, updates and prunes the face pages in the same step');
+    }
+    // owner, 2026-12-09: Select all / Deselect all per granite piece, and bigger checkboxes
+    if (B && B.engraveGroups && B.groupToggle) {
+      const has = (t, ...w) => w.every(x => t.includes(x));
+      const fx = [{ key: 'main.front', piece: 'main', pieceName: 'Tablet' }, { key: 'main.back', piece: 'main', pieceName: 'Tablet', engraveOff: true }, { key: 'p2.top', piece: 'p2', pieceName: 'Base' }];
+      const g = B.engraveGroups(fx, 'Stone');
+      check(g.length === 2 && g[0].name === 'Tablet' && g[0].faces.length === 2 && g[1].name === 'Base' && g[1].faces.length === 1, 'select all: the faces grouped by piece: ' + JSON.stringify(g.map(x => [x.name, x.faces.length])));
+      const one = B.engraveGroups([{ key: 'main.front' }, { key: 'main.back' }], 'Serp Top 24');
+      check(one.length === 1 && one[0].name === 'Serp Top 24' && one[0].faces.length === 2, 'select all: a single stone is one group with its name');
+      check(B.groupToggle(g[0].faces).label === 'Select all' && B.groupToggle(g[0].faces).off === false, 'select all: a piece with an unchecked face offers Select all');
+      check(B.groupToggle(g[1].faces).label === 'Deselect all' && B.groupToggle(g[1].faces).off === true, 'select all: a piece with every face checked offers Deselect all');
+      // review 2026-12-09: both buttons on every piece, the one that changes nothing greyed
+      const b0 = B.groupButtons(g[0].faces), b1 = B.groupButtons(g[1].faces), b2 = B.groupButtons([{ engraveOff: true }]);
+      check(b0.length === 2 && b0[0].label === 'Select all' && !b0[0].disabled && b0[1].label === 'Deselect all' && !b0[1].disabled, 'select all: a partly checked piece offers both');
+      check(b1[0].disabled && !b1[1].disabled && !b2[0].disabled && b2[1].disabled && b1[1].off === true && b2[0].off === false, 'select all: the button that changes nothing is greyed');
+      // the base's faces in the project (each group's toggle switches only its own piece's faces)
+      const SBP = globalThis.SBPlace;
+      const R = B.newPiece('tablet'); B.P = R; B.refresh(true); SBP.addPiece(B.ROOT, 'base', B.newPiece('base')); B.refresh(true);
+      const all = B.facesSVGAll(), base = all.facets.filter(f => f.piece === 'p2');
+      check(base.length > 0, 'select all: the base has faces');
+      const css = fs.readFileSync(path.join(__dirname, 'sb-theme.css'), 'utf8');
+      check(has(css, 'td.echk input[type=checkbox]{width:20px;height:20px', 'label.echkbox{display:flex;align-items:center;justify-content:center;width:44px'), 'sb-theme.css: the face checkboxes are 20 px with a 44 px click area');
+      const app = fs.readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
+      check(has(app, 'setOffMany(g.faces,t.off)', "class:'epiecetoggle','aria-label':", "h('label',{class:'echkbox'", 'groupButtons(g.faces)', 'Page only with Import All Faces'), 'sb-app.js: each piece row has its Select all and Deselect all, each checkbox a label, a locked checked face says it comes only with Import All Faces');
+    } else check(false, 'select all: SBCore.engraveGroups / groupToggle not found');
     // the vector notes' words come from P3Vec.flatNote (it sets globalThis.P3Vec, as the page's window.P3Vec)
     require(path.join(ui, 'proof3d', 'p3-vec.js'));
     if (drop) {

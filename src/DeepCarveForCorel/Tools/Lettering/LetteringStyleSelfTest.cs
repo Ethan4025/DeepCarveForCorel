@@ -22,6 +22,8 @@ namespace DeepCarve.Corel.Tools
             try { Merge(Check); } catch (Exception ex) { fails.Add("merge check threw: " + ex.Message); }
             // owner, 2026-12-08: font names matched the way CorelDRAW and the registry write them (LetteringFonts.Compact)
             try { fails.AddRange(LetteringFonts.SelfTest17()); } catch (Exception ex) { fails.Add("font names threw: " + ex.Message); }
+            // owner, 2026-12-09: names cut to 31 characters by Windows, and a font file's own names
+            try { fails.AddRange(LetteringFonts.SelfTestCut()); } catch (Exception ex) { fails.Add("cut font names threw: " + ex.Message); }
             return fails;
         }
 

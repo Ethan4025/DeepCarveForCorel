@@ -129,14 +129,18 @@ namespace DeepCarve.Corel.ShapeBuilder
             catch (ToolStop) { throw new ToolStop("Open the drawing with this stone first."); }
             // crash review (owner 2026-12-09: CorelDRAW closed right after a face link copy): never re-entrant, never inside
             // a face link, another export, another tool's step or a command group, never while the owner types or drags, and
-            // not until 1500 ms after the last edit and the last face link copy (Proof3DSteps.RunGate). The user's own request
+            // not until a moment after the last edit and the last face link copy (Proof3DSteps.RunGate, QuietMs, LinkQuietMs). The user's own request
             // (switch to 3D, Update) is never held back by the Text tool, an edit or a link copy just
             // made (review 2026-12-09); it too runs only once CorelDRAW is idle (ShapeBuilderDocker defers every faceArt).
             // crash review 2026-12-09: only the user's own request (user) skips the tool, edit and link waits; fresh (a stone
             // just opened, also by itself from what is selected in CorelDRAW) only ignores the old mark
             bool asked = user;
             var gate = Proof3DSteps.GateNow(asked);
-            if (gate != null) return new { busy = true, wait = gate };
+            // owner, 2026-12-09 ("it takes a little while for it to update"): a wait that ends by itself (an edit or a link copy
+            // just made) says how long is left, so the page asks again right then instead of 2.5 s later
+            if (gate != null) return new { busy = true, wait = gate, retryMs = Proof3DSteps.RetryMs(gate, Proof3DSteps.Since(DrawingWatch.LastEditTick), Proof3DSteps.Since(SbLinks.LastCopyTick)) };
+            int sinceEdit = Proof3DSteps.Since(DrawingWatch.LastEditTick);
+            var readClock = System.Diagnostics.Stopwatch.StartNew();
             // crash review 2026-12-09 (0.1.5): a marker left by the vector reading below (vec-*; older builds: sb-read)
             // or by a picture turns its switch off now, before anything of the drawing is read
             Proof3DSteps.CheckLastRun();
@@ -185,6 +189,10 @@ namespace DeepCarve.Corel.ShapeBuilder
                     // page draws them. The old picture is made only on a click (faceArtPicture)
                     var r = JObject.FromObject(FaceVector.Faces(d, marks, "sb", asked, owned: true));
                     r["mark"] = now;
+                    // owner, 2026-12-09: how long after the last edit this answer is, and how long the read took (the page logs
+                    // the time from the edit to the designs placed)
+                    r["sinceEdit"] = sinceEdit == int.MaxValue ? -1 : sinceEdit;
+                    r["readMs"] = (int)readClock.ElapsedMilliseconds;
                     return r;
                 });
             }
@@ -265,7 +273,11 @@ namespace DeepCarve.Corel.ShapeBuilder
         private static object Insert(JObject args)
         {
             var stone = (string)args["stone"];
-            bool faces = !string.IsNullOrEmpty(stone) && ((bool?)args["updateFaces"] ?? false) && args["faces"] is JArray arr && arr.Count > 0;
+            // owner, 2026-12-09 (one Import / Update button): syncFaces: the stone AND its face pages in one step, the first time
+            // too (no stone yet: the pages are made for the stone just drawn); SbFaces.Apply. updateFaces: the older update
+            // that only rebuilds the pages a stone already has (SbFaces.UpdatePages)
+            bool sync = args["syncFaces"]?.Type == JTokenType.Boolean && (bool)args["syncFaces"] && args["faces"] is JArray sarr && sarr.Count > 0;
+            bool faces = sync || (!string.IsNullOrEmpty(stone) && ((bool?)args["updateFaces"] ?? false) && args["faces"] is JArray arr && arr.Count > 0);
             // Update clicked while a face page is in front: the stone is looked for on the active page only, so its main
             // page comes to the front first (else a second stone would be drawn on the face page)
             // crash review 2026-12-09: Busy is put back as it was (not to false), so an update never ends the hold of a link
@@ -318,7 +330,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                         {
                             global::Corel.Interop.VGCore.Page front = cameFrom;
                             if (front == null) { try { front = d.ActivePage; } catch { } }
-                            SbLinks.Sync(d, stone, front, null, notes);
+                            // a stone drawn for the first time has nothing linked yet
+                            if (!string.IsNullOrEmpty(stone)) SbLinks.Sync(d, stone, front, null, notes);
                         }
                         catch (Exception ex) { Log.Write("shape builder: face designs not linked before the update: " + ex.Message); }
                     },
@@ -329,12 +342,12 @@ namespace DeepCarve.Corel.ShapeBuilder
                         // (2026-12-08, owner: faces imported before the stone link once it is drawn)
                         try { SbLinks.Adopt(d, id, stone, notes, false); }
                         catch (Exception ex) { Log.Write("shape builder: face pages not linked with the new stone: " + ex.Message); }
-                        try { SbFaces.UpdatePages(d, id, args, notes); }
+                        try { if (sync) SbFaces.Apply(d, id, args, notes); else SbFaces.UpdatePages(d, id, args, notes); }
                         catch (ToolStop ex) { notes.Add(ex.Message); }
                         catch (Exception ex)
                         {
                             Log.Write("shape builder: face pages not updated: " + ex.Message);
-                            notes.Add("The stone was updated, but its face pages could not be: use Import Engravable Faces to bring them up to date.");
+                            notes.Add("The stone is in the drawing, but its face pages could not be brought up to date: click Update in CorelDRAW again.");
                         }
                     });
             }

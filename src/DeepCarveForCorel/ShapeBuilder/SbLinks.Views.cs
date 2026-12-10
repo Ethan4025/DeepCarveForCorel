@@ -154,7 +154,18 @@ namespace DeepCarve.Corel.ShapeBuilder
                     Others = string.IsNullOrEmpty(n.Group.Key) ? null : partBoxes.Where(p => p.Part.Length > 0 && p.Part != n.Group.Key).Select(p => p.Box).ToList()
                 })
                 .ToList();
-            foreach (var kv in NetLayoutAll(nets, gap, labelRoom, taken, sl)) at[kv.Key] = kv.Value;
+            // owner, 2026-12-09 ("always show the front view of the assembly on the main page and then any other faces
+            // selected"): an assembly (more than one piece with a front view) keeps its stacked front view whole, and every
+            // other face goes beside it, one row per piece (BesideLayout), not in an unfolded box round each piece that
+            // would wrap the stack; a single stone keeps its unfolded box
+            int fronts = parts.Select(p => (string)p.T["partId"] ?? "").Where(k => k.Length > 0).Distinct()
+                .Count(k => PartBox(parts, k, false) != null);
+            if (fronts > 1)
+            {
+                var rows = nets.Select(n => (IList<NetFace>)n.Faces).ToList();
+                foreach (var kv in BesideLayout(new NetBox(sl, sb, sr, st), rows, gap, labelRoom, taken)) at[kv.Key] = kv.Value;
+            }
+            else foreach (var kv in NetLayoutAll(nets, gap, labelRoom, taken, sl)) at[kv.Key] = kv.Value;
 
             var frames = new List<(string Key, double X, double Y)>();
             foreach (var (l, outline, nf) in items)
@@ -402,6 +413,49 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (rest.Count == 0) return at;
             if (later != null) { later.AddRange(rest); return at; }
             foreach (var kv in NetRow(front, rest, gap, labelRoom, taken, rowLeft)) at[kv.Key] = kv.Value;
+            return at;
+        }
+
+        /// <summary>
+        /// An assembly's face views (owner, 2026-12-09): the stacked front view of the whole stone (<paramref name="stone"/>,
+        /// its end views included) stays as it is, and the views go to its right, one row per piece in the order given
+        /// (each row's faces in their order, left to right), the first row's top level with the stone's top (its labels
+        /// above it), each next row below the one before. Nothing ever overlaps anything in <paramref name="taken"/> (what
+        /// else is on the page) nor another view: a view that would moves right past it. The boxes placed are added to
+        /// taken. Pure (no CorelDRAW).
+        /// </summary>
+        internal static Dictionary<string, (double X, double Y)> BesideLayout(NetBox stone, IList<IList<NetFace>> rows, double gap, double labelRoom, List<NetBox> taken)
+        {
+            var at = new Dictionary<string, (double X, double Y)>();
+            if (rows == null) return at;
+            if (taken == null) taken = new List<NetBox>();
+            double g = Math.Max(0.1, gap), lr = Math.Max(0, labelRoom), m = Math.Min(g * 0.5, 0.5);
+            double OccW(NetFace f) => Math.Max(f.W, f.LabelW);
+            NetBox Occ(NetFace f, double px, double py) => new NetBox(px, py, px + OccW(f), py + f.H + lr);
+            bool Hits(NetBox a, NetBox b) => a.L < b.R + m && a.R > b.L - m && a.B < b.T + m && a.T > b.B - m;
+            double x0 = stone.R + g, top = stone.T;
+            foreach (var row in rows)
+            {
+                var faces = (row ?? new List<NetFace>()).Where(f => f != null && !at.ContainsKey(f.Key ?? "")).ToList();
+                if (faces.Count == 0) continue;
+                double h = faces.Max(f => f.H + lr), x = x0, low = double.MaxValue;
+                foreach (var f in faces)
+                {
+                    // tops level in the row: each view hangs from the row's top
+                    double y = top - (f.H + lr);
+                    for (int i = 0; i < 1000; i++)
+                    {
+                        int hit = taken.FindIndex(t => Hits(Occ(f, x, y), t));
+                        if (hit < 0) break;
+                        x = taken[hit].R + g;
+                    }
+                    at[f.Key ?? ""] = (x, y);
+                    taken.Add(Occ(f, x, y));
+                    low = Math.Min(low, y);
+                    x += OccW(f) + g;
+                }
+                top = low - g;
+            }
             return at;
         }
 

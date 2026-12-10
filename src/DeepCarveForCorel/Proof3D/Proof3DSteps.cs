@@ -170,8 +170,8 @@ namespace DeepCarve.Corel.Proof3D
         /// Optimization open) -> "busy" for an automatic refresh (the user's own request goes on: nothing of ours is at work
         /// then, and events left off by something else must not make the 3D view wait for ever). Text being typed ->
         /// "typing", a mouse button down -> "mouse" (always). Only for an automatic refresh (review 2026-12-09: the user's own
-        /// Update or 3D switch is never held back by these): the Text tool in hand -> "tool", until 1500 ms after the last
-        /// edit -> "edit", and after the last face link copy -> "link"; design 2026-12-09: any tool but Pick, Zoom or Pan in hand
+        /// Update or 3D switch is never held back by these): the Text tool in hand -> "tool", until QuietMs (500 ms) after the last
+        /// edit -> "edit", and LinkQuietMs (1000 ms) after the last face link copy -> "link"; design 2026-12-09: any tool but Pick, Zoom or Pan in hand
         /// (<paramref name="otherTool"/>, <see cref="LooksOnly"/>) -> "tool" too. Every request, the user's too, already runs only
         /// once CorelDRAW is idle (the dockers defer faceArt to ApplicationIdle), never inside the page's message.
         /// </summary>
@@ -185,7 +185,7 @@ namespace DeepCarve.Corel.Proof3D
             if (user) return null;
             if (textTool || otherTool) return "tool";
             if (msSinceLastEdit >= 0 && msSinceLastEdit < QuietMs) return "edit";
-            if (msSinceLinkCopy >= 0 && msSinceLinkCopy < QuietMs) return "link";
+            if (msSinceLinkCopy >= 0 && msSinceLinkCopy < LinkQuietMs) return "link";
             return null;
         }
 
@@ -210,8 +210,22 @@ namespace DeepCarve.Corel.Proof3D
                 Since(DrawingWatch.LastEditTick), Since(SbLinks.LastCopyTick), user, otherTool);
         }
 
-        /// <summary>How long after an edit or a face link copy the pictures wait.</summary>
-        public const int QuietMs = 1500;
+        /// <summary>How long after an edit the face designs wait (owner, 2026-12-09: "it takes a little while for it to update";
+        /// 1500 ms before). Never while a mouse button is down, text is typed or a drawing tool is in hand (RunGate).</summary>
+        public const int QuietMs = 500;
+
+        /// <summary>How long after a face link copy the face designs wait: a little longer than after an edit (the 1500 ms wait
+        /// came after CorelDRAW closed right after a copy, crash review 2026-12-09; the copy's own late events settle first; kept at 1000 ms, review 2026-12-09, until it has been tried in CorelDRAW).</summary>
+        public const int LinkQuietMs = 1000;
+
+        /// <summary>For a wait of <see cref="RunGate"/> that ends by itself ("edit", "link"): how many ms are left (pure), so
+        /// the page asks again right then; null for the others (the page waits longer and longer).</summary>
+        public static int? RetryMs(string gate, int msSinceLastEdit, int msSinceLinkCopy)
+        {
+            if (gate == "edit") return Math.Max(0, QuietMs - Math.Max(0, msSinceLastEdit));
+            if (gate == "link") return Math.Max(0, LinkQuietMs - Math.Max(0, msSinceLinkCopy));
+            return null;
+        }
 
         /// <summary>Milliseconds since an Environment.TickCount (0: never -> int.MaxValue).</summary>
         public static int Since(int tick) => tick == 0 ? int.MaxValue : Math.Max(0, unchecked(Environment.TickCount - tick));

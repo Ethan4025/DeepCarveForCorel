@@ -143,8 +143,12 @@ namespace DeepCarve.Corel.Tools
                 Check(G(typing: true) == "typing" && G(typing: true, user: true) == "typing", "gate: text being typed waits, also for the user");
                 Check(G(mouse: true) == "mouse" && G(mouse: true, user: true) == "mouse", "gate: a mouse button down waits, also for the user");
                 Check(G(tool: true) == "tool" && G(tool: true, user: true) == null, "gate: the Text tool in hand waits only for an automatic refresh");
-                Check(G(edit: 0) == "edit" && G(edit: 1499) == "edit" && G(edit: 1500) == null, "gate: 1500 ms after the last edit");
-                Check(G(link: 0) == "link" && G(link: 1499) == "link" && G(link: 1500) == null, "gate: 1500 ms after the last face link copy");
+                Check(G(edit: 0) == "edit" && G(edit: Proof3DSteps.QuietMs - 1) == "edit" && G(edit: Proof3DSteps.QuietMs) == null, "gate: QuietMs after the last edit");
+                Check(G(link: 0) == "link" && G(link: Proof3DSteps.LinkQuietMs - 1) == "link" && G(link: Proof3DSteps.LinkQuietMs) == null, "gate: LinkQuietMs after the last face link copy");
+                // owner, 2026-12-09 ("it takes a little while for it to update"): about half a second of quiet, a little more after a link copy
+                Check(Proof3DSteps.QuietMs <= 600 && Proof3DSteps.LinkQuietMs >= Proof3DSteps.QuietMs && Proof3DSteps.LinkQuietMs <= 1000, "gate: the quiet times are half a second after an edit, at most a second after a link copy");
+                Check(Proof3DSteps.RetryMs("edit", 200, int.MaxValue) == Proof3DSteps.QuietMs - 200 && Proof3DSteps.RetryMs("link", int.MaxValue, 100) == Proof3DSteps.LinkQuietMs - 100
+                      && Proof3DSteps.RetryMs("typing", 0, 0) == null && Proof3DSteps.RetryMs("edit", 9000, 0) == 0, "gate: the time left to wait is given for an edit or a link copy only");
                 Check(G(edit: 0, user: true) == null && G(link: 0, user: true) == null && G(edit: 0, link: 0, tool: true, user: true) == null,
                       "gate: the user's own Update or 3D switch is never held back by an edit, a link copy or the Text tool");
                 // design 2026-12-09 (the crash came ~3 s after text was placed with the lettering tool): any tool but Pick, Zoom

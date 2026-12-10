@@ -524,7 +524,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             {
                 bool any = ToolKit.Look(d => Links(d, null).Count > 0);
                 throw new ToolStop(any ? "The stone of these face pages is not in this drawing, so there is nothing to link them with."
-                    : "This drawing has no linked face pages. Use Import Engravable Faces first (the stone must be in CorelDRAW).");
+                    : "This drawing has no linked face pages. Use Import into CorelDRAW in the Shape Builder first.");
             }
             Page active = null;
             try { active = doc.ActivePage; } catch { }
@@ -599,6 +599,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 {
                     var m = Mark(p);
                     if (m == null || (string)m["stone"] != stone) continue;
+                    // owner, 2026-12-09: a page kept unlinked when its face was unchecked is not one of the stone's face pages any more
+                    if ((bool?)m["unlinked"] == true) continue;
                     n++;
                     var k = (string)m["key"];
                     if (!string.IsNullOrEmpty(k) && !keys.Contains(k)) keys.Add(k);
