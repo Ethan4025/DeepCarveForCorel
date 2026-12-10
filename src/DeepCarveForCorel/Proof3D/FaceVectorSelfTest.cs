@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using DeepCarve.Corel.Proof3D;
@@ -51,6 +51,8 @@ namespace DeepCarve.Corel.Tools
                 Check(open == "M 0 0 L 1 0", "path: an open line has no Z: " + open);
                 var odd = FaceVectorPure.PathData(new List<El> { new El(0, 0, S), new El(0.5, 1, K), new El(1, 0, C) }, 0, 0, 1);
                 Check(odd == "M 0 0 L 1 0", "path: a curve with one control is a line: " + odd);
+                // owner test 2026-12-09 22:20: a plain text's story says "mixed" (-1), which is no bullet or drop cap
+                Check(!FaceVector.IsBulletOrDropCap(-1) && !FaceVector.IsBulletOrDropCap(0) && FaceVector.IsBulletOrDropCap(1) && FaceVector.IsBulletOrDropCap(2), "text: only a real bullet or drop cap refuses a text");
                 Check(FaceVectorPure.PathData(null, 0, 0, 1) == "" && FaceVectorPure.PathData(new List<El>(), 0, 0, 1) == "", "path: nothing gives nothing");
                 Check(FaceVectorPure.PathData(new List<El> { new El(double.NaN, 0, S), new El(1, 1, L) }, 0, 0, 1) == "M 1 1", "path: a point that is not a number is left out");
                 Check(FaceVectorPure.PathData(new List<El> { new El(0.123456, 0, S) }, 0, 0, 1) == "M 0.1235 0", "path: four decimals, invariant");

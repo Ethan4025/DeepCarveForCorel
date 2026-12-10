@@ -484,6 +484,35 @@ namespace DeepCarve.Corel.Proof3D
             finally { Rel(tx); }
         }
 
+        /// <summary>Whether a text has a real bullet or drop cap (pure on the effect values; owner test 2026-12-09: "mixed" alone is
+        /// not one). Each paragraph is asked only when the whole story says "mixed"; a paragraph that cannot be read counts as
+        /// none.</summary>
+        internal static bool IsBulletOrDropCap(int effect) => effect == (int)cdrTextEffect.cdrTextEffectBullet || effect == (int)cdrTextEffect.cdrTextEffectDropCap;
+
+        private static bool HasBulletOrDropCap(TextRange story)
+        {
+            int whole;
+            try { whole = (int)story.Effect; } catch { return false; }
+            if (IsBulletOrDropCap(whole)) return true;
+            if (whole != (int)cdrTextEffect.cdrTextEffectMixed) return false;
+            global::Corel.Interop.VGCore.TextParagraphs paras = null;
+            try
+            {
+                paras = story.Paragraphs;
+                int n = 0;
+                foreach (TextRange p in paras)
+                {
+                    try { if (IsBulletOrDropCap((int)p.Effect)) return true; }
+                    catch { }
+                    finally { Proof3DArt.Release(p); }
+                    if (++n >= 200) break;
+                }
+            }
+            catch { }
+            finally { Proof3DArt.Release(paras); }
+            return false;
+        }
+
         /// <summary>
         /// A text's lines read for FaceText (read only: its story's lines, each line's runs of one font, size and style, the
         /// spacing and alignment, and its matrix). Null with the kind and why when something cannot be followed: a bullet or
@@ -502,7 +531,9 @@ namespace DeepCarve.Corel.Proof3D
             {
                 tx = s.Text;
                 story = tx.Story;
-                try { if (story.Effect != cdrTextEffect.cdrTextEffectNone) { kind = "texteffect"; why = "it has a bullet or a drop cap"; return null; } } catch { }
+                // owner test 2026-12-09 22:20: CorelDRAW gives a plain Artistic text's whole story the "mixed" effect (-1), not
+                // "none", so only a real bullet or drop cap refuses it; "mixed" is looked at paragraph by paragraph
+                if (HasBulletOrDropCap(story)) { kind = "texteffect"; why = "it has a bullet or a drop cap"; return null; }
                 var lines = new List<FaceText.Line>();
                 all = story.Lines;
                 foreach (TextRange ln in all)
