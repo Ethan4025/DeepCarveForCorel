@@ -372,6 +372,23 @@ namespace DeepCarve.Corel.Tools
                 var allC = new List<SbLinks.NetBox> { die, bas };
                 foreach (var f in dieN.Faces.Concat(baseN.Faces)) { var p = c[f.Key]; allC.Add(new SbLinks.NetBox(p.X, p.Y, p.X + Math.Max(f.W, f.LabelW), p.Y + f.H + lr)); }
                 Check(NoOverlap(allC), "rows after the nets: nothing overlaps");
+
+                // owner, 2026-12-09: an assembly keeps its stacked front view whole and its other faces go beside it, a row
+                // per piece, the first row's top level with the stone's top
+                var stoneBox = new SbLinks.NetBox(Math.Min(die.L, bas.L), bas.B, Math.Max(die.R, bas.R), die.T);
+                var note = new SbLinks.NetBox(stoneBox.R + 7, die.T - 3, stoneBox.R + 9, die.T);   // something already on the page
+                var takenB = new List<SbLinks.NetBox> { die, bas, note };
+                var rowDie = new List<SbLinks.NetFace> { P("die", "top", 24, 6), P("die", "back", 24, 24) };
+                var rowBase = new List<SbLinks.NetFace> { P("base", "top", 36, 14) };
+                var bsd = SbLinks.BesideLayout(stoneBox, new List<IList<SbLinks.NetFace>> { rowDie, rowBase }, g, lr, takenB);
+                Check(bsd.Count == 3, "beside the assembly: every face placed");
+                Check(bsd.Values.All(p => p.X >= stoneBox.R + g - e), "beside the assembly: every view right of the stone (its front view stays whole)");
+                Check(Math.Abs(bsd["die.top"].Y + 6 + lr - stoneBox.T) < e && Math.Abs(bsd["die.back"].Y + 24 + lr - stoneBox.T) < e, "beside the assembly: the first row's tops level with the stone's top");
+                Check(bsd["die.top"].X >= note.R + g - e, "beside the assembly: a view moves right past what is on the page");
+                Check(bsd["base.top"].Y + 14 + lr <= Math.Min(bsd["die.top"].Y, bsd["die.back"].Y) - g + e, "beside the assembly: the next piece's row below the first");
+                var allB = new List<SbLinks.NetBox> { die, bas, note };
+                foreach (var f in rowDie.Concat(rowBase)) { var p = bsd[f.Key]; allB.Add(new SbLinks.NetBox(p.X, p.Y, p.X + Math.Max(f.W, f.LabelW), p.Y + f.H + lr)); }
+                Check(NoOverlap(allB), "beside the assembly: nothing overlaps");
             });
 
             // round 17 (owner, 2026-12-08): the Engravable switch on each face and the note for pages imported piece by piece
