@@ -95,8 +95,9 @@ function libFace(g,fin,geo){
   geo.attributes.uv.needsUpdate=true;
   return {map:libTex(pic)};
 }
-/* a mesh's face key with a hole wall's '~hole' taken off (review, owner 2026-12-08) */
-function faceKey3(k){return k?String(k).replace(/~hole$/,''):k;}
+/* a mesh's face key with a hole wall's '~hole' taken off (review, owner 2026-12-08). A slope of a ridge or apex top
+   ('<part>.t_front' ...; owner, 2026-12-10) is picked and lit as the Top: the whole top has one finish */
+function faceKey3(k){return k?String(k).replace(/~hole$/,'').replace(/\.t_(front|back|left|right)$/,'.top'):k;}
 function setMat(mesh){
   /* review, owner 2026-12-08: a hole's walls ('<part>.front~hole') light up with their face, as they did before they had their own key */
   const m=mesh.material, look=mesh.userData.look, key=faceKey3(mesh.userData.key);
@@ -221,10 +222,13 @@ function rockCap(poly,holes,map3,nrm,seed){
 }
 const faceGeo=(look,poly,holes,map3,nrm,seed)=>look==='rock'&&poly.length>2?rockCap(poly,holes,map3,nrm,seed):capGeo(poly,holes,map3,nrm);
 const tv=(t,i)=>Array.isArray(t)?t[i]:t;
-/* a crown top (ridge, apex): over each stretch of its front line, the slope down to the front edge, the slope down to the
-   back edge, and the top itself between them. zF, zB: the front and back edge; map(x,h,z) gives the point in the view. */
+/* a crown top (ridge, apex): the slope down to the front edge, the slope down to the back edge, and what is left between
+   them at each end, each its own mesh under its own key (owner, 2026-12-10: the same faces the Engraving step lays flat,
+   SB.crownFaces in sb-flatten.js, so a design drawn on a slope's page lands on that slope). zF, zB: the front and back edge;
+   map(x,h,z) gives the point in the view. -> [{tag, geo}] */
 function crownGeo(cr,zF,zB,map){
-  const pos=[],uv=[],idx=[], X=q=>cr.xa+(cr.xb-cr.xa)*q.x;
+  return SB.crownFaces(cr,zF,zB).map(cf=>{
+  const pos=[],uv=[],idx=[];
   const quad=(P,up)=>{
     const a=P[0],b=P[1],c=P[2],d=P[3], u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], v=[d[0]-a[0],d[1]-a[1],d[2]-a[2]], w=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
     const n1=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]], n2=[w[1]*v[2]-w[2]*v[1],w[2]*v[0]-w[0]*v[2],w[0]*v[1]-w[1]*v[0]];
@@ -233,18 +237,10 @@ function crownGeo(cr,zF,zB,map){
     P.forEach(p=>{const m=map(p[0],p[1],p[2]);pos.push(m[0],m[1],m[2]);uv.push(p[0],p[2]);});
     if(flip) idx.push(i,i+2,i+1,i,i+3,i+2); else idx.push(i,i+1,i+2,i,i+2,i+3);
   };
-  const S=cr.sil, R=cr.R;
-  for(let k=0;k<S.length-1;k++){
-    const x0=X(S[k]), x1=X(S[k+1]), s0=S[k].s, s1=S[k+1].s; if(Math.abs(x1-x0)<1e-6) continue;
-    [zF,zB].forEach(zE=>{
-      const z0=zE*(1-s0), z1=zE*(1-s1);
-      quad([[x0,0,zE],[x1,0,zE],[x1,s1*R,z1],[x0,s0*R,z0]],[0,1,zE>0?0.001:-0.001]);
-      quad([[x0,s0*R,z0],[x1,s1*R,z1],[x1,s1*R,0],[x0,s0*R,0]],[0,1,0]);
-    });
-  }
-  /* an end that does not come down to the shoulder is closed with an upright end */
-  [[S[0],-1],[S[S.length-1],1]].forEach(([q,dir])=>{if(q.s<1e-6)return;const x=X(q);[zF,zB].forEach(zE=>quad([[x,0,zE],[x,q.s*R,zE*(1-q.s)],[x,q.s*R,0],[x,0,0]],[dir,0,0]));});
-  const g=geoFrom(pos,uv,idx); g.userData.smooth=false; return g;
+  cf.quads.forEach(q=>quad(q.p,q.up));
+  if(!idx.length) return null;
+  const g=geoFrom(pos,uv,idx); g.userData.smooth=false; return {tag:cf.tag,geo:g};
+  }).filter(Boolean);
 }
 function wallGeo(pl,across,outv,t0,t1,rock,seed,span){
   if(!rock){
@@ -539,7 +535,7 @@ function rebuild3DMesh(e,parts,name){
           if(np>1&&(r.has||cF[nx].has)){const g=cornerPatch(r,cF[nx],'front',pF), own=r.ed||cF[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
           if(np>1&&(rb.has||cB[nx].has)){const g=cornerPatch(rb,cB[nx],'back',pB), own=rb.ed||cB[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
           const crn=r.tag==='top'?pt.front.crown:null;
-          if(crn) addMesh(key,crownGeo(crn,W/2-Math.max(...r.D),-W/2+Math.max(...rb.D),(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]),look);
+          if(crn) crownGeo(crn,W/2-Math.max(...r.D),-W/2+Math.max(...rb.D),(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
           else addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
         });
       } else
@@ -552,7 +548,10 @@ function rebuild3DMesh(e,parts,name){
         const mF=ed?rF[i].m:null, mB=eb?rB[i].m:null, TF=mF?pc.p.map((_,k)=>t0+m*mF[k]):t0+m, TB=mB?pc.p.map((_,k)=>t1-mb*mB[k]):t1-mb;
         if(dF>0) addMesh(ed?ed.key:key,wg?wallGeo(pc.p,across,outv,t0,TF,false,1,W):(ed?loftEdge(pc.p,rF[i].inner,ed,'front',dF,pF,mF):flatLoft(pc.p,rF[i].inner,dF,pF)),ed?ed.look:look);
         if(dB>0) addMesh(eb?eb.key:key,wg?wallGeo(pc.p,across,outv,TB,t1,false,1,W):(eb?loftEdge(pc.p,rB[i].inner,eb,'back',dB,pB,mB):flatLoft(pc.p,rB[i].inner,dB,pB)),eb?eb.look:look);
-        addMesh(key,wallGeo(pc.p,across,outv,TF,TB,rock,i*7+3,W),look);
+        /* a ridge or apex top over a stone with wings sits on the middle part, as deep as the stone */
+        const crn=pc.tag==='top'&&!pc.wing?pt.front.crown:null;
+        if(crn) crownGeo(crn,W/2,-W/2,(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
+        else addMesh(key,wallGeo(pc.p,across,outv,TF,TB,rock,i*7+3,W),look);
       });
       if(wg) wg.steps.forEach((st,si)=>{const r=wg.rd[st.w]/W;if(r<=0)return;const lk=lookForKey(e,pt.id+'.'+st.side), rk=lk==='rock';if(fr)addMesh(pt.id+'.'+st.side,wallGeo(st.p,across,outv,0,r,rk,pi*31+si*7+90,W),lk);if(bkR)addMesh(pt.id+'.'+st.side,wallGeo(st.p,across,outv,1-r,1,rk,pi*31+si*7+91,W),lk);});
       (pt.extras||[]).filter(x=>x.t.depth!=='through').forEach(x=>{

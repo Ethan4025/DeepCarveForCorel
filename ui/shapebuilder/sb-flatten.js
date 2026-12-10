@@ -6,6 +6,48 @@
 'use strict';
 const SB=window.SB=window.SB||{};
 
+/* owner, 2026-12-10 ("the new tops are not exporting their faces and is not then allowing engraving"): the faces of a crown
+   top (ridge, apex; sb-app.js crownOf), one list for the 3D view (sb-3d.js crownGeo) and for laying them flat (facetsOf
+   below), so a face page and its slope on the stone are the same face under the same key:
+     t_front, t_back   the slope down to the front edge and to the back edge. Each is one flat face, whatever the front line:
+                       every point of it lies on the plane from that edge up to the ridge.
+     t_left, t_right   what is left between the two slopes on each side of the ridge: the hip of an apex or a ridge top, a
+                       curved strip under a curved front line, and the upright end of a top that does not come down to the
+                       shoulder at that end.
+   All four carry the finish of the Top (one finish, priced once). cr: {R, sil:[{x,s}], xa, xb}; zF, zB: the front and the
+   back edge. Points are [x along the length, height over the shoulder, z].
+   -> [{tag, name, quads:[{p:[4 points], up}], flat:{A,B} | null, strips:[{A,B}], caps:[{pts, side}]}]
+      quads: the face for the 3D view. flat: a slope, its edge line A and its upper line B. strips: a hip, between its front
+      line A and its back line B. caps: an upright end, side -1 the left, 1 the right. */
+SB.CROWN_FACES=[['t_front','Top Front Slope'],['t_back','Top Back Slope'],['t_left','Top Left Slope'],['t_right','Top Right Slope']];
+SB.crownTag=tag=>SB.CROWN_FACES.some(f=>f[0]===tag);
+SB.crownFaces=function(cr,zF,zB){
+  const S=cr.sil||[], R=cr.R, n=S.length, X=q=>cr.xa+(cr.xb-cr.xa)*q.x, out=SB.CROWN_FACES.map(f=>({tag:f[0],name:f[1],quads:[],flat:null,strips:[],caps:[]})), F=tag=>out.find(o=>o.tag===tag);
+  if(n<2||!(R>0)) return [];
+  [['t_front',zF],['t_back',zB]].forEach(([tag,zE])=>{
+    const f=F(tag); if(Math.abs(zE)<1e-6) return;
+    f.flat={A:S.map(q=>[X(q),0,zE]),B:S.map(q=>[X(q),q.s*R,zE*(1-q.s)])};
+    for(let k=0;k<n-1;k++) f.quads.push({p:[f.flat.A[k],f.flat.A[k+1],f.flat.B[k+1],f.flat.B[k]],up:[0,1,zE>0?0.001:-0.001]});
+  });
+  /* between the slopes: runs of the front line, cut where the two slopes meet (the ridge, s = 1). A run that climbs to the
+     right is on the left of the ridge, one that falls is on the right; a level one goes by where it is */
+  const mid=(cr.xa+cr.xb)/2, wide=q=>(1-q.s)*Math.abs(zF-zB)>1e-6, line=(q,zE)=>[X(q),q.s*R,zE*(1-q.s)];
+  let run=null; const close=()=>{if(run&&run.length>1){if(!wide(run[0]))run.reverse();/* its wide end first */const xs=run.map(X), up=(run[0].x<=run[run.length-1].x?1:-1)*(run[run.length-1].s-run[0].s), f=F(up>1e-6?'t_left':up<-1e-6?'t_right':(Math.min(...xs)+Math.max(...xs))/2<=mid?'t_left':'t_right');
+    f.strips.push({A:run.map(q=>line(q,zF)),B:run.map(q=>line(q,zB))});
+    for(let k=0;k<run.length-1;k++) f.quads.push({p:[line(run[k],zF),line(run[k+1],zF),line(run[k+1],zB),line(run[k],zB)],up:[0,1,0]});}run=null;};
+  for(let k=0;k<n-1;k++){
+    const a=S[k], b=S[k+1]; if(!wide(a)&&!wide(b)){close();continue;}
+    if(!run) run=[a]; run.push(b); if(!wide(b)) close();
+  }
+  close();
+  /* an end that does not come down to the shoulder is closed with an upright end */
+  [[S[0],-1,'t_left'],[S[n-1],1,'t_right']].forEach(([q,side,tag])=>{
+    if(q.s<1e-6||Math.abs(zF-zB)<1e-6) return; const x=X(q), pts=[[x,0,zF],[x,q.s*R,zF*(1-q.s)],[x,q.s*R,zB*(1-q.s)],[x,0,zB]];
+    F(tag).caps.push({pts,side}); F(tag).quads.push({p:pts,up:[side,0,0]});
+  });
+  return out.filter(f=>f.quads.length);
+};
+
 SB.makeFlatten=function({V,add,sub,mul,dist,norm,itemOf,joinPts,edgeTitle,capRing,ringCurve,engravable,surfaceInfo,layoutFacet}){
 /* ---------- laying a surface flat ----------
    A curved or sloping surface is handled as a strip between two edge lines (A and B), cut into narrow quads at the
@@ -102,6 +144,36 @@ function facetsOf(e,parts){
        the 3D Proof leaves it unmapped. Only edge strips (edge: true) carry exact; face strips are as before. */
     const straightEdge=t=>!!(t&&Array.isArray(t.nodes)&&t.nodes.length===2&&!t.nodes.some(n=>n&&(n.hi||n.ho)));
     const runs=(rows,cap,place)=>edgeRuns(rows,cap,place).forEach(r=>{const s=flatStrip(r.A,r.B,C,r.widen);if(s)put(edInfo(r.ed),{poly:s.poly,holes:[],quads:s.quads,C:s.C,edge:true,exact:straightEdge(r.ed&&r.ed.t)&&Math.abs((r.widen||1)-1)<1e-3},s.meta);});
+    /* a crown top (ridge, apex): each slope and each end is its own face, laid flat in its true shape (SB.crownFaces).
+       A slope is as tall on the page as it is long up the slope, not as it looks from the front. All of them take the
+       Top's finish and the Top's engraving rules. */
+    const crownPut=(cr,zF,zB)=>{
+      const P3=p=>[p[0]-L/2,cr.y0+p[1],p[2]], tidy=pl=>{const o=[];pl.forEach(q=>{const l=o[o.length-1];if(!l||dist(l,q)>1e-6)o.push(q);});while(o.length>1&&dist(o[0],o[o.length-1])<=1e-6)o.pop();return o;};
+      SB.crownFaces(cr,zF,zB).forEach(cf=>{
+        const info=Object.assign(surfaceInfo(e,pt,cf.tag),{name:cf.name});
+        if(cf.flat){
+          /* the slope is flat: across the page is along the length, up the page is up the slope. Seen from outside, so the
+             back slope is turned left to right, as the back face is */
+          const zE=cf.flat.A[0][2], SL=Math.hypot(cr.R,zE), back=zE<0, U=x=>back?L-x:x, A=cf.flat.A, B=cf.flat.B, V2=p=>V(U(p[0]),p[1]/cr.R*SL);
+          const poly=tidy(A.map(V2).concat(B.map(V2).reverse()));
+          const cap=q=>[U(q.x)-L/2,cr.y0+q.y/SL*cr.R,zE*(1-q.y/SL)], nl=Math.hypot(zE,cr.R)||1;
+          put(info,{poly:back?poly.slice().reverse():poly,holes:[],cap,n:[0,Math.abs(zE)/nl,(back?-1:1)*cr.R/nl]});
+        }
+        /* an end of the top, laid flat and then turned as it is seen from outside that end: its low edge along the bottom,
+           the front of the stone at the left of a right end and at the right of a left end */
+        cf.strips.forEach(s=>{
+          const fs=flatStrip(s.A.map(P3),s.B.map(P3),C); if(!fs||!fs.quads.length) return;
+          let k=0, wide=-1; s.A.forEach((p,i)=>{const dd=d3(p,s.B[i]);if(dd>wide){wide=dd;k=i;}});
+          const nq=fs.quads.length, a2=k<nq?fs.quads[k].p2[0]:fs.quads[nq-1].p2[3], b2=k<nq?fs.quads[k].p2[1]:fs.quads[nq-1].p2[2];
+          const g=norm(sub(b2,a2)), dir=cf.tag==='t_left'?-1:1, c=g.x*dir, sn=-g.y*dir, rot=q=>V(q.x*c-q.y*sn,q.x*sn+q.y*c);
+          put(info,{poly:tidy(fs.poly.map(rot)),holes:[],quads:fs.quads.map(q=>({p2:q.p2.map(rot),p3:q.p3})),C:fs.C},fs.meta);
+        });
+        /* an upright end, seen from outside: the front of the stone is at the left of a right end and at the right of a left end */
+        cf.caps.forEach(c=>{const x=c.pts[0][0], U=z=>c.side>0?W/2-z:z+W/2;
+          put(info,{poly:tidy(c.pts.map(p=>V(U(p[2]),p[1]))),holes:[],cap:q=>[x-L/2,cr.y0+q.y,c.side>0?W/2-q.x:q.x-W/2],n:[c.side,0,0]});});
+      });
+    };
+    const crownAt=pc=>pt.front.crown&&pc.tag==='top'&&!pc.wing?pt.front.crown:null;
     const capF=q=>[q.x-L/2,q.y,W/2], capB=q=>[L/2-q.x,q.y,-W/2], capL=q=>[-L/2,q.y,q.x-W/2], capR=q=>[L/2,q.y,W/2-q.x];
     if(pt.kind==='upright'){
       const wg=pt.front.wings, across=(p,t)=>[p.x-L/2,p.y,W/2-t*W], pF=(q,dp)=>[q.x-L/2,q.y,W/2-dp], pB=(q,dp)=>[q.x-L/2,q.y,-W/2+dp], holes=pt.holes||[];
@@ -110,12 +182,12 @@ function facetsOf(e,parts){
         put(surfaceInfo(e,pt,'front'),{poly:fr?wg.main:pt.front.poly,holes,cap:capF,n:[0,0,1]});
         if(fr) wg.polys.forEach(w=>put(surfaceInfo(e,pt,w.key),{poly:w.poly,holes:[]}));
         put(surfaceInfo(e,pt,'back'),{poly:mirrorX(bk?wg.main:pt.front.poly,L),holes:holes.map(hh=>mirrorX(hh,L)),cap:capB,n:[0,0,-1]});
-        pt.front.pieces.forEach(pc=>{const rd=pc.wing?wg.rd[pc.wing]/W:0, t0=fr?rd:0, t1=1-(bk?rd:0);strip(pc.tag,pc.p.map(q=>across(q,t0)),pc.p.map(q=>across(q,t1)));});
+        pt.front.pieces.forEach(pc=>{const rd=pc.wing?wg.rd[pc.wing]/W:0, t0=fr?rd:0, t1=1-(bk?rd:0);if(crownAt(pc)){crownPut(crownAt(pc),W/2,-W/2);return;}strip(pc.tag,pc.p.map(q=>across(q,t0)),pc.p.map(q=>across(q,t1)));});
       } else {
         const pass1=capRing(e,pt,'front',pt.front.pieces,0.4*W), rB=capRing(e,pt,'back',pass1.map(r=>({tag:r.tag,p:r.p})),0.4*W), rF=capRing(e,pt,'front',rB.map(r=>({tag:r.tag,p:r.p})),0.4*W);
         put(surfaceInfo(e,pt,'front'),{poly:joinPts(...rF.map(x=>x.inner)),holes,cap:capF,n:[0,0,1]});
         put(surfaceInfo(e,pt,'back'),{poly:mirrorX(joinPts(...rB.map(x=>x.inner)),L),holes:holes.map(hh=>mirrorX(hh,L)),cap:capB,n:[0,0,-1]});
-        rF.forEach((r,i)=>strip(r.tag,r.p.map((q,k)=>across(q,r.D[k]/W)),r.p.map((q,k)=>across(q,1-rB[i].D[k]/W))));
+        rF.forEach((r,i)=>crownAt(r)?crownPut(crownAt(r),W/2-Math.max(...r.D),-W/2+Math.max(...rB[i].D)):strip(r.tag,r.p.map((q,k)=>across(q,r.D[k]/W)),r.p.map((q,k)=>across(q,1-rB[i].D[k]/W))));
         runs(rF,'front',pF); runs(rB,'back',pB);
       }
     } else if(pt.lift){

@@ -1081,8 +1081,16 @@ function buildParts(e){
   if(it.family==='upright'){
     const cr=crownOf(e,H);
     const o=notchOutline(borderOutline(e.outlineMode==='special'?specialOutline(e,L,H):(cr?builtOutline(Object.assign({},e,{top:'top:flat'}),L,H-cr.R):builtOutline(e,L,H)),e),e);
-    if(cr){const tp=o.pieces.find(p=>p.tag==='top');
-      if(tp){const xs=tp.p.map(p=>p.x), xa=Math.min(...xs), xb=Math.max(...xs), y0=tp.p[0].y;cr.xa=xa;cr.xb=xb;cr.y0=y0;o.crown=cr;o.zlines=(o.zlines||[]).concat([cr.sil.map(q=>V(xa+(xb-xa)*q.x,y0+cr.R*q.s))]);}}
+    /* the crown sits on the stone's own top (with wings: on the middle part, not on a wing's top). line: its line seen from
+       the front; poly: the area under that line, down to the shoulder; whole: the stone's outline with the crown on it, as it
+       is seen from the front (the 2D view's sizes and the CorelDRAW drawing; the front face itself still stops at the shoulder) */
+    if(cr){const tp=o.pieces.find(p=>p.tag==='top'&&!p.wing);
+      if(tp){const xs=tp.p.map(p=>p.x), xa=Math.min(...xs), xb=Math.max(...xs), y0=tp.p[0].y;cr.xa=xa;cr.xb=xb;cr.y0=y0;o.crown=cr;
+        cr.line=cr.sil.map(q=>V(xa+(xb-xa)*q.x,y0+cr.R*q.s));
+        const a=tp.p[0], b=tp.p[tp.p.length-1], run=a.x<=b.x?cr.line:cr.line.slice().reverse();
+        cr.poly=joinPts([V(xa,y0)],cr.line,[V(xb,y0)]);
+        cr.whole=joinPts(...o.pieces.map(pc=>pc===tp?[a].concat(run,[b]):pc.p));
+        o.zlines=(o.zlines||[]).concat([cr.line]);}}
     return [{id:'main',name:it.name,kind:'upright',item:it,dims:d,pos:[0,0,0],front:o,prof:rectProf(W,H),fdefs:o.wings?FD.upright.concat(FD.wings.filter(f=>o.wings.polys.some(w=>w.key===f.id))):FD.upright,std:Object.assign({wingL:'polished',wingR:'polished'},it.std||STD_UP),holes:holesOf(e,L,H),flutes:flutesOf(e,L,H),extras:extrasOf(e)}];
   }
   const pr0=profileOf(e,W,H), lift=topLift(e,L,W,H), pr=lift?pr0:cutProfile(pr0,{id:'main',kind:'profile',dims:e.dims},e);
@@ -1102,7 +1110,11 @@ function ensureFaces(parts){
   parts.forEach(pt=>pt.fdefs.forEach(f=>{const k=pt.id+'.'+f.id;if(!P.faces[k]) P.faces[k]={finish:(pt.std&&pt.std[f.id])||'polished',billing:'granite'};}));
 }
 const gOf=(e,pid)=>(e.partGranite&&e.partGranite[pid])||e.granite;
-const faceState=(e,key)=>e.faces[key]||{finish:'polished',billing:'granite'};
+/* a slope of a ridge or apex top ('main.t_front', 'main.t_back', 'main.t_left', 'main.t_right': its own face page and its own
+   mesh, SB.crownFaces in sb-flatten.js) has the Top's finish: topKeyOf gives the Top's key for it, any other key as it is */
+const crownName=fid=>{const f=window.SB.CROWN_FACES.find(x=>x[0]===fid);return f?f[1]:null;};
+const topKeyOf=key=>{const s=String(key||''), i=s.lastIndexOf('.');return i>0&&crownName(s.slice(i+1))?s.slice(0,i)+'.top':key;};
+const faceState=(e,key)=>e.faces[key]||e.faces[topKeyOf(key)]||{finish:'polished',billing:'granite'};
 function lookForKey(e,key){
   const [pid,fid]=key.split('.');
   if(fid&&fid.startsWith('a_')) return lookOf(addFinish((e.additions||[]).find(x=>x.uid===fid.slice(2))));
@@ -1116,6 +1128,7 @@ function keyLabel(parts,key){
   if(fid.startsWith('a_')){const a=(P.additions||[]).find(x=>x.uid===fid.slice(2)), d=a&&addDef(a);return pre+(d?d.name:'Addition');}
   if(fid.startsWith('c_')) return pre+({tl:'Top / Left End',tr:'Top / Right End',bl:'Bottom / Left End',br:'Bottom / Right End'})[fid.slice(2)]+' Edge';
   if(fid.startsWith('e_')) return pre+edgeTitle(pt,fid.slice(2))+' Edge';
+  if(crownName(fid)) return pre+crownName(fid);
   const f=pt.fdefs.find(x=>x.id===fid); return pre+(f?f.label:fid);
 }
 
@@ -1347,7 +1360,9 @@ function draw2D(svg,e,shapes,o){
     const mv=p=>V(p.x+sh.ox,p.y+sh.oy), poly=sh.poly.map(mv);
     if(sh.piece){
       poly.forEach(p=>{oX0=Math.min(oX0,p.x);oX1=Math.max(oX1,p.x);oY0=Math.min(oY0,p.y);oY1=Math.max(oY1,p.y);});
-      const E=sh.e||e, holes=(sh.holes||[]).map(hh=>pathD(hh.map(mv),true)).join(''), faceD=pathD(poly,true)+holes, lk=lookForKey(E,sh.faceKey);
+      /* its ridge or apex top stands over its front face (w.out): drawn with it */
+      const tops=(sh.wings||[]).filter(w=>w.out).map(w=>w.poly.map(mv)); tops.forEach(pl=>pl.forEach(p=>{oX0=Math.min(oX0,p.x);oX1=Math.max(oX1,p.x);oY0=Math.min(oY0,p.y);oY1=Math.max(oY1,p.y);}));
+      const E=sh.e||e, holes=(sh.holes||[]).map(hh=>pathD(hh.map(mv),true)).join(''), faceD=pathD(poly,true)+holes+tops.map(pl=>pathD(pl,true)).join(''), lk=lookForKey(E,sh.faceKey);
       const ff=fillOf(sh.g,sh.faceKey,lk,poly,sh.fin||(SBX.libInfo?libFin(E,sh.faceKey,lk):null));
       /* owner, 2026-12-08: its margins and chamfers too, as the artboard draws them (SbDraw.DrawBands) */
       let ob='';
@@ -1357,7 +1372,8 @@ function draw2D(svg,e,shapes,o){
       body+=`<g data-piece="${escA(sh.piece)}" style="cursor:pointer"><title>${escA(sh.pname||'Piece')}: click to work on it</title><path d="${faceD}" fill-rule="evenodd" fill="${ff.fill}"/>${ff.lib?'':lookOverlay(faceD,lk,id)}${ob}<path d="${faceD}" fill="none" stroke="#4c5257" stroke-width="1.3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></g>`;
       return;
     }
-    poly.concat(...(sh.ghost||[]).map(g=>g.map(mv))).forEach(p=>{minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);});
+    /* a ridge or apex top stands over the front face (w.out): the sizes take it in, so the Height reads the full Height */
+    poly.concat(...(sh.ghost||[]).map(g=>g.map(mv)),...(sh.wings||[]).filter(w=>w.out).map(w=>w.poly.map(mv))).forEach(p=>{minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);});
     let pitch='',edges='';
     (sh.ghost||[]).forEach(g=>{pitch+=`<path d="${pathD(g.map(mv),true)}" fill="none" stroke="#8c979f" stroke-width="1.2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`;});
     sh.pieces.forEach(pc=>{
@@ -1381,6 +1397,8 @@ function draw2D(svg,e,shapes,o){
     const ff=fillOf(sh.g,sh.faceKey,lookForKey(e,sh.faceKey),poly,sh.fin), one=!!sh.corel&&ff.lib;
     (sh.wings||[]).forEach(w=>{const d=pathD(w.poly.map(mv),true), on=w.key===SEL, own=w.own&&(!one||sbFinishOfKey(e,w.key)!==sh.fin);
       const wf=own?fillOf(sh.g,w.key,lookForKey(e,w.key),w.poly.map(mv)):null;
+      /* an area outside the front face (the ridge or apex top seen from the front) has no stone drawn under it yet */
+      if(w.out) wingsS+=`<path d="${d}" fill="${fillOf(sh.g,sh.faceKey,lookForKey(e,sh.faceKey),w.poly.map(mv),sh.fin).fill}" pointer-events="none"/>`;
       wingsS+=(own?(wf.lib?`<path d="${d}" fill="${wf.fill}" pointer-events="none"/>`:lookOverlay(d,lookForKey(e,w.key),id)):'')+`<path d="${d}" fill="${on?'#0b85ec':'#000'}" fill-opacity="${on?0.3:(w.shade?0.12:0)}" data-key="${w.key}" style="cursor:pointer"/>`;});
     (sh.steps||[]).forEach(st=>{wingsS+=`<path d="${pathD(st.p.map(mv))}" fill="none" stroke="#32383d" stroke-width="1.5" vector-effect="non-scaling-stroke" pointer-events="none"/>`;});
     (sh.bands||[]).forEach(b=>{
@@ -1486,8 +1504,9 @@ function drawFront(e,parts,target){
     const sh={poly:pt.front.poly,ox:pt.pos[0]-pt.dims.length/2,oy:pt.pos[1],g:gOf(e,pt.id),pieces:tagged,
       faceKey:pt.id+'.'+(back?'back':(pt.kind==='upright'?'front':(pt.prof.frontFace||'front'))),holes:pt.holes,
       flutes:(pt.flutes||[]).filter(f=>f.face===pt.id+(back?'.back':'.front')),extras:back?[]:(pt.extras||[]),
-      wings:(wg?wg.polys.map(w=>({key:pt.id+'.'+(back?'back':w.key),poly:w.poly,own:!back&&wg.faces!=='back',shade})):[]).concat(back?[]:(pt.front.zones||[]).map(z=>({key:pt.id+'.'+z.key,poly:z.poly,own:true,shade:false}))),
-      steps:(wg&&shade?wg.steps:[]).concat(back?[]:(pt.front.zlines||[]).map(p=>({p}))),
+      wings:(wg?wg.polys.map(w=>({key:pt.id+'.'+(back?'back':w.key),poly:w.poly,own:!back&&wg.faces!=='back',shade})):[]).concat(back?[]:(pt.front.zones||[]).map(z=>({key:pt.id+'.'+z.key,poly:z.poly,own:true,shade:false})))
+        .concat(pt.front.crown?[{key:pt.id+'.top',poly:pt.front.crown.poly,own:true,shade:false,out:true}]:[]),
+      steps:(wg&&shade?wg.steps:[]).concat(back?(pt.front.crown?[{p:pt.front.crown.line}]:[]):(pt.front.zlines||[]).map(p=>({p}))),
       hot:(one&&pt.front.hot&&!ED.open&&!POINTS&&edit)?Object.keys(pt.front.hot).map(k=>({key:pt.id+'.c_'+k,p:pt.front.hot[k]})):[]};
     if(back){flipShape(sh,pt.dims.length);sh.ox=-pt.pos[0]-pt.dims.length/2;}
     sh.bands=bandsFor(e,pt,back?'back':'front',sh.pieces);
@@ -1661,7 +1680,7 @@ function openDimEdit(dim,ev){
     if(done) return; done=true; const v=parseDim(inp.value); inp.remove();
     if(ok&&!isFinite(v)&&window.SBHost) SBHost.note(DCLength.GRANITE_MESSAGE,'error');
     if(!ok||!isFinite(v)||v<=0) return;
-    if(dim==='shoulder'){const f=m.front.frame, H=P.dims.height;if(f.maxY>0&&v<H)P.rise=r100((H-v)/f.maxY);}
+    if(dim==='shoulder'){const f=m.front.frame, H=P.dims.height;if(m.front.crown){if(v<H)P.rise=r100(H-v);}else if(f.maxY>0&&v<H)P.rise=r100((H-v)/f.maxY);}
     else if(dim==='width') P.dims.width=snapQ(v); else setDim(dim,v);
     refresh(true);
   };
@@ -1740,6 +1759,8 @@ function select(key){
   /* round 14 review: setActive says no while the point editor is open (or the piece is gone); the click is then dropped,
      so the same face of the piece being worked on is not selected instead */
   if(key&&String(key).indexOf('|')>0){const i=key.indexOf('|'),uid=key.slice(0,i);setActive(uid);if(ACTIVE!==uid)return;key=key.slice(i+1);}
+  /* a slope of a ridge or apex top is the Top: one finish for the whole top */
+  if(key) key=topKeyOf(key);
   if((key||null)!==SEL) POPX=null;
   QUIET=false; SEL=key||null; if(SEL) PART=SEL.split('.')[0];
   if(T3.ok){T3.meshes.forEach(setMat);render3D();}
@@ -2600,6 +2621,8 @@ function surfaceInfo(e,pt,tag){
     return {key,name:d?d.name:'Addition',shape:d?d.id:'addition',shapeName:d?d.name:'Addition',finish:fin,look:lookOf(fin),faces:[]};}
   if(tag.startsWith('c_')){const k=tag.slice(2), c=e.corners[k]||{}, t=typeOf(c.type,'corner');
     return {key,name:({tl:'Top / Left End',tr:'Top / Right End',bl:'Bottom / Left End',br:'Bottom / Right End'})[k]+' Corner',shape:'corner',shapeName:(t&&t.name)||'Corner',finish:c.finish||'sawn',look:lookOf(c.finish||'sawn'),faces:(CORNER_EDGE[k]||'top~left').split('~')};}
+  /* a slope of a ridge or apex top: the Top's finish, and the Top's engraving rules */
+  if(crownName(tag)){const ts=faceState(e,key);return {key,name:crownName(tag),shape:'face',shapeName:'Face',finish:ts.finish,look:lookOf(ts.finish),faces:['top']};}
   const st=faceState(e,key), wing=tag==='wingL'||tag==='wingR';
   return {key,name:faceLabel(pt,tag),shape:'face',shapeName:'Face',finish:st.finish,look:lookOf(st.finish),faces:[wing?'front':tag]};
 }
@@ -3402,7 +3425,8 @@ function sbExportOf(a,ref,many){
       granite:{id:gid,name:GRANITE[gid]||gid,key:SBX.libraryKey(gid)},
       size:{length:pt.dims.length,width:pt.dims.width,height:pt.dims.height},
       position:{x:rel(0),y:rel(1),z:rel(2)},
-      front:Object.assign(sbView(e,pt,fr,pt.holes||[],areas,K),{bands}),faces,looks:shopLooks(Object.values(faces).concat(bands.map(b=>b.finish).filter(Boolean)))};
+      /* owner, 2026-12-10: a ridge or apex top is drawn on the stone (its outline as seen from the front, to the full Height) */
+      front:Object.assign(sbView(e,pt,fr.crown?Object.assign({},fr,{poly:fr.crown.whole}):fr,pt.holes||[],areas,K),{bands}),faces,looks:shopLooks(Object.values(faces).concat(bands.map(b=>b.finish).filter(Boolean)))};
     if(many){
       o.itemType=SBX.itemInfo?SBX.itemInfo(it):{id:it.id,name:it.name,family:it.family,axis:it.axis,deepcarve:null};
       o.piece=a.uid; o.pieceRole=a.role==='subbase'?'subbase':(a.role==='base'?'base':'die');
@@ -3430,6 +3454,12 @@ function sbBandsOf(e,pt,K){
     out.push({kind,key:K(k),name,finish:f,look:lookOf(f)||null,w:0,points:XY(poly),inner:[]});};
   if(fr.wings&&fr.wings.faces!=='back') fr.wings.polys.forEach(w=>area('wing',pt.id+'.'+w.key,w.key==='wingL'?'Left Wing Face':'Right Wing Face',w.poly));
   (fr.zones||[]).forEach(z=>area('zone',pt.id+'.'+z.key,z.key,z.poly));
+  /* a ridge or apex top seen from the front: its area in the Top's finish (when that is not the part's), and the line where
+     it meets the front face (a band with no width is drawn as its inner line, SbDraw.DrawBands) */
+  if(fr.crown&&fr.crown.poly&&fr.crown.poly.length>2){
+    const k=pt.id+'.top', c=fr.crown; area('zone',k,'top',c.poly);
+    out.push({kind:'band',key:K(k),name:'top line',finish:sbFinishOfKey(e,k),look:lookForKey(e,k)||null,w:0,points:XY(c.poly),inner:XY([V(c.xa,c.y0),V(c.xb,c.y0)])});
+  }
   return out;
 }
 /* the end view of one piece's parts: x is the part's z from the root's (the setback shows), y its height from the root's.
@@ -3626,7 +3656,7 @@ window.SBCore={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;},
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
-  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
+  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
 };

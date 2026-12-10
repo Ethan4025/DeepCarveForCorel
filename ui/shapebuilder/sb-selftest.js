@@ -169,6 +169,100 @@ if (B && B.LAST) {
       const zl = (fo.zlines || []).flat(); check(zl.length && Math.abs(Math.max(...zl.map(p => p.y)) - 24) < 1e-6, top + ': its line does not reach the Height (24)');
       check((top === 'top:apex') === (cr && cr.sil.filter(q => q.s === 1).length === 1), top + ': an apex has one high point, a ridge a run of them');
     }
+    // owner, 2026-12-10 ("the new tops are not exporting their faces and is not then allowing engraving"): the top used to be
+    // laid flat as the level strip at the shoulder, a face the stone does not have. Each slope and each end of a ridge or apex
+    // top is its own face now, at its true size, under its own key; they take the Top's finish and the Top's engraving rules
+    {
+      const M = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-map.js')), near = (a, b) => Math.abs(a - b) < 1e-6;
+      const area = pl => Math.abs(pl.reduce((t, p, i) => { const q = pl[(i + 1) % pl.length]; return t + p.x * q.y - q.x * p.y; }, 0)) / 2;
+      const faces = set => { const T = B.newPiece('tablet'); T.rise = 4; T.dims.length = 36; T.dims.height = 24; T.dims.width = 8; set(T); B.P = T; B.refresh(true); return B.facesSVG(B.LAST.e, B.LAST.parts).facets; };
+      const sig = fs => fs.map(f => [f.key, f.name, f.w, f.h, f.ok, f.engrave, f.finish, f.items.map(o => o.sh.poly.map(p => p.x.toFixed(4) + ',' + p.y.toFixed(4)).join(' ')).join('|')].join(';')).join('#');
+      // a level top is as it was: one Top strip, six faces
+      const flat = faces(T => { T.top = 'top:flat'; });
+      check(flat.map(f => f.key).join() === 'main.front,main.back,main.bottom,main.right,main.top,main.left' && near(flat[4].w, 36) && near(flat[4].h, 8), 'a level-top tablet no longer has its six faces: ' + flat.map(f => f.key + ' ' + f.w + 'x' + f.h).join());
+      const flatPol = faces(T => { T.top = 'top:flat'; T.faces = { 'main.top': { finish: 'polished', billing: 'finishing' } }; });
+      const SL = Math.hypot(4, 4);                                   // up the slope: the rise (4) and half the 8" width
+      for (const [top, runIn] of [['top:ridge', 7.2], ['top:apex', 18]]) {
+        const fs = faces(T => { T.top = top; }), by = k => fs.find(f => f.key === 'main.' + k);
+        check(fs.map(f => f.key).join() === 'main.front,main.back,main.bottom,main.right,main.t_front,main.t_back,main.t_left,main.t_right,main.left', top + ': its faces are ' + fs.map(f => f.key).join());
+        if (!['t_front', 't_back', 't_left', 't_right'].every(by)) continue;
+        check(new Set(fs.map(f => f.id)).size === fs.length && new Set(fs.map(f => f.fileName)).size === fs.length, top + ': two faces share a page id or a file name');
+        // the front and the back: the rectangle up to the shoulder, engraved as on any tablet
+        for (const k of ['front', 'back']) { const f = by(k), g = flat.find(x => x.key === 'main.' + k); check(f && near(f.w, 36) && near(f.h, 20) && f.ok === g.ok && f.engrave === g.engrave && f.engraveOff === g.engraveOff && f.finish === g.finish, top + ': the ' + k + ' is not the face up to the shoulder, engraved as on a level-top tablet'); }
+        check(/data-face="Top Front Slope"/.test(by('t_front').file) && by('t_front').name === 'Top Front Slope' && by('t_back').name === 'Top Back Slope' && by('t_left').name === 'Top Left Slope' && by('t_right').name === 'Top Right Slope', top + ': the slopes are not named');
+        // true size: a slope is as tall as it is long up the slope (5.66"), not as it looks from the front (4")
+        for (const k of ['t_front', 't_back']) {
+          const f = by(k); check(f && f.shapes.length === 1 && near(f.w, 36) && near(f.h, SL), top + ': the ' + f.name + ' is ' + f.w + ' x ' + f.h + ', not 36 x ' + SL.toFixed(2));
+          check(near(area(f.items[0].sh.poly), (36 + (36 - 2 * runIn)) / 2 * SL), top + ': the ' + f.name + ' is not its true shape (area ' + area(f.items[0].sh.poly) + ')');
+        }
+        // each end: as wide as the stone, as tall as the hip is long; its point over the ridge
+        for (const k of ['t_left', 't_right']) {
+          const f = by(k), hl = Math.hypot(runIn, 4), pl = f.items[0].sh.poly, tip = pl.find(p => near(p.y, hl));
+          check(f.shapes.length === 1 && near(f.w, 8) && near(f.h, hl) && near(area(pl), 8 * hl / 2), top + ': the ' + f.name + ' is ' + f.w + ' x ' + f.h + ', not 8 x ' + hl.toFixed(2));
+          check(tip && near(tip.x, 4) && pl.filter(p => near(p.y, 0)).length === 2, top + ': the ' + f.name + ' does not stand on its low edge with its point up');
+        }
+        // where a point of a face page is on the stone (the 3D Proof's own mapping): on the slope, and lengths are kept
+        for (const k of ['t_front', 't_back', 't_left', 't_right']) {
+          const f = by(k), fd = M.facetData(f), pl = f.items[0].sh.poly, W3 = pl.map(p => M.pointOnStone(fd, p.x, p.y));
+          check(fd.items.every(o => o.kind !== 'none') && W3.every(w => w && w[1] > 20 - 1e-6 && w[1] < 24 + 1e-6 && Math.abs(w[0]) < 18 + 1e-6 && Math.abs(w[2]) < 4 + 1e-6), top + ': the ' + f.name + ' cannot carry a design on the stone');
+          let worst = 0; pl.forEach((p, i) => pl.forEach((q, j) => { if (j > i && W3[i] && W3[j]) worst = Math.max(worst, Math.abs(Math.hypot(p.x - q.x, p.y - q.y) - Math.hypot(W3[i][0] - W3[j][0], W3[i][1] - W3[j][1], W3[i][2] - W3[j][2]))); }));
+          check(worst < 1e-6, top + ': the ' + f.name + ' is not laid flat at true size (off by ' + worst + ')');
+        }
+        // seen from outside: the front slope's left is the stone's left, the back slope's left is the stone's right; both ridge up
+        const pf = M.pointOnStone(M.facetData(by('t_front')), 0, 0), pb = M.pointOnStone(M.facetData(by('t_back')), 0, 0), pr = M.pointOnStone(M.facetData(by('t_front')), 18, SL);
+        check(pf && near(pf[0], -18) && near(pf[1], 20) && near(pf[2], 4) && pb && near(pb[0], 18) && near(pb[2], -4) && pr && near(pr[1], 24) && near(pr[2], 0), top + ': the slopes are not laid out as seen from outside');
+        // one finish for the whole top: Rock Pitch (the standard) locks every slope, a polished top can be engraved as a level polished top can
+        check(['t_front', 't_back', 't_left', 't_right'].every(k => by(k).finish === 'rock' && by(k).ok === false && /Rock Pitch/.test(by(k).why)), top + ': a Rock Pitch top is not locked on every slope');
+        const pol = faces(T => { T.top = top; T.faces = { 'main.top': { finish: 'polished', billing: 'finishing' } }; }), want = flatPol.find(f => f.key === 'main.top');
+        check(pol.filter(f => /\.t_/.test(f.key)).length === 4 && pol.filter(f => /\.t_/.test(f.key)).every(f => f.finish === 'polished' && f.look === 'polished' && f.ok === want.ok && f.why === want.why), top + ': a polished top is not engraved as a level polished top is');
+        // a slope checked under Engravable gets its page: the choice is kept under the slope's own key
+        const T2 = B.P; B.setFaceOff(T2, 'main.t_front', false, false); B.refresh(true);
+        const on = B.facesSVG(B.LAST.e, B.LAST.parts).facets.find(f => f.key === 'main.t_front');
+        check(on && on.engraveOff === false && on.engrave === on.ok && Object.keys(B.P.faces).every(k => !/\.t_/.test(k)), top + ': a slope cannot be checked for engraving, or it got a finish of its own');
+        // the CorelDRAW drawing: the stone to its full Height with the top on it, the line where the top meets the front
+        const fr = B.exportDesign().parts[0].front, ln = fr.bands.find(b => b.kind === 'band' && b.key === 'main.top');
+        check(near(fr.width, 36) && near(fr.height, 24), top + ': CorelDRAW is sent a stone ' + fr.width + ' x ' + fr.height + ', not 36 x 24');
+        check(ln && ln.w === 0 && JSON.stringify(ln.inner) === '[[0,20],[36,20]]', top + ': CorelDRAW is not sent the line where the top meets the front');
+        const o = B.LAST.parts[0].front; check(near(Math.max(...o.crown.whole.map(p => p.y)), 24) && near(Math.max(...o.poly.map(p => p.y)), 20) && near(area(o.crown.whole), 36 * 20 + area(o.crown.poly)), top + ': the outline seen from the front is not the front face with the top on it');
+      }
+      // the same stone twice gives the same faces
+      check(sig(faces(T => { T.top = 'top:ridge'; })) === sig(faces(T => { T.top = 'top:ridge'; })), 'ridge top: the same stone is laid flat differently the second time');
+      // an edge between the front and the top: the front slope starts behind it, so it is shorter; the ends follow
+      {
+        const fs = faces(T => { T.top = 'top:ridge'; T.edges = { 'main.front~top': { type: 'edge:bevel', size: '1', finish: 'polished' } }; }), by = k => fs.find(f => f.key === 'main.' + k);
+        check(by('e_front~top') && near(by('t_front').h, Math.hypot(4, 3)) && near(by('t_back').h, SL) && near(by('t_left').w, 7) && near(by('t_right').w, 7), 'ridge top with a bevel: the slopes do not start at the edge');
+      }
+      // with wings the top sits on the middle part (it was put on a wing); the wings' own level tops stay the Top
+      {
+        const fs = faces(T => { T.top = 'top:ridge'; T.wings.on = true; }), by = k => fs.find(f => f.key === 'main.' + k), cr = B.LAST.parts[0].front.crown;
+        check(cr && near(cr.xa, 8) && near(cr.xb, 28) && near(cr.y0, 20), 'ridge top with wings: the top is not on the middle part: ' + JSON.stringify(cr && [cr.xa, cr.xb, cr.y0]));
+        check(by('t_front') && near(by('t_front').w, 20) && near(by('t_front').h, SL) && by('top') && by('top').shapes.length === 2, 'ridge top with wings: the faces are ' + fs.map(f => f.key + ' ' + f.w + 'x' + f.h).join());
+      }
+      // a custom top with a curved line (many points), and one that does not come down to the shoulder: nothing throws, every
+      // face is laid flat, a slope is still one flat face
+      {
+        const N2 = (x, y, hi, ho) => ({ x, y, s: false, hi: hi ? { dx: hi[0], dy: hi[1] } : null, ho: ho ? { dx: ho[0], dy: ho[1] } : null });
+        const types = [{ id: 'job:t-curve', kind: 'top', name: 'Curved crown', crown: true, nodes: [N2(0, 0, null, [0.2, 0.6]), N2(0.5, 1, [-0.2, 0], [0.2, 0]), N2(1, 0, [-0.2, 0.6], null)] },
+          { id: 'job:t-gable', kind: 'top', name: 'Gable crown', crown: true, nodes: [N2(0, 0.5), N2(0.3, 1), N2(1, 1)] }];
+        for (const t of types) {
+          let fs = null, err = '';
+          try { B.loadAsset({ itemType: 'tablet', piece: { top: t.id, rise: 4, dims: { length: 36, width: 8, height: 24 } }, types: [t] }); B.refresh(true); fs = B.facesSVG(B.LAST.e, B.LAST.parts).facets; } catch (e) { err = e.message; }
+          check(fs && !err, t.name + ': the faces could not be made: ' + err);
+          if (!fs) continue;
+          const by = k => fs.find(f => f.key === 'main.' + k), cr = B.LAST.parts[0].front.crown;
+          check(cr && ['t_front', 't_back', 't_left', 't_right'].every(k => by(k) && by(k).w > 0.5 && by(k).h > 0.5 && by(k).items.every(o => o.sh.poly.length >= 3 && o.sh.poly.every(p => isFinite(p.x) && isFinite(p.y)))), t.name + ': not every slope and end is laid flat: ' + fs.map(f => f.key).join());
+          check(by('t_front').shapes.length === 1 && near(by('t_front').w, 36) && near(by('t_front').h, SL) && !by('t_front').meta, t.name + ': the front slope is not one flat face 36 x ' + SL.toFixed(2));
+          if (t.id === 'job:t-curve') {
+            check(cr.sil.length > 12 && by('t_front').items[0].sh.poly.length > 12, t.name + ': the curved line was not kept');
+            check(by('t_left').meta && by('t_left').meta.flat > by('t_left').meta.straight + 0.01 && near(by('t_left').h, by('t_left').meta.flat), t.name + ': a curved end is not as long as it is along its curve');
+          } else {
+            // the left end stops 2" over the shoulder: its hip and an upright end; the right end is all upright (a gable)
+            check(by('t_left').shapes.length === 2 && by('t_right').shapes.length === 1 && near(by('t_right').w, 8) && near(by('t_right').h, 4) && near(area(by('t_right').items[0].sh.poly), 16), t.name + ': the upright ends are not laid flat');
+          }
+          check(/<svg /.test(by('t_left').file) && B.exportDesign().parts[0].front.height === 24, t.name + ': no face page or drawing');
+        }
+      }
+    }
     // borders: a repeat run along the outline. The ends of each side stay put, nothing goes outside the stone's own line
     for (const [bt, where] of [['border:scallop', 'top'], ['border:scallop', 'all'], ['border:shell', 'all']]) {
       const T = B.newPiece('tablet'); T.top = 'top:oval'; T.dims.length = 36; T.dims.height = 24; B.P = T; B.refresh(true);
@@ -658,6 +752,24 @@ if (B && B.LAST) {
     const m2 = new T.Mesh(g2, o0.material); m2.userData = Object.assign({}, o0.userData); const r2 = new T.Group(); r2.add(m2);
     const c2 = X.collect(r2, T);
     check(c2.parts.length === 1 && c2.parts[0].smooth === true && c2.parts[0].idx === null, 'collect: a cut surface (no shared corners) of a curve is still smooth');
+    // owner, 2026-12-10: a ridge or apex top in the 3D view: one mesh for each slope and each end, under the key of its face
+    // page, and a design laid over the page lands on that mesh (p3-map.js: the same check the 3D view makes before it shows one)
+    {
+      const PM = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-map.js')), fs0 = require('fs');
+      const tri = (c, hs) => T.ShapeUtils.triangulateShape(c.map(p => new T.Vector2(p.x, p.y)), hs.map(x => x.map(p => new T.Vector2(p.x, p.y))));
+      for (const top of ['top:ridge', 'top:apex']) {
+        C.loadAsset({ itemType: 'tablet', piece: { top, rise: 4, dims: { length: 36, width: 8, height: 24 }, faces: { 'main.top': { finish: 'polished', billing: 'finishing' } } }, types: [] }); C.refresh(true);
+        const info = PM.keyInfo(T, C.T3.group, k => k), fs = C.facesSVG(C.LAST.e, C.LAST.parts).facets, slopes = fs.filter(f => /\.t_/.test(f.key));
+        check(slopes.length === 4 && !info.keyBoxes['main.top'] && slopes.every(f => info.keyBoxes[f.key] && info.keyParts[f.key] === 1), top + ': the 3D view does not have one mesh for each slope: ' + Object.keys(info.keyBoxes).join());
+        slopes.forEach(f => { const ov = PM.overlay(PM.facetData(f), tri); check(!ov.none && PM.aligned(PM.boxOf(ov.pos), info.keyBoxes[f.key]), top + ': a design on the ' + f.name + ' page does not land on its slope'); });
+        check(['front', 'back'].every(k => { const f = fs.find(x => x.key === 'main.' + k), ov = f && PM.overlay(PM.facetData(f), tri); return ov && !ov.none && PM.aligned(PM.boxOf(ov.pos), info.keyBoxes[f.key]); }), top + ': a design on the front or back page does not land on its face');
+        // a click on a slope picks the Top (one finish for the whole top), and the whole top lights up
+        check(slopes.every(f => C.topKeyOf(f.key) === 'main.top') && C.topKeyOf('p2.t_left') === 'p2.top' && C.topKeyOf('main.front') === 'main.front' && C.topKeyOf('main.e_front~top') === 'main.e_front~top'
+          && /function faceKey3\(k\)\{[^\n]*t_\(front\|back\|left\|right\)[^\n]*'\.top'/.test(fs0.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8')), top + ': a slope picked in 3D does not select the Top');
+        let ymax = -1; C.T3.group.traverse(o => { if (o.isMesh && o.geometry && o.geometry.attributes.position) { const b = new T.Box3().setFromObject(o); ymax = Math.max(ymax, b.max.y); } });
+        check(Math.abs(ymax - 24) < 1e-4, top + ': the stone in 3D is ' + ymax + ' tall, not the Height (24)');
+      }
+    }
   }
 }
 
