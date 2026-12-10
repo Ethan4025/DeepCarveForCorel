@@ -429,6 +429,21 @@ function crownUnder(q,k,nb,cap,place){
   for(let i=1;i<c.length;i++) idx.push(0,i,i+1);
   const g=geoFrom(pos,uv,idx); g.userData.nolines=true; return g;
 }
+/* under a crown top that has an edge of its own (owner, 2026-12-10): a bigger edge on the side arris cuts the top's edge
+   deeper towards that corner (capRing: both use the deeper of the two), and the crown's slope still starts at the edge's
+   own depth all the way along. The small level face between those two lines, at the shoulder, is closed here (a Bevel on
+   the top with a 2" Bevel on a side arris left the stone open there). */
+function crownStep(q,place){
+  const pos=[],uv=[],idx=[];
+  for(let i=0;i<q.p.length-1;i++){
+    const a=Math.abs(q.D[i]-q.own)>1e-6, b=Math.abs(q.D[i+1]-q.own)>1e-6; if(!a&&!b) continue;
+    const P=[place(q.p[i],q.own),place(q.p[i+1],q.own)]; if(b) P.push(place(q.p[i+1],q.D[i+1])); if(a) P.push(place(q.p[i],q.D[i]));
+    const k=pos.length/3; P.forEach(v=>{pos.push(v[0],v[1],v[2]);uv.push(v[0],v[2]);});
+    for(let j=1;j<P.length-1;j++) idx.push(k,k+j,k+j+1);
+  }
+  if(!idx.length) return null;
+  const g=geoFrom(pos,uv,idx); g.userData.nolines=true; return g;
+}
 /* a surface through rows of points (one row per station), with the stone grain at its true size */
 function gridGeo(rows){
   const n=rows.length, m=rows[0].length, pos=[],uv=[],idx=[], d3=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]), U=[0];
@@ -620,6 +635,7 @@ function rebuild3DMesh(e,parts,name){
           if(np>1&&(rb.has||cB[nx].has)&&!cover(rb)&&!cover(cB[nx])){const g=cornerPatch(rb,cB[nx],'back',pB), own=rb.ed||cB[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
           if(crn&&np>1) [[r,cF,'front',pF],[rb,cB,'back',pB]].forEach(([q,rows,cap,place])=>{if(!cover(q))return;
             [[rows[pv],0],[rows[nx],q.p.length-1]].forEach(([nb,k])=>{const g=crownUnder(q,k,nb,cap,place);if(g)addMesh(nb.ed?nb.ed.key:pt.id+'.'+nb.tag,g,nb.ed?nb.ed.look:lookForKey(e,pt.id+'.'+nb.tag),false);});});
+          if(crn) [[r,pF],[rb,pB]].forEach(([q,place])=>{if(!q.ed||cover(q))return;const g=crownStep(q,place);if(g)addMesh(q.ed.key,g,q.ed.look,false);});
           if(crn) crownGeo(crn,W/2-r.own,-W/2+rb.own,(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
           else addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
         });

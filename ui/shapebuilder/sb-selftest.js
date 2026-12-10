@@ -770,6 +770,103 @@ if (B && B.LAST) {
               if (vol && s) check(Math.abs(s.volume - vol) < 0.01, what + ': the stone holds ' + s.volume + ' cubic inches, not ' + vol.toFixed(3));
             });
           }
+          // owner, 2026-12-10: the defects the round before left open, each with its case, and a sweep of the common stones
+          {
+            // one 36 x 8 x 24 tablet with a polished front: built, its meshes, and what the export says of it (t: how long that took)
+            const stone = set => {
+              const P = C.newPiece('tablet'); P.top = 'top:flat'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; P.faces['main.front'] = { finish: 'polished', billing: 'finishing' }; set(P); C.P = P;
+              const r = { err: '', ms: [], s: null, prob: null, t: 0 };
+              try { C.refresh(true); } catch (e) { r.err = e.message; return r; }
+              C.T3.group.traverse(o => { if (o.isMesh && o.userData.key) r.ms.push(o); });
+              r.o = C.LAST.parts[0].front;
+              const t0 = Date.now(), root = new T.Group(); root.add(C.T3.group);
+              try { const c = X.collect(root, T), sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))); r.s = sc.report.stones[0]; r.prob = X.problems(sc.report); } catch (e) { r.err = 'the export: ' + e.message; }
+              r.t = Date.now() - t0; return r;
+            };
+            const shut = r => !r.err && r.prob === null && !!r.s && r.s.closed === true && r.s.open === 0 && r.s.inward === 0 && r.s.zero === 0 && r.s.nonManifold === 0 && r.s.tJunctions === 0;
+            const why = r => r.err || JSON.stringify(r.s);
+            // how much of the front every surface that faces it covers, seen from the front (band, panel, edge strips, corners):
+            // the outline's area when they tile it with no gap and no overlap (polished sides: rock pitch bulges)
+            const cover = r => r.ms.reduce((t, m) => { const p = m.geometry.attributes.position, ix = m.geometry.index ? m.geometry.index.array : null, n = ix ? ix.length : p.count; for (let i = 0; i < n; i += 3) { const a = ix ? ix[i] : i, b = ix ? ix[i + 1] : i + 1, c = ix ? ix[i + 2] : i + 2; if (p.getZ(a) + p.getZ(b) + p.getZ(c) > 0) t += ((p.getX(b) - p.getX(a)) * (p.getY(c) - p.getY(a)) - (p.getY(b) - p.getY(a)) * (p.getX(c) - p.getX(a))) / 2; } return t; }, 0);
+            const pol = P => ['top', 'left', 'right'].forEach(f => { P.faces['main.' + f] = { finish: 'polished', billing: 'finishing' }; });
+            const cnr = (P, type, size) => ['tl', 'tr'].forEach(k => { P.corners[k].type = 'corner:' + type; if (size) { P.corners[k].r = size; P.corners[k].w = size; P.corners[k].d = size; } });
+            const scal = where => ({ type: 'border:scallop', where, pitch: '', depth: '', band: '', faces: 'front' });
+            const bevels = (P, list) => { P.edges = {}; list.forEach(([k, type, size]) => { P.edges['main.front~' + k] = { type, size, finish: 'polished' }; }); };
+            // 1, 2. Shell Rock over round corners (the 1" a new corner has, and 2"), along the top and along the top and both
+            // sides: 26 open edges after 30 s. The stone was built closed; the export's sealing went round in rings (p3-mesh.js)
+            for (const rad of [0, 2]) for (const where of ['top', 'all']) {
+              const what = 'shell rock, round corners' + (rad ? ' of ' + rad + '"' : '') + ', ' + where, r = stone(P => { cnr(P, 'round', rad); P.border = shell(where); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+              check(r.t < 10000, what + ': the export took ' + r.t + ' ms');
+            }
+            // 3. Scalloped under a Ridge or Apex top is cut down the sides only: the slopes sit on a straight line
+            for (const top of ['ridge', 'apex']) for (const where of ['top', 'all']) {
+              const what = 'scalloped under the ' + top + ' top, ' + where, r = stone(P => { P.top = 'top:' + top; P.rise = 4; P.border = scal(where); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              const tp = r.o.pieces.filter(pc => pc.tag === 'top'), sd = r.o.pieces.filter(pc => pc.tag === 'left' || pc.tag === 'right'), ln = C.LAST.q.lines.find(l => l.key === 'main.border');
+              check(tp.length === 1 && tp[0].p.length === 2 && !!r.o.crown, what + ': the line the slopes rise from is cut');
+              if (where === 'top') check(sd.every(pc => pc.p.length === 2) && !r.o.border && !ln, what + ': a side is cut, or the quote has a border');
+              else check(sd.length === 2 && sd.every(pc => pc.p.length > 10) && !!r.o.border && near(r.o.border.run, 40, 1e-6) && !!ln && near(ln.qty, ftOf(40), 1e-6), what + ': the sides are not both cut, or the quote does not count the two sides (40"): ' + (r.o.border ? r.o.border.run : 'no border'));
+              const ks = C.facesSVG(C.LAST.e, C.LAST.parts).facets.map(f => f.key);
+              check(ks.length === new Set(ks).size && ks.includes('main.front') && ks.includes('main.t_front'), what + ': the faces laid flat are ' + ks.join());
+            }
+            // (the same border on a top that does not slope to the front and back is still cut along the top)
+            { const r = stone(P => { P.top = 'top:gable'; P.rise = 4; P.border = scal('top'); }), tp = r.err ? [] : r.o.pieces.filter(pc => pc.tag === 'top');
+              check(shut(r) && tp.length === 1 && tp[0].p.length > 10 && !!r.o.border && r.o.border.run > 36, 'scalloped under a gable top is no longer cut along the top'); }
+            // 4. a Bevel on the top with a 2" Bevel on a side arris: 63 open edges (flat) and 41 (ridge) after 30 s. The export's
+            // sealing split three points in one line again and again; under a Ridge top the level face between the slope's
+            // line and the deeper cut at the corner was missing as well (crownStep)
+            for (const top of ['flat', 'ridge']) for (const sides of [['left'], ['left', 'right']]) {
+              const what = 'a Bevel on the top with a 2" Bevel on ' + sides.join(' and ') + ', ' + top + ' top', r = stone(P => { P.top = 'top:' + top; P.rise = 4; bevels(P, [['top', 'edge:bevel', '1']].concat(sides.map(k => [k, 'edge:bevel', '2']))); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+              check(r.t < 10000, what + ': the export took ' + r.t + ' ms (its time limit is 30 s)');
+            }
+            // 5. Shell Rock along the top only, a real edge on both side arrises, shaped corners: band, edge strips, corners and
+            // panel tile the front (sharp, round and check corners; OG corners with the band at its own 2" and a Bevel).
+            // Still open, and not asked of here: OG corners with a Margin, or with a band wider than the corner (docs: Later)
+            for (const [top, cn, ed, band] of [['flat', 'sharp', 'edge:bevel', 5], ['flat', 'round', 'edge:bevel', 2], ['flat', 'round', 'edge:margin', 5], ['flat', 'check', 'edge:bevel', 5], ['flat', 'check', 'edge:margin', 2], ['flat', 'og', 'edge:bevel', 2], ['serp', 'round', 'edge:round', 5], ['serp', 'check', 'edge:margin', 5]]) {
+              const what = 'shell rock along the top of ' + band + '", ' + ed + ' on both side arrises, ' + cn + ' corners, ' + top + ' top';
+              const r = stone(P => { P.top = 'top:' + top; pol(P); cnr(P, cn, cn === 'sharp' ? 0 : 2); P.border = shell('top', { band }); bevels(P, ['left', 'right'].map(k => [k, ed, ed === 'edge:margin' ? '' : '1'])); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              check(r.ms.some(m => m.userData.key === 'main.b_front') && r.ms.some(m => m.userData.key === 'main.e_front~left') && r.ms.some(m => m.userData.key === 'main.e_front~right'), what + ': the band or an edge is not there: ' + r.ms.map(m => m.userData.key).join());
+              check(near(cover(r), area(r.o.poly), 0.01), what + ': the band, the edges and the panel cover ' + cover(r).toFixed(3) + ' of the front, not ' + area(r.o.poly).toFixed(3));
+            }
+            // an edge on both side arrises only, shaped corners: the plain top keeps no strip of the face (a round corner's
+            // last leg left it 0.005" all along; the export ran to its time limit and refused the stone)
+            for (const cn of ['round', 'og']) for (const [ed, size] of [['edge:bevel', '1'], ['edge:margin', '']]) {
+              const what = ed + ' on both side arrises, ' + cn + ' corners', r = stone(P => { pol(P); cnr(P, cn, 2); bevels(P, ['left', 'right'].map(k => [k, ed, size])); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              check(near(cover(r), area(r.o.poly), 0.01), what + ': the edges and the panel cover ' + cover(r).toFixed(3) + ' of the front, not ' + area(r.o.poly).toFixed(3));
+              const fr = r.ms.find(m => m.userData.key === 'main.front'), bx = fr ? new T.Box3().setFromObject(fr) : null;
+              check(!!bx && near(bx.max.y, 24, 1e-9), what + ': the panel stops ' + (bx ? (24 - bx.max.y).toFixed(4) : '?') + '" short of the plain top');
+            }
+            // 6. an OG corner on a top that rises from the corner: there on both sides, the same left and right, the stone
+            // its full Height (on the right it ran on to the far corner and took the top with it: 22.29" tall, no left corner)
+            for (const top of ['serp', 'oval', 'gable']) {
+              const what = 'OG corners on the ' + top + ' top', r = stone(P => { P.top = 'top:' + top; P.rise = 4; cnr(P, 'og', 2); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              const cl = r.o.pieces.find(pc => pc.tag === 'c_tl'), cr = r.o.pieces.find(pc => pc.tag === 'c_tr'), tp = r.o.pieces.find(pc => pc.tag === 'top'), ys = r.o.poly.map(p => p.y);
+              check(!!cl && !!cr && cl.p.length === cr.p.length && cl.p.every((p, i) => { const q = cr.p[cr.p.length - 1 - i]; return near(p.x, 36 - q.x, 1e-6) && near(p.y, q.y, 1e-6); }), what + ': the corners are not the same left and right (' + (cl ? cl.p.length : 0) + ' and ' + (cr ? cr.p.length : 0) + ' points)');
+              check(near(Math.max(...ys), 24, 1e-6) && !!tp && Math.abs(tp.p[0].x - tp.p[tp.p.length - 1].x) > 28, what + ': the stone is ' + Math.max(...ys).toFixed(2) + ' tall, not 24, or the top is not between the two corners');
+              // each corner ends 2" down the side, and on the top near its own corner
+              if (cl && cr) check(near(cl.p[cl.p.length - 1].x, 0, 1e-6) && near(cr.p[0].x, 36, 1e-6) && near(cl.p[cl.p.length - 1].y, cr.p[0].y, 1e-6) && cl.p[0].x < 4 && cr.p[cr.p.length - 1].x > 32, what + ': a corner does not end on the side and on the top beside it');
+            }
+            // (on a level top the OG corner is as it was: 2" along the top, 2" down the side)
+            { const r = stone(P => { cnr(P, 'og', 2); }), cl = r.err ? null : r.o.pieces.find(pc => pc.tag === 'c_tl');
+              check(!!cl && near(cl.p[0].x, 2, 1e-6) && near(cl.p[0].y, 24, 1e-6) && near(cl.p[cl.p.length - 1].x, 0, 1e-6) && near(cl.p[cl.p.length - 1].y, 22, 1e-6), 'the OG corner on a level top changed'); }
+            // the sweep: every top with every corner and every border builds, lays its faces flat under keys of their own with
+            // the front among them, exports as one closed mesh, and is quoted in numbers
+            const notNum = v => typeof v === 'number' ? !isFinite(v) : typeof v === 'string' && /NaN/.test(v);
+            for (const top of ['flat', 'serp', 'oval', 'gable', 'ridge', 'apex']) for (const cn of ['sharp', 'round', 'check', 'og']) for (const [bn, bd] of [['no border', null], ['scalloped along the top', scal('top')], ['scalloped along the top and sides', scal('all')], ['shell rock along the top', shell('top')], ['shell rock along the top and sides', shell('all')]]) {
+              const what = 'sweep, ' + top + ' top, ' + cn + ' corners, ' + bn, r = stone(P => { P.top = 'top:' + top; P.rise = 4; cnr(P, cn, cn === 'sharp' ? 0 : 2); P.border = bd ? Object.assign({}, bd) : null; });
+              check(!r.err, what + ': ' + r.err); if (r.err) continue;
+              let ks = []; try { ks = C.facesSVGAll().facets.map(f => f.key); } catch (e) { check(false, what + ': the faces were not laid flat: ' + e.message); }
+              check(ks.length > 0 && ks.length === new Set(ks).size && ks.includes('main.front'), what + ': the faces laid flat are ' + ks.join());
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+              const q = C.LAST.q;
+              check(!!q && Array.isArray(q.lines) && q.lines.length > 0 && !q.lines.some(l => Object.values(l).some(notNum)) && !Object.values(q).some(notNum), what + ': the quote has a number that is not a number');
+            }
+          }
         }
       }
     }

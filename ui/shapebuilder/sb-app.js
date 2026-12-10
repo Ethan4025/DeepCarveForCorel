@@ -706,11 +706,20 @@ function corner(inc,out,type,w,d,which){
   if(bottom){U=wAway;W2=V(-U.y,U.x);if(W2.x*sideAway.x+W2.y*sideAway.y<0)W2=mul(W2,-1);}
   else{W2=sideAway;U=V(-W2.y,W2.x);if(U.x*wAway.x+U.y*wAway.y<0)U=mul(U,-1);}
   const ww=Math.min(w,(widthFirst?Lin:Lout)*0.9), dd=Math.min(d,(widthFirst?Lout:Lin)*0.9);
-  let path=sampleNodes(type.nodes,p=>add(Pt,add(mul(U,ww*p.x),mul(W2,dd*p.y))));
-  if(widthFirst) path.reverse();
-  const je=joinTo(path,out); if(!je) return none;
-  const js=joinTo(je.path.slice().reverse(),inc); if(!js) return none;
-  return {inc:inc.slice(0,js.j+1).concat([js.p]),out:[je.p].concat(out.slice(je.j+1)),mid:js.path.reverse()};
+  /* owner, 2026-12-10: a corner whose line comes in level with the top (OG) never met a top that rises from the corner
+     (Serpentine, Oval, Gable): run on, it met the top again at the far corner and took the whole top with it on the right,
+     and was left out on the left. A corner that does not meet the top and the side near itself is drawn again between the
+     point its width along the top and the point its depth down the side, so it ends on both, the same left and right. */
+  const near=4*Math.max(ww,dd)+1;
+  const fit=fn=>{
+    const path=sampleNodes(type.nodes,fn); if(widthFirst) path.reverse();
+    const je=joinTo(path,out); if(!je||dist(je.p,Pt)>near) return null;
+    const js=joinTo(je.path.slice().reverse(),inc); if(!js||dist(js.p,Pt)>near) return null;
+    return {inc:inc.slice(0,js.j+1).concat([js.p]),out:[je.p].concat(out.slice(je.j+1)),mid:js.path.reverse()};
+  };
+  const onInc=q=>{const c=cutEnd(inc,q);return c[c.length-1];}, onOut=q=>cutStart(out,q)[0];
+  const aW=sub(widthFirst?onInc(ww):onOut(ww),Pt), aD=sub(widthFirst?onOut(dd):onInc(dd),Pt);
+  return fit(p=>add(Pt,add(mul(U,ww*p.x),mul(W2,dd*p.y))))||fit(p=>add(Pt,add(mul(aW,p.x),mul(aD,p.y))))||none;
 }
 function closeOutline(pieces){
   const poly=[];
@@ -934,6 +943,12 @@ function insetRing(pcs){
     const dA=norm(sub(pv.p[pv.p.length-1],pv.p[pv.p.length-2])), dB=norm(sub(nx.p[1],nx.p[0]));
     pc.ws=[]; pc.mix=[];
     for(let i=0;i<pc.p.length-1;i++){const sg=norm(sub(pc.p[i+1],pc.p[i])), ta=Math.pow(sg.x*dA.x+sg.y*dA.y,2), tb=Math.pow(sg.x*dB.x+sg.y*dB.y,2), t=(ta+tb)>1e-9?tb/(ta+tb):0.5;pc.ws.push(wA+(wB-wA)*t);pc.mix.push(t);}
+    /* owner, 2026-12-10: where the side next to the corner has no edge, the leg of the corner that runs into it has none
+       either. A round corner's last leg is a few degrees off the side, which left it a hundredth of the edge's width, and
+       the plain side a strip half that wide all along it (a Bevel on both side arrises of a stone with round corners: a
+       face 0.005" wide along the whole top, and the export ran to its time limit and refused the stone) */
+    if(wA<1e-9&&wB>0) for(let i=0;i<pc.ws.length&&pc.ws[i]<0.02*wB;i++) pc.ws[i]=0;
+    if(wB<1e-9&&wA>0) for(let i=pc.ws.length-1;i>=0&&pc.ws[i]<0.02*wA;i--) pc.ws[i]=0;
   });
   const segs=[]; pcs.forEach((pc,pi)=>{pc.inner=pc.p.slice();const w=pc.w||0;for(let i=0;i<pc.p.length-1;i++) if(dist(pc.p[i],pc.p[i+1])>1e-7) segs.push(pc.ws?{a:pc.p[i],b:pc.p[i+1],wa:pc.ws[i],wb:pc.ws[i],pi,i}:{a:pc.p[i],b:pc.p[i+1],wa:w*(pc.m?pc.m[i]:1),wb:w*(pc.m?pc.m[i+1]:1),pi,i});});
   const n=segs.length, nr=q=>{const u=norm(sub(q.b,q.a));return V(-u.y,u.x);};
@@ -1119,7 +1134,12 @@ function borderOf(e){
    the face; a repeat (Scalloped) starts along the top. Changing between two borders of the same sort keeps where it goes. */
 const borderBand=id=>{const t=id?typeOf(id,'border'):null;return !!(t&&t.id===id&&t.band&&+t.band.w>0);};
 const newBorder=(type,was)=>({type,where:was&&was.where&&borderBand(was.type)===borderBand(type)?was.where:(borderBand(type)?'all':'top'),pitch:'',depth:'',band:'',faces:(was&&was.faces)||'front'});
-function borderOutline(o,e){
+/* owner, 2026-12-10: under a Ridge or Apex top (crown) a repeat is cut down the sides only. The top of the walls is the
+   straight line the four slopes rise from; cut into it, the slopes had nothing to sit on (the stone was open all along
+   the top, 260 edges). So "the top" cuts nothing there and "the top and both sides" cuts both sides, the same in the
+   drawing, the 3D view, the faces laid flat and the quote (the run is the sides). A band (Shell Rock) is on the face and
+   goes along the shoulder as before. */
+function borderOutline(o,e,crown){
   const B=borderOf(e); if(!B) return o;
   /* the band: priced by the length it runs along, on each face that carries it. Not made on a stone with wings (bandOn) */
   const band=B.band&&!o.wings?B.band:null, cut=!!(B.rep&&B.rep.depth>0);
@@ -1133,7 +1153,7 @@ function borderOutline(o,e){
   let seed=20261210; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
   let run=0;
   const pieces=o.pieces.map(pc=>{
-    if(!B.where.includes(pc.tag)||pc.p.length<2) return pc;
+    if(!B.where.includes(pc.tag)||(crown&&pc.tag==='top')||pc.p.length<2) return pc;
     const Q=pc.p, cum=[0]; for(let i=1;i<Q.length;i++) cum.push(cum[i-1]+dist(Q[i-1],Q[i]));
     const len=cum[cum.length-1]; if(len<R.pitch*0.6) return pc;
     /* an even count on the top keeps a high point in the middle, so a top that peaks there keeps its Height */
@@ -1149,6 +1169,8 @@ function borderOutline(o,e){
     out[out.length-1]=Q[Q.length-1]; run+=len;
     return Object.assign({},pc,{p:out});
   });
+  /* nothing cut (the top only, under a Ridge or Apex top; sides too short for one repeat): no border, and none on the quote */
+  if(!run&&!band) return o;
   return Object.assign({},o,closeOutline(pieces),{border:{t:B.t,run:band?along*band.faces.length:run,fin:B.fin,pitch:R.pitch,depth:R.depth,band}});
 }
 function crownOf(e,H){
@@ -1267,7 +1289,7 @@ function buildParts(e){
   }
   if(it.family==='upright'){
     const cr=crownOf(e,H);
-    const o=notchOutline(borderOutline(e.outlineMode==='special'?specialOutline(e,L,H):(cr?builtOutline(Object.assign({},e,{top:'top:flat'}),L,H-cr.R):builtOutline(e,L,H)),e),e);
+    const o=notchOutline(borderOutline(e.outlineMode==='special'?specialOutline(e,L,H):(cr?builtOutline(Object.assign({},e,{top:'top:flat'}),L,H-cr.R):builtOutline(e,L,H)),e,!!cr),e);
     /* the crown sits on the stone's own top (with wings: on the middle part, not on a wing's top). line: its line seen from
        the front; poly: the area under that line, down to the shoulder; whole: the stone's outline with the crown on it, as it
        is seen from the front (the 2D view's sizes and the CorelDRAW drawing; the front face itself still stops at the shoulder) */
@@ -2379,15 +2401,17 @@ function borderRows(){
   const list=typesFor('border'); if(!list.length&&!(P.border&&P.border.type)) return null;
   const b=P.border&&P.border.type?P.border:null, t=b?typeOf(b.type,'border'):null, d=(t&&t.def)||{};
   const rep=!!t&&t.repeat!==false, band=t&&t.band&&+t.band.w>0?t.band:null, m=LAST&&LAST.parts&&LAST.parts.find(p=>p.id==='main'), wings=!!(band&&m&&m.front&&m.front.wings);
+  /* a repeat under a Ridge or Apex top is cut down the sides only (borderOutline) */
+  const crown=!!(rep&&!band&&m&&m.front&&m.front.crown);
   return [h('h3',{text:'Border'}),
     row('Border',selI([['','None']].concat(list.map(x=>[x.id,x.name])),()=>b?b.type:'',v=>{P.border=v?newBorder(v,b):null;},{label:'Border'}),b&&t&&rep?editBtn('border','border.type'):null),
-    b&&t?[row('Goes Along',selI([['top','The top'],['all','The top and both sides']],()=>b.where==='all'?'all':'top',v=>{b.where=v;},{label:'Border goes along'})),
+    b&&t?[row('Goes Along',selI(crown?[['top','The top (not cut on this top)'],['all','Both sides']]:[['top','The top'],['all','The top and both sides']],()=>b.where==='all'?'all':'top',v=>{b.where=v;},{label:'Border goes along'})),
       band?[row('Comes onto the Face by',numI(()=>+b.band>0?+b.band:+band.w,v=>{b.band=v;},{min:0.25,label:'Border comes onto the face by'})),
         row('On',selI([['front','The front'],['both','The front and the back']],()=>b.faces==='both'?'both':'front',v=>{b.faces=v;},{label:'Border is on'})),
         h('div',{class:'sub',text:'The outline stays as it is. The band is '+finOf(band.finish||'rock').name+' from the outline in to a line on the face. The panel inside that line keeps the face\u2019s finish and is the part that is engraved. The band takes the place of an edge set on the same edges of the face (Finishing, Edges).'+(wings?' It is not made on a stone with wings.':'')})]:null,
       rep?[row('Size of Each',numI(()=>+b.pitch||+d.w||4,v=>{b.pitch=v;},{min:0.5,label:'Border size of each'})),
         row('Depth',numI(()=>b.depth!==''&&b.depth!=null?+b.depth:(+d.h||0.75),v=>{b.depth=v;},{min:0,label:'Border depth'})),
-        h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'})]:null]:null];
+        h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'+(crown?' This top slopes up from a straight line, so the border is not cut along the top: it is cut down both sides only.'+(b.where==='all'?'':' Pick Both sides to cut it.'):'')})]:null]:null];
 }
 function edgeRows(k,label){
   if(!P.edges) P.edges={};
