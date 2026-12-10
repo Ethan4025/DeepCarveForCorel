@@ -11,7 +11,7 @@
  *   tessellate(R, shape, spec, geo, { keysOnly }) -> { meshes, tris, zero, flipped, volume, faceKeys } (keysOnly: faceKeys alone)
  */
 import { capEdges } from './occ-edges.js';
-import { crownKeyOf, crownUnder } from './occ-crown.js';
+import { crownKeyOf, crownUnder, crownShoulder } from './occ-crown.js';
 import { bandKeyOf } from './occ-band.js';
 import { chipRock } from './occ-rock.js';
 
@@ -95,6 +95,15 @@ export function tessellate(R, shape, spec, geo, opts) {
     }
     if (!(all > 0)) return;
     const nl = Math.hypot(nn[0], nn[1], nn[2]) || 1, cen = [c[0] / all, c[1] / all, c[2] / all], nrm = [nn[0] / nl, nn[1] / nl, nn[2] / nl];
+    // owner, 2026-12-10 (review): the stone's top showing at a crown's shoulder, a triangle at a time (crownShoulder)
+    if (crownShoulder(spec, cen, nrm)) {
+      for (let t = t0; t < t1; t++) {
+        const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, d = I[t * 3 + 2] * 3;
+        const kt = crownKeyOf(spec, [(V[a] + V[b] + V[d]) / 3, (V[a + 1] + V[b + 1] + V[d + 1]) / 3, (V[a + 2] + V[b + 2] + V[d + 2]) / 3], nrm);
+        if (kt) key[t] = kt;
+      }
+      return;
+    }
     const k = crownUnder(spec, cen, nrm) ? underKey(cen) : crownKeyOf(spec, cen, nrm);
     if (k) for (let t = t0; t < t1; t++) key[t] = k;
   });

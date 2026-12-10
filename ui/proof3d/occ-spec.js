@@ -1,7 +1,8 @@
 /* DeepCarve exact 3D (OpenCascade, branch opencascade): a Shape Builder part as a plain stone spec for the OpenCascade
  * worker (ui\proof3d\occ\occ-worker.js). Pure, so it runs on the page and in node (occ-selftest.js).
- *   OccSpec.partSpec(e, pt, kit)  -> { spec } or { why }   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key), crownSide, bandLine }
- *                                    (crownSide: SB.crownSide of sb-flatten.js, for a ridge or apex top; bandLine(e, pt, cap):
+ *   OccSpec.partSpec(e, pt, kit)  -> { spec } or { why }   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key), crownSide, crownFaces, bandLine }
+ *                                    (crownSide, crownFaces: SB.crownSide and SB.crownFaces of sb-flatten.js, for a ridge or
+ *                                    apex top; bandLine(e, pt, cap):
  *                                    the interior contour of a border's band as sb-3d.js draws it; owner, 2026-12-10)
  *   OccSpec.sig(spec)             -> FNV-1a hash of the spec's shape (not its finishes) and the module version (the caches' key)
  *   OccSpec.hasRock(spec)         -> true when a face or edge of the part is rock pitch (spec.rock: the faces drawn chipped)
@@ -128,10 +129,15 @@
        R        its rise; front [[x, h]]: the line seen from the front (h over the shoulder); side [[t, h]]: the line
                 seen from the end (SB.crownSide, the same points the standard mesh and the Engraving pages use), from the
                 front edge (t = tF) to the back edge (t = tB); m1, m2 its first and last point at full rise
+       runs     owner, 2026-12-10: [[x0, h0, x1, h1, 'left' | 'right' | 'flat'] ...]: each piece of the front line and the
+                face the builder names it (SB.crownFaces groups the pieces into runs and names a whole run by its net climb,
+                or by where it is when it climbs none), so a slope, a level run along the shoulder and a valley take the
+                standard mesh's and the Engraving pages' names (occ-crown.js crownKeyOf)
        keys     the faces' keys (main.t_front ...); all carry the Top's finish (one finish, priced once) */
   const CROWN_FACES = ['t_front', 't_back', 't_left', 't_right', 't_flat'];
   function crownsOf(e, pt, kit, T, maxDep, look) {
     const cr = pt.front.crown, side = (kit && kit.crownSide) || (root.SB && root.SB.crownSide);
+    const faces = (kit && kit.crownFaces) || (root.SB && root.SB.crownFaces);
     if (!side) return { why: 'ridge and apex tops need the builder\'s side profile (SB.crownSide)' };
     if (!(+cr.R > 0)) return { why: 'the ridge or apex top has no rise' };
     // the top's own edge on the front and on the back: how deep it is down the top (capRing in sb-3d.js: r.own)
@@ -155,14 +161,30 @@
       if (S.length < 2) return { why: 'the ridge or apex top has no front line' };
       for (let i = 1; i < S.length; i++) if (S[i][0] < S[i - 1][0] - 1e-6) return { why: 'the ridge or apex top\'s front line turns back on itself' };
       // the side line across the thickness: z from the middle of the stone (sb-3d.js crownGeo: zF = W/2 - own, zB = -W/2 + own)
-      const G = side(c, T / 2 - (T - tF), -T / 2 + tB);
+      const zF = T / 2 - (T - tF), zB = -T / 2 + tB, G = side(c, zF, zB);
       const sd = G.pts.map(q => [r6(q.z + T / 2), r6(R * q.t)]);
       for (let i = 1; i < sd.length; i++) if (sd[i][0] > sd[i - 1][0] + 1e-6) return { why: 'the ridge or apex top\'s side line turns back on itself' };
-      crowns.push({ xa: r6(c.xa), xb: r6(c.xb), y0: r6(y0), R: r6(R), tB: r6(tB), tF: r6(tF), front: S, side: sd, m1: G.m1, m2: G.m2,
+      /* owner, 2026-12-10 (review): where a line runs along the shoulder the crown has no face and the stone's top shows; it
+         takes the name of the face the builder has there (occ-crown.js crownKeyOf). Where both lines do, that top is one
+         face under a slope of each line with no edge between them, so it cannot be named as the builder names it: refused */
+      const along = L => L.some((q, i) => i && q[1] <= 1e-6 && L[i - 1][1] <= 1e-6 && Math.abs(q[0] - L[i - 1][0]) > 1e-6);
+      if (along(S) && along(sd)) return { why: 'a ridge or apex top whose front line and side line both run along the shoulder is not built exactly yet' };
+      const runs = faces ? runsOf(faces(c, zF, zB)) : null;
+      crowns.push({ xa: r6(c.xa), xb: r6(c.xb), y0: r6(y0), R: r6(R), tB: r6(tB), tF: r6(tF), front: S, side: sd, m1: G.m1, m2: G.m2, runs,
         keys: { front: pt.id + '.t_front', back: pt.id + '.t_back', left: pt.id + '.t_left', right: pt.id + '.t_right', flat: pt.id + '.t_flat' } });
     }
     if (!crowns.length) return { why: 'the ridge or apex top is on no piece of the top' };
     return { crowns, look };
+  }
+  /* owner, 2026-12-10: the pieces of the front line and their faces, from the builder's own faces (SB.crownFaces: each
+     piece under the front line is a quad [x0, h0, zF], [x1, h1, zF], [x1, h1, zB], [x0, h0, zB] of its face) */
+  function runsOf(out) {
+    const runs = [];
+    (out || []).forEach(f => {
+      const tag = { t_left: 'left', t_right: 'right', t_flat: 'flat' }[f.tag]; if (!tag) return;
+      (f.quads || []).forEach(q => { const a = q.p[0], b = q.p[1]; runs.push([r6(a[0]), r6(a[1]), r6(b[0]), r6(b[1]), tag]); });
+    });
+    return runs;
   }
 
   /* owner, 2026-12-10: the faces of the part the builder draws chipped in rock pitch, and how (sb-3d.js: wallGeo and

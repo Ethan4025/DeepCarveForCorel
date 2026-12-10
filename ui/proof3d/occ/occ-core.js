@@ -67,6 +67,8 @@ export function createCore(R, oc) {
     }
   }
 
+  function okSolid(shape) { const c = checkSolid(R, oc, shape); return c.valid && c.solids === 1 && c.volume > 0; }
+
   /* one STEP file of the stone's pieces, in inches, Z up (the builder's y up turned to CAD's z up) */
   function step(items) {
     const list = [], skipped = [];
@@ -78,6 +80,8 @@ export function createCore(R, oc) {
           const s = solidOf(it.spec, it.sig), F = s.spec.frame, off = it.off || [0, 0, 0];
           // not exact (an edge left sharp, a cut-out not cut): left out of the file, and said so
           if (s.geo.failed) { skipped.push(name); continue; }
+          // owner, 2026-12-10 (review): nor one the view found not valid, or not one solid (built again here: checked here)
+          if (s.result ? !s.result.ok : !okSolid(s.shape)) { skipped.push(name); continue; }
           // the faces in rock pitch, by their place in the solid's order of faces (the same after the move below)
           if (!s.faceKeys) s.faceKeys = tessellate(R, s.shape, s.spec, s.geo, { keysOnly: true }).faceKeys;
           const looks = (it.spec && it.spec.looks) || s.spec.looks || {}, rock = [];

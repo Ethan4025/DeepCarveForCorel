@@ -252,7 +252,14 @@ if (core) {
       ['curved front line', job(mk('job:oc-curve', [N2(0, 0, null, [0.2, 0.6]), N2(0.5, 1, [-0.2, 0], [0.2, 0]), N2(1, 0, [-0.2, 0.6], null)])), ['t_front', 't_back', 't_left', 't_right']],
       ['gable (an upright end)', job(mk('job:oc-gable', [N2(0, 0.5), N2(0.3, 1), N2(1, 1)])), ['t_front', 't_back', 't_left', 't_right']],
       ['side over the shoulder', job(mk('job:oc-over', RIDGE, [N2(0, 0.5), N2(0.5, 1), N2(1, 0.25)])), ['t_front', 't_back']],
-      ['side with a level step', job(mk('job:oc-step', RIDGE, [N2(0, 0), N2(0.2, 0.5), N2(0.4, 0.5), N2(0.5, 1), N2(1, 0)])), ['t_front', 't_back']]
+      ['side with a level step', job(mk('job:oc-step', RIDGE, [N2(0, 0), N2(0.2, 0.5), N2(0.4, 0.5), N2(0.5, 1), N2(1, 0)])), ['t_front', 't_back']],
+      // owner, 2026-12-10 (review): the faces named as the builder names them (a whole run of the front line by its net
+      // climb), and the shoulder where a line runs along it named for the builder's face there, never main.top
+      ['pediment (level shoulders)', job(mk('job:oc-ped', [N2(0, 0), N2(0.3, 0), N2(0.5, 1), N2(0.7, 0), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['double peak (a valley)', job(mk('job:oc-dbl', [N2(0, 0), N2(0.25, 1), N2(0.5, 0.3), N2(0.75, 1), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['two humps down to the shoulder', job(mk('job:oc-hump', [N2(0, 0), N2(0.2, 1), N2(0.4, 0), N2(0.6, 0), N2(0.8, 1), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['a narrow front peak', job(mk('job:oc-tiny', [N2(0, 0), N2(0.49, 0), N2(0.5, 1), N2(0.51, 0), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']],
+      ['side along the shoulder', job(mk('job:oc-sshd', TRI, [N2(0, 0), N2(0.2, 0), N2(0.5, 1), N2(1, 0)])), ['t_front', 't_back', 't_left', 't_right']]
     ];
     const crownSpecs = {};
     for (const [label, setup, want, parts] of cases) {
@@ -285,6 +292,25 @@ if (core) {
     {
       const S = await builder(std('top:ridge', P => { P.wings.on = true; }), 'ridge with wings');
       check(S.log.length === 0 && S.C.T3.occNotes.some(n => /wings are not built exactly/.test(n)), 'ridge with wings: not refused with its reason: ' + S.C.T3.occNotes.join(' | '));
+    }
+    // owner, 2026-12-10 (review): both lines along the shoulder (one face of the stone's top under a slope of each, which
+    // cannot be named as the builder names it) is refused with its reason, before OpenCascade is asked
+    {
+      const S = await builder(job(mk('job:oc-both', [N2(0, 0), N2(0.3, 0), N2(0.5, 1), N2(1, 0)], [N2(0, 0), N2(0.2, 0), N2(0.5, 1), N2(1, 0)])), 'both lines along the shoulder');
+      check(S.log.length === 0 && S.C.T3.occNotes.some(n => /both run along the shoulder/.test(n)) && !S.C.T3.occItems.length, 'both lines along the shoulder: not refused with its reason: ' + S.C.T3.occNotes.join(' | '));
+    }
+    // owner, 2026-12-10 (review): a top drawn with more points than the exact view builds in time is not built, quickly, with
+    // its note (the standard mesh), and left out of STEP; one just under the limit is built
+    {
+      const many = n => { const a = []; for (let i = 0; i < n; i++) { const x = i / (n - 1); a.push(N2(x, Math.sin(Math.PI * x) * (0.85 + 0.15 * Math.cos(9 * Math.PI * x)), [-0.3 / n, 0], [0.3 / n, 0])); } a[0].y = 0; a[n - 1].y = 0; return a; };
+      const S = await builder(job(mk('job:oc-many', many(60))), 'a top of 60 curved nodes'), x = S.log[0];
+      check(x && !x.r.ok && /more than the 600/.test(x.r.why || '') && x.r.ms.build < 2000, 'a top of 60 curved nodes: not refused in time: ' + (x && (x.r.why + ' ' + JSON.stringify(x.r.ms))));
+      check(S.C.T3.occNotes.some(n => /more than the 600/.test(n) && /standard mesh/.test(n)) && !occMeshes(S.C).length, 'a top of 60 curved nodes: no note, or exact meshes shown: ' + S.C.T3.occNotes.join(' | '));
+      const it = S.C.T3.occItems[0];
+      if (it) { const st = core.step([{ sig: it.sig, spec: it.spec, name: 'Many' }, { sig: 'many-ok', spec: crownSpecs['ridge top'].spec, name: 'Ridge' }]); check(st.skipped.length === 1 && st.skipped[0] === 'Many', 'a top of 60 curved nodes: not left out of STEP: ' + JSON.stringify(st.skipped)); }
+      const S2 = await builder(job(mk('job:oc-some', many(26))), 'a top of 26 curved nodes'), y = S2.log[0];
+      check(y && y.r.ok && !S2.C.T3.occNotes.length, 'a top of 26 curved nodes: not built exactly: ' + (y && y.r.why) + ' ' + S2.C.T3.occNotes.join(' | '));
+      if (y) times.push('a top of 26 curved nodes: exact build ' + y.r.ms.build + ' + mesh ' + y.r.ms.mesh + ' ms');
     }
     // a crown the worker cannot build (its side line does not rise) is refused with a precise note, and left out of STEP
     {
@@ -612,6 +638,21 @@ if (core) {
     check(e && O.cached('dead') && O.cached('dead').ok === false && O.state === 'off', 'client: OpenCascade stopping: ' + O.state + ' ' + JSON.stringify(O.cached('dead')));
     await O.build([it('c')]);
     check(made() === 3 && O.cached('c') && O.cached('c').ok, 'client: no new worker after OpenCascade stopped: workers ' + made());
+  }
+  // owner, 2026-12-10 (review): Save STEP leaves out a part this page has as failed (too slow) and names it; the worker is
+  // not asked to build it again. With no part left it stops with the reason, without asking the worker
+  {
+    let sent = null;
+    const { O } = runClient(m => {
+      if (m.cmd === 'init') return { ok: true, ms: 1, heapMB: 1 };
+      if (m.cmd === 'step') { sent = m.items.map(x => x.sig); return { ok: true, bytes: new ArrayBuffer(4), skipped: [] }; }
+      return m.items[0].sig === 'slow' ? null : res(m.items[0].sig);
+    }, { load: 200, piece: 40 });
+    await O.build([it('slow'), it('b')]);
+    const st = await O.step([{ sig: 'slow', spec: {}, name: 'Slow' }, { sig: 'b', spec: {}, name: 'B' }]);
+    check(sent && sent.join() === 'b' && st.skipped.join() === 'Slow', 'client: Save STEP sent a part the view gave up on: sent ' + JSON.stringify(sent) + ' skipped ' + JSON.stringify(st.skipped));
+    sent = null; let e = null; try { await O.step([{ sig: 'slow', spec: {}, name: 'Slow' }]); } catch (x) { e = x; }
+    check(e && /no part/.test(e.message) && /Slow/.test(e.message) && sent === null, 'client: Save STEP with only a failed part: ' + (e && e.message) + ' sent ' + JSON.stringify(sent));
   }
   // a request stopped because the setting was turned off is not kept as failed (asked again later)
   {
