@@ -205,7 +205,9 @@ namespace DeepCarve.Corel.Proof3D
             {
                 ["v"] = 1,
                 ["box"] = new JArray(0, 0, Math.Round(w, 4), Math.Round(h, 4)),
-                ["hash"] = Hash(shapes, cls.ToString(Newtonsoft.Json.Formatting.None), sk.ToString(Newtonsoft.Json.Formatting.None) + (partial ? "|partial" : "")),
+                // correctness review 2026-12-09: with the face's size, so a resized face never reuses the page's old carving maps
+                ["hash"] = Hash(shapes, cls.ToString(Newtonsoft.Json.Formatting.None), sk.ToString(Newtonsoft.Json.Formatting.None) + (partial ? "|partial" : "")
+                    + "|" + Math.Round(w, 4).ToString("R", CultureInfo.InvariantCulture) + "x" + Math.Round(h, 4).ToString("R", CultureInfo.InvariantCulture)),
                 ["partial"] = partial,
                 ["shapes"] = list,
                 ["classes"] = cls,

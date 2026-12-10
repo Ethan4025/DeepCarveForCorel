@@ -13,7 +13,8 @@ namespace DeepCarve.Corel.Proof3D
     /// The face designs read as VECTORS for the 3D views (owner, 2026-12-09: "It crashed when I tried to put text on the
     /// tablet"; the 21:02 marker "after-copy-outline|main.front|sb-auto": CorelDRAW closed right after the automatic refresh
     /// made a temporary document of the design with Proof3DArt). Nothing of CorelDRAW is changed or made here: no document,
-    /// no export, no page switch, no selection, no unit change, no events switched off. Each design shape is only read where
+    /// no export, no page switch, no selection, no events switched off. (The hosts read inside ToolKit.Look, which sets
+    /// the drawing's unit to inches while they read when it is not inches already, and puts it back; marked vec-unit.) Each design shape is only read where
     /// it is: its path (Curve.GetCurveInfo; DisplayCurve for text and the other shapes, never converted), its fill, outline
     /// and transparency, and its cut class from its tags (Proof3DCarve.FactsOf, Classify). The page draws the picture and the
     /// carving mask itself (ui\proof3d\p3-vec.js). What cannot be read (pictures, PowerClips, effect groups, untagged texture
@@ -29,13 +30,18 @@ namespace DeepCarve.Corel.Proof3D
         // said once a CorelDRAW session: the things still to be seen on a real drawing (design 2026-12-09)
         private static bool _toldText, _toldBack, _toldFront;
 
+        /// <summary>A text longer than this is not read (its curve is made in one call the time limit cannot stop).</summary>
+        internal const int MaxTextChars = 600;
+
         /// <summary>
         /// Every face of <paramref name="marks"/> read as vectors. -> { token: null, faces: [{ stone, key, label, face: [w, h],
         /// vec }], notes, asked, skipped }, the same shape as Proof3DArt.Export's answer. Call inside ToolKit.Look, after
         /// Proof3DSteps.GateNow and CheckLastRun. <paramref name="who"/>: "sb" or "p3" (the log line).
         /// </summary>
-        public static object Faces(Document d, List<Proof3DStone.FaceMark> marks, string who, bool user)
+        public static object Faces(Document d, List<Proof3DStone.FaceMark> marks, string who, bool user, bool owned = false)
         {
+            // owned (crash review 2026-12-09): the host already began the marker (Proof3DSteps.Begin, method vec-auto or vec-user)
+            // round its whole read, the unit change and the stones' read included, and ends it itself
             var faces = new List<object>();
             var notes = new List<string>();
             var asked = new List<string>();
@@ -48,14 +54,14 @@ namespace DeepCarve.Corel.Proof3D
             var app = ToolKit.App;
             double k = 1;
             Proof3DArt.Exporting = true;
-            Proof3DSteps.Begin(user ? "vec-user" : "vec-auto");
+            if (!owned) Proof3DSteps.Begin(user ? "vec-user" : "vec-auto");
             notes.AddRange(Proof3DSteps.Notes());
             var budget = new FaceVectorPure.Budget();
             var granites = new Dictionary<string, JToken>(StringComparer.Ordinal);
             int read = 0, flat = 0;
             try
             {
-                // the drawing's own unit, read once and never set (ToolKit.Look would set it; the hosts read the marks in it)
+                // the drawing's unit, read once and never set here (inside ToolKit.Look it is inches, so k is 1 there)
                 Proof3DSteps.Mark("vec-box", "");
                 try { k = app.ConvertUnits(1, d.Unit, cdrUnit.cdrInch); } catch { k = 1; }
                 if (!(k > 0) || double.IsInfinity(k)) k = 1;
@@ -67,7 +73,9 @@ namespace DeepCarve.Corel.Proof3D
                     if (budget.CallOut || faces.Count >= Proof3DArt.MaxFaces)
                     {
                         said.Add(face.Key + " (over the live view's limit)");
-                        faces.Add(Face(face, 0, 0, FaceVectorPure.Payload(0, 0, null, null, null, true)));
+                        // correctness review 2026-12-09: the face's own size, so the page shows it flat with the "too detailed"
+                        // note and the picture button (a 0 x 0 face was dropped as "does not match the stone")
+                        faces.Add(Face(face, face.W, face.H, FaceVectorPure.Payload(Nz(face.W), Nz(face.H), null, null, null, true)));
                         flat++;
                         continue;
                     }
@@ -76,7 +84,16 @@ namespace DeepCarve.Corel.Proof3D
                     Proof3DSteps.Mark("vec-box", face.Key);
                     var outline = Proof3DArt.Outline(page, face.Key);
                     if (outline == null) { said.Add(face.Key + " (no face outline)"); notes.Add("The " + face.Label + " page has no face outline, so its design is left off."); continue; }
-                    var boxes = Proof3DArt.Boxes(outline).Select(b => b.Select(v => v * k).ToArray()).ToList();
+                    List<double[]> boxes;
+                    try { boxes = Proof3DArt.Boxes(outline).Select(b => b.Select(v => v * k).ToArray()).ToList(); }
+                    catch (Exception ex)
+                    {
+                        // crash review 2026-12-09: only this face is lost, not every face of the call
+                        Log.Write("3d vectors: the " + face.Label + " face outline was not measured (" + ex.GetType().Name + ")");
+                        said.Add(face.Key + " (outline not measured)");
+                        notes.Add("The " + face.Label + " face outline could not be measured, so its design is left off.");
+                        continue;
+                    }
                     bool zero = boxes.All(b => Math.Abs(b[2] - b[0]) < 1e-9 && Math.Abs(b[3] - b[1]) < 1e-9);
                     var box = zero ? null : Proof3DArt.FaceBox(boxes, face.W, face.H);
                     if (zero)
@@ -107,7 +124,7 @@ namespace DeepCarve.Corel.Proof3D
             finally
             {
                 Proof3DArt.Exporting = false;
-                Proof3DSteps.End();
+                if (!owned) Proof3DSteps.End();
             }
             Log.Write((who == "p3" ? "3d proof" : "shape builder 3d") + ": " + read + " face design(s) read as vectors (" + (user ? "user" : "auto") + ", "
                 + budget.Shapes + " shapes, " + budget.Nodes + " points" + (flat > 0 ? ", " + flat + " flat" : "") + (carve ? "" : ", carving off") + ")"
@@ -148,13 +165,20 @@ namespace DeepCarve.Corel.Proof3D
             Proof3DSteps.Mark("vec-design", face.Key);
             var design = Proof3DArt.Design(page);
             var leaves = new List<Leaf>();
+            // crash review 2026-12-09: the leaves are counted while they are listed (a group of thousands is not listed whole)
+            int cap = 2 * budget.MaxShapes;
             foreach (var top in BackToFront(page, design))
-                Walk(top, new List<Shape>(), leaves, Skip, 0);
+            {
+                if (leaves.Count >= cap) break;
+                Walk(top, new List<Shape>(), leaves, Skip, 0, cap);
+            }
             var shapes = new List<FaceVectorPure.VShape>();
             var kept = new List<Leaf>();
-            bool partial = false, textMarked = false, anySize = false;
+            bool partial = leaves.Count >= cap, anySize = false;
             foreach (var leaf in leaves)
             {
+                // crash review 2026-12-09: the limits are checked before each shape, also after shapes that were skipped
+                if (budget.Out || budget.CallOut) { partial = true; break; }
                 var s = leaf.S;
                 bool visible = true;
                 try { visible = s.Visible; } catch { }
@@ -166,20 +190,34 @@ namespace DeepCarve.Corel.Proof3D
                     || t == cdrShapeType.cdr3DObjectShape || t == cdrShapeType.cdrGuidelineShape) { Skip("shape"); continue; }
                 bool text = t == cdrShapeType.cdrTextShape;
                 CurveElement[] info = null;
+                bool tooBig = false;
                 try
                 {
                     if (t == cdrShapeType.cdrCurveShape) info = s.Curve?.GetCurveInfo();
                     else
                     {
                         // design 2026-12-09: the riskiest call not tried yet on a real drawing is a text's drawn curve: its own
-                        // marker, once a face, before the first one
-                        bool first = text && !textMarked;
-                        if (first) { Proof3DSteps.Mark("vec-text", face.Key); textMarked = true; }
-                        info = s.DisplayCurve?.GetCurveInfo();
-                        if (first) Proof3DSteps.Mark("vec-design", face.Key);
+                        // marker before each text (crash review: every text, so a crash on a later one is named too)
+                        if (text)
+                        {
+                            Proof3DSteps.Mark("vec-text", face.Key);
+                            // crash review 2026-12-09: a long text is never turned into its curve (that call cannot be cut
+                            // short by the time limit): over MaxTextChars it is "too detailed"
+                            int chars = -1;
+                            try { chars = s.Text.Story.Characters.Count; } catch { chars = -1; }
+                            if (chars > MaxTextChars) tooBig = true;
+                        }
+                        if (!tooBig)
+                        {
+                            Curve dc = null;
+                            try { dc = s.DisplayCurve; info = dc?.GetCurveInfo(); }
+                            finally { Proof3DArt.Release(dc); }   // a new curve made by this call (never the shape's own)
+                        }
+                        if (text) Proof3DSteps.Mark("vec-design", face.Key);
                     }
                 }
                 catch (Exception ex) { said.Once("a " + (text ? "text" : "shape") + "'s outline was not read (" + t + ")", ex); info = null; }
+                if (tooBig) { partial = true; continue; }
                 if (info == null || info.Length == 0) { Skip(text ? "text" : "shape"); continue; }
                 if (!budget.Spend(info.Length)) { partial = true; break; }
                 var els = new FaceVectorPure.El[info.Length];
@@ -197,6 +235,9 @@ namespace DeepCarve.Corel.Proof3D
                         + " (page in front: " + (InFront(d, page) ? "yes" : "no") + "; said once a session)");
                 }
                 var vs = new FaceVectorPure.VShape { d = FaceVectorPure.PathData(els, ox, oy, k) };
+                // correctness review 2026-12-09: a font's letters fill by the nonzero rule (overlapping strokes of script
+                // fonts are not holes)
+                if (text) vs.rule = "nonzero";
                 try { vs.src = s.StaticID; } catch { }
                 if (string.IsNullOrEmpty(vs.d)) { Skip(text ? "text" : "shape"); continue; }
                 Paint(s, vs, k, granites, said, Skip);
@@ -275,19 +316,19 @@ namespace DeepCarve.Corel.Proof3D
         /// The leaves of one shape, back to front: a group's shapes from the back; an effect's own group (a shadow, contour,
         /// blend ...) and a PowerClip are not read (counted in skipped). Reads only (never Separate, Clear or any change).
         /// </summary>
-        private static void Walk(Shape s, List<Shape> chain, List<Leaf> into, Action<string> skip, int depth)
+        private static void Walk(Shape s, List<Shape> chain, List<Leaf> into, Action<string> skip, int depth, int cap)
         {
-            if (depth > 40) return;
+            if (depth > 40 || into.Count >= cap) return;
             cdrShapeType type = cdrShapeType.cdrNoShape;
             try { type = s.Type; } catch { }
             if (Proof3DCarve.IsEffectGroup(type)) { skip("effect"); return; }
             if (type == cdrShapeType.cdrGroupShape)
             {
                 var kids = new List<Shape>();
-                try { foreach (Shape k in s.Shapes) kids.Add(k); } catch { }
+                try { foreach (Shape k in s.Shapes) { kids.Add(k); if (kids.Count >= cap) break; } } catch { }
                 kids.Reverse();
                 var inner = new List<Shape>(chain) { s };
-                foreach (var k in kids) Walk(k, inner, into, skip, depth + 1);
+                foreach (var k in kids) { if (into.Count >= cap) break; Walk(k, inner, into, skip, depth + 1, cap); }
                 return;
             }
             PowerClip clip = null;
@@ -306,9 +347,14 @@ namespace DeepCarve.Corel.Proof3D
             else if (t == 2) h = FaceVectorPure.Hex(2, 0, 0, 0, c.CMYKCyan, c.CMYKMagenta, c.CMYKYellow, c.CMYKBlack, 0);
             else if (t == 9) h = FaceVectorPure.Hex(9, 0, 0, 0, 0, 0, 0, 0, c.Gray);
             if (h != null) return h;
-            var copy = c.GetCopy();
-            copy.ConvertToRGB();
-            return FaceVectorPure.Hex(5, copy.RGBRed, copy.RGBGreen, copy.RGBBlue, 0, 0, 0, 0, 0);
+            Color copy = null;
+            try
+            {
+                copy = c.GetCopy();
+                copy.ConvertToRGB();
+                return FaceVectorPure.Hex(5, copy.RGBRed, copy.RGBGreen, copy.RGBBlue, 0, 0, 0, 0, 0);
+            }
+            finally { Proof3DArt.Release(copy); }   // the copy made here (never the shape's own colour)
         }
 
         /// <summary>A shape's fill, transparency and outline into <paramref name="vs"/>. A library granite's texture is named
@@ -339,7 +385,19 @@ namespace DeepCarve.Corel.Proof3D
                                 vs.granite = g;
                                 try { vs.fill = FinishShades.HexOf(FillsFinish.K(finish)); } catch { vs.fill = null; }
                             }
-                            else { skip("texture"); vs.fill = null; }
+                            else
+                            {
+                                // correctness review 2026-12-09: a finish swatch (frost, steeled, stippled ...: a picture fill
+                                // with the DeepCarveFinish tag) is shown in its swatch's colour and carved as "surface", not flat
+                                string fin = null;
+                                try { fin = FillsFinishes.Of(s); } catch { fin = null; }
+                                if (!string.IsNullOrWhiteSpace(fin))
+                                {
+                                    var sw = FillsFinishes.Find(fin);
+                                    vs.fill = sw?.Rgb != null && sw.Rgb.Length == 3 ? FaceVectorPure.Hex(5, sw.Rgb[0], sw.Rgb[1], sw.Rgb[2], 0, 0, 0, 0, 0) : "#c0c0c0";
+                                }
+                                else { skip("texture"); vs.fill = null; }
+                            }
                             break;
                         }
                 }

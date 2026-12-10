@@ -252,34 +252,43 @@ namespace DeepCarve.Corel.Proof3D
             // CorelDRAW closed while reading the face designs: not read on this PC (the note says where to turn it back on)
             if (!Proof3DSteps.On(Proof3DSteps.SafeVector))
                 return new { token = (string)null, faces = new object[0], notes = Proof3DSteps.Notes().ToArray() };
-            return ToolKit.Look<object>(d =>
+            // crash review 2026-12-09: ONE marker (method vec-auto or vec-user) round everything of the drawing this does: the
+            // unit change of ToolKit.Look and its undoing (vec-unit), the stones' and face pages' read (vec-read: Read, Pick,
+            // FaceMarks, DrawingMark) and the designs (FaceVector's own vec-* steps). A crash anywhere in it turns the vector
+            // reading off on this PC
+            Proof3DSteps.Begin(fresh ? "vec-user" : "vec-auto");
+            try
             {
-                var p = Proof3DStone.Pick(Proof3DStone.Read(d));
-                string now = null;
-                List<Proof3DStone.FaceMark> marks = null;
-                // round 14 review: the face pages' designs are read once here, for the mark and for the pictures (a marked
-                // step: a crash in it turns the vector reading off, Proof3DSteps.SwitchOf)
-                if (p.Refusal == null)
+                Proof3DSteps.Mark("vec-unit", "");
+                return ToolKit.Look<object>(d =>
                 {
-                    Proof3DSteps.Begin(fresh ? "p3-user" : "p3-auto");
-                    try { Proof3DSteps.Mark("p3-read", ""); marks = Proof3DStone.FaceMarks(d, p.Stones.Select(s => s.Stone).ToList()); }
-                    catch { marks = null; }
-                    finally { Proof3DSteps.End(); }
-                }
-                try { now = Proof3DStone.DrawingMark(d, p.Stones, marks); } catch { }
-                if (p.Refusal != null || string.IsNullOrEmpty(drawing) || now != drawing) throw new ToolStop(DrawingChanged);
-                var known = new HashSet<string>(p.Stones.Select(s => s.Stone), StringComparer.Ordinal);
-                var take = new HashSet<string>(wanted.Where(known.Contains), StringComparer.Ordinal);
-                // round 14 review: an automatic reload (not fresh) can get here after the owner started typing or dragging,
-                // since the docker's timer fired. Making the pictures activates other documents and pages, so it is refused
-                // with the changed-drawing words the page already retries on; the docker says "changed" again once the
-                // owner is done
-                if (!fresh && Proof3DDocker.OwnerAtWork(d)) throw new ToolStop(DrawingChanged);
-                // crash review 2026-12-09: never nested in another export (the page retries on these words)
-                if (Proof3DArt.Exporting) throw new ToolStop(DrawingChanged);
-                // design 2026-12-09 (crash at 21:02 right after a temporary copy of the design): read as vectors in place
-                return FaceVector.Faces(d, marks?.Where(m => take.Contains(m.Face.Stone)).ToList() ?? new List<Proof3DStone.FaceMark>(), "p3", fresh);
-            });
+                    Proof3DSteps.Mark("vec-read", "");
+                    var p = Proof3DStone.Pick(Proof3DStone.Read(d));
+                    string now = null;
+                    List<Proof3DStone.FaceMark> marks = null;
+                    // round 14 review: the face pages' designs are read once here, for the mark and for the pictures (a marked
+                    // step: a crash in it turns the vector reading off, Proof3DSteps.SwitchOf)
+                    if (p.Refusal == null)
+                    {
+                        try { marks = Proof3DStone.FaceMarks(d, p.Stones.Select(s => s.Stone).ToList()); }
+                        catch { marks = null; }
+                    }
+                    try { now = Proof3DStone.DrawingMark(d, p.Stones, marks); } catch { }
+                    if (p.Refusal != null || string.IsNullOrEmpty(drawing) || now != drawing) throw new ToolStop(DrawingChanged);
+                    var known = new HashSet<string>(p.Stones.Select(s => s.Stone), StringComparer.Ordinal);
+                    var take = new HashSet<string>(wanted.Where(known.Contains), StringComparer.Ordinal);
+                    // round 14 review: an automatic reload (not fresh) can get here after the owner started typing or dragging,
+                    // since the docker's timer fired. Making the pictures activates other documents and pages, so it is refused
+                    // with the changed-drawing words the page already retries on; the docker says "changed" again once the
+                    // owner is done
+                    if (!fresh && Proof3DDocker.OwnerAtWork(d)) throw new ToolStop(DrawingChanged);
+                    // crash review 2026-12-09: never nested in another export (the page retries on these words)
+                    if (Proof3DArt.Exporting) throw new ToolStop(DrawingChanged);
+                    // design 2026-12-09 (crash at 21:02 right after a temporary copy of the design): read as vectors in place
+                    return FaceVector.Faces(d, marks?.Where(m => take.Contains(m.Face.Stone)).ToList() ?? new List<Proof3DStone.FaceMark>(), "p3", fresh, owned: true);
+                });
+            }
+            finally { Proof3DSteps.End(); }
         }
 
         /// <summary>
@@ -306,7 +315,8 @@ namespace DeepCarve.Corel.Proof3D
                 if (p.Refusal != null) throw new ToolStop(DrawingChanged);
                 List<Proof3DStone.FaceMark> marks = null;
                 Proof3DSteps.Begin("p3-picture");
-                try { Proof3DSteps.Mark("p3-read", stone); marks = Proof3DStone.FaceMarks(d, p.Stones.Select(s => s.Stone).ToList()); }
+                // crash review 2026-12-09: its own step name (pic-read), so a crash here turns this button off
+                try { Proof3DSteps.Mark("pic-read", stone); marks = Proof3DStone.FaceMarks(d, p.Stones.Select(s => s.Stone).ToList()); }
                 finally { Proof3DSteps.End(); }
                 string now = null;
                 try { now = Proof3DStone.DrawingMark(d, p.Stones, marks); } catch { }

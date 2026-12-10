@@ -758,7 +758,9 @@
       // the drawing in front is the one this stone is in (the selection and the project news are both of it)
       ST.docKey = ST.project ? ST.project.docKey : null;
       if (ST.docKey && ST.stone) ST.docOpen[ST.docKey] = ST.stone;
-      settleBase(); askFacePages(); fetchArt(true);
+      // crash review 2026-12-09: a stone opened by itself (from what is selected in CorelDRAW) is not the user's own
+      // request, so its designs wait for the Pick tool and the quiet time after an edit like any automatic refresh
+      settleBase(); askFacePages(); fetchArt(true, !opts.auto);
       window.SBHost.note(opts.say || ('Editing ' + (selName(r) || 'the stone') + '. Update in CorelDRAW replaces it.'));
       paintProject();
     } else if (r.legacy && typeof r.legacy === 'object') {

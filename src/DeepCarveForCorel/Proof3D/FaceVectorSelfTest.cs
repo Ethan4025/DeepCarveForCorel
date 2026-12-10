@@ -139,6 +139,8 @@ namespace DeepCarve.Corel.Tools
                 Check(h3 != h1, "answer: a fill changes the hash");
                 var h4 = (string)FaceVectorPure.Payload(10, 8, shapes, cls, new Dictionary<string, int> { ["text"] = 2 }, true)["hash"];
                 Check(h4 != h3, "answer: partial changes the hash");
+                var h5 = (string)FaceVectorPure.Payload(15, 12, shapes, cls, new Dictionary<string, int> { ["text"] = 2 }, true)["hash"];
+                Check(h5 != h4, "answer: the face's size changes the hash (a resized face draws new carving maps)");
                 var empty = FaceVectorPure.Payload(0, 0, null, null, null, true);
                 Check(((JArray)empty["shapes"]).Count == 0 && ((JArray)empty["classes"]).Count == 0 && (bool)empty["partial"], "answer: an empty face");
             });

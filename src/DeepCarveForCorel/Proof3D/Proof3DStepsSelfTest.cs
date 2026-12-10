@@ -64,6 +64,10 @@ namespace DeepCarve.Corel.Tools
                 foreach (var vm in new[] { "vec-auto", "vec-user", "sb-auto", "sb-user", "p3-auto", "p3-user" })
                     foreach (var vs in new[] { "vec-box", "vec-design", "vec-text", "vec-classes", "vec-done", "after-vec-text", "sb-read", "p3-read" })
                         Check(Proof3DSteps.SwitchOf(vs, vm) == Proof3DSteps.SafeVector, "switch: " + vs + " (" + vm + ") turns the vector reading off");
+                foreach (var picm in new[] { "sb-picture", "p3-picture" })
+                    foreach (var ps in new[] { "pic-read", "after-pic-read", "sb-read", "p3-read" })
+                        Check(Proof3DSteps.SwitchOf(ps, picm) == Proof3DSteps.SafeArt, "switch: " + ps + " (" + picm + ") turns the picture button off, not the vector reading");
+                Check(Proof3DSteps.SwitchOf("vec-unit", "vec-auto") == Proof3DSteps.SafeVector && Proof3DSteps.SwitchOf("vec-read", "vec-user") == Proof3DSteps.SafeVector, "switch: the unit change and the stones' read round the vector reading turn it off");
                 Check(Proof3DSteps.SwitchOf("something", "vec-auto") == Proof3DSteps.SafeVector, "switch: any marker of the vector method turns the vector reading off");
                 Check(Proof3DSteps.IsUserMethod("vec-user") && !Proof3DSteps.IsUserMethod("vec-auto") && Proof3DSteps.IsUserMethod("sb-picture"), "switch: vec-user and a picture click are the user's own");
                 var vtrip = Proof3DSteps.TripFor(Proof3DSteps.Format("vec-text", "main.front", "vec-auto", DateTime.UtcNow));

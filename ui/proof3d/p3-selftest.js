@@ -752,6 +752,16 @@ const M = require(path.join(here, 'p3-map.js'));
   check(m.gray[5 * 40 + 5] === 1 * PV.STEP && m.alpha[20 * 40 + 20] === 0 && m.alpha[5 * 40 + 5] === 255 && m.gray[2 * 40 + 37] === 2 * PV.STEP, 'vec: gray is id x 17, alpha marks the cuts');
   const lineOnly = PV.ids({ shapes: [{ d: 'M 0 2 L 4 2', fill: null, line: { color: '#000', w: 0.4 }, id: 3 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
   check(lineOnly.ids[20 * 40 + 20] === 3 && lineOnly.ids[10 * 40 + 20] === 0, 'vec: an outline pen is in the mask at its width');
+  // correctness review 2026-12-09: a font's overlapping strokes (nonzero) are not holes; even-odd keeps its holes
+  const two = 'M 0 0 L 3 0 L 3 3 L 0 3 Z M 1 1 L 4 1 L 4 4 L 1 4 Z';
+  const nz = PV.ids({ shapes: [{ d: two, rule: 'nonzero', fill: '#000', id: 1 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  const eo = PV.ids({ shapes: [{ d: two, rule: 'evenodd', fill: '#000', id: 1 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  check(nz.ids[20 * 40 + 20] === 1 && eo.ids[20 * 40 + 20] === 0 && nz.ids[35 * 40 + 5] === 1 && eo.ids[35 * 40 + 5] === 1, 'vec: nonzero fills overlapping letter strokes, even-odd leaves the overlap open');
+  const hole = PV.ids({ shapes: [{ d: 'M 0 0 L 4 0 L 4 4 L 0 4 Z M 1 1 L 1 3 L 3 3 L 3 1 Z', rule: 'nonzero', fill: '#000', id: 1 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  check(hole.ids[20 * 40 + 20] === 0 && hole.ids[35 * 40 + 5] === 1, 'vec: nonzero still keeps a counter drawn the other way round (the hole of an O)');
+  // correctness review 2026-12-09: an open curve's fill is not painted or carved (CorelDRAW paints closed paths only)
+  const open = PV.ids({ shapes: [{ d: 'M 0 0 L 4 0 L 4 4 L 0 4', rule: 'evenodd', fill: '#000', id: 1 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  check(open.ids[20 * 40 + 20] === 0 && PV.fillable(PV.parse('M 0 0 L 4 0 L 4 4 L 0 0')[0]) && !PV.fillable(PV.parse('M 0 0 L 4 0')[0]), 'vec: an open path is not filled; one ending on its start is');
   // the colour picture: the transform puts y up on the face's canvas; shadows left off when carving; granite as a pattern
   const calls = [];
   const cx = { save() {}, restore() {}, setTransform(...a) { calls.push(['T', a]); }, beginPath() { calls.push(['B']); }, moveTo() {}, lineTo() {}, bezierCurveTo() {}, closePath() {},

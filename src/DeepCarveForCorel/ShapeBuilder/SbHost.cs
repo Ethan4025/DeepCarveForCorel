@@ -129,62 +129,65 @@ namespace DeepCarve.Corel.ShapeBuilder
             // crash review (owner 2026-12-09: CorelDRAW closed right after a face link copy): never re-entrant, never inside
             // a face link, another export, another tool's step or a command group, never while the owner types or drags, and
             // not until 1500 ms after the last edit and the last face link copy (Proof3DSteps.RunGate). The user's own request
-            // (switch to 3D, Update; fresh counts as one) is never held back by the Text tool, an edit or a link copy just
+            // (switch to 3D, Update) is never held back by the Text tool, an edit or a link copy just
             // made (review 2026-12-09); it too runs only once CorelDRAW is idle (ShapeBuilderDocker defers every faceArt).
-            bool asked = user || fresh;
+            // crash review 2026-12-09: only the user's own request (user) skips the tool, edit and link waits; fresh (a stone
+            // just opened, also by itself from what is selected in CorelDRAW) only ignores the old mark
+            bool asked = user;
             var gate = Proof3DSteps.GateNow(asked);
             if (gate != null) return new { busy = true, wait = gate };
-            // crash review 2026-12-09 (0.1.5): a marker left by the face pages' read below (sb-read), by the vector reading
-            // (vec-*) or by a picture turns its switch off now, before anything of the drawing is read
+            // crash review 2026-12-09 (0.1.5): a marker left by the vector reading below (vec-*; older builds: sb-read)
+            // or by a picture turns its switch off now, before anything of the drawing is read
             Proof3DSteps.CheckLastRun();
             // CorelDRAW closed while reading the face designs: on this PC they are not read at all (the note says so and where
             // to turn it back on), so the same refresh cannot close CorelDRAW again
             if (!Proof3DSteps.On(Proof3DSteps.SafeVector))
                 return new { token = (string)null, faces = new object[0], notes = Proof3DSteps.Notes().ToArray(), mark = was, asked = new string[0] };
-            return ToolKit.Look<object>(d =>
+            // crash review 2026-12-09: ONE marker (method vec-auto or vec-user) round everything of the drawing this does: the
+            // unit change of ToolKit.Look and its undoing (vec-unit), the owner-at-work check and the face pages' read
+            // (vec-read), and the designs (FaceVector's own vec-* steps). A crash anywhere in it turns the vector reading off
+            Proof3DSteps.Begin(asked ? "vec-user" : "vec-auto");
+            try
             {
-                // review, owner 2026-12-08: the owner at work is checked FIRST, so an automatic look while the Text tool is in hand
-                // never reads every face page's design on CorelDRAW's thread (it only answers busy)
-                // review, owner 2026-12-09: the user's own request skips only the Text tool in hand; text being typed or a mouse
-                // button down still waits (the pictures switch documents, which would end the edit), and the reason goes back
-                // so the note says what to do (DrawingWatch.ArtWait)
-                // (fresh, the stone just opened from the builder, counts as the user's own request)
-                var wait = DrawingWatch.ArtWaitNow(d, asked);
-                if (wait != null) return new { busy = true, wait };
-                // crash review 2026-12-09 (0.1.5, owner: "after I added a base and then a polish margin on the base it
-                // crashed", no marker left): the face pages' designs are read on every faceArt, the cheap "unchanged" one
-                // too, before any picture is made, so that read is a marked step of its own (a crash in it is named at the
-                // next start and turns the vector reading off on this PC, Proof3DSteps.SafeVector)
-                List<Proof3DStone.FaceMark> marks;
-                string now;
-                // review 2026-12-09: ONE marker for the whole read (written once, deleted by End), not one per part: this
-                // runs on every automatic look while the owner edits, and each marker is written through to the disk
-                Proof3DSteps.Begin(asked ? "sb-user" : "sb-auto");
-                try
+                Proof3DSteps.Mark("vec-unit", stone);
+                return ToolKit.Look<object>(d =>
                 {
-                    Proof3DSteps.Mark("sb-read", stone);
+                    Proof3DSteps.Mark("vec-read", stone);
+                    // review, owner 2026-12-08: the owner at work is checked FIRST, so an automatic look while the Text tool is in hand
+                    // never reads every face page's design on CorelDRAW's thread (it only answers busy)
+                    // review, owner 2026-12-09: the user's own request skips only the Text tool in hand; text being typed or a mouse
+                    // button down still waits (the pictures switch documents, which would end the edit), and the reason goes back
+                    // so the note says what to do (DrawingWatch.ArtWait)
+                    var wait = DrawingWatch.ArtWaitNow(d, asked);
+                    if (wait != null) return new { busy = true, wait };
+                    // crash review 2026-12-09 (0.1.5, owner: "after I added a base and then a polish margin on the base it
+                    // crashed", no marker left): the face pages' designs are read on every faceArt, the cheap "unchanged" one
+                    // too, before any picture is made, so that read is a marked step of its own (a crash in it is named at the
+                    // next start and turns the vector reading off on this PC, Proof3DSteps.SafeVector)
+                    List<Proof3DStone.FaceMark> marks;
+                    string now;
                     marks = Proof3DStone.FaceMarks(d, new List<string> { stone });
                     // another drawing in front (no face page of this stone and the stone not in it): the pictures already shown
                     // stay, instead of the designs dropping off until the stone's own drawing is in front again
                     if (marks.Count == 0 && !string.IsNullOrEmpty(was) && SbLinks.MainPage(d, stone) == null)
                         return new { same = true, mark = was };
                     now = ArtMark(d, stone, marks);
-                }
-                finally { Proof3DSteps.End(); }
-                if (!fresh && !string.IsNullOrEmpty(was) && was == now) return new { same = true, mark = now };
-                if (marks.Count == 0)
-                {
-                    // owner, 2026-12-09: never silent; said under the 3D view and in the log
-                    Log.Write("shape builder 3d: no face page of stone " + stone + " in this drawing");
-                    return new { token = (string)null, faces = new object[0], notes = new[] { NoFacePages }, mark = now, asked = new string[0] };
-                }
-                // design 2026-12-09 (crash at 21:02 right after the automatic refresh copied the design into a temporary
-                // document): the designs are read as vectors where they are (FaceVector), never copied or exported; the
-                // page draws them. The old picture is made only on a click (faceArtPicture)
-                var r = JObject.FromObject(FaceVector.Faces(d, marks, "sb", asked));
-                r["mark"] = now;
-                return r;
-            });
+                    if (!fresh && !string.IsNullOrEmpty(was) && was == now) return new { same = true, mark = now };
+                    if (marks.Count == 0)
+                    {
+                        // owner, 2026-12-09: never silent; said under the 3D view and in the log
+                        Log.Write("shape builder 3d: no face page of stone " + stone + " in this drawing");
+                        return new { token = (string)null, faces = new object[0], notes = new[] { NoFacePages }, mark = now, asked = new string[0] };
+                    }
+                    // design 2026-12-09 (crash at 21:02 right after the automatic refresh copied the design into a temporary
+                    // document): the designs are read as vectors where they are (FaceVector), never copied or exported; the
+                    // page draws them. The old picture is made only on a click (faceArtPicture)
+                    var r = JObject.FromObject(FaceVector.Faces(d, marks, "sb", asked, owned: true));
+                    r["mark"] = now;
+                    return r;
+                });
+            }
+            finally { Proof3DSteps.End(); }
         }
 
         /// <summary>
@@ -214,7 +217,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 Proof3DSteps.Begin("sb-picture");
                 try
                 {
-                    Proof3DSteps.Mark("sb-read", stone);
+                    // crash review 2026-12-09: its own step name (pic-read), so a crash here turns this button off
+                    Proof3DSteps.Mark("pic-read", stone);
                     marks = Proof3DStone.FaceMarks(d, new List<string> { stone }).Where(m => m.Face.Key == key).ToList();
                 }
                 finally { Proof3DSteps.End(); }

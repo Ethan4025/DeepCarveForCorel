@@ -72,6 +72,9 @@ namespace DeepCarve.Corel.Proof3D
             var s = (step ?? "").Trim();
             var bare = s.StartsWith("after-", StringComparison.Ordinal) ? s.Substring(6) : s;
             var m = (method ?? "").Trim();
+            // crash review 2026-12-09: the face pages' read at the start of "Make picture the old way" (pic-read; older
+            // builds: sb-read or p3-read under a -picture method) belongs to that button, not to the vector reading
+            if (bare == "pic-read" || (m.EndsWith("-picture", StringComparison.Ordinal) && (bare == "sb-read" || bare == "p3-read"))) return SafeArt;
             if (bare.StartsWith("vec-", StringComparison.Ordinal) || bare == "sb-read" || bare == "p3-read" || m.StartsWith("vec-", StringComparison.Ordinal)) return SafeVector;
             if (s.StartsWith("mask", StringComparison.Ordinal)) return SafeCarve;
             if (s == "shadows" || s == "export-carved") return SafeShadowPass;

@@ -441,7 +441,9 @@
           try {
             const K = carveLib(), s = K.scaleFor(r.cw, r.ch), w = Math.max(1, Math.round(r.cw * s)), h = Math.max(1, Math.round(r.ch * s));
             const m = { ppi: r.ppi * s, ox: r.dx * s, oy: (r.dy + r.dh) * s };
-            carve = carveMapsFrom(T, opts, r, () => V.ids(vec, w, h, m), null, w, h, classes, cv, rough, 'vec:' + a.key + '|' + vec.hash + '|' + rough + '|' + w + 'x' + h);
+            carve = carveMapsFrom(T, opts, r, () => V.ids(vec, w, h, m), null, w, h, classes, cv, rough, 'vec:' + a.key + '|' + vec.hash + '|' + rough + '|' + w + 'x' + h
+              // correctness review 2026-12-09: where and how big the design sits on the canvas (a resized face draws anew)
+              + '|' + [r.ppi, r.dx, r.dy, r.dw, r.dh].map(v => Math.round(v * 1000) / 1000).join(','));
           } catch (e) {
             carve = null;
             console.warn('3D Proof: the ' + label + ' carving was not made', e && e.message);

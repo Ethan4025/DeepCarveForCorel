@@ -79,9 +79,20 @@
     return any || vec.partial ? { skipped: sk, partial: !!vec.partial } : null;
   }
 
-  function tracePath(cx, d) {
+  /* whether a sub-path is filled (correctness review 2026-12-09): CorelDRAW paints the fill of closed paths only; a path
+     whose last point is back on its first counts as closed too */
+  function fillable(sub) {
+    if (!sub) return false;
+    if (sub.closed) return true;
+    const n = sub.segs.length, e = n ? sub.segs[n - 1].p : null;
+    return n > 1 && Math.abs(e[0] - sub.start[0]) < 1e-6 && Math.abs(e[1] - sub.start[1]) < 1e-6;
+  }
+
+  /* fillOnly: only the sub-paths that are filled (fillable) */
+  function tracePath(cx, d, fillOnly) {
     cx.beginPath();
     for (const sub of parse(d)) {
+      if (fillOnly && !fillable(sub)) continue;
       cx.moveTo(sub.start[0], sub.start[1]);
       for (const s of sub.segs) {
         if (s.t === 'C') cx.bezierCurveTo(s.c1[0], s.c1[1], s.c2[0], s.c2[1], s.p[0], s.p[1]);
@@ -117,18 +128,20 @@
       }
       const line = s.line && s.line.color && +s.line.w > 0 ? s.line : null;
       const stroke = () => { if (!line) return; cx.lineWidth = +line.w; cx.strokeStyle = line.color; cx.stroke(); };
-      tracePath(cx, s.d);
-      if (line && line.behind) stroke();
-      if (fillStyle) { cx.fillStyle = fillStyle; cx.fill(s.rule === 'nonzero' ? 'nonzero' : 'evenodd'); }
-      if (line && !line.behind) stroke();
+      const traceLine = () => { if (line) tracePath(cx, s.d, false); };
+      if (line && line.behind) { traceLine(); stroke(); }
+      if (fillStyle) { tracePath(cx, s.d, true); cx.fillStyle = fillStyle; cx.fill(s.rule === 'nonzero' ? 'nonzero' : 'evenodd'); }
+      if (line && !line.behind) { traceLine(); stroke(); }
       n++;
     }
     cx.restore();
     return n;
   }
 
-  /* fills one polygon set even-odd into ids (pixel centres, no anti-aliasing): polys [[[x, y] ...] ...] in pixels */
-  function scanFill(ids, w, h, polys, id) {
+  /* fills one polygon set into ids (pixel centres, no anti-aliasing): polys [[[x, y] ...] ...] in pixels. rule 'nonzero'
+     (a font's letters, correctness review 2026-12-09: overlapping strokes are not holes) or even-odd (any other value) */
+  function scanFill(ids, w, h, polys, id, rule) {
+    const nonzero = rule === 'nonzero';
     const edges = [];
     let y0 = Infinity, y1 = -Infinity;
     for (const pts of polys) {
@@ -136,7 +149,7 @@
         const a = pts[i], b = pts[(i + 1) % pts.length];
         if (a[1] === b[1]) continue;
         const lo = a[1] < b[1] ? a : b, hi = a[1] < b[1] ? b : a;
-        edges.push({ ylo: lo[1], yhi: hi[1], x: lo[0], k: (hi[0] - lo[0]) / (hi[1] - lo[1]) });
+        edges.push({ ylo: lo[1], yhi: hi[1], x: lo[0], k: (hi[0] - lo[0]) / (hi[1] - lo[1]), dir: b[1] > a[1] ? 1 : -1 });
         y0 = Math.min(y0, lo[1]); y1 = Math.max(y1, hi[1]);
       }
     }
@@ -152,19 +165,28 @@
       for (let i = active.length - 1; i >= 0; i--) {
         const e = active[i];
         if (e.yhi <= yc) { active.splice(i, 1); continue; }
-        if (e.ylo <= yc) xs.push(e.x + (yc - e.ylo) * e.k);
+        if (e.ylo <= yc) xs.push({ x: e.x + (yc - e.ylo) * e.k, dir: e.dir });
       }
-      xs.sort((p, q) => p - q);
+      xs.sort((p, q) => p.x - q.x);
       const base = row * w;
-      for (let i = 0; i + 1 < xs.length; i += 2) {
-        const a = Math.max(0, Math.ceil(xs[i] - 0.5)), b = Math.min(w - 1, Math.ceil(xs[i + 1] - 0.5) - 1);
+      const span = (x0, x1) => {
+        const a = Math.max(0, Math.ceil(x0 - 0.5)), b = Math.min(w - 1, Math.ceil(x1 - 0.5) - 1);
         for (let x = a; x <= b; x++) ids[base + x] = id;
+      };
+      if (!nonzero) { for (let i = 0; i + 1 < xs.length; i += 2) span(xs[i].x, xs[i + 1].x); continue; }
+      let wind = 0, from = 0;
+      for (const c of xs) {
+        const was = wind;
+        wind += c.dir;
+        if (was === 0 && wind !== 0) from = c.x;
+        else if (was !== 0 && wind === 0) span(from, c.x);
       }
     }
   }
 
   /* the carving mask from the vectors: each shape (back to front, a later one over an earlier one) writes its class id on the
-     pixels it covers (even-odd, its outline pen too); a drawn shadow (id 0) is left off. -> { gray, alpha, ids } */
+     pixels it covers (its fill rule, closed sub-paths only; its outline pen too); a drawn shadow (id 0) is left off.
+     -> { gray, alpha, ids } */
   function ids(vec, w, h, m) {
     const out = new Uint8Array(w * h);
     const ppi = m && m.ppi > 0 ? m.ppi : 1, ox = (m && m.ox) || 0, oy = m && typeof m.oy === 'number' ? m.oy : h;
@@ -174,7 +196,7 @@
       const subs = parse(s.d), tol = 0.25 / ppi;
       const flat = subs.map(sub => flatten(sub, tol));
       const id = Math.min(255, s.id);
-      if (s.fill || s.granite) scanFill(out, w, h, flat.map(pts => pts.map(px)), id);
+      if (s.fill || s.granite) scanFill(out, w, h, flat.filter((pts, j) => fillable(subs[j])).map(pts => pts.map(px)), id, s.rule === 'nonzero' ? 'nonzero' : 'evenodd');
       const line = s.line && +s.line.w > 0 ? +s.line.w : 0;
       if (line) {
         // the outline pen: a band of the pen's width along each segment (each band filled on its own)
@@ -221,6 +243,6 @@
     return out;
   }
 
-  root.P3Vec = { STEP, parse, flatten, drawColour, ids, flatWhy, scanFill, withPictures, flatFaces, PICTURE_WARN };
+  root.P3Vec = { STEP, parse, flatten, fillable, drawColour, ids, flatWhy, scanFill, withPictures, flatFaces, PICTURE_WARN };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Vec;
 })(typeof window !== 'undefined' ? window : globalThis);
