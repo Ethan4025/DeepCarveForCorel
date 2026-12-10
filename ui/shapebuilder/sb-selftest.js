@@ -277,6 +277,47 @@ if (B && B.LAST) {
   };
   const lines = fnOf('artNoteLines'), logText = fnOf('artLogText');
   check(typeof lines === 'function' && typeof logText === 'function', 'sb-corel.js artNoteLines / artLogText not found');
+  // design 2026-12-09 (owner: "It crashed when I tried to put text on the tablet"): the designs come as vectors; an edit or a
+  // link copy asks once 1.5 s after the last one; a face not read whole says why and offers the picture the old way
+  {
+    const deb = fnOf('debounce'), drop = fnOf('dropText');
+    check(typeof deb === 'function' && typeof drop === 'function', 'sb-corel.js debounce / dropText not found');
+    if (deb) {
+      let now = 0, q = [], runs = 0;
+      const T = { set: (f, n) => { const t = { f, at: now + n, id: q.length }; q.push(t); return t.id; }, clear: id => { if (q[id]) q[id].f = null; } };
+      const go = to => { now = to; q.filter(t => t.f && t.at <= now).forEach(t => { const f = t.f; t.f = null; f(); }); };
+      const d = deb(() => runs++, 1500, T);
+      d(); go(1000); d(); go(2000); d(); go(2400);
+      check(runs === 0, 'debounce: nothing while edits keep coming');
+      go(3900);
+      check(runs === 1, 'debounce: once, 1.5 s after the last edit (' + runs + ')');
+      go(9000);
+      check(runs === 1, 'debounce: not again without a new edit');
+    }
+    if (drop) {
+      const flat = drop({ key: 'main.front', label: 'Front', reason: 'vector', detail: { skipped: { powerclip: 1 }, partial: false } });
+      const back = drop({ key: 'main.back', label: 'Back', reason: 'vector', detail: { skipped: { back: 1 }, partial: false } });
+      const big = drop({ key: 'main.top', label: 'Top', reason: 'vector', detail: { skipped: {}, partial: true } });
+      check(/Front design shown flat/.test(flat) && /Make picture the old way/.test(flat), 'dropText: a face with a PowerClip is shown flat and offers the old way: ' + flat);
+      check(/Back design not shown/.test(back) && /not in front/.test(back), 'dropText: a face not readable from behind: ' + back);
+      check(/too detailed/.test(big), 'dropText: a face past the budget: ' + big);
+    }
+    { const hv = fs.readFileSync(path.join(ui, 'shapebuilder.html'), 'utf8'), av = n => hv.indexOf('<script src="' + n + '"'); check(av('proof3d/p3-vec.js') > 0 && av('proof3d/p3-vec.js') < av('proof3d/p3-map.js'), 'shapebuilder.html loads proof3d/p3-vec.js before p3-map.js'); }
+    check(/SBHost\.on\('drawing', \(\) => artLater\(\)\)/.test(corel) && /artLater\(\);\s+\/\/ owner, 2026-12-08: the linked design/.test(corel), 'sb-corel.js: the drawing news and the link copy ask through the debounce');
+    check(/call\('faceArtPicture'/.test(corel) && /C\.askYes\(/.test(corel.slice(corel.indexOf('async function pictureOldWay'), corel.indexOf("call('faceArtPicture'"))),
+      'sb-corel.js: the picture the old way is made only after the owner says yes');
+    check(!/call\('faceArtPicture'/.test(corel.slice(corel.indexOf('async function fetchArt'), corel.indexOf('function art3D'))), 'sb-corel.js: the automatic refresh never makes a picture');
+    const PV = require(path.join(ui, 'proof3d', 'p3-vec.js'));
+    const pics = new Map([['s1|main.front', { hash: 'h1', art: { key: 'main.front', url: 'https://dcart.local/p3art/ab/1.png', rect: [0, 0, 1, 1] } }]]);
+    const arts = [{ stone: 's1', key: 'main.front', label: 'Front', vec: { hash: 'h1' } }, { stone: 's1', key: 'main.back', vec: { hash: 'h9' } }];
+    const w1 = PV.withPictures(arts, pics, 's1');
+    check(w1[0].url && !w1[0].vec && w1[1].vec, 'withPictures: an unchanged face is shown from its picture, the others from vectors');
+    arts[0].vec.hash = 'h2';
+    const w2 = PV.withPictures(arts, pics, 's1');
+    check(w2[0].vec && !pics.size, 'withPictures: a changed design drops its picture');
+    const ff = PV.flatFaces([{ key: 'a', label: 'A', reason: 'vector' }, { key: 'a', reason: 'vector' }, { key: 'b', reason: 'size' }], 's1');
+    check(ff.length === 1 && ff[0].key === 'a' && ff[0].stone === 's1', 'flatFaces: each flat face once');
+  }
   if (lines && logText) {
     const pic = 'Front design not shown: its picture could not be read (not loaded: dcart.local).';
     const a = lines({ answered: true, faces: 0, hostNotes: [], skipped: [], drawNotes: [pic] });
