@@ -1,9 +1,10 @@
 /* DeepCarve exact 3D (OpenCascade, branch opencascade): a Shape Builder part as a plain stone spec for the OpenCascade
  * worker (ui\proof3d\occ\occ-worker.js). Pure, so it runs on the page and in node (occ-selftest.js).
- *   OccSpec.partSpec(e, pt, kit)  -> { spec } or { why }   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key), crownSide }
- *                                    (crownSide: SB.crownSide of sb-flatten.js, for a ridge or apex top; owner, 2026-12-10)
+ *   OccSpec.partSpec(e, pt, kit)  -> { spec } or { why }   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key), crownSide, bandLine }
+ *                                    (crownSide: SB.crownSide of sb-flatten.js, for a ridge or apex top; bandLine(e, pt, cap):
+ *                                    the interior contour of a border's band as sb-3d.js draws it; owner, 2026-12-10)
  *   OccSpec.sig(spec)             -> FNV-1a hash of the spec's shape (not its finishes) and the module version (the caches' key)
- *   OccSpec.hasRock(spec)         -> true when a face or edge of the part is rock pitch (the part keeps the standard mesh)
+ *   OccSpec.hasRock(spec)         -> true when a face or edge of the part is rock pitch (spec.rock: the faces drawn chipped)
  *   OccSpec.hasLettering(spec)    -> true when the solid has lettering or carving cut into it (spec.pockets, spec.lettering)
  *   OccSpec.shapeOnly(spec)       -> the spec without those cuts: the stone's shape alone (the same spec when it has none)
  *   OccSpec.stepItems(items, only)-> the parts of a STEP file; only: "Shape only (no lettering)" (each part through shapeOnly)
@@ -17,10 +18,16 @@
  * of the top it sits on (a Notch cuts it in two): its front line and its side line as the builder samples them, so the
  * solid (occ\occ-crown.js), the standard mesh (sb-3d.js crownGeo), the Engraving pages (SB.crownFaces) and the CorelDRAW
  * drawing all have the same top. Wings with a crown are still refused.
+ * owner, 2026-12-10: rock pitch is built exactly too. A rock pitch face is its flat face at its nominal plane in the solid
+ * and in Save STEP (where it is named and coloured "rock pitch"): shops saw to those planes and pitch by hand, and the
+ * builder's chips are a random picture, not a cut. spec.rock lists those faces, so the exact view draws them chipped
+ * (occ\occ-rock.js, on the exact face's own edges, so the stone stays closed). A border's band (Shell Rock) is a real line
+ * on the face: spec.bands has its interior contour as the builder draws it, and the solid's face is split along it into
+ * the band and the panel (occ\occ-band.js).
  */
 (function (root) {
   'use strict';
-  const VERSION = 'occ-2';   // owner, 2026-12-10: occ-2, crown tops (a solid kept for occ-1 is built again)
+  const VERSION = 'occ-3';   // owner, 2026-12-10: occ-2, crown tops; occ-3, rock pitch and the band's contour (kept solids are built again)
   const N = (x, y, hi, ho) => { const n = { x, y }; if (hi) n.hi = hi; if (ho) n.ho = ho; return n; };
 
   /* The edge profiles. A section runs from (1, 0) (the width on the face the edge is cut from) to (0, 1) (the depth down
@@ -75,17 +82,16 @@
       } else return { why: 'a ' + pt.kind + ' part is not built exactly yet' };
       if (!pieces || pieces.length < 2 || !(T > 0)) return { why: 'no outline' };
       const K = k => pt.id + '.' + k, look = k => { try { return kit.lookForKey(e, K(k)); } catch (x) { return null; } };
-      const maxDep = 0.4 * T, looks = {};
+      const maxDep = 0.4 * T, looks = {}, bands = {};
       const loop = pieces.map(pc => {
         const tag = pc.tag || '', join = isJoin(tag);
         const ed = {};
         ['hi', 'lo'].forEach(c => {
           const ce = join ? null : kit.capEdge(e, pt, caps[c], tag);
           ed[c] = edgeSpec(ce, caps[c], maxDep); if (ed[c]) looks[ed[c].key] = ed[c].look;
-          // a border's band on the face (Shell Rock; owner, 2026-12-10) has no depth, so it is not an edge of the solid: its
-          // finish is kept under its own key. In rock pitch the part then stays on the standard mesh (hasRock), where the
-          // band is drawn; in any other finish the page keeps the standard mesh because the band's face does not come out.
-          else if (ce && ce.band) looks[ce.key] = ce.look || null;
+          // a border's band on the face (Shell Rock; owner, 2026-12-10) has no depth, so it is not an edge of the solid: it is
+          // a line on the face (its interior contour, spec.bands below) that splits the face into the band and the panel
+          else if (ce && ce.band) { looks[ce.key] = ce.look || null; bands[c] = { key: ce.key, w: r6(+ce.on[caps[c]] || 0) }; }
         });
         looks[K(tag)] = look(tag);
         return { tag, p: pts(pc.p), ed };
@@ -94,11 +100,18 @@
       const holes = kind === 'upright' ? (pt.holes || []).map(pts).filter(h => h.length >= 3) : [];
       if (holes.length) looks[K('front~hole')] = 'sawn';
       const spec = { v: VERSION, id: pt.id, kind, T: r6(T), frame, caps, loop, holes, looks, keys: { hi: K(caps.hi), lo: K(caps.lo), hole: K('front~hole') } };
+      if (Object.keys(bands).length) {
+        const b = bandsOf(e, pt, kit, caps, bands);
+        if (b.why) return { why: b.why };
+        spec.bands = b.bands;
+      }
       if (kind === 'upright' && pt.front.crown) {
         const c = crownsOf(e, pt, kit, T, maxDep, look('top'));
         if (c.why) return { why: c.why };
         spec.crowns = c.crowns; CROWN_FACES.forEach(f => { looks[K(f)] = c.look; });
       }
+      const rock = rockOf(spec);
+      if (rock) spec.rock = rock;
       return { spec };
     } catch (x) {
       return { why: String((x && x.message) || x) };
@@ -152,6 +165,35 @@
     return { crowns, look };
   }
 
+  /* owner, 2026-12-10: the faces of the part the builder draws chipped in rock pitch, and how (sb-3d.js: wallGeo and
+     rockCap 'out', the chips standing out of the face; a band's rockCap 'sink', the chips going back into the stone by a
+     share of the band's width). The sides and top (not a profile's edge pieces, e_), the two ends, and a band. An edge or a
+     ridge or apex top's slope in rock pitch is drawn flat, as on the standard mesh. Part of the spec's shape (in its
+     signature): turning a face to or from rock pitch makes the exact view again. -> { key: { mode, w } } or null */
+  function rockOf(spec) {
+    const L = spec.looks || {}, o = {}, isRock = k => L[k] === 'rock';
+    spec.loop.forEach(pc => { const k = spec.id + '.' + pc.tag; if (isRock(k) && !(spec.kind === 'profile' && pc.tag.startsWith('e_'))) o[k] = { mode: 'out' }; });
+    [spec.keys.hi, spec.keys.lo].forEach(k => { if (isRock(k)) o[k] = { mode: 'out' }; });
+    (spec.bands || []).forEach(b => { if (isRock(b.key)) o[b.key] = { mode: 'sink', w: b.w }; });
+    return Object.keys(o).length ? o : null;
+  }
+
+  /* owner, 2026-12-10: a border's band (Shell Rock) on the front or back as data for the worker: each run of it as its
+     interior contour [[x, y] ...] from where it leaves the outline to where it comes back (or round to its start, a band
+     all the way round), and the panel inside it (the whole interior contour), as sb-3d.js draws them (kit.bandLine) */
+  function bandsOf(e, pt, kit, caps, bands) {
+    if (!kit || !kit.bandLine) return { why: 'a band on the face needs the builder\'s band line (bandLine)' };
+    const out = [];
+    for (const c of Object.keys(bands)) {
+      const bl = kit.bandLine(e, pt, caps[c]);
+      if (!bl || !bl.runs || !bl.runs.length || !bl.panel || bl.panel.length < 3) return { why: 'the band on the ' + caps[c] + ' has no interior contour' };
+      const runs = bl.runs.map(r => pts(r.line || r)).filter(r => r.length >= 2);
+      if (!runs.length) return { why: 'the band on the ' + caps[c] + ' has no interior contour' };
+      out.push({ cap: c, key: bands[c].key, w: bands[c].w, runs, panel: pts(bl.panel) });
+    }
+    return { bands: out };
+  }
+
   /* FNV-1a, 32 bit, of the spec as JSON and the module version. (review 2026-12-09) The finishes (looks, an edge's look) are
      left out: they do not change the solid, so a finish change is put on the meshes the page already has and never builds
      the solid again in OpenCascade (sb-3d.js occSwap takes each face's finish from the spec of now). */
@@ -163,8 +205,10 @@
     return ('0000000' + h.toString(16)).slice(-8) + ':' + s.length;
   }
 
-  /* rock pitch is the builder's own chipped surface, which bulges past the outline: a part with any rock face stays on the
-     standard mesh as a whole (review 2026-12-09: an exact front next to a chipped side left the export open at the seam) */
+  /* (review 2026-12-09) a part with a rock pitch face stayed on the standard mesh as a whole: the chipped surface bulges past
+     the outline, and an exact front next to a chipped side left the export open at the seam. owner, 2026-12-10: no longer
+     refused; the exact view chips the exact face itself on its own edges (occ\occ-rock.js), so the seam is shared. Kept
+     to say whether a part has any rock pitch (a finish only: the solid and Save STEP are its nominal faces). */
   const hasRock = spec => !!spec && Object.keys(spec.looks || {}).some(k => spec.looks[k] === 'rock');
 
   /* Save STEP "Shape only (no lettering)" (owner, 2026-12-10). The stone's SHAPE is its outline, edge profiles and

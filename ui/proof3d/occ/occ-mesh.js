@@ -5,9 +5,15 @@
  * nearly all its area takes that key whole. uv: inches on the face's main plane, as the builder's own faces.
  * owner, 2026-12-10: a face of a ridge or apex top is keyed whole by its centre and normal (occ-crown.js crownKeyOf), and
  * the level face under a crown's corner as the standard mesh keys it (underKey).
+ * owner, 2026-12-10: a face split by a border's band's interior contour (occ-band.js) is the band outside the panel, else the
+ * face; the rock pitch faces (spec.rock) are drawn chipped (occ-rock.js; flagged rock, so the page draws them as the
+ * builder's chips). faceKeys: each face of the solid's key, in the solid's order of faces (Save STEP names them).
+ *   tessellate(R, shape, spec, geo, { keysOnly }) -> { meshes, tris, zero, flipped, volume, faceKeys } (keysOnly: faceKeys alone)
  */
 import { capEdges } from './occ-edges.js';
 import { crownKeyOf, crownUnder } from './occ-crown.js';
+import { bandKeyOf } from './occ-band.js';
+import { chipRock } from './occ-rock.js';
 
 function inside(poly, x, y) {
   let c = false;
@@ -37,7 +43,8 @@ export function tessellate(R, shape, spec, geo, opts) {
     if (spec.pockets && spec.pockets.length && (inPocket(c[0], c[1], c[2]) || (Math.abs(nz) < 0.05 && dHi < 1e-3 + Math.max(...spec.pockets.map(p => p.depth)) && nearPocket(c[0], c[1]) < o.d && nearPocket(c[0], c[1]) < 1e-3))) return spec.keys.pocket || spec.keys.hi;
     if (Math.abs(nz) > 0.995) {
       const cap = dHi <= dLo ? 'hi' : 'lo', ed = E[cap][o.i];
-      return ed && o.d < ed.w - 1e-3 ? ed.key : spec.keys[cap];
+      if (ed && o.d < ed.w - 1e-3) return ed.key;
+      return (spec.bands && bandKeyOf(spec, cap, c[0], c[1])) || spec.keys[cap];
     }
     if (Math.abs(nz) < 0.05) {
       if (geo.holeSegs.length && nearHole(c[0], c[1]) < o.d) return spec.keys.hole;
@@ -91,6 +98,14 @@ export function tessellate(R, shape, spec, geo, opts) {
     const k = crownUnder(spec, cen, nrm) ? underKey(cen) : crownKeyOf(spec, cen, nrm);
     if (k) for (let t = t0; t < t1; t++) key[t] = k;
   });
+  /* each face of the solid's key (the most of its area), in the solid's order of faces: Save STEP names its rock pitch faces */
+  const faceKeys = groups.map(g => {
+    const t0 = g.start / 3, t1 = t0 + g.count / 3, by = new Map();
+    for (let t = t0; t < t1; t++) by.set(key[t], (by.get(key[t]) || 0) + ar[t]);
+    let best = null, bv = -1; by.forEach((v, k) => { if (v > bv) { bv = v; best = k; } });
+    return best;
+  });
+  if (o.keysOnly) return { faceKeys, tris: nt, zero, flipped: flip };
   // into the piece group's frame
   const F = spec.frame, X = (x, y, t) => [F.o[0] + F.ax[0] * x + F.ay[0] * y + F.at[0] * t, F.o[1] + F.ax[1] * x + F.ay[1] * y + F.at[1] * t, F.o[2] + F.ax[2] * x + F.ay[2] * y + F.at[2] * t];
   const D = (x, y, t) => [F.ax[0] * x + F.ay[0] * y + F.at[0] * t, F.ax[1] * x + F.ay[1] * y + F.at[1] * t, F.ax[2] * x + F.ay[2] * y + F.at[2] * t];
@@ -105,26 +120,31 @@ export function tessellate(R, shape, spec, geo, opts) {
     const ab = s.map(Math.abs); axisOf.push(ab[1] >= ab[0] && ab[1] >= ab[2] ? 1 : ab[0] >= ab[2] ? 0 : 2);
   });
   const uvOf = (p, ax) => ax === 1 ? [p[0], p[2]] : ax === 0 ? [p[2], p[1]] : [p[0], p[1]];
+  /* owner, 2026-12-10: the rock pitch faces chipped, their triangles split (and the sides they share split in the faces
+     beside them), so the drawing is new triangles; the solid is not changed */
+  const ch = spec.rock ? chipRock(V, Nn, I, key, faceOf, spec, flip) : null;
+  const VV = ch ? ch.V : V, NV = ch ? ch.N : Nn, IV = ch ? ch.I : I, KV = ch ? ch.key : key, FV = ch ? ch.face : faceOf, FL = ch ? false : flip, n3 = IV.length / 3;
+  const area3 = t => { const a = IV[t * 3] * 3, b = IV[t * 3 + 1] * 3, c = IV[t * 3 + 2] * 3, u = [VV[b] - VV[a], VV[b + 1] - VV[a + 1], VV[b + 2] - VV[a + 2]], w = [VV[c] - VV[a], VV[c + 1] - VV[a + 1], VV[c + 2] - VV[a + 2]]; return Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2; };
   const out = new Map();
-  for (let t = 0; t < nt; t++) {
-    if (ar[t] < 5e-13) continue;   // nothing to draw: left out (none are expected; counted in zero)
-    const k = key[t];
+  for (let t = 0; t < n3; t++) {
+    if ((ch ? area3(t) : ar[t]) < 5e-13) continue;   // nothing to draw: left out (none are expected; counted in zero)
+    const k = KV[t];
     if (!out.has(k)) out.set(k, { key: k, map: new Map(), pos: [], nrm: [], uv: [], idx: [] });
-    const M = out.get(k), ax = faceOf[t] >= 0 ? axisOf[faceOf[t]] : 2;
-    const ids = [I[t * 3], I[t * 3 + 1], I[t * 3 + 2]]; if (flip) ids.reverse();
+    const M = out.get(k), ax = FV[t] >= 0 ? axisOf[FV[t]] : 2;
+    const ids = [IV[t * 3], IV[t * 3 + 1], IV[t * 3 + 2]]; if (FL) ids.reverse();
     ids.forEach(v => {
       let j = M.map.get(v);
       if (j === undefined) {
         j = M.pos.length / 3; M.map.set(v, j);
-        const p = X(V[v * 3], V[v * 3 + 1], V[v * 3 + 2]), d = D(Nn[v * 3], Nn[v * 3 + 1], Nn[v * 3 + 2]), s = flip ? -1 : 1;
+        const p = X(VV[v * 3], VV[v * 3 + 1], VV[v * 3 + 2]), d = D(NV[v * 3], NV[v * 3 + 1], NV[v * 3 + 2]), s = FL ? -1 : 1;
         M.pos.push(p[0], p[1], p[2]); M.nrm.push(d[0] * s, d[1] * s, d[2] * s); const uv = uvOf(p, ax); M.uv.push(uv[0], uv[1]);
       }
       M.idx.push(j);
     });
   }
   const meshes = [...out.values()].map(M => ({
-    key: M.key, look: spec.looks ? spec.looks[M.key] || null : null,
+    key: M.key, look: spec.looks ? spec.looks[M.key] || null : null, rock: !!(ch && ch.chipped.has(M.key)),
     pos: new Float32Array(M.pos), nrm: new Float32Array(M.nrm), uv: new Float32Array(M.uv), idx: new Uint32Array(M.idx)
   }));
-  return { meshes, tris: nt, zero, flipped: flip, volume: Math.abs(vol) };
+  return { meshes, tris: nt, zero, flipped: flip, volume: Math.abs(vol), faceKeys };
 }
