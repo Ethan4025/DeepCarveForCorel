@@ -157,12 +157,29 @@ namespace DeepCarve.Setup
     /// <summary>
     /// The shared shop setup code reads JSON with Newtonsoft.Json, which the add-on ships. Setup is one
     /// file, so it takes that DLL (and any other the shared code needs) from the add-on files it carries.
+    /// The small setup from the website carries no add-on files: the few DLLs it needs before the download (Newtonsoft.Json
+    /// and WebView2 for the sign-in window) are inside it as resources named "lib.&lt;file&gt;" (DeepCarveSetup.csproj),
+    /// and those are looked at first.
     /// </summary>
     internal static class PayloadAssemblies
     {
         private static readonly Dictionary<string, Assembly> Loaded = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
 
         public static void Hook() => AppDomain.CurrentDomain.AssemblyResolve += Resolve;
+
+        /// <summary>A file built into the small setup ("Newtonsoft.Json.dll", "WebView2Loader.dll"), or null.</summary>
+        public static byte[] Library(string file)
+        {
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("lib." + file))
+            {
+                if (s == null) return null;
+                using (var m = new MemoryStream())
+                {
+                    s.CopyTo(m);
+                    return m.ToArray();
+                }
+            }
+        }
 
         private static Assembly Resolve(object sender, ResolveEventArgs e)
         {
@@ -173,6 +190,14 @@ namespace DeepCarve.Setup
             {
                 if (Loaded.TryGetValue(name, out var done)) return done;
                 Assembly asm = null;
+                try
+                {
+                    var own = Library(name + ".dll");
+                    if (own != null) { Loaded[name] = asm = Assembly.Load(own); return asm; }
+                }
+                catch { asm = null; }
+                // not found while the small setup has not downloaded its files yet: asked again later, not remembered
+                if (Installer.Payload == null) return null;
                 try
                 {
                     using (var zip = Installer.OpenPayload())

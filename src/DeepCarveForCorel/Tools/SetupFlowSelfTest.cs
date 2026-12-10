@@ -1,0 +1,293 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using DeepCarve.Corel.Updates;
+using DeepCarve.Shared;
+
+namespace DeepCarve.Corel.Tools
+{
+    /// <summary>
+    /// The small setup's self-test (owner, 2026-12-10: "the download starts after a valid login"): the whole way from the
+    /// sign-in to the installed files, against a made-up server (no network) and temp folders (never CorelDRAW's own
+    /// folder, the desktop or the Start menu). A good sign-in downloads, checks and installs; a closed, refused or
+    /// run-out sign-in never asks the download source for anything; a damaged download installs nothing; a file that is
+    /// held open leaves the folder as it was. Run by tools\check-build.ps1.
+    /// </summary>
+    internal static class SetupFlowSelfTest
+    {
+        private const string Web = "https://deepcarve.test";
+        private const string Api = "https://releases.test/repos/shop/releases-repo";
+        private const string FilesHost = "files.test";
+        private const string Cookie = "selftest-session=not-a-real-cookie";
+        private const string Key = "selftest-not-a-real-key";
+        private const string GoodSession = "{\"user\":{\"id\":7},\"expires\":\"2099-01-01T00:00:00.000Z\",\"accessToken\":\"selftest-not-a-real-token\"}";
+
+        /// <summary>The made-up DeepCarve site, releases API and file storage. Keeps what was asked, in order.</summary>
+        private sealed class FakeServer : HttpMessageHandler
+        {
+            public readonly List<string> Asked = new List<string>();
+            public string Session = GoodSession;
+            public HttpStatusCode SessionStatus = HttpStatusCode.OK;
+            public bool Offline;
+            public byte[] Setup = new byte[0];
+            /// <summary>What the storage host hands out (the setup itself unless a test damages it).</summary>
+            public byte[] Served;
+            public string Version = "9.9.9";
+            public bool KeyLeft, CookieLeft;   // the key or the cookie went to a host it must never reach
+
+            public int AskedOf(string host) => Asked.Count(a => new Uri(a).Host == host);
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken cancel)
+            {
+                var u = req.RequestUri;
+                lock (Asked) Asked.Add(u.ToString());
+                bool hasKey = req.Headers.Authorization != null, hasCookie = req.Headers.Contains("Cookie");
+                if (u.Host != "releases.test" && hasKey) KeyLeft = true;
+                if (u.Host != "deepcarve.test" && hasCookie) CookieLeft = true;
+                if (Offline) throw new HttpRequestException("offline");
+                if (u.Host == "deepcarve.test" && u.AbsolutePath == "/api/auth/session")
+                    return Text(SessionStatus, Session);
+                bool repo = u.Host == "releases.test" && u.AbsolutePath.StartsWith("/repos/");
+                if (repo && u.AbsolutePath.EndsWith("/releases"))
+                    return Text(HttpStatusCode.OK, "[{\"tag_name\":\"v" + Version + "\",\"prerelease\":true,\"draft\":false,\"assets\":[" +
+                        "{\"id\":1,\"name\":\"DeepCarveSetup.exe\",\"size\":" + Setup.Length + "},{\"id\":2,\"name\":\"release.json\",\"size\":200}]}]");
+                if (repo && u.AbsolutePath.EndsWith("/releases/assets/2"))
+                    return Text(HttpStatusCode.OK, "{\"version\":\"" + Version + "\",\"channel\":\"beta\",\"file\":\"DeepCarveSetup.exe\",\"sha256\":\"" +
+                        VerifiedDownload.Sha256Hex(Setup) + "\",\"size\":" + Setup.Length + ",\"date\":\"2026-12-10T00:00:00Z\",\"notes\":\"Self-test.\"}");
+                if (repo && u.AbsolutePath.EndsWith("/releases/assets/1"))
+                {
+                    // as GitHub: a redirect to its file storage
+                    var res = new HttpResponseMessage(HttpStatusCode.Found);
+                    res.Headers.Location = new Uri("https://" + FilesHost + "/DeepCarveSetup.exe");
+                    return Task.FromResult(res);
+                }
+                if (u.Host == FilesHost)
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Served ?? Setup) });
+                return Text(HttpStatusCode.NotFound, "");
+            }
+
+            private static Task<HttpResponseMessage> Text(HttpStatusCode code, string body)
+                => Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+
+        /// <summary>A payload.zip as tools\make-setup.ps1 makes it: the add-on files under "DeepCarve/", in this order.</summary>
+        private static byte[] Zip(params (string Name, string Text)[] files)
+        {
+            using (var ms = new MemoryStream())
+            {
+                using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
+                    foreach (var f in files)
+                    {
+                        var e = zip.CreateEntry(f.Name);
+                        using (var w = new StreamWriter(e.Open(), new UTF8Encoding(false))) w.Write(f.Text);
+                    }
+                return ms.ToArray();
+            }
+        }
+
+        internal static List<string> SelfTest()
+        {
+            var fails = new List<string>();
+            void Check(bool ok, string what) { if (!ok) fails.Add(what); }
+            var temp = Path.Combine(Path.GetTempPath(), "deepcarve-selftest-setup-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                // ---- how setup was started: only the small setup's window asks for the sign-in
+                Check(SetupMode.Of(new[] { "/waitpid", "123", "/quiet", "/log", "x" }) == SetupModeKind.QuietUpdate, "/waitpid /quiet is the update mode");
+                Check(SetupMode.Of(new[] { "--copy", "a", "b" }) == SetupModeKind.Copy && SetupMode.Of(new[] { "--copy", "a", "b", "c", "d" }) == SetupModeKind.Copy, "--copy is the copy step");
+                Check(SetupMode.Of(new string[0]) == SetupModeKind.Window && SetupMode.Of(new[] { "Shop.dcsetup" }) == SetupModeKind.Window && SetupMode.Of(null) == SetupModeKind.Window, "anything else is the window");
+                Check(SetupMode.Of(new[] { "/quiet" }) == SetupModeKind.Window, "/quiet without /waitpid is not the update mode");
+                Check(SetupMode.NeedsSignIn(SetupModeKind.Window, false), "the small setup's window asks for the sign-in");
+                Check(!SetupMode.NeedsSignIn(SetupModeKind.Window, true), "the full setup's window does not (it works without internet)");
+                Check(!SetupMode.NeedsSignIn(SetupModeKind.QuietUpdate, false) && !SetupMode.NeedsSignIn(SetupModeKind.QuietUpdate, true)
+                      && !SetupMode.NeedsSignIn(SetupModeKind.Copy, false), "the add-on's update and the copy step never ask for the sign-in");
+
+                // ---- reading DeepCarve's answer about a sign-in
+                var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+                SessionCheck.State Judge(int status, string body) => SessionCheck.Judge(new SessionCheck.Answer { Status = status, Body = body }, now);
+                Check(Judge(200, GoodSession) == SessionCheck.State.SignedIn, "a token that has not run out is signed in");
+                Check(Judge(200, "{}") == SessionCheck.State.SignedOut && Judge(200, "{\"user\":{}}") == SessionCheck.State.SignedOut
+                      && Judge(200, "{\"accessToken\":\" \"}") == SessionCheck.State.SignedOut, "{} or no token is signed out");
+                Check(Judge(200, GoodSession.Replace("2099", "2020")) == SessionCheck.State.SignedOut, "a token that ran out is signed out");
+                Check(Judge(200, "<html>maintenance</html>") == SessionCheck.State.NoAnswer && Judge(502, GoodSession) == SessionCheck.State.NoAnswer
+                      && SessionCheck.Judge(null, now) == SessionCheck.State.NoAnswer, "not JSON or not 2xx is no answer");
+                Check(SessionCheck.Read("{}", out _, out var t0, out _) && t0 == null && !SessionCheck.Read("nope", out _, out _, out _), "Read: {} is an answer, text is not");
+                Check(Connection.DeepCarveSession.ParseSession(GoodSession, out var t1, out var e1, out var a1) && t1 == "selftest-not-a-real-token" && e1.Year == 2099 && a1 != null
+                      && Connection.DeepCarveSession.ParseSession("{}", out var t2, out _, out var a2) && t2 == null && a2 == null
+                      && !Connection.DeepCarveSession.ParseSession("nope", out _, out _, out _), "the add-on reads a session answer as before");
+
+                // ---- finding the add-on files inside a setup program's bytes
+                Check(SetupPayload.FromSetupBytes(null) == null && SetupPayload.FromSetupBytes(new byte[4096]) == null
+                      && SetupPayload.FromSetupBytes(Encoding.ASCII.GetBytes("MZ" + new string('x', 4096))) == null, "bytes that are no program hold no files");
+                // this DLL's own built-in files, found by the same reader, are the ones .NET itself gives
+                var self = typeof(SetupFlowSelfTest).Assembly;
+                var selfBytes = File.ReadAllBytes(self.Location);
+                var given = new List<string>();
+                foreach (var name in self.GetManifestResourceNames())
+                    using (var s = self.GetManifestResourceStream(name)) given.Add(VerifiedDownload.Sha256Hex(s));
+                var read = SetupPayload.SetupProgramFiles(selfBytes).Where(p => p.Item2 > 0)
+                    .Select(p => VerifiedDownload.Sha256Hex(selfBytes.Skip(p.Item1).Take(p.Item2).ToArray())).ToList();
+                Check(given.OrderBy(x => x).SequenceEqual(read.OrderBy(x => x)), "the files built into a program are read from its bytes (" + read.Count + " of " + given.Count + ")");
+                Check(SetupPayload.FromSetupBytes(selfBytes) == null, "a program without add-on files inside is not a setup to install from");
+
+                // ---- the files: version 1 is installed first, version 2 comes through the flow
+                Directory.CreateDirectory(temp);
+                string corel = Path.Combine(temp, "Corel"), files = Path.Combine(temp, "Files"), down = Path.Combine(temp, "Download");
+                Directory.CreateDirectory(Path.Combine(corel, "Programs64"));
+                File.WriteAllText(Path.Combine(corel, "Programs64", "CorelDRW.exe"), "not a program (self-test)");
+                var target = SetupInstall.AddonTarget(corel);
+                Check(target == Path.Combine(corel, "Programs64", "Addons", "DeepCarve"), "the add-on folder is Programs64\\Addons\\DeepCarve");
+
+                var v1 = Zip(("DeepCarve/ui/index.html", "one"), ("DeepCarve/DeepCarve.dll", "one"), ("DeepCarve/DeepCarveFiles.exe", "one"),
+                             ("DeepCarve/ui/old.js", "one"), ("make-workspace.ps1", "# one"));
+                var v2 = Zip(("DeepCarve/ui/index.html", "two"), ("DeepCarve/DeepCarve.dll", "two"), ("DeepCarve/DeepCarveFiles.exe", "two"),
+                             ("DeepCarve/../../outside.txt", "never"), ("DeepCarve/Fonts/Geist/Geist.ttf", "two"), ("make-workspace.ps1", "# two"));
+                var v1File = Path.Combine(temp, "v1.zip");
+                File.WriteAllBytes(v1File, v1);
+                string Read(string rel) => File.Exists(Path.Combine(target, rel)) ? File.ReadAllText(Path.Combine(target, rel)) : null;
+
+                // a place that is not CorelDRAW, and CorelDRAW running: nothing is copied
+                bool Throws(Action a, string words)
+                {
+                    try { a(); return false; }
+                    catch (InvalidOperationException ex) { return words == null || ex.Message.IndexOf(words, StringComparison.Ordinal) >= 0; }
+                }
+                Check(Throws(() => SetupInstall.InstallAddon(SetupPayload.FromZipFile(v1File), files), "was not found"), "a folder without CorelDRAW is refused");
+                Check(Throws(() => SetupInstall.InstallAddon(SetupPayload.FromZipFile(v1File), corel, () => "CorelDRAW is running. Close it, then install again."), "CorelDRAW is running")
+                      && !Directory.Exists(target), "while CorelDRAW runs nothing is copied");
+                Check(Throws(() => SetupInstall.InstallAddon(SetupPayload.FromZipFile(v1File, new string('0', 64)), corel), SetupPayload.DamagedWords)
+                      && !Directory.EnumerateFileSystemEntries(target).Any(), "files that do not match their check code are not installed");
+                Check(Throws(() => SetupPayload.FromZipFile(v1File).Check(true), "no check code"), "the update mode refuses files without a check code");
+                Check(SetupInstall.InstallAddon(SetupPayload.FromZipFile(v1File, VerifiedDownload.Sha256Hex(v1)), corel) == "4", "version one installs its 4 files");
+                Check(Read("ui\\index.html") == "one" && Read("ui\\old.js") == "one" && Read(SetupInstall.InstalledList) != null, "version one is in the add-on folder with its list");
+                Check(!File.Exists(Path.Combine(target, "make-workspace.ps1")), "the workspace script is not an add-on file");
+
+                // ---- 1. a closed sign-in window: nothing is asked of anyone
+                var server = new FakeServer { Setup = v2 };
+                var http = new HttpClient(server);
+                var steps = new List<SetupStep>();
+                int sources = 0;
+                SetupFlow Flow(string cookie) => new SetupFlow
+                {
+                    Web = Web, Http = http, Folder = down, Channel = "beta",
+                    SignIn = c => Task.FromResult(cookie),
+                    Source = () => { sources++; return new GitHubReleaseSource(Key, "0", http, Api); },
+                    OpenDownload = f => SetupPayload.FromZipFile(f),
+                    Tell = (s, line) => steps.Add(s),
+                    NowUtc = () => now
+                };
+                SetupFlow.Outcome Run(SetupFlow f) { steps.Clear(); server.Asked.Clear(); sources = 0; return f.RunAsync(CancellationToken.None).GetAwaiter().GetResult(); }
+                bool NoDownload() => sources == 0 && server.AskedOf("releases.test") == 0 && server.AskedOf(FilesHost) == 0
+                                     && (!Directory.Exists(down) || !Directory.EnumerateFileSystemEntries(down).Any());
+
+                var r = Run(Flow(null));
+                Check(!r.Ok && r.Step == SetupStep.SignIn && r.Message == SetupFlow.CancelledWords && server.Asked.Count == 0 && NoDownload(), "sign-in window closed: stops, nothing asked");
+                r = Run(Flow("  "));
+                Check(!r.Ok && r.Step == SetupStep.SignIn && server.Asked.Count == 0, "no cookie is no sign-in");
+
+                var noWindow = Flow(Cookie); noWindow.SignIn = c => throw new InvalidOperationException("no browser on this PC");
+                r = Run(noWindow);
+                Check(!r.Ok && r.Step == SetupStep.SignIn && r.Message == "no browser on this PC" && server.Asked.Count == 0, "a sign-in window that can't open: its own words, nothing asked");
+                Check(SessionCheck.IsSitePage("https://deepcarve.online/login") && SessionCheck.IsSitePage("https://auth.deepcarve.online/x") && SessionCheck.IsSitePage("about:blank")
+                      && !SessionCheck.IsSitePage("http://deepcarve.online/login") && !SessionCheck.IsSitePage("https://deepcarve.online.example.com/") && !SessionCheck.IsSitePage("https://notdeepcarve.online/"),
+                      "only DeepCarve's own https pages open in the sign-in window");
+
+                // ---- 2. DeepCarve says signed out, run out, or nothing: the download source is never asked
+                server.Session = "{}";
+                r = Run(Flow(Cookie));
+                Check(!r.Ok && r.Step == SetupStep.Checking && r.Message == SetupFlow.RefusedWords && server.AskedOf("deepcarve.test") == 1 && NoDownload(), "signed out: stops before the download source");
+                server.Session = GoodSession.Replace("2099", "2020");
+                r = Run(Flow(Cookie));
+                Check(!r.Ok && r.Step == SetupStep.Checking && r.Message == SetupFlow.RefusedWords && NoDownload(), "a sign-in that ran out: stops before the download source");
+                server.Session = "<html>maintenance</html>";
+                r = Run(Flow(Cookie));
+                Check(!r.Ok && r.Message == SetupFlow.NoAnswerWords && NoDownload(), "no usable answer: stops before the download source");
+                server.Session = GoodSession; server.SessionStatus = HttpStatusCode.InternalServerError;
+                r = Run(Flow(Cookie));
+                Check(!r.Ok && r.Message == SetupFlow.NoAnswerWords && NoDownload(), "HTTP 500: stops before the download source");
+                server.SessionStatus = HttpStatusCode.OK; server.Offline = true;
+                r = Run(Flow(Cookie));
+                Check(!r.Ok && r.Step == SetupStep.Checking && r.Message == SetupFlow.NoInternetWords && NoDownload(), "no internet: stops before the download source");
+                server.Offline = false;
+                Check(Read("ui\\index.html") == "one", "after every refused sign-in the add-on folder is untouched");
+
+                // ---- 3. signed in, but this setup has no key
+                var noKey = Flow(Cookie); noKey.Source = () => null;
+                r = Run(noKey);
+                Check(!r.Ok && r.Step == SetupStep.Finding && r.Message == SetupFlow.NoKeyWords && server.AskedOf("releases.test") == 0, "no key: says so, nothing downloaded");
+
+                // ---- 4. a damaged download: deleted, nothing to install
+                server.Served = (byte[])v2.Clone(); server.Served[server.Served.Length / 2] ^= 0x55;
+                r = Run(Flow(Cookie));
+                Check(!r.Ok && r.Step == SetupStep.Verifying && r.Message == SetupFlow.MismatchWords && r.Payload == null && r.File == null, "a changed byte: refused");
+                Check(!Directory.EnumerateFileSystemEntries(down).Any(), "the damaged download is deleted");
+                server.Served = v2.Take(v2.Length - 10).ToArray();
+                r = Run(Flow(Cookie));
+                Check(!r.Ok && r.Step == SetupStep.Verifying && !Directory.EnumerateFileSystemEntries(down).Any(), "a download that is too short: refused and deleted");
+                server.Served = null;
+                Check(Read("ui\\index.html") == "one" && Read("DeepCarve.dll") == "one", "after a damaged download the add-on folder is untouched");
+                // the download is whole, but the add-on files inside it do not match their own check code
+                var badInside = Flow(Cookie); badInside.OpenDownload = f => SetupPayload.FromZipFile(f, new string('0', 64));
+                r = Run(badInside);
+                Check(!r.Ok && r.Step == SetupStep.Verifying && r.Message == SetupPayload.DamagedWords, "files inside that do not match their check code: refused");
+                // the release list cannot be used
+                var gone = Flow(Cookie); gone.Source = () => new GitHubReleaseSource(Key, "0", http, "https://releases.test/nothing-here");
+                r = Run(gone);
+                Check(!r.Ok && r.Step == SetupStep.Finding && r.Message == SetupFlow.SourceRefusedWords, "a download source that refuses: says so");
+                foreach (var f in Directory.GetFiles(down)) File.Delete(f);
+
+                // ---- 5. a good sign-in: asked in the right order, downloaded, checked
+                r = Run(Flow(Cookie));
+                Check(r.Ok && r.Step == SetupStep.Ready && r.Version == "9.9.9" && r.Payload != null && r.Sha256 == VerifiedDownload.Sha256Hex(v2), "a good sign-in gets the checked download (" + r.Message + ")");
+                Check(server.Asked.Count > 0 && new Uri(server.Asked[0]).Host == "deepcarve.test" && server.AskedOf("deepcarve.test") == 1, "the sign-in check is the first thing asked");
+                Check(sources == 1 && server.AskedOf("releases.test") == 3 && server.AskedOf(FilesHost) == 1, "then the release list, release.json and the setup");
+                Check(!server.KeyLeft, "the download key goes to the releases API only (never the file storage or DeepCarve)");
+                Check(!server.CookieLeft, "the sign-in cookie goes to DeepCarve only");
+                Check(steps.SequenceEqual(new[] { SetupStep.SignIn, SetupStep.Checking, SetupStep.Finding, SetupStep.Downloading, SetupStep.Verifying, SetupStep.Ready }), "the steps come in order: " + string.Join(" ", steps));
+                Check(r.File != null && File.Exists(r.File) && File.ReadAllBytes(r.File).SequenceEqual(v2) && !File.Exists(r.File + ".part"), "the download is kept under its own name");
+
+                // ---- 6. a file of the add-on is held open: reported, and the folder is as it was
+                using (new FileStream(Path.Combine(target, "DeepCarve.dll"), FileMode.Open, FileAccess.Read, FileShare.None))
+                    Check(Throws(() => SetupInstall.InstallAddon(r.Payload, corel), "put back as it was"), "a held file: the copy says the add-on was put back");
+                Check(Read("ui\\index.html") == "one" && Read("DeepCarve.dll") == "one" && Read("DeepCarveFiles.exe") == "one" && Read("ui\\old.js") == "one"
+                      && Read("Fonts\\Geist\\Geist.ttf") == null, "a held file: no file of the new version stays");
+
+                // ---- 7. Try again: installed for CorelDRAW and DeepCarve Files, old files gone, nothing outside the folder
+                Check(SetupInstall.InstallAddon(r.Payload, corel) == "4|1", "the new version installs 4 files and takes 1 old one out");
+                Check(Read("ui\\index.html") == "two" && Read("DeepCarve.dll") == "two" && Read("DeepCarveFiles.exe") == "two" && Read("Fonts\\Geist\\Geist.ttf") == "two", "the new files are in the add-on folder");
+                Check(Read("ui\\old.js") == null, "a file the new version no longer has is taken out");
+                Check(!File.Exists(Path.Combine(corel, "Programs64", "outside.txt")) && !File.Exists(Path.Combine(corel, "Programs64", "Addons", "outside.txt"))
+                      && Directory.GetFiles(temp, "outside.txt", SearchOption.AllDirectories).Length == 0, "an entry that points outside the add-on folder is never written");
+                var list = (Read(SetupInstall.InstalledList) ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                Check(list.Length == 4 && list.Contains("DeepCarveFiles.exe") && !list.Contains("ui\\old.js"), "the list of installed files is the new version's");
+
+                // DeepCarve Files: its program is in the add-on folder, its shortcuts go where they are told
+                var made = new List<string>();
+                int n = SetupInstall.FilesShortcuts(corel, new[] { Path.Combine(files, "Desktop"), "", Path.Combine(files, "Start menu") }, (link, exe, dir) =>
+                {
+                    File.WriteAllText(link, exe);   // a stand-in: the real shortcut is made by setup with Windows' own shortcut writer
+                    made.Add(link + "|" + exe + "|" + dir);
+                });
+                Check(n == 2 && made.Count == 2 && made[0] == Path.Combine(files, "Desktop", "DeepCarve Files.lnk") + "|" + Path.Combine(target, "DeepCarveFiles.exe") + "|" + target
+                      && File.Exists(Path.Combine(files, "Start menu", "DeepCarve Files.lnk")), "DeepCarve Files gets its two shortcuts to the program in the add-on folder");
+                File.Delete(Path.Combine(target, "DeepCarveFiles.exe"));
+                bool refused = false;
+                try { SetupInstall.FilesShortcuts(corel, new[] { files }, (a, b, c) => { }); } catch (FileNotFoundException) { refused = true; }
+                Check(refused, "no shortcut to a DeepCarve Files that is not there");
+            }
+            catch (Exception ex) { fails.Add("stopped: " + ex.GetType().Name + ": " + ex.Message); }
+            finally
+            {
+                try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch { /* only a temp folder */ }
+            }
+            return fails;
+        }
+    }
+}

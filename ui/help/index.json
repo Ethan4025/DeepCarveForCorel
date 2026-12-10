@@ -102,7 +102,7 @@
       "keywords": "my buttons choose buttons toolbar button picker pick buttons own buttons favorite tools one row family name text names and dates text epitaph text date dates date format format dates october oct month day year two-digit year year only 10-8-26 reformat" },
     { "id": "updates", "title": "Updates", "group": "Settings and tips", "file": "updates.md",
       "summary": "The update window that asks when CorelDRAW opens, Settings > Updates, install on close, the update log and turning the check off.",
-      "keywords": "update updates new version upgrade download install on close later what's new cancel update check now check for updates when coreldraw opens up to date ready not set up update server update log backup about version beta update window prompt where is update settings updates tab about deepcarve" },
+      "keywords": "update updates new version upgrade download install on close later what's new cancel update check now check for updates when coreldraw opens up to date ready not set up update server update log backup about version beta update window prompt where is update settings updates tab about deepcarve install installing setup deepcarvesetup first time new pc sign in to deepcarve checking your sign-in downloading deepcarve try again administrator rights webview2 website download" },
     { "id": "tips", "title": "Tips and shortcuts", "group": "Settings and tips", "file": "tips.md",
       "summary": "Alt+drag to select what a box touches, Ctrl and Shift on tools, undo, units, the DeepCarve menu.",
       "keywords": "tips shortcut alt drag select touch ctrl shift undo units inches mm fractions decimals typing sizes menu does nothing" }

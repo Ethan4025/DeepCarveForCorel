@@ -45,6 +45,16 @@
     <Compile Include="..\Shared\SubscriptionSelfTest.cs" Link="Shared\SubscriptionSelfTest.cs" />
     <!-- setup's update command line (/waitpid /quiet /log), written here and read by DeepCarveSetup.exe (owner, 2026-12-09) -->
     <Compile Include="..\Shared\UpdateArgs.cs" Link="Shared\UpdateArgs.cs" />
+    <!-- shared with the small setup that signs in before it downloads (2026-12-10): the sign-in check
+         (Connection\DeepCarveSession.cs asks it), the checked download (Updates\UpdateService.cs uses it), and setup's
+         own install steps and flow, compiled in here so tools\check-build.ps1 runs their self-test (Tools\SetupFlowSelfTest.cs) -->
+    <Compile Include="..\Shared\SessionCheck.cs" Link="Shared\SessionCheck.cs" />
+    <Compile Include="..\Shared\VerifiedDownload.cs" Link="Shared\VerifiedDownload.cs" />
+    <Compile Include="..\Shared\SetupPayload.cs" Link="Shared\SetupPayload.cs" />
+    <Compile Include="..\Shared\SetupFlow.cs" Link="Shared\SetupFlow.cs" />
+    <!-- part of .NET Framework 4.8 (adds no files): the zip of add-on files that Shared\SetupPayload.cs reads -->
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 
   <!-- The read-only key for the private releases repo (owner, 2026-12-09), written by tools\make-update-key.ps1 from

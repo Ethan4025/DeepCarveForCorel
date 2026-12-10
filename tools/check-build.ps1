@@ -37,6 +37,8 @@ $proj = @"
     <PackageReference Include="Newtonsoft.Json" Version="`$(DcNewtonsoftJsonVersion)" />
     <Reference Include="System.Net.Http" />
     <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="Corel.Interop.VGCore">
       <HintPath>C:\Program Files\Corel\CorelDRAW Graphics Suite\27\Programs64\Assemblies\Corel.Interop.VGCore.dll</HintPath>
       <Private>false</Private>
@@ -56,7 +58,7 @@ param([string]$Dll, [string]$Src, [string]$Root, [string]$Dir)
 $ErrorActionPreference = 'Stop'
 $asm = [Reflection.Assembly]::LoadFrom($Dll)
 $bad = 0
-foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','Proof3DStepsSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest','UpdateSelfTest','LibrarySelfTest','EmblemSelfTest','SbProjectSelfTest','WebServeSelfTest','WindowFitSelfTest','CrashGuardSelfTest','FaceVectorSelfTest','StageTabsSelfTest') {
+foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','Proof3DStepsSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest','UpdateSelfTest','LibrarySelfTest','EmblemSelfTest','SbProjectSelfTest','WebServeSelfTest','WindowFitSelfTest','CrashGuardSelfTest','FaceVectorSelfTest','StageTabsSelfTest','SetupFlowSelfTest') {
   try {
     $t = $asm.GetType('DeepCarve.Corel.Tools.' + $n, $true)
     $m = $t.GetMethod('SelfTest', [Reflection.BindingFlags]'Public,NonPublic,Static', $null, [Type[]]@(), $null)
@@ -178,7 +180,7 @@ function Invoke-SelfTests {
 # E9: DeepCarve Files and Setup, compiled the same way in private folders ($dir\files, $dir\setup), so a change to the
 # add-on's internal classes or to src\Shared (ShopSetupFile.cs and the four ShopSetup*.cs beside it feed Setup, OrderLayout.cs feeds DeepCarve Files) is
 # caught here too. DeepCarve Files is compiled against the DeepCarve.dll built above (DeepCarveFiles.csproj has a
-# ProjectReference instead). Setup is compiled without payload.zip (it is only read when setup runs). Keep these two in
+# ProjectReference instead). Setup is compiled without payload.zip and without the small setup's built-in DLLs and key (they are only read when setup runs). Keep these two in
 # step with src\DeepCarveFiles\DeepCarveFiles.csproj and src\DeepCarveSetup\DeepCarveSetup.csproj. Prints the errors, or
 # "DeepCarve Files and Setup build OK".
 $filesProj = @"
@@ -239,9 +241,21 @@ $setupProj = @"
     <Compile Include="$root\src\Shared\ShopSetupSelfTest.cs" Condition="Exists('$root\src\Shared\ShopSetupFile.cs')" />
     <!-- setup's update mode (/waitpid /quiet /log, owner 2026-12-09), shared with the add-on -->
     <Compile Include="$root\src\Shared\UpdateArgs.cs" />
+    <!-- the small setup (2026-12-10): the install steps, the sign-in check, the checked download and the add-on's update source -->
+    <Compile Include="$root\src\Shared\SetupPayload.cs" />
+    <Compile Include="$root\src\Shared\SetupFlow.cs" />
+    <Compile Include="$root\src\Shared\SessionCheck.cs" />
+    <Compile Include="$root\src\Shared\VerifiedDownload.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Updates\IUpdateSource.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Updates\ReleaseInfo.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateKey.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateVersion.cs" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Net.Http" />
     <PackageReference Include="Newtonsoft.Json" Version="`$(DcNewtonsoftJsonVersion)" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="`$(DcWebView2Version)" ExcludeAssets="runtime;native" />
     <Reference Include="Microsoft.CSharp" />
   </ItemGroup>
 </Project>

@@ -45,6 +45,20 @@ The **Updates** tab of the DeepCarve Settings docker (the last tab):
 
 If it says **Updates are not set up on this copy.**, this copy of DeepCarve was built without updates. Ask for a new installer.
 
+## Installing DeepCarve the first time
+
+Download **DeepCarveSetup.exe** from the DeepCarve website and run it. It is a small program: DeepCarve itself is downloaded after you sign in.
+
+1. **Sign in to DeepCarve.** A sign-in window opens by itself. Use your DeepCarve account. Your password goes to DeepCarve only. If this PC is already signed in through DeepCarve Files, the window closes again without asking.
+2. **Checking your sign-in.** If the sign-in is closed or not accepted, setup stops and nothing is downloaded. Press **Sign in** to try again.
+3. **Downloading DeepCarve** and **Checking the download.** The bar shows how far it is. A damaged download is never installed; press **Try again**.
+4. Close CorelDRAW and DeepCarve Files, then press **Install**. Windows asks for administrator rights once. Setup never closes CorelDRAW for you: if it says one of them is running, close it and press **Try again**.
+5. Start CorelDRAW. If CorelDRAW or DeepCarve Files was open, close it and start it again to use the new version.
+
+Setup puts the add-on into CorelDRAW 2026 and DeepCarve Files beside it, with shortcuts on the Desktop and in the Start menu. DeepCarve Files is signed in already afterwards; CorelDRAW asks for your sign-in once more, in the DeepCarve Orders docker.
+
+If setup says the **Microsoft WebView2 runtime was not found**, install it from Microsoft first; DeepCarve needs it too.
+
 ## Where to look
 
 - What the installer did, step by step: **Documents\DeepCarve\Updates\update.log**.

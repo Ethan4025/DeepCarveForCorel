@@ -48,8 +48,8 @@ It:
 1. raises the version 0.1.N to 0.1.N+1 in `src\Directory.Build.props` (`-Bump none` keeps it);
 2. stops if `tools\update-key.txt` is missing (`-AllowNoKey` builds anyway, without updates);
 3. runs `tools\check-build.ps1 -Name release` and needs its 7 OK lines;
-4. runs `tools\make-setup.ps1` (`-NoFonts` is passed on);
-5. writes `dist\release.json` with the setup's SHA-256 and size;
+4. runs `tools\make-setup.ps1 -Full` (`-NoFonts` is passed on) and copies `dist\DeepCarveSetup-Full.exe`, the setup with the add-on files inside, to `dist\release\DeepCarveSetup.exe`. It stops if that file holds no add-on files. The small setup for the website is never published as a release (see "The small setup for the website" below);
+5. writes `dist\release.json` with that file's SHA-256 and size;
 6. creates the pre-release `v0.1.N+1` with `DeepCarveSetup.exe` and `release.json` in Ethan4025/DeepCarveForCorel-Releases, using GitHub CLI (`C:\Program Files\GitHub CLI\gh.exe`, signed in as you).
 
 If a step fails, the version number is put back. The notes go to GitHub through `dist\release-notes.txt`, so quotes in them are kept. If `v0.1.N+1` is already in the releases repo (for example a run that stopped half way while uploading), it stops and prints the `gh release delete ... --cleanup-tag` line to remove it; the add-on never takes a release that lacks either file.
@@ -80,6 +80,54 @@ If a key ever leaks: delete it on GitHub (Fine-grained tokens > the key > Delete
 - Backs up `Addons\DeepCarve` to `Documents\DeepCarve\Updates\Backup\<old version>` (only the newest backup is kept), installs, and puts the backup back if anything fails.
 - Writes each step to `Documents\DeepCarve\Updates\update.log`.
 - Never touches the user's settings, the workspace, fonts, shortcuts, shop setup or WebView2.
+
+## The small setup for the website (sign in first, then download)
+
+Owner, 2026-12-10: "the download starts after a valid login, not just if they have the setup file ... we could just publish [the setup exe] onto the website". Code only so far: not yet tried with a real sign-in.
+
+`tools\make-setup.ps1` now makes two setup programs from the one project `src\DeepCarveSetup`:
+
+| File | What it is | Where it goes |
+| --- | --- | --- |
+| `dist\DeepCarveSetup.exe` (about 1.6 MB) | The **small setup**. No add-on files inside. | The website. |
+| `dist\DeepCarveSetup-Full.exe` (only with `-Full`) | The **full setup**: the add-on files inside, no sign-in, no internet. What `dist\DeepCarveSetup.exe` was until 2026-12-10. | Each release, under the name `DeepCarveSetup.exe` (`publish-release.ps1` does this). Also for a PC without internet. |
+
+`dist\DeepCarve` (the add-on folder) is built as before, with or without `-Full`.
+
+What the small setup does, in order (`src\Shared\SetupFlow.cs`; the window is `src\DeepCarveSetup\Program.cs` and `WebSetup.cs`):
+
+1. **Sign in to DeepCarve.** A window opens with DeepCarve's own sign-in page (deepcarve.online). The password is typed into DeepCarve's page; setup never reads it. Only DeepCarve pages open in that window.
+2. **Checking your sign-in.** Setup asks deepcarve.online whether the sign-in is good: the same question, through the same code, as the add-on (`src\Shared\SessionCheck.cs`). Closed window, refused, expired, no answer: setup stops with a plain message and **nothing is asked of the download source**. The button then reads **Sign in** to try again.
+3. **Downloading DeepCarve <version>.** The newest release in the releases repo, through the add-on's own update code (`GitHubReleaseSource`), with a progress bar.
+4. **Checking the download.** Size and SHA-256 against `release.json`, as the updater does (`src\Shared\VerifiedDownload.cs`). A download that does not match is deleted and nothing is installed.
+5. **Installing.** The person presses **Install**; Windows asks for administrator rights once. The add-on files are read out of the downloaded full setup (its bytes are checked against the SHA-256 again by the part that has administrator rights; the downloaded program is **never started**) and copied by the small setup's own code into `CorelDRAW 2026\Programs64\Addons\DeepCarve`, with DeepCarve Files and its Desktop and Start menu shortcuts, the workspace, the fonts and the shop setup file exactly as before. The copy is all or nothing: if a file is in use, every file is put back and setup says so.
+6. The last lines say to start CorelDRAW, and to close and start again a CorelDRAW or DeepCarve Files that is open. Setup never closes them: when one is running it asks the person to close it and press **Try again**.
+
+The sign-in is kept in DeepCarve Files' own browser data (`%LOCALAPPDATA%\DeepCarveForCorel\WebView2Files`), so DeepCarve Files is signed in after setup, and a PC that is already signed in there is not asked again. No second store was made; setup writes no token, cookie or email to a file or a log of its own. **CorelDRAW asks for the sign-in once more** (its dockers keep theirs in another folder, and CorelDRAW runs as a packaged app; handing it over was not built).
+
+The download lies in `%TEMP%\DeepCarveSetup-download` and is cleared at the next run. The add-on's own updates are not changed: they still download and run the full setup with `/waitpid /quiet /log`, with no sign-in.
+
+### What to do to put it on the website
+
+1. `tools\update-key.txt` must be there (steps 1 and 2 above), or the small setup is built without a key and says it can't download. `make-setup.ps1` prints "Small setup: download key embedded" when it is in.
+2. Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-setup.ps1` and put **`dist\DeepCarveSetup.exe`** on the website. Never `DeepCarveSetup-Full.exe`: that one installs without any sign-in.
+3. A release must be in the releases repo for it to download. **No new release is needed for this**: the release format did not change, so the small setup installs the newest release that is there (v0.1.10 today, if it has both files). It installs whatever the newest release is, so it never needs rebuilding for a new version; it needs rebuilding only when the key changes (step 4 above).
+4. Try it once yourself before it goes on the site: see the list in the change log entry of 2026-12-10.
+
+### Rolling back
+
+Nothing that is installed today changes until you publish. If the small setup does not work: take it off the website and hand out `DeepCarveSetup-Full.exe` (or the `DeepCarveSetup.exe` of any release) as before. Installed add-ons and their updates do not depend on the small setup.
+
+### Honest limits of the sign-in gate
+
+- It is a **soft gate**. The small setup must carry the read-only key to download, and it is a public file: anyone can take the key out of it (it is only lightly scrambled) and download the installers **without signing in**. Before 2026-12-10 the key was only inside files a customer already had; on the website it is inside a file anyone can have. A real gate needs deepcarve.online to hand out the download itself after checking the sign-in (`DeepCarveSource`, not built), so that no key is in the public file.
+- The key still cannot read the code repo and cannot change anything.
+- **Any DeepCarve account passes**: setup checks that the sign-in is good, not the subscription or the role.
+- The installers in the releases repo carry the **licensed MLC fonts** (unless built with `-NoFonts`). With the key in a public file they are in reach of anyone who takes it out. Decide whether that is acceptable under the MLC license, or publish releases with `-NoFonts` and hand the fonts out another way.
+- The full setup has no gate at all: whoever has that file can install.
+- Nothing is code signed: Windows SmartScreen will warn about the small setup when it is downloaded from the website ("unknown publisher").
+- The sign-in window and DeepCarve itself need Microsoft's WebView2 runtime; a PC without it is told so before anything is downloaded.
+- A PC without CorelDRAW 2026 can't install: DeepCarve Files lives inside the add-on folder, as before.
 
 ## Merging this work
 

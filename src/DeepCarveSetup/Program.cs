@@ -20,13 +20,16 @@ namespace DeepCarve.Setup
         [STAThread]
         private static int Main(string[] args)
         {
-            // The part that needs administrator rights: started again by the window below, elevated.
-            if (args.Length == 3 && args[0] == "--copy") return Installer.CopyAddon(args[1], args[2]);
+            var mode = DeepCarve.Shared.SetupMode.Of(args);
+            // The part that needs administrator rights: started again by the window below, elevated. The small setup
+            // (2026-12-10) also names the checked download and its check code: "--copy <corel> <result> <file> <sha256>".
+            if (mode == DeepCarve.Shared.SetupModeKind.Copy)
+                return args.Length == 5 ? Installer.CopyAddon(args[1], args[2], args[3], args[4]) : Installer.CopyAddon(args[1], args[2]);
             // The update mode (owner, 2026-12-09: "Ask, install on close"): started by the add-on, elevated, with
             // /waitpid <CorelDRAW> /quiet /log <update.log>. No window: it waits for CorelDRAW to close, then installs.
-            var update = DeepCarve.Shared.UpdateArgs.Parse(args);
-            if (update.WaitPid > 0 && update.Quiet) return QuietUpdate.Run(update);
-            PayloadAssemblies.Hook();   // before any code that reads a shop setup file is loaded
+            // Never a sign-in here (SetupMode.NeedsSignIn): the add-on's updates must keep working as they are.
+            if (mode == DeepCarve.Shared.SetupModeKind.QuietUpdate) return QuietUpdate.Run(DeepCarve.Shared.UpdateArgs.Parse(args));
+            PayloadAssemblies.Hook();   // before any code that reads a shop setup file (or shows the sign-in) is loaded
             return Run(args);
         }
 
@@ -44,8 +47,18 @@ namespace DeepCarve.Setup
     /// <summary>What setup does. Nothing here shows a window.</summary>
     internal static class Installer
     {
-        public const string AddonFolder = "DeepCarve";
-        private const string Payload = "payload.zip";
+        public const string AddonFolder = DeepCarve.Shared.SetupInstall.AddonFolder;
+
+        /// <summary>
+        /// The files to install. The full setup carries them (payload.zip inside this program). The small setup from the
+        /// website carries none: null until the DeepCarve sign-in is confirmed and the download is checked
+        /// (src\Shared\SetupFlow.cs), then the files inside that download.
+        /// </summary>
+        internal static DeepCarve.Shared.SetupPayload Payload = DeepCarve.Shared.SetupPayload.FromAssembly(Assembly.GetExecutingAssembly());
+        /// <summary>This program carries its own files (the full setup): no sign-in, no download.</summary>
+        internal static readonly bool HasOwnFiles = Payload != null;
+        /// <summary>The small setup's checked download and its SHA-256, for the copy step (null in the full setup).</summary>
+        internal static string DownloadFile, DownloadSha256;
 
         /// <summary>The CorelDRAW 2026 folder (the one that holds Programs64), or null.</summary>
         public static string FindCorel()
@@ -66,12 +79,12 @@ namespace DeepCarve.Setup
             return tries.Select(Clean).FirstOrDefault(IsCorel);
         }
 
-        public static string Clean(string folder) => (folder ?? "").Trim().Trim('"').TrimEnd('\\', '/');
+        // the folder rules and the copy itself: src\Shared\SetupPayload.cs (moved there 2026-12-10 for the self-test)
+        public static string Clean(string folder) => DeepCarve.Shared.SetupInstall.Clean(folder);
 
-        public static bool IsCorel(string folder)
-            => !string.IsNullOrEmpty(folder) && File.Exists(Path.Combine(folder, "Programs64", "CorelDRW.exe"));
+        public static bool IsCorel(string folder) => DeepCarve.Shared.SetupInstall.IsCorel(folder);
 
-        public static string AddonsDir(string corel) => Path.Combine(corel, "Programs64", "Addons");
+        public static string AddonsDir(string corel) => DeepCarve.Shared.SetupInstall.AddonsDir(corel);
 
         public static bool CorelRunning()
         {
@@ -144,178 +157,56 @@ namespace DeepCarve.Setup
 
         internal static ZipArchive OpenPayload()
         {
-            CheckPayload();
-            var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(Payload);
-            if (s == null) throw new InvalidOperationException("This setup program holds no files to install (payload.zip is missing from it).");
-            return new ZipArchive(s, ZipArchiveMode.Read);
+            if (Payload == null) throw new InvalidOperationException(DeepCarve.Shared.SetupPayload.NoFilesWords);
+            return Payload.Open(RequirePayloadHash);
         }
 
-        internal const string DamagedWords = "The installer is damaged. Download it again.";
+        internal const string DamagedWords = DeepCarve.Shared.SetupPayload.DamagedWords;
 
         /// <summary>The update mode (/quiet) refuses a payload without its check code; the window only notes it.</summary>
         internal static bool RequirePayloadHash;
         /// <summary>Why the check code was not compared (interactive mode only), or null.</summary>
-        internal static string PayloadNote;
-        private static bool _payloadChecked;
+        internal static string PayloadNote => Payload?.Note;
 
         /// <summary>
-        /// payload.zip against payload.sha256 (both inside this program, written by tools\make-setup.ps1; owner,
-        /// 2026-12-09). Checked once; a mismatch refuses with <see cref="DamagedWords"/>.
+        /// payload.zip against payload.sha256 (both written by tools\make-setup.ps1; owner, 2026-12-09). Checked once; a
+        /// mismatch refuses with <see cref="DamagedWords"/>.
         /// </summary>
         internal static void CheckPayload()
         {
-            if (_payloadChecked) return;
-            var asm = Assembly.GetExecutingAssembly();
-            string want = null;
-            using (var h = asm.GetManifestResourceStream("payload.sha256"))
-                if (h != null) using (var r = new StreamReader(h)) want = r.ReadToEnd().Trim().Split(' ', '\t', '\r', '\n')[0].ToLowerInvariant();
-            if (string.IsNullOrEmpty(want))
-            {
-                if (RequirePayloadHash) throw new InvalidOperationException(DamagedWords + " (it has no check code)");
-                PayloadNote = "This setup has no check code for its files (an older build); installing anyway.";
-                _payloadChecked = true;
-                return;
-            }
-            string got;
-            using (var s = asm.GetManifestResourceStream(Payload))
-            {
-                if (s == null) throw new InvalidOperationException("This setup program holds no files to install (payload.zip is missing from it).");
-                using (var sha = System.Security.Cryptography.SHA256.Create())
-                    got = string.Concat(sha.ComputeHash(s).Select(b => b.ToString("x2")));
-            }
-            if (got != want) throw new InvalidOperationException(DamagedWords);
-            _payloadChecked = true;
+            if (Payload == null) throw new InvalidOperationException(DeepCarve.Shared.SetupPayload.NoFilesWords);
+            Payload.Check(RequirePayloadHash);
         }
 
-        /// <summary>Writes the payload's entries under <paramref name="prefix"/> into <paramref name="target"/>;
-        /// <paramref name="written"/>: each file written, as a path inside the target ("ui\index.html").</summary>
-        /// <remarks>
-        /// All or nothing: each file that is there already is copied to a backup folder (in the user's temp folder, never
-        /// in Addons, where CorelDRAW would see it) before it is overwritten. When any file cannot be written (an antivirus
-        /// scan, a preview pane holding it), the files written so far are put back as they were and new ones are taken
-        /// out, so the add-on is never half one version and half another; when even that fails, the message says the
-        /// add-on is partly updated and Install must be run again.
-        /// </remarks>
         /// <summary>The last <see cref="Extract"/> failed and put every file back as it was (the update mode then leaves
         /// the add-on folder alone; owner, 2026-12-09).</summary>
         internal static bool ExtractRolledBack;
 
+        /// <summary>Writes the payload's entries under <paramref name="prefix"/> into <paramref name="target"/>, all or
+        /// nothing (src\Shared\SetupPayload.cs); <paramref name="written"/>: each file written, as a path inside the target.</summary>
         internal static int Extract(string prefix, string target, System.Collections.Generic.List<string> written)
         {
-            ExtractRolledBack = false;
-            var root = Path.GetFullPath(target).TrimEnd('\\') + "\\";
-            var backup = Path.Combine(Path.GetTempPath(), "DeepCarveSetup-backup-" + Guid.NewGuid().ToString("N"));
-            // each file touched: where it is, and its backup (null: it was not there before)
-            var touched = new System.Collections.Generic.List<(string Dest, string Saved)>();
-            int n = 0;
-            string current = null;
-            try
-            {
-                using (var zip = OpenPayload())
-                {
-                    foreach (var e in zip.Entries)
-                    {
-                        var name = e.FullName.Replace('\\', '/');
-                        if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || name.EndsWith("/")) continue;
-                        var dest = Path.GetFullPath(Path.Combine(root, name.Substring(prefix.Length).Replace('/', '\\')));
-                        if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;   // never outside the target
-                        current = dest.Substring(root.Length);
-                        Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                        string saved = null;
-                        if (File.Exists(dest))
-                        {
-                            saved = Path.Combine(backup, current);
-                            Directory.CreateDirectory(Path.GetDirectoryName(saved));
-                            File.Copy(dest, saved, true);
-                        }
-                        touched.Add((dest, saved));
-                        e.ExtractToFile(dest, true);
-                        written?.Add(current);
-                        n++;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                // put back what was written, newest first
-                int notBack = 0;
-                for (int i = touched.Count - 1; i >= 0; i--)
-                {
-                    var (dest, saved) = touched[i];
-                    try
-                    {
-                        if (saved != null) File.Copy(saved, dest, true);
-                        else if (File.Exists(dest)) File.Delete(dest);
-                    }
-                    catch { notBack++; }
-                }
-                written?.Clear();
-                var why = (current == null ? "" : current + ": ") + ex.Message;
-                ExtractRolledBack = notBack == 0;
-                if (notBack == 0)
-                {
-                    try { if (Directory.Exists(backup)) Directory.Delete(backup, true); } catch { /* only a temp folder */ }
-                    throw new InvalidOperationException("A file of the add-on could not be written (" + why + "). The add-on was put back as it was. Close what may be using it, then install again.", ex);
-                }
-                // the backup stays so nothing more is lost
-                throw new InvalidOperationException("A file of the add-on could not be written (" + why + "), and " + notBack + (notBack == 1 ? " file" : " files") +
-                    " could not be put back, so the add-on is partly updated. Install again before you start CorelDRAW. The old files are in " + backup + ".", ex);
-            }
-            try { if (Directory.Exists(backup)) Directory.Delete(backup, true); } catch { /* only a temp folder */ }
-            return n;
+            // ExtractRolledBack is set by the call, also when it throws
+            return DeepCarve.Shared.SetupInstall.Extract(Payload, prefix, target, written, out ExtractRolledBack, RequirePayloadHash);
         }
 
         /// <summary>The list of files this setup put in the add-on folder (one path inside the folder per line), read by
         /// the next setup to take out the files a newer version no longer has.</summary>
-        public const string InstalledList = "DeepCarve installed files.txt";
+        public const string InstalledList = DeepCarve.Shared.SetupInstall.InstalledList;
 
-        /// <summary>
-        /// Takes out the files an earlier setup installed (they are on its <see cref="InstalledList"/>) that this version no
-        /// longer has. Only files on that list, and only inside the add-on folder: a file the shop put there itself, or one
-        /// installed before there was a list, is never touched. Folders left empty by it are taken out too. Returns how
-        /// many files were taken out; one that can't be (in use) stays, and is still listed for the next setup.
-        /// </summary>
+        /// <summary>Takes out the files an earlier setup installed that this version no longer has (src\Shared\SetupPayload.cs).</summary>
         internal static int RemoveOldFiles(string target, System.Collections.Generic.ICollection<string> nowInstalled, System.Collections.Generic.List<string> stillThere)
-        {
-            var root = Path.GetFullPath(target).TrimEnd('\\') + "\\";
-            var listFile = Path.Combine(root, InstalledList);
-            if (!File.Exists(listFile)) return 0;
-            var now = new System.Collections.Generic.HashSet<string>(nowInstalled, StringComparer.OrdinalIgnoreCase) { InstalledList };
-            int removed = 0;
-            string[] old;
-            try { old = File.ReadAllLines(listFile); } catch { return 0; }
-            foreach (var line in old)
-            {
-                var rel = (line ?? "").Trim().Replace('/', '\\');
-                if (rel.Length == 0 || now.Contains(rel) || Path.IsPathRooted(rel) || rel.Contains(":")) continue;
-                string full;
-                try { full = Path.GetFullPath(Path.Combine(root, rel)); } catch { continue; }
-                if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || full.Length <= root.Length) continue;   // never outside the add-on folder
-                if (!File.Exists(full)) continue;
-                try { File.Delete(full); removed++; }
-                catch { stillThere?.Add(full.Substring(root.Length)); continue; }
-                // its folder, and the folders above it inside the add-on folder, when nothing is left in them
-                try
-                {
-                    for (var dir = Path.GetDirectoryName(full); dir != null && dir.Length > root.Length - 1 && dir.StartsWith(root, StringComparison.OrdinalIgnoreCase);
-                         dir = Path.GetDirectoryName(dir))
-                    {
-                        if (Directory.EnumerateFileSystemEntries(dir).Any()) break;
-                        Directory.Delete(dir);
-                    }
-                }
-                catch { /* an empty folder left behind does no harm */ }
-            }
-            return removed;
-        }
+            => DeepCarve.Shared.SetupInstall.RemoveOldFiles(target, nowInstalled, stillThere);
 
         /// <summary>Writes the <see cref="InstalledList"/> of this setup (plus files of an older one that could not be taken out).</summary>
         internal static void WriteInstalledList(string target, System.Collections.Generic.IEnumerable<string> files)
-        {
-            var path = Path.Combine(target, InstalledList);
-            var lines = files.Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(f => f, StringComparer.OrdinalIgnoreCase);
-            File.WriteAllLines(path, lines, new UTF8Encoding(false));
-        }
+            => DeepCarve.Shared.SetupInstall.WriteInstalledList(target, files);
+
+        internal const string CorelRunningWords = "CorelDRAW is running. Close it, then install again.";
+        internal const string FilesRunningWords = "DeepCarve Files is running. Close it, then install again.";
+
+        /// <summary>Why the add-on's files can't be copied now (CorelDRAW or DeepCarve Files holds them), or null.</summary>
+        private static string Busy() => CorelRunning() ? CorelRunningWords : FilesRunning() ? FilesRunningWords : null;
 
         /// <summary>
         /// Copies the add-on into CorelDRAW's Addons folder. Runs elevated, as its own process; what happened
@@ -326,21 +217,7 @@ namespace DeepCarve.Setup
         {
             try
             {
-                corel = Clean(corel);
-                if (!IsCorel(corel)) throw new InvalidOperationException("CorelDRAW 2026 was not found in " + corel + ".");
-                if (CorelRunning()) throw new InvalidOperationException("CorelDRAW is running. Close it, then install again.");
-                if (FilesRunning()) throw new InvalidOperationException("DeepCarve Files is running. Close it, then install again.");
-                var target = Path.Combine(AddonsDir(corel), AddonFolder);
-                Directory.CreateDirectory(target);
-                var written = new System.Collections.Generic.List<string>();
-                var n = Extract(AddonFolder + "/", target, written);
-                if (n == 0) throw new InvalidOperationException("This setup program holds no add-on files.");
-                // files of an older version that this one no longer has (only those an earlier setup listed)
-                int removed = 0;
-                var stillThere = new System.Collections.Generic.List<string>();
-                try { removed = RemoveOldFiles(target, written, stillThere); } catch { /* the new files are in: still installed */ }
-                try { WriteInstalledList(target, written.Concat(stillThere)); } catch { /* the next setup then removes nothing */ }
-                File.WriteAllText(resultFile, "ok " + n + (removed > 0 ? "|" + removed : ""));
+                File.WriteAllText(resultFile, "ok " + DeepCarve.Shared.SetupInstall.InstallAddon(Payload, corel, Busy));
                 return 0;
             }
             catch (Exception ex)
@@ -348,6 +225,26 @@ namespace DeepCarve.Setup
                 try { File.WriteAllText(resultFile, "error " + ex.Message); } catch { /* the exit code still says it failed */ }
                 return 1;
             }
+        }
+
+        /// <summary>
+        /// The small setup's copy step: the files come out of the download named by the window. The download is
+        /// compared with <paramref name="sha256"/> again here and held so it can't be changed while it is read, so what
+        /// is copied with administrator rights is exactly what was checked after the download.
+        /// </summary>
+        public static int CopyAddon(string corel, string resultFile, string downloadFile, string sha256)
+        {
+            try
+            {
+                if (sha256 == null || sha256.Length != 64 || !sha256.All(Uri.IsHexDigit)) throw new InvalidOperationException(DamagedWords);
+                Payload = DeepCarve.Shared.SetupPayload.FromSetupFile(downloadFile, sha256);
+            }
+            catch (Exception ex)
+            {
+                try { File.WriteAllText(resultFile, "error " + (ex is InvalidOperationException ? ex.Message : "The download could not be read. " + ex.Message)); } catch { }
+                return 1;
+            }
+            return CopyAddon(corel, resultFile);
         }
 
         /// <summary>Starts this program again with administrator rights for <see cref="CopyAddon"/> and waits.</summary>
@@ -362,7 +259,8 @@ namespace DeepCarve.Setup
                     var psi = new ProcessStartInfo
                     {
                         FileName = Application.ExecutablePath,
-                        Arguments = "--copy \"" + Clean(corel) + "\" \"" + result + "\"",
+                        Arguments = "--copy \"" + Clean(corel) + "\" \"" + result + "\"" +
+                                    (DownloadFile != null ? " \"" + DownloadFile + "\" " + DownloadSha256 : ""),
                         Verb = "runas",
                         UseShellExecute = true
                     };
@@ -392,21 +290,15 @@ namespace DeepCarve.Setup
         /// <summary>Desktop and Start menu shortcuts to DeepCarve Files, for the signed-in Windows user.</summary>
         public static int AddFilesShortcuts(string corel)
         {
-            var dir = Path.Combine(AddonsDir(corel), AddonFolder);
-            var exe = Path.Combine(dir, "DeepCarveFiles.exe");
-            if (!File.Exists(exe)) throw new FileNotFoundException("DeepCarveFiles.exe was not found in " + dir + ".");
             var shellType = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("Windows Script Host is not available on this PC.");
             object shell = Activator.CreateInstance(shellType);
-            int made = 0;
             try
             {
-                foreach (var folder in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs })
+                var folders = new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs }.Select(Environment.GetFolderPath);
+                // which folders and which program: src\Shared\SetupPayload.cs; the shortcut itself is written here
+                return DeepCarve.Shared.SetupInstall.FilesShortcuts(corel, folders, (file, exe, dir) =>
                 {
-                    var where = Environment.GetFolderPath(folder);
-                    if (string.IsNullOrEmpty(where)) continue;
-                    Directory.CreateDirectory(where);
-                    object link = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell,
-                                                         new object[] { Path.Combine(where, "DeepCarve Files.lnk") });
+                    object link = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { file });
                     try
                     {
                         var t = link.GetType();
@@ -416,13 +308,11 @@ namespace DeepCarve.Setup
                         t.InvokeMember("IconLocation", BindingFlags.SetProperty, null, link, new object[] { exe + ",0" });
                         t.InvokeMember("Description", BindingFlags.SetProperty, null, link, new object[] { "DeepCarve orders and files" });
                         t.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
-                        made++;
                     }
                     finally { Marshal.ReleaseComObject(link); }
-                }
+                });
             }
             finally { Marshal.ReleaseComObject(shell); }
-            return made;
         }
 
         public static string WorkspaceFile()
@@ -484,7 +374,19 @@ namespace DeepCarve.Setup
         private readonly CheckBox _workspace = new CheckBox();
         private readonly CheckBox _shortcut = new CheckBox();
         private readonly CheckBox _fonts = new CheckBox();
-        private readonly int _fontCount = FontInstaller.CountInPayload();
+        private int _fontCount = FontInstaller.CountInPayload();   // 0 in the small setup until its download is in
+        private Label _fontsHint;
+        // The small setup from the website (no add-on files inside, 2026-12-10): the DeepCarve sign-in comes first, then
+        // the download; Install works once that is checked. The full setup has its files and goes straight to Install.
+        private readonly bool _web = !Installer.HasOwnFiles;
+        private bool _ready;                 // the small setup's files are downloaded and checked
+        private bool _busy;
+        private string _version;             // the DeepCarve version that was downloaded
+        private readonly Label _steps = new Label();
+        private readonly ProgressBar _bar = new ProgressBar();
+        private readonly string[] _stepNames = { "Sign in to DeepCarve", "Checking your sign-in", "Downloading DeepCarve", "Checking the download", "Installing" };
+        private int _stepNow = -1;           // the row that is being worked on (5: all done)
+        private string _stepNote = "";       // what the row being worked on says ("now", "43%", "stopped")
         private readonly CheckBox _shopSetup = new CheckBox();
         private readonly ShopSetupStep _shop;   // null when no shop setup file came with setup
         private readonly Button _install = new Button();
@@ -502,7 +404,7 @@ namespace DeepCarve.Setup
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(680, shop != null ? 800 : 720);
+            ClientSize = new Size(680, (shop != null ? 800 : 720) + (_web ? 150 : 0));
             MinimumSize = new Size(560, 620);
 
             var gray = Color.FromArgb(0x4b, 0x55, 0x63);
@@ -515,9 +417,19 @@ namespace DeepCarve.Setup
             var version = Assembly.GetExecutingAssembly().GetName().Version;
             var sub = new Label
             {
-                Text = "Installs DeepCarve into CorelDRAW 2026 on this PC, with the DeepCarve Files program. Version " + version.ToString(3) + ".",
-                ForeColor = gray, AutoSize = true, Margin = new Padding(0, 0, 0, 24)
+                Text = _web
+                    ? "Sign in to DeepCarve. Setup then downloads the newest DeepCarve and installs it into CorelDRAW 2026 on this PC, with the DeepCarve Files program. Setup version " + version.ToString(3) + "."
+                    : "Installs DeepCarve into CorelDRAW 2026 on this PC, with the DeepCarve Files program. Version " + version.ToString(3) + ".",
+                ForeColor = gray, AutoSize = true, Margin = new Padding(0, 0, 0, _web ? 14 : 24)
             };
+            // the small setup's steps, each with its state, and the download so far
+            _steps.AutoSize = true;
+            _steps.Margin = new Padding(0, 0, 0, 8);
+            _bar.Dock = DockStyle.Fill;
+            _bar.Height = 10;
+            _bar.Margin = new Padding(0, 0, 0, 22);
+            _bar.Minimum = 0; _bar.Maximum = 100;
+            ShowSteps();
             var where = new Label
             {
                 Text = "CorelDRAW folder", Font = new Font("Segoe UI Semibold", 10f),
@@ -567,15 +479,15 @@ namespace DeepCarve.Setup
                 ForeColor = gray, AutoSize = true, Margin = new Padding(20, 0, 0, 14)
             };
             _fonts.Text = "Install the MLC monument fonts";
-            _fonts.Checked = _fontCount > 0;
-            _fonts.Enabled = _fontCount > 0;
+            // the small setup does not know yet whether its download carries the fonts: ticked until it does (FontsKnown)
+            _fonts.Checked = _web || _fontCount > 0;
+            _fonts.Enabled = _web || _fontCount > 0;
             _fonts.AutoSize = true;
             _fonts.Margin = new Padding(0, 0, 0, 2);
-            var fontsHint = new Label
+            var fontsHint = _fontsHint = new Label
             {
-                Text = _fontCount > 0
-                    ? "Adds the " + _fontCount + " licensed MLC lettering fonts for this Windows user. No administrator rights needed; fonts already on this PC are skipped."
-                    : "This setup program was built without the MLC fonts.",
+                Text = _web ? "Adds the licensed MLC lettering fonts for this Windows user, when the DeepCarve that is downloaded comes with them. No administrator rights needed; fonts already on this PC are skipped."
+                    : FontsHintText(),
                 ForeColor = gray, AutoSize = true, Margin = new Padding(20, 0, 0, 24)
             };
 
@@ -604,7 +516,7 @@ namespace DeepCarve.Setup
                 };
             }
 
-            _install.Text = "Install";
+            _install.Text = _web ? "Sign in" : "Install";
             _install.AutoSize = true;
             _install.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             _install.Padding = new Padding(28, 7, 28, 7);
@@ -614,7 +526,10 @@ namespace DeepCarve.Setup
             _install.BackColor = Navy;
             _install.ForeColor = Color.White;
             _install.Font = new Font("Segoe UI Semibold", 10.5f);
-            _install.Click += async (s, e) => await InstallAsync();
+            _install.Click += async (s, e) =>
+            {
+                if (_web && !_ready) await GateAsync(); else await InstallAsync();
+            };
             AcceptButton = _install;
 
             var progress = new Label
@@ -636,7 +551,9 @@ namespace DeepCarve.Setup
                 ColumnCount = 1, Dock = DockStyle.Fill, Padding = new Padding(28, 24, 28, 28), BackColor = Color.White
             };
             page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            var list = new System.Collections.Generic.List<Control> { title, sub, where, folderRow, _workspace, workspaceHint, _shortcut, shortcutHint, _fonts, fontsHint };
+            var list = new System.Collections.Generic.List<Control> { title, sub };
+            if (_web) { list.Add(_steps); list.Add(_bar); }
+            list.AddRange(new Control[] { where, folderRow, _workspace, workspaceHint, _shortcut, shortcutHint, _fonts, fontsHint });
             if (shopHint != null) { list.Add(_shopSetup); list.Add(shopHint); }
             list.AddRange(new Control[] { _install, progress, _log });
             var rows = list.ToArray();
@@ -653,13 +570,124 @@ namespace DeepCarve.Setup
 
             if (_folder.Text.Length == 0)
                 Say("CorelDRAW 2026 was not found in its usual place. Choose its folder with Browse.");
-            else Say("Close CorelDRAW, then press Install. Windows will ask for administrator rights.");
+            else if (!_web) Say("Close CorelDRAW, then press Install. Windows will ask for administrator rights.");
+            if (_web) Say("Sign in to DeepCarve in the window that opens. Nothing is downloaded before DeepCarve confirms the sign-in.");
             if (_shop != null && _shop.Ready)
                 Say("Shop setup found: " + _shop.FileName + (_shop.SavedText.Length > 0 ? ", saved " + _shop.SavedText : "") +
                     ". It is applied after the add-on is installed." +
                     (_shop.Others > 0 ? " (" + _shop.Others + " older shop setup file" + (_shop.Others == 1 ? " is" : "s are") + " next to setup and not used.)" : ""));
             else if (_shop != null)
                 Say("A shop setup file came with setup, but it can't be used: " + _shop.Problem);
+        }
+
+        private string FontsHintText()
+            => _fontCount > 0
+                ? "Adds the " + _fontCount + " licensed MLC lettering fonts for this Windows user. No administrator rights needed; fonts already on this PC are skipped."
+                : _web ? "This DeepCarve download comes without the MLC fonts." : "This setup program was built without the MLC fonts.";
+
+        // ---- the small setup: sign in, check, download, check (src\Shared\SetupFlow.cs), shown as steps ----
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            // the sign-in window opens by itself (owner, 2026-12-10: "they would run it. It would open a login window")
+            if (_web) BeginInvoke(new Action(async () => await GateAsync()));
+        }
+
+        /// <summary>The rows of <see cref="_steps"/>: done above the one being worked on, that one with its note.</summary>
+        private void ShowSteps()
+        {
+            var lines = new string[_stepNames.Length];
+            for (int i = 0; i < lines.Length; i++)
+                lines[i] = (i + 1) + ".  " + _stepNames[i] + (i < _stepNow ? ":  done" : i == _stepNow && _stepNote.Length > 0 ? ":  " + _stepNote : "");
+            _steps.Text = string.Join(Environment.NewLine, lines);
+        }
+
+        private void Step(int row, string note, int? percent = null)
+        {
+            if (InvokeRequired) { BeginInvoke(new Action(() => Step(row, note, percent))); return; }
+            _stepNow = row; _stepNote = note ?? "";
+            if (percent != null) _bar.Value = Math.Max(0, Math.Min(100, percent.Value));
+            ShowSteps();
+        }
+
+        private static int Row(DeepCarve.Shared.SetupStep step)
+        {
+            switch (step)
+            {
+                case DeepCarve.Shared.SetupStep.SignIn: return 0;
+                case DeepCarve.Shared.SetupStep.Checking: return 1;
+                case DeepCarve.Shared.SetupStep.Finding:
+                case DeepCarve.Shared.SetupStep.Downloading: return 2;
+                case DeepCarve.Shared.SetupStep.Verifying: return 3;
+                default: return 4;
+            }
+        }
+
+        /// <summary>
+        /// Sign in, DeepCarve confirms it, then the download and its check. Only after all of it Install works. A sign-in
+        /// that is closed or refused stops here: nothing was downloaded, and the button tries again.
+        /// </summary>
+        private async Task GateAsync()
+        {
+            if (_busy || _ready) return;
+            _busy = true;
+            _install.Enabled = false;
+            try
+            {
+                var flow = new DeepCarve.Shared.SetupFlow
+                {
+                    Http = WebSetup.Http,
+                    Folder = WebSetup.DownloadFolder(),
+                    Channel = WebSetup.Channel,
+                    SignIn = cancel => SignInForm.AskAsync(this),
+                    Source = WebSetup.Source,
+                    Tell = (step, line) =>
+                    {
+                        if (step == DeepCarve.Shared.SetupStep.Downloading) BeginInvoke(new Action(() => { _stepNames[2] = line; }));
+                        if (step == DeepCarve.Shared.SetupStep.Ready) return;
+                        Step(Row(step), step == DeepCarve.Shared.SetupStep.SignIn ? "in the window that opened"
+                                      : step == DeepCarve.Shared.SetupStep.Finding ? "looking for the newest version" : "now");
+                        if (step != DeepCarve.Shared.SetupStep.SignIn) Say(line + ".");
+                    },
+                    Percent = pc => Step(2, pc + "%", pc)
+                };
+                var r = await flow.RunAsync(System.Threading.CancellationToken.None);
+                if (!r.Ok)
+                {
+                    Step(Row(r.Step), "stopped");
+                    Say(r.Message);
+                    _install.Text = r.Step == DeepCarve.Shared.SetupStep.SignIn || r.Step == DeepCarve.Shared.SetupStep.Checking ? "Sign in" : "Try again";
+                    return;
+                }
+                Installer.Payload = r.Payload;
+                Installer.DownloadFile = r.File;
+                Installer.DownloadSha256 = r.Sha256;
+                _version = r.Version;
+                _ready = true;
+                Step(4, "press Install", 100);
+                // now it is known whether this DeepCarve comes with the MLC fonts
+                _fontCount = FontInstaller.CountInPayload();
+                _fonts.Enabled = _fontCount > 0;
+                if (_fontCount == 0) _fonts.Checked = false;
+                _fontsHint.Text = FontsHintText();
+                if (Installer.PayloadNote != null) Say(Installer.PayloadNote);
+                Say("DeepCarve " + r.Version + " is downloaded and checked." + (r.Notes.Length > 0 ? " What's new: " + r.Notes : ""));
+                Say("The sign-in is kept for DeepCarve Files on this PC. CorelDRAW asks for it once more, in the DeepCarve Orders docker.");
+                Say("Close CorelDRAW and DeepCarve Files, then press Install. Windows will ask for administrator rights.");
+                _install.Text = "Install";
+            }
+            catch (Exception ex)
+            {
+                Step(Math.Max(0, _stepNow), "stopped");
+                Say("Setup stopped. " + ex.Message);
+                _install.Text = "Try again";
+            }
+            finally
+            {
+                _busy = false;
+                _install.Enabled = true;
+            }
         }
 
         private void Say(string line)
@@ -681,16 +709,20 @@ namespace DeepCarve.Setup
                 Say("CorelDRAW 2026 was not found in that folder. It should hold Programs64\\CorelDRW.exe.");
                 return;
             }
+            // never closed by setup: the person closes them and presses Try again
             if (Installer.CorelRunning())
             {
-                Say("CorelDRAW is running. Save your work, close it, then press Install again.");
+                Say("CorelDRAW is running. Save your work and close it, then press Try again. Setup never closes it for you.");
+                _install.Text = "Try again";
                 return;
             }
             if (Installer.FilesRunning())
             {
-                Say("DeepCarve Files is running. Close it, then press Install again.");
+                Say("DeepCarve Files is running. Close it, then press Try again. Setup never closes it for you.");
+                _install.Text = "Try again";
                 return;
             }
+            if (_web) Step(4, "now");
             // setup's own files, against their check code (owner, 2026-12-09)
             try { Installer.CheckPayload(); }
             catch (Exception ex) { Say(ex.Message); return; }
@@ -803,14 +835,21 @@ namespace DeepCarve.Setup
                     catch (Exception ex) { failed = true; Say("The workspace was not added. " + ex.Message); }
                 });
                 Say("");
-                Say(failed ? "Setup finished with a problem (see above)."
-                           : "Setup finished. Start CorelDRAW: the docker is under Window > Dockers > DeepCarve Orders" +
+                if (_web) Step(failed ? 4 : 5, failed ? "stopped" : "");
+                _install.Text = failed ? "Try again" : "Install";
+                Say(failed ? "Setup finished with a problem (see above). Close what may be using DeepCarve's files, then press Try again."
+                           : (_web && _version != null ? "DeepCarve " + _version + " is installed. " : "Setup finished. ") + "Start CorelDRAW: the docker is under Window > Dockers > DeepCarve Orders" +
                              (withWorkspace ? ", and the layout, with the DeepCarve menu after Help, under Window > Workspace > DeepCarve." : ".") +
                              (withShortcut ? " DeepCarve Files starts from its desktop shortcut and does not need CorelDRAW to be open." : "") +
                              (withFonts && fontsReady ? " The MLC fonts are ready in CorelDRAW's font list." : "") +
                              (setupApplied ? " " + SetupAppliedWords() : ""));
                 if (failed && fontsReady) Say("The MLC fonts are installed and ready in CorelDRAW's font list.");
                 if (failed && setupApplied) Say(SetupAppliedWords());
+                // a CorelDRAW or DeepCarve Files that is open (started meanwhile, or by another Windows user of this PC)
+                // still runs the version from before: said, never closed
+                if (!failed) Say(Installer.CorelRunning() || Installer.FilesRunning()
+                    ? "CorelDRAW or DeepCarve Files is open now: close it and start it again to use this version."
+                    : "If CorelDRAW or DeepCarve Files is open on this PC, close it and start it again to use this version.");
             }
             finally
             {

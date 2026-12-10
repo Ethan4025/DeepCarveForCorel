@@ -86,9 +86,8 @@ namespace DeepCarve.Corel.Connection
         // https://deepcarve.online/login answers, /api/auth/session answers {} when signed out, and the API at
         // https://api.deepcarve.online/v1 answers 401 "No Token provided" to /order without a sign-in (as beta did).
         public const string SiteName = "deepcarve.online";
-        public const string WebBase = "https://deepcarve.online";
+        public const string WebBase = SessionCheck.ProductionWeb;   // "https://deepcarve.online" (src\Shared\SessionCheck.cs: setup signs in there too)
         public const string ApiBase = "https://api.deepcarve.online/v1";
-        private const string SiteDomain = "deepcarve.online";      // sign-in pages stay on this domain
 
         private static readonly HttpClient Http = CreateHttp();
         private static readonly TimeSpan SessionCheckTimeout = TimeSpan.FromSeconds(15);
@@ -239,40 +238,33 @@ namespace DeepCarve.Corel.Connection
 
             try
             {
-                using (var req = new HttpRequestMessage(HttpMethod.Get, Web + "/api/auth/session"))
+                // the question itself is src\Shared\SessionCheck.cs (setup asks it the same way since 2026-12-10).
+                // Its own short limit: this check holds the refresh lock, and Sign in and every API call wait behind it
+                var answer = await SessionCheck.AskAsync(Http, Web, cookie, SessionCheckTimeout).ConfigureAwait(false);
+                var body = answer.Body;
+                if (!answer.Ok)
+                    return KeepWhileValid("DeepCarve did not answer the sign-in check (" + answer.Status + ").");
+                // an answer that is not JSON (a proxy or maintenance page) says nothing about the sign-in
+                if (!ParseSession(body, out var token, out var expiresUtc, out var account))
+                    return KeepWhileValid("DeepCarve did not answer the sign-in check.");
+                AccountInfo before; lock (_gate) before = _token == null ? null : _account;
+                bool firstCheck = !_checkedOnce;
+                _checkedOnce = true;
+                Set(token, expiresUtc, token == null ? null : account, null);
+                // the subscription check (switched off: Subscription.IsOn is false, so nothing new happens).
+                // A new sign-in is a real one: the user pressed Sign in, or signed in (or as someone else) while
+                // this program runs. A kept sign-in found when the program starts is not: then a fresh signed
+                // answer is asked for only when the kept one is missing or old (NeedsRefresh).
+                // (production only: the stage tabs' beta session never checks a subscription or applies a setup)
+                if (token != null && Subscription.IsOn && Profile.IsProduction)
                 {
-                    req.Headers.TryAddWithoutValidation("Cookie", cookie);
-                    req.Headers.Accept.ParseAdd("application/json");
-                    // its own short limit: this check holds the refresh lock, and Sign in and every API call wait behind it
-                    using (var limit = new CancellationTokenSource(SessionCheckTimeout))
-                    using (var res = await Http.SendAsync(req, limit.Token).ConfigureAwait(false))
-                    {
-                        var body = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
-                        if (!res.IsSuccessStatusCode)
-                            return KeepWhileValid("DeepCarve did not answer the sign-in check (" + (int)res.StatusCode + ").");
-                        // an answer that is not JSON (a proxy or maintenance page) says nothing about the sign-in
-                        if (!ParseSession(body, out var token, out var expiresUtc, out var account))
-                            return KeepWhileValid("DeepCarve did not answer the sign-in check.");
-                        AccountInfo before; lock (_gate) before = _token == null ? null : _account;
-                        bool firstCheck = !_checkedOnce;
-                        _checkedOnce = true;
-                        Set(token, expiresUtc, token == null ? null : account, null);
-                        // the subscription check (switched off: Subscription.IsOn is false, so nothing new happens).
-                        // A new sign-in is a real one: the user pressed Sign in, or signed in (or as someone else) while
-                        // this program runs. A kept sign-in found when the program starts is not: then a fresh signed
-                        // answer is asked for only when the kept one is missing or old (NeedsRefresh).
-                        // (production only: the stage tabs' beta session never checks a subscription or applies a setup)
-                        if (token != null && Subscription.IsOn && Profile.IsProduction)
-                        {
-                            bool pending = _signInPending;
-                            _signInPending = false;
-                            bool newSignIn = pending || (before == null && !firstCheck)
-                                             || (before != null && !string.Equals(before.UserId, account?.UserId, StringComparison.Ordinal));
-                            StartSubscriptionCheck(token, account, body, newSignIn);
-                        }
-                        return token != null;
-                    }
+                    bool pending = _signInPending;
+                    _signInPending = false;
+                    bool newSignIn = pending || (before == null && !firstCheck)
+                                     || (before != null && !string.Equals(before.UserId, account?.UserId, StringComparison.Ordinal));
+                    StartSubscriptionCheck(token, account, body, newSignIn);
                 }
+                return token != null;
             }
             catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException || ex is JsonException)
             {
@@ -299,21 +291,11 @@ namespace DeepCarve.Corel.Connection
         /// </summary>
         public static bool ParseSession(string body, out string token, out DateTime expiresUtc, out AccountInfo account)
         {
-            // no "expires" sent: the token is kept for one hour at most while the sign-in cannot be checked
-            token = null; expiresUtc = DateTime.UtcNow.AddHours(1); account = null;
-            JObject o;
-            try
-            {
-                using (var reader = new JsonTextReader(new System.IO.StringReader(body ?? "")) { DateParseHandling = DateParseHandling.None })
-                    o = JToken.ReadFrom(reader) as JObject;
-            }
-            catch (JsonException) { return false; }
-            if (o == null) return true;
-            token = Text(o["accessToken"]);
-            if (string.IsNullOrWhiteSpace(token)) { token = null; return true; }
-            if (DateTime.TryParse(Text(o["expires"]), System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var exp))
-                expiresUtc = exp;
+            // the token and when it runs out: src\Shared\SessionCheck.cs (no "expires" sent: the token is kept for one
+            // hour at most while the sign-in cannot be checked)
+            account = null;
+            if (!SessionCheck.Read(body, out var o, out token, out expiresUtc)) return false;
+            if (o == null || token == null) return true;
             var user = o["user"] as JObject;
             var email = user == null ? null : Text(user["email"]);
             var name = user == null ? null
@@ -509,14 +491,8 @@ namespace DeepCarve.Corel.Connection
             return done.Task;
         }
 
-        private static bool IsSitePage(string uri)
-        {
-            if (!Uri.TryCreate(uri, UriKind.Absolute, out var u)) return false;
-            if (u.Scheme == "about") return true;                              // about:blank
-            if (u.Scheme != Uri.UriSchemeHttps) return false;
-            return u.Host.Equals(SiteDomain, StringComparison.OrdinalIgnoreCase)
-                   || u.Host.EndsWith("." + SiteDomain, StringComparison.OrdinalIgnoreCase);
-        }
+        // sign-in pages stay on DeepCarve's own domain (the rule is src\Shared\SessionCheck.cs, shared with setup)
+        private static bool IsSitePage(string uri) => SessionCheck.IsSitePage(uri);
 
         /// <summary>Signs out on this PC: the web app's cookies are deleted and the token is forgotten.</summary>
         public async Task SignOutAsync()

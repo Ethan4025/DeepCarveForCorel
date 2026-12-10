@@ -7,7 +7,11 @@
 # Steps: 1. bump the version 0.1.N -> 0.1.N+1 in src\Directory.Build.props (-Bump none keeps it)
 #        2. stop when tools\update-key.txt is missing (a setup without a key could never update itself), unless -AllowNoKey
 #        3. tools\check-build.ps1 -Name release must print its 7 OK lines
-#        4. tools\make-setup.ps1 (-NoFonts passed on) builds dist\DeepCarveSetup.exe, with the key embedded
+#        4. tools\make-setup.ps1 -Full (-NoFonts passed on) builds dist\DeepCarveSetup-Full.exe, the setup that carries the
+#           add-on files, with the key embedded; it is copied to dist\release\DeepCarveSetup.exe (the name every installed
+#           add-on asks for). The small setup for the website (dist\DeepCarveSetup.exe, 2026-12-10) is built too, but is
+#           never published here: a release must hold the add-on files, or no add-on could update and the small setup
+#           would have nothing to download.
 #        5. dist\release.json: { version, channel, file, sha256, size, date, notes }
 #        6. gh release create v<version> with both files in Ethan4025/DeepCarveForCorel-Releases
 # During the beta every release is a test release (--prerelease, channel "beta"). After the beta, -Channel stable makes a
@@ -27,7 +31,8 @@ $root  = Split-Path $PSScriptRoot -Parent
 $props = Join-Path $root 'src\Directory.Build.props'
 $repo  = 'Ethan4025/DeepCarveForCorel-Releases'
 $gh    = 'C:\Program Files\GitHub CLI\gh.exe'
-$exe   = Join-Path $root 'dist\DeepCarveSetup.exe'
+$full  = Join-Path $root 'dist\DeepCarveSetup-Full.exe'
+$exe   = Join-Path $root 'dist\release\DeepCarveSetup.exe'
 $json  = Join-Path $root 'dist\release.json'
 $keyFile = Join-Path $PSScriptRoot 'update-key.txt'
 
@@ -47,7 +52,7 @@ if ($Channel -eq 'stable' -and -not $Approved -and -not $WhatIf) { throw 'A stab
 $notesFile = Join-Path $root 'dist\release-notes.txt'
 $ghArgs = @('release', 'create', $tag, $exe, $json, '--repo', $repo, '--title', $title, '--notes-file', $notesFile)
 if ($Channel -eq 'beta') { $ghArgs += '--prerelease' }
-$makeArgs = @(); if ($NoFonts) { $makeArgs += '-NoFonts' }
+$makeArgs = @('-Full'); if ($NoFonts) { $makeArgs += '-NoFonts' }
 
 function Get-ReleaseJson([string]$file) {
   $o = [ordered]@{ version = $ver; channel = $Channel; file = 'DeepCarveSetup.exe' }
@@ -68,10 +73,11 @@ if ($WhatIf) {
   "  1. set <Version>$ver</Version> in src\Directory.Build.props"
   '  2. powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-build.ps1 -Name release   (must print 7 OK lines)'
   '  3. powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-setup.ps1 ' + ($makeArgs -join ' ')
+  '     and copy dist\DeepCarveSetup-Full.exe (the setup with the add-on files) to dist\release\DeepCarveSetup.exe'
   "  4. check that $tag is not already in $repo (gh release view)"
   '  5. write dist\release.json:'
   (Get-ReleaseJson $exe) -split "`r?`n" | ForEach-Object { '       ' + $_ }
-  if (Test-Path -LiteralPath $exe) { '     (sha256 and size above are of the dist\DeepCarveSetup.exe there now; the real run rebuilds it first)' }
+  if (Test-Path -LiteralPath $exe) { '     (sha256 and size above are of the dist\release\DeepCarveSetup.exe there now; the real run rebuilds it first)' }
   '     and dist\release-notes.txt: ' + $Notes
   '  6. & "' + $gh + '" ' + (($ghArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
   return
@@ -101,8 +107,14 @@ try {
   # 4. the setup (embeds the key through make-update-key.ps1)
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-setup.ps1') @makeArgs
   if ($LASTEXITCODE) { throw 'make-setup.ps1 failed. Nothing was published.' }
-  if (-not (Test-Path -LiteralPath $exe)) { throw 'dist\DeepCarveSetup.exe was not made. Nothing was published.' }
+  if (-not (Test-Path -LiteralPath $full)) { throw 'dist\DeepCarveSetup-Full.exe was not made. Nothing was published.' }
   $ErrorActionPreference = 'Stop'
+  # 4b. the release's DeepCarveSetup.exe is the full setup. Checked: a setup without the add-on files inside (the small
+  # one for the website) must never be published, since every installed add-on installs what the release holds.
+  New-Item -ItemType Directory -Force (Split-Path $exe -Parent) | Out-Null
+  Copy-Item -LiteralPath $full -Destination $exe -Force
+  $inside = @([Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($exe)).GetManifestResourceNames())
+  if ($inside -notcontains 'payload.zip') { throw 'dist\release\DeepCarveSetup.exe holds no add-on files (payload.zip). Nothing was published.' }
 
   # 5. release.json and the notes file
   [IO.File]::WriteAllText($json, (Get-ReleaseJson $exe), (New-Object Text.UTF8Encoding $false))

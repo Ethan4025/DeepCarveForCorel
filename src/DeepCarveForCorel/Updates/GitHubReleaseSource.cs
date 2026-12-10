@@ -19,7 +19,7 @@ namespace DeepCarve.Corel.Updates
     internal sealed class GitHubReleaseSource : IUpdateSource
     {
         public const string Repo = "Ethan4025/DeepCarveForCorel-Releases";
-        private const string Api = "https://api.github.com/repos/" + Repo;
+        private const string GitHubApi = "https://api.github.com/repos/" + Repo;
         private static readonly TimeSpan ApiTimeout = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan FileTimeout = TimeSpan.FromMinutes(15);
 
@@ -28,12 +28,23 @@ namespace DeepCarve.Corel.Updates
 
         private readonly string _key;
         private readonly string _agent;
+        private readonly HttpClient _own;      // a client given for this source alone (the self-test's made-up server)
+        private readonly string _api;
 
-        public GitHubReleaseSource(string key, string version)
+        public GitHubReleaseSource(string key, string version) : this(key, version, null, null) { }
+
+        /// <summary>For the self-test (and nothing else): the same source asking <paramref name="http"/> at
+        /// <paramref name="api"/> instead of GitHub. The client must not follow redirects by itself.</summary>
+        internal GitHubReleaseSource(string key, string version, HttpClient http, string api)
         {
             _key = key ?? throw new ArgumentNullException(nameof(key));
             _agent = "DeepCarveForCorel/" + (string.IsNullOrWhiteSpace(version) ? "0" : version);
+            _own = http;
+            _api = string.IsNullOrEmpty(api) ? GitHubApi : api;
         }
+
+        private string Api => _api;
+        private HttpClient Client => _own ?? Http;
 
         public string Name => "github";
 
@@ -72,7 +83,7 @@ namespace DeepCarve.Corel.Updates
             {
                 cts.CancelAfter(ApiTimeout);
                 using (var req = ApiRequest(Api + "/releases?per_page=30", "application/vnd.github+json"))
-                using (var res = await Http.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false))
+                using (var res = await Client.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false))
                 {
                     if (!res.IsSuccessStatusCode) throw new UpdateCheckException("HTTP " + (int)res.StatusCode);
                     json = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -129,7 +140,7 @@ namespace DeepCarve.Corel.Updates
                 try
                 {
                     using (var req = ApiRequest(Api + "/releases/assets/" + id, "application/octet-stream"))
-                        res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+                        res = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
                     int code = (int)res.StatusCode;
                     if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308)
                     {
@@ -142,7 +153,7 @@ namespace DeepCarve.Corel.Updates
                         {
                             plain.Headers.TryAddWithoutValidation("User-Agent", _agent);
                             plain.Headers.Accept.ParseAdd("application/octet-stream");
-                            res = await Http.SendAsync(plain, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+                            res = await Client.SendAsync(plain, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
                         }
                     }
                     if (!res.IsSuccessStatusCode) throw new UpdateCheckException("HTTP " + (int)res.StatusCode);
