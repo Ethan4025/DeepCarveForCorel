@@ -64,7 +64,25 @@ window.DCStageTabs = (function () {
       dropped(closest(e.target, ".st-row"), e.dataTransfer && e.dataTransfer.files ? e.dataTransfer.files : []);
     });
     setInterval(tick, 1000);
-    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") tick(); });
+    // the other program on this PC (the Orders docker or DeepCarve Files) may have changed the stage tabs: read them
+    // again when this window is looked at again
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { reloadTabs(); tick(); } });
+    window.addEventListener("focus", reloadTabs);
+  }
+
+  // The stage tabs again (at most every 3 s): the strip is rebuilt, a stage tab removed meanwhile goes to Orders, and a
+  // list shown from another server than the one now chosen is read again.
+  var lastReload = 0;
+  function reloadTabs() {
+    if (!C || !C.hasHost || Date.now() - lastReload < 3000) return;
+    lastReload = Date.now();
+    var before = JSON.stringify(T.settings || null);
+    load().then(function () {
+      if (JSON.stringify(T.settings || null) === before) return;
+      var cur = C.currentTab();
+      if (M.isStage(cur) && ids().indexOf(M.stageId(cur)) < 0) { C.setTab("orders", false, true); return; }
+      if (T.cur) { T.key = ""; T.pick = null; show(T.cur); }
+    });
   }
 
   // ---- the tab strip ------------------------------------------------------------------------------------------
@@ -100,6 +118,8 @@ window.DCStageTabs = (function () {
     $("stStep").textContent = t && t.stepName ? "at " + t.stepName : "";
     $("stServer").hidden = !(T.settings && T.settings.server === "beta");
     $("stServer").textContent = "beta.deepcarve.online";
+    // a list read from the other server (Settings was switched): not shown, nor acted on, until it is read again
+    if (T.res && T.res.server && T.settings && T.res.server !== T.settings.server) { T.res = null; T.key = ""; $("stList").textContent = ""; }
     if (!T.res) showMessage({ title: "Reading the stage", text: "", act: null });
     refresh(false);
   }
@@ -116,6 +136,7 @@ window.DCStageTabs = (function () {
       T.at = Date.now();
       if (!res || res.error && res.ok === undefined) res = { ok: false, code: "error", error: (res && res.error) || "No answer." };
       draw(res);
+      if (res.ok && res.note) note(res.note, true);
       tick();
     });
   }
@@ -183,8 +204,7 @@ window.DCStageTabs = (function () {
     var nb = el("button", "btn-sec small st-next", "Next"); nb.type = "button";
     nb.setAttribute("data-next", m.id);
     if (!res.canAdvance) { nb.disabled = true; nb.title = res.advanceNote || "Moving to the next step is not available yet."; }
-    else if (!res.next) { nb.disabled = true; nb.title = "This is the last step."; }
-    else nb.title = "Move to " + res.next.name;
+    else nb.title = "Move to its next step (DeepCarve knows which: each line item follows its own workflow)";
     l1.appendChild(nb);
     r.appendChild(l1);
     if (m.line2) { var l2 = el("div", "l2", m.line2); l2.title = m.line2; r.appendChild(l2); }
@@ -209,8 +229,9 @@ window.DCStageTabs = (function () {
   }
 
   // ---- files: open, drag out, drop in --------------------------------------------------------------------------------
+  // with the server of the list shown: the host refuses when Settings has switched to the other server since
   function fileArgs(f) {
-    return { tabId: T.cur, order: f.getAttribute("data-order"), bucket: f.getAttribute("data-bucket"), fileId: f.getAttribute("data-file") };
+    return { server: T.res && T.res.server, tabId: T.cur, order: f.getAttribute("data-order"), bucket: f.getAttribute("data-bucket"), fileId: f.getAttribute("data-file") };
   }
   // app.js's dragstart asks for this when a stage file is dragged out
   function dragPayload(src) { var a = fileArgs(src); a.kind = "stagefile"; return a; }
@@ -220,6 +241,7 @@ window.DCStageTabs = (function () {
     C.send("stageOpen", fileArgs(f)).then(function (res) {
       if (!res || res.error) { note((res && res.error) || "The file could not be opened.", true); return; }
       note(res.shownInFolder ? "Shown in its folder: Windows opens this kind of file there." : res.downloaded ? "Downloaded and opened." : "Opened.");
+      if (res.renamed) note("Opened " + String(res.file).split("\\").pop() + ": the file of that name on this PC is not DeepCarve's copy (changed here?), so it was kept as it is.");
     });
   }
   function dropped(row, files) {
@@ -231,16 +253,16 @@ window.DCStageTabs = (function () {
     var d = M.dropDecision(T.res.tab && T.res.tab.buckets);
     if (d.kind === "none") { note("This tab has no bucket for files. Choose one in Settings > Stage tabs.", true); return; }
     if (d.kind === "direct") {
-      if (!window.confirm("Upload " + file.name + " to " + d.bucket + " for order " + order + "?")) return;
+      if (!window.confirm(M.uploadQuestion(file.name, d.bucket, order, T.res.site))) return;
       upload(file, order, d.bucket);
       return;
     }
-    T.pick = { row: id, order: order, file: file, buckets: d.buckets };
+    T.pick = { row: id, order: order, file: file, buckets: d.buckets, site: T.res.site };
     T.key = ""; draw(T.res);
   }
   function pickEl(p) {
     var box = el("div", "st-pick");
-    box.appendChild(el("span", "st-pick-q", "Upload " + p.file.name + " to:"));
+    box.appendChild(el("span", "st-pick-q", "Upload " + p.file.name + (p.site ? " (on " + p.site + ")" : "") + " to:"));
     p.buckets.forEach(function (b) { var x = el("button", "btn-sec small", b); x.type = "button"; x.setAttribute("data-pick", b); box.appendChild(x); });
     var c = el("button", "link", "Cancel"); c.type = "button"; c.setAttribute("data-pick", ""); box.appendChild(c);
     return box;
@@ -252,8 +274,8 @@ window.DCStageTabs = (function () {
   function upload(file, order, bucket) {
     if (!C.hasHost) { note("Uploading works in the DeepCarve Orders docker and in DeepCarve Files, not in the browser preview."); return; }
     note("Uploading " + file.name + " to " + bucket + " ...");
-    C.send("stageUpload", { tabId: T.cur, order: order, bucket: bucket }, file).then(function (res) {
-      if (!res || !res.ok) { note((res && res.error) || "The file was not uploaded.", true); return; }
+    C.send("stageUpload", { server: T.res && T.res.server, tabId: T.cur, order: order, bucket: bucket }, file).then(function (res) {
+      if (!res || !res.ok) { note((res && res.error) || "The file was not uploaded.", true); if (res && res.code === "switched") reloadSoon(); return; }
       note(res.message || "Uploaded.");
       refresh(true);
     });
@@ -264,16 +286,17 @@ window.DCStageTabs = (function () {
     var res = T.res; if (!res || !res.ok) return;
     var row = (res.rows || []).filter(function (r) { return r.id === id; })[0]; if (!row) return;
     if (!res.canAdvance) { note(res.advanceNote || "Moving to the next step is not available yet.", true); return; }
-    if (!window.confirm(M.nextQuestion(row, res.step, res.next))) return;
-    C.send("stageAdvance", { tabId: T.cur, lineItemId: id, signoff: !!(res.step && res.step.requireSignoff) }).then(function (a) {
-      if (!a || !a.ok) { note((a && a.error) || "The line item was not moved.", true); if (a && a.code === "conflict") refresh(true); return; }
+    if (!window.confirm(M.nextQuestion(row, res.step, res.site))) return;
+    C.send("stageAdvance", { server: res.server, tabId: T.cur, lineItemId: id, signoff: !!(res.step && res.step.requireSignoff) }).then(function (a) {
+      if (!a || !a.ok) { note((a && a.error) || "The line item was not moved.", true); if (a && a.code === "conflict") refresh(true); if (a && a.code === "switched") reloadSoon(); return; }
       res.rows = res.rows.filter(function (r) { return r.id !== id; });
       T.key = ""; draw(res);
-      note(row.lineItem + " moved to " + (res.next ? res.next.name : "the next step") + ".");
+      note(row.lineItem + " moved to its next step.");
       refresh(true);
     });
   }
 
+  function reloadSoon() { lastReload = 0; reloadTabs(); }
   function note(text, warn) {
     var n = $("stMsg"); n.textContent = text || ""; n.hidden = !text; n.classList.toggle("warn", !!warn);
   }
@@ -293,7 +316,8 @@ window.DCStageTabs = (function () {
     load().then(function () {
       var s = T.settings || { server: "deepcarve", refreshSeconds: 60, tabs: [] };
       E = { server: s.server || "deepcarve", refresh: s.refreshSeconds || 60, open: {}, steps: null, stepsRes: null, types: null, typesRes: null,
-            rows: (s.tabs || []).map(function (t) { return { id: t.id, name: t.name, stepId: t.stepId || null, stepName: t.stepName || null,
+            loadProblem: (T.info && T.info.loadProblem) || null,
+            rows: (s.tabs || []).map(function (t) { return { id: t.id, name: t.name, stepId: t.stepId || null, stepServer: t.stepServer || null, stepName: t.stepName || null,
               buckets: (t.buckets || []).map(function (b) { return { name: b.name, key: b.key || null }; }) }; }) };
       drawSettings(); readServer();
     });
@@ -331,6 +355,8 @@ window.DCStageTabs = (function () {
     if (sr && sr.ok && E.server === "beta") { var so = el("button", "link", "Sign out"); so.type = "button"; so.setAttribute("data-st", "signout"); r2.appendChild(so); }
     box.appendChild(r2);
     if (E.server === "beta") box.appendChild(el("p", "note", "Only the stage tabs use DeepCarve beta, with its own sign-in. Orders, proofs and everything else stay on DeepCarve."));
+    else if (sr && sr.code === "no-kanban") box.appendChild(el("p", "note warn", "The production Kanban is only on DeepCarve beta for now: choose \"DeepCarve beta\" above to list its steps and document types."));
+    if (E.loadProblem) box.appendChild(el("p", "note warn", E.loadProblem));
 
     var r3 = el("label", "field inline st-set-line");
     r3.appendChild(el("span", "f-label", "Refresh every"));
@@ -365,7 +391,8 @@ window.DCStageTabs = (function () {
     var steps = E.steps || [], found = false;
     opt(sel, "", "Choose a step", !t.stepId && !t.stepName);
     steps.forEach(function (s) {
-      var on = t.stepId ? s.id === t.stepId : !!t.stepName && s.name.toLowerCase() === String(t.stepName).toLowerCase();
+      // an id counts only on the server it was chosen on; otherwise the step is found by its name
+      var on = t.stepId && t.stepServer === E.server ? s.id === t.stepId : !!t.stepName && s.name.toLowerCase() === String(t.stepName).toLowerCase();
       if (on) found = true;
       opt(sel, s.id, s.name, on);
     });
@@ -390,6 +417,7 @@ window.DCStageTabs = (function () {
     var extra = t.buckets.filter(function (b) { return !listed[b.name.toLowerCase()]; });
     if (extra.length) groups.push({ category: "Chosen before", types: extra });
     if (!E.types) box.appendChild(el("p", "note", E.typesRes ? (E.typesRes.error || "The document types could not be read.") + " Type a bucket name below."
+                                                               : E.stepsRes && E.stepsRes.code === "no-kanban" ? "Choose \"DeepCarve beta\" above first to list the document types, or type a bucket name below."
                                                                : E.stepsRes && !E.stepsRes.ok ? "Sign in first to list the document types, or type a bucket name below." : "Reading the document types ..."));
     groups.forEach(function (g) {
       box.appendChild(el("p", "st-set-cat", g.category));
@@ -417,11 +445,11 @@ window.DCStageTabs = (function () {
       return;
     }
     if (e.type === "change") {
-      if (w === "server") { E.server = x.value; readServer(); return; }
+      if (w === "server") { E.server = x.value; M.switchServer(E.rows, E.server); readServer(); return; }
       if (w === "step" && t) {
         if (x.value === "keep") return;
         var s = (E.steps || []).filter(function (y) { return y.id === x.value; })[0];
-        t.stepId = s ? s.id : null; t.stepName = s ? s.name : null;
+        t.stepId = s ? s.id : null; t.stepServer = s ? E.server : null; t.stepName = s ? s.name : null;
         if (s && !String(t.name || "").trim()) t.name = s.name;
         drawSettings(); return;
       }
@@ -465,14 +493,15 @@ window.DCStageTabs = (function () {
     if (bad.length && !window.confirm("A tab without a name is left out. Save anyway?")) return;
     C.send("setStageTabs", { settings: M.settingsOut(E.server, E.refresh, E.rows) }).then(function (res) {
       if (!res || !res.settings) { E.saved = (res && res.error) || "The stage tabs could not be saved."; drawSettings(); return; }
-      T.info = res; T.settings = res.settings; T.key = "";
-      E.rows = res.settings.tabs.map(function (t) { return { id: t.id, name: t.name, stepId: t.stepId || null, stepName: t.stepName || null,
+      T.info = res; T.settings = res.settings; T.key = ""; E.loadProblem = null;
+      E.rows = res.settings.tabs.map(function (t) { return { id: t.id, name: t.name, stepId: t.stepId || null, stepServer: t.stepServer || null, stepName: t.stepName || null,
         buckets: (t.buckets || []).map(function (b) { return { name: b.name, key: b.key || null }; }) }; });
       E.refresh = res.settings.refreshSeconds; E.server = res.settings.server; E.open = {};
       E.saved = "Saved. The tabs are next to Orders.";
       buildStrip(); drawSettings();
       var cur = C.currentTab();
       if (M.isStage(cur) && ids().indexOf(M.stageId(cur)) < 0) C.setTab("orders", false, true);
+      else if (T.cur) { T.res = null; T.pick = null; }      // the next look at the tab reads it with the new settings
     });
   }
   function wireSettings() {

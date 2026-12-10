@@ -18,6 +18,8 @@ namespace DeepCarve.Corel.Connection
         public string Error { get; set; }
         public string RequestId { get; set; }
         public T Data { get; set; }
+        /// <summary>Plain words to show with good data (a list cut short).</summary>
+        public string Note { get; set; }
 
         public static ProductionResult<T> Good(T data) => new ProductionResult<T> { Ok = true, Status = 200, Data = data };
         public static ProductionResult<T> Fail(string code, string error, int status = 0, string requestId = null)
@@ -33,7 +35,7 @@ namespace DeepCarve.Corel.Connection
     /// </summary>
     public static class ProductionApi
     {
-        public const int PageSize = 50, MaxPages = 20;
+        public const int PageSize = 50, MaxPages = 50;
         private static readonly TimeSpan StepsFor = TimeSpan.FromMinutes(5);
         private static readonly object Gate = new object();
         private static readonly Dictionary<string, Tuple<DateTime, List<StageTabsSettings.Step>>> StepsKept =
@@ -52,21 +54,40 @@ namespace DeepCarve.Corel.Connection
             return ProductionResult<List<StageTabsSettings.Step>>.Good(steps);
         }
 
-        /// <summary>Every line item at one step: GET /api/production/stages/{step}?page=N&amp;limit=50, page after page until a
-        /// page has fewer than 50 (at most 20 pages, 1000 line items).</summary>
-        public static async Task<ProductionResult<List<StageRow>>> GetStageAsync(DeepCarveSession session, string stepId, CancellationToken ct = default)
+        /// <summary>
+        /// Every line item at one step: GET /api/production/stages/{step}?page=N&amp;limit=50, page after page. It stops when
+        /// the answer's pagination says it was the last page (pages, total or hasMore), else on a page with nothing new: a
+        /// site that gives fewer than 50 a page (beta's own page asks for 20) is still read to the end. At most
+        /// <see cref="MaxPages"/> pages; when there may be more, <see cref="ProductionResult{T}.Note"/> says so.
+        /// </summary>
+        public static async Task<ProductionResult<List<StageRow>>> GetStageAsync(DeepCarveSession session, string stepId, CancellationToken ct = default, int maxPages = MaxPages)
         {
             var rows = new List<StageRow>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (int page = 1; page <= MaxPages; page++)
+            bool more = true;
+            for (int page = 1; page <= maxPages && more; page++)
             {
                 var res = await GetAsync(session, "/api/production/stages/" + Uri.EscapeDataString(stepId ?? "") + "?page=" + page + "&limit=" + PageSize, ct).ConfigureAwait(false);
                 if (!res.Ok) return Carry<List<StageRow>>(res, session);
                 var got = ProductionParse.ParseStage(res.Data, DateTime.UtcNow);
-                foreach (var r in got) if (seen.Add(r.Id)) rows.Add(r);
-                if (got.Count < PageSize) break;
+                int added = 0;
+                foreach (var r in got) if (seen.Add(r.Id)) { rows.Add(r); added++; }
+                more = MorePages(ProductionParse.ParsePaging(res.Data), page, added, rows.Count);
             }
-            return ProductionResult<List<StageRow>>.Good(rows);
+            var done = ProductionResult<List<StageRow>>.Good(rows);
+            if (more) done.Note = "Only the first " + rows.Count + " line items at this step are shown.";
+            return done;
+        }
+
+        /// <summary>Whether to read the page after <paramref name="page"/>: by the answer's pagination when it has one; else
+        /// while the page brought line items not seen before.</summary>
+        public static bool MorePages(ProductionParse.Paging p, int page, int added, int total)
+        {
+            if (added == 0) return false;                                   // an empty page, or the same page again
+            if (p?.Pages != null) return page < p.Pages.Value;
+            if (p?.Total != null) return total < p.Total.Value;
+            if (p?.HasMore != null) return p.HasMore.Value;
+            return true;
         }
 
         /// <summary>The order's document types with their files: GET /api/order-detail/{order}/documents.</summary>
@@ -89,11 +110,13 @@ namespace DeepCarve.Corel.Connection
         {
             try
             {
-                if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                // the file is checked and read off the caller's thread: a file on a slow share or stick never holds up CorelDRAW
+                var length = await Task.Run(() => string.IsNullOrEmpty(path) || !File.Exists(path) ? -1L : new FileInfo(path).Length).ConfigureAwait(false);
+                if (length < 0)
                     return ProductionResult<ProofUploadResult>.Fail("no-file", "Drag a file from a Windows folder (or the desktop) onto the line item.");
-                if (new FileInfo(path).Length > OrderDocuments.MaxBytes)
+                if (length > OrderDocuments.MaxBytes)
                     return ProductionResult<ProofUploadResult>.Fail("too-big", "This file is over 25 MB. DeepCarve takes files up to 25 MB.");
-                var bytes = File.ReadAllBytes(path);
+                var bytes = await Task.Run(() => File.ReadAllBytes(path)).ConfigureAwait(false);
                 var name = Path.GetFileName(path);
                 var url = session.ApiHost + OrderDocuments.FilesPath(order);
                 var res = await session.SendApiAsync(() => OrderDocuments.BuildUploadRequest(url, typeId, bytes, name, OrderDocuments.MimeOf(name)), ct).ConfigureAwait(false);
@@ -117,9 +140,10 @@ namespace DeepCarve.Corel.Connection
         /// Moves a line item to the next step. NOT AVAILABLE YET: DeepCarve's call for the Next button was not seen
         /// (the beta stage page needs a sign-in, 2026-12-09). Until it is known this answers "not-available" and sends
         /// nothing. When it is added: send ProductionParse.BuildAdvanceBody (with the entry's version) and answer a 409
-        /// with code "conflict", so the page reads the list again.
+        /// with code "conflict", so the page reads the list again. The next step is DeepCarve's to choose (each line item
+        /// follows its own workflow): never send a step worked out here.
         /// </summary>
-        public static Task<ProductionResult<bool>> AdvanceAsync(DeepCarveSession session, StageRow row, StageTabsSettings.Step next, bool signoff, CancellationToken ct = default)
+        public static Task<ProductionResult<bool>> AdvanceAsync(DeepCarveSession session, StageRow row, bool signoff, CancellationToken ct = default)
             => Task.FromResult(ProductionResult<bool>.Fail("not-available", AdvanceUnknown));
 
         /// <summary>Whether <see cref="AdvanceAsync"/> can move a line item yet.</summary>

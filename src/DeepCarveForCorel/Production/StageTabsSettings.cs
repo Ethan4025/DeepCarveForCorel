@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -24,6 +25,9 @@ namespace DeepCarve.Corel.Production
         public string StepId { get; set; }
         /// <summary>The step's name when it was chosen: the tab finds its step again by name when the id is gone.</summary>
         public string StepName { get; set; }
+        /// <summary>The server ("deepcarve" or "beta") <see cref="StepId"/> belongs to: each server numbers its steps
+        /// itself, so an id is only used on its own server (MatchStep); on the other one the step is found by name.</summary>
+        public string StepServer { get; set; }
         public List<StageBucket> Buckets { get; set; } = new List<StageBucket>();
     }
 
@@ -44,6 +48,9 @@ namespace DeepCarve.Corel.Production
         public string Server { get; set; } = "deepcarve";
         public int RefreshSeconds { get; set; } = DefaultRefresh;
         public List<StageTab> Tabs { get; set; } = new List<StageTab>();
+        /// <summary>Set by <see cref="Load"/> when stage-tabs.json could not be read (a copy was kept as stage-tabs.json.bad):
+        /// Settings shows it. Not kept in the file.</summary>
+        [JsonIgnore] public string LoadProblem { get; set; }
 
         // ---- the rules (no file read or written) ----------------------------------------------------------
 
@@ -73,7 +80,10 @@ namespace DeepCarve.Corel.Production
                 var id = Str(to["id"]);
                 if (id == null || id.Length > 40 || ids.Contains(id) || !IsSafeId(id)) id = NewId(ids);
                 ids.Add(id);
-                var tab = new StageTab { Id = id, Name = name, StepId = Cut(Str(to["stepId"]), 40), StepName = Cut(Str(to["stepName"]), 80) };
+                var stepServer = Str(to["stepServer"]);
+                var tab = new StageTab { Id = id, Name = name, StepId = Cut(Str(to["stepId"]), 40), StepName = Cut(Str(to["stepName"]), 80),
+                                         StepServer = stepServer == null ? null : string.Equals(stepServer, "beta", StringComparison.OrdinalIgnoreCase) ? "beta" : "deepcarve" };
+                if (tab.StepId == null) tab.StepServer = null;
                 foreach (var b in (to["buckets"] as JArray) ?? new JArray())
                 {
                     if (tab.Buckets.Count >= MaxBuckets) break;
@@ -118,23 +128,33 @@ namespace DeepCarve.Corel.Production
         }
 
         /// <summary>
-        /// The step a tab shows: its kept id first; when that id is not among the steps (the step was made again, or the
-        /// other site is chosen), the kept step name, case ignored. <paramref name="idChanged"/> says the tab's id
-        /// should be kept anew. Null when neither is found.
+        /// The step a tab shows on <paramref name="server"/>: its kept id only when that id was kept for this same server
+        /// (each server numbers its steps itself: beta's 18 may be another step on DeepCarve), or, with no server kept,
+        /// when the step of that id also has the kept name. Otherwise the kept step name, case ignored.
+        /// <paramref name="idChanged"/> says the tab's id (and its server) should be kept anew. Null when neither is found.
         /// </summary>
-        public static Step MatchStep(StageTab tab, IList<Step> steps, out bool idChanged)
+        public static Step MatchStep(StageTab tab, IList<Step> steps, string server, out bool idChanged)
         {
             idChanged = false;
             if (tab == null || steps == null) return null;
+            server = string.Equals(server, "beta", StringComparison.OrdinalIgnoreCase) ? "beta" : "deepcarve";
+            var name = (tab.StepName ?? "").Trim();
             if (!string.IsNullOrEmpty(tab.StepId))
             {
                 var byId = steps.FirstOrDefault(s => s.Id == tab.StepId);
-                if (byId != null) return byId;
+                if (byId != null)
+                {
+                    if (tab.StepServer == server) return byId;
+                    if (tab.StepServer == null && name.Length > 0 && string.Equals((byId.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        idChanged = true;
+                        return byId;
+                    }
+                }
             }
-            var name = (tab.StepName ?? "").Trim();
             if (name.Length == 0) return null;
             var byName = steps.FirstOrDefault(s => string.Equals((s.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase));
-            if (byName != null) idChanged = byName.Id != tab.StepId;
+            if (byName != null) idChanged = byName.Id != tab.StepId || tab.StepServer != server;
             return byName;
         }
 
@@ -176,71 +196,126 @@ namespace DeepCarve.Corel.Production
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeepCarveForCorel", "stage-tabs.json");
 
         private static readonly object FileGate = new object();
+        /// <summary>The Orders docker and DeepCarve Files both read and write the file: one lock for both programs.</summary>
+        private const string MutexName = "Local\\DeepCarveForCorel.StageTabs";
+
+        /// <summary>Runs <paramref name="work"/> holding this program's lock and the lock both programs share (waits up
+        /// to 3 s for the other program; after that it goes on, as the file is always replaced whole).</summary>
+        private static T Locked<T>(Func<T> work)
+        {
+            lock (FileGate)
+            {
+                Mutex m = null; bool owned = false;
+                try
+                {
+                    try { m = new Mutex(false, MutexName); owned = m.WaitOne(3000); }
+                    catch (AbandonedMutexException) { owned = true; }
+                    catch (Exception ex) { Log.Write("stage tabs: shared lock not taken: " + ex.GetType().Name); }
+                    return work();
+                }
+                finally
+                {
+                    if (m != null)
+                    {
+                        if (owned) { try { m.ReleaseMutex(); } catch { /* not held */ } }
+                        m.Dispose();
+                    }
+                }
+            }
+        }
 
         /// <summary>
         /// This PC's stage tabs, read fresh. No file yet: the tabs of <see cref="Migrate"/>, saved (best effort) so both
-        /// programs show the same. A file that cannot be read: the empty settings, and the file is left as it is.
+        /// programs show the same. A file that cannot be read: a copy is kept as stage-tabs.json.bad (so a Save in
+        /// Settings never loses it), and the empty settings come back with <see cref="LoadProblem"/> set.
         /// </summary>
         public static StageTabsSettings Load()
         {
-            lock (FileGate)
+            return Locked(() =>
             {
                 var path = FilePath;
                 if (!File.Exists(path))
                 {
                     var first = Migrate();
                     try { SaveTo(first, path); Log.Write("stage tabs: first start, the Plot tab is now the stage tab Plotting"); }
-                    catch (Exception ex) { Log.Write("stage tabs: first tabs not saved: " + ex.Message); }
+                    catch (Exception ex) { Log.Write("stage tabs: first tabs not saved: " + ex.GetType().Name); }
                     return first;
                 }
                 try { return Normalize(JToken.Parse(File.ReadAllText(path))); }
                 catch (Exception ex)
                 {
                     Log.Write("stage tabs: settings unreadable, none shown: " + ex.GetType().Name);
-                    return new StageTabsSettings();
+                    var bad = path + ".bad";
+                    var problem = "This PC's stage tabs file could not be read, so no tabs are shown.";
+                    try
+                    {
+                        // one copy of the unreadable file: a newer unreadable file replaces the copy, the same one does not
+                        if (!File.Exists(bad) || File.GetLastWriteTimeUtc(bad) < File.GetLastWriteTimeUtc(path)) File.Copy(path, bad, true);
+                        problem += " A copy was kept as " + bad + ".";
+                    }
+                    catch (Exception cx) { Log.Write("stage tabs: unreadable file not copied: " + cx.GetType().Name); problem += " Saving here replaces it."; }
+                    return new StageTabsSettings { LoadProblem = problem };
                 }
-            }
+            });
         }
 
-        /// <summary>Saves the settings (cleaned by <see cref="Normalize"/> first) and gives the cleaned settings back.</summary>
+        /// <summary>Saves the settings (cleaned by <see cref="Normalize"/> first) and gives the cleaned settings back. A
+        /// step id kept for the other server is dropped (the step is found again by name). Anything but settings with a
+        /// tabs list is refused, so a broken message never empties the tabs.</summary>
         public static StageTabsSettings Save(JToken sent)
         {
+            if (!(sent is JObject o) || !(o["tabs"] is JArray))
+                throw new InvalidOperationException("No stage tab settings were sent, so nothing was saved.");
             var clean = Normalize(sent);
-            lock (FileGate) SaveTo(clean, FilePath);
+            foreach (var t in clean.Tabs)
+                if (t.StepId != null && t.StepServer != null && t.StepServer != clean.Server) { t.StepId = null; t.StepServer = null; }
+            Locked(() => { SaveTo(clean, FilePath); return true; });
             return clean;
         }
 
-        /// <summary>Keeps a step id found by name (MatchStep) for the tab, so the next read finds it at once. Best effort.</summary>
-        public static void KeepStepId(string tabId, string stepId)
+        /// <summary>Keeps a step id found by name (MatchStep) for the tab and server, so the next read finds it at once:
+        /// only while the file still has that tab at the step name matched and the same server (Settings in either program
+        /// may have changed it meanwhile). Best effort.</summary>
+        public static void KeepStepId(string tabId, string stepName, string server, string stepId)
         {
-            lock (FileGate)
+            Locked(() =>
             {
                 try
                 {
-                    if (!File.Exists(FilePath)) return;
+                    if (!File.Exists(FilePath)) return false;
                     var s = Normalize(JToken.Parse(File.ReadAllText(FilePath)));
                     var t = s.Tab(tabId);
-                    if (t == null || t.StepId == stepId) return;
-                    t.StepId = stepId;
+                    if (t == null || s.Server != server) return false;
+                    if (!string.Equals((t.StepName ?? "").Trim(), (stepName ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) return false;
+                    if (t.StepId == stepId && t.StepServer == server) return false;
+                    t.StepId = stepId; t.StepServer = server;
                     SaveTo(s, FilePath);
                 }
                 catch (Exception ex) { Log.Write("stage tabs: step id not kept: " + ex.GetType().Name); }
-            }
+                return true;
+            });
         }
 
+        /// <summary>Writes through a temporary file of its own (both programs may save) and replaces the file whole; tried
+        /// once more after a moment when the file is busy.</summary>
         internal static void SaveTo(StageTabsSettings s, string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            var tmp = path + ".tmp";
-            try
+            var text = JsonConvert.SerializeObject(s, WebBridge.Json);
+            for (int attempt = 0; ; attempt++)
             {
-                File.WriteAllText(tmp, JsonConvert.SerializeObject(s, WebBridge.Json));
-                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
-            }
-            catch
-            {
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* the next save writes over it */ }
-                throw;
+                var tmp = path + ".tmp-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                try
+                {
+                    File.WriteAllText(tmp, text);
+                    if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                    return;
+                }
+                catch (IOException) when (attempt == 0) { Thread.Sleep(200); }
+                finally
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* best effort */ }
+                }
             }
         }
 

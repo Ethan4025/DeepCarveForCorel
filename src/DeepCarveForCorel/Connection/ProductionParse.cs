@@ -91,13 +91,46 @@ namespace DeepCarve.Corel.Connection
             return list.Select((s, n) => new { s, n }).OrderBy(x => x.s.Order).ThenBy(x => x.n).Select(x => x.s).ToList();
         }
 
-        /// <summary>The step after <paramref name="currentId"/> in the Kanban's order; null at the last step or when the
-        /// step is not in the list.</summary>
-        public static StageTabsSettings.Step NextStep(IList<StageTabsSettings.Step> steps, string currentId)
+        // No "next step" is worked out here: each line item follows its own workflow (entries' workflow, steps'
+        // workflowCount), so the step after this one in the Kanban's order may not be its next step. DeepCarve's own
+        // advance call decides it when Next is added (ProductionApi.AdvanceAsync).
+
+        /// <summary>What a list answer says about its pages; each null when the answer does not say.</summary>
+        public sealed class Paging
         {
-            if (steps == null) return null;
-            for (int i = 0; i < steps.Count; i++)
-                if (steps[i].Id == currentId) return i + 1 < steps.Count ? steps[i + 1] : null;
+            public int? Total { get; set; }
+            public int? Pages { get; set; }
+            public bool? HasMore { get; set; }
+        }
+
+        /// <summary>The pages of a list answer: { pagination: { total, totalPages, hasMore ... } } (also under meta or
+        /// data, and the usual other spellings).</summary>
+        public static Paging ParsePaging(string body)
+        {
+            var root = DeepCarveMapper.Parse(body) as JObject;
+            var p = new Paging();
+            if (root == null) return p;
+            var o = root["pagination"] as JObject ?? (root["meta"] as JObject)?["pagination"] as JObject ?? (root["data"] as JObject)?["pagination"] as JObject
+                    ?? root["meta"] as JObject ?? root["pageInfo"] as JObject;
+            if (o == null) return p;
+            p.Total = FirstInt(o, "total", "totalCount", "totalItems", "totalEntries", "count");
+            p.Pages = FirstInt(o, "totalPages", "pageCount", "pages", "lastPage");
+            foreach (var k in new[] { "hasMore", "hasNextPage", "hasNext" })
+                if (o[k] != null && o[k].Type == JTokenType.Boolean) { p.HasMore = (bool)o[k]; break; }
+            return p;
+        }
+
+        private static int? FirstInt(JObject o, params string[] keys)
+        {
+            foreach (var k in keys)
+            {
+                var v = o[k];
+                if (v != null && (v.Type == JTokenType.Integer || v.Type == JTokenType.Float || v.Type == JTokenType.String))
+                {
+                    var n = DeepCarveMapper.Int(v);
+                    if (n != null && n.Value >= 0) return n;
+                }
+            }
             return null;
         }
 

@@ -16,21 +16,24 @@ Use the arrows to change the order of the tabs, and **Remove** to take one away 
 
 On the first start after this update there is one tab, **Plotting**, linked to the step named Plotting with the **Cut File** bucket.
 
-If a step is renamed on the Kanban, the tab keeps working as long as the step is the same one; if a step is gone, the tab says **Step not found** with a link to Settings.
+If a step is renamed on the Kanban, the tab keeps working as long as the step is the same one; if a step is gone, the tab says **Step not found** with a link to Settings. DeepCarve and DeepCarve beta number their steps separately, so after switching **Production stages from** a tab finds its step on the other one by its name.
+
+Tabs saved in the Orders docker show up in DeepCarve Files (and the other way round) the next time that window is clicked or shown.
 
 ## Using a stage tab
 
 - Each row is one line item: its number, family name, days (hover for "days at this step" or "days since the last change"), a **Blocked** tag when DeepCarve shows one, then the colour, type and size, and the customer.
-- Under it, each bucket lists its files. **Drag a file out** onto the CorelDRAW drawing, the desktop, a folder or another program (such as a CAM program). **Double-click** (or Enter) opens it in its program; kinds that Windows should not run are shown in their folder instead. Files are downloaded from DeepCarve first into the order's folder under *Stage files*; if the mouse button was let go meanwhile, the message says "The file is ready. Drag it again."
+- Under it, each bucket lists its files. **Drag a file out** onto the CorelDRAW drawing, the desktop, a folder or another program (such as a CAM program). **Double-click** (or Enter) opens it in its program; kinds that Windows should not run are shown in their folder instead. Files are downloaded from DeepCarve first into the order's folder under *Stage files*. A copy there that was changed on this PC is never written over: DeepCarve's file is downloaded beside it as "name (2)"; if the mouse button was let go meanwhile, the message says "The file is ready. Drag it again."
 - The bucket buttons at the top hide or show a bucket's files on this PC.
-- **Drop a file on a line item** (from a Windows folder or the desktop) to add it to that order's documents in DeepCarve: you are asked first, and when the tab has more than one bucket you pick which one. Files over 25 MB are refused.
+- **Drop a file on a line item** (from a Windows folder or the desktop) to add it to that order's documents in DeepCarve: you are asked first (the question names the file, the bucket, the order and the site, deepcarve.online or beta.deepcarve.online), and when the tab has more than one bucket you pick which one. If the stage tabs were switched to the other site in Settings meanwhile, nothing is uploaded: press Refresh. Files over 25 MB are refused.
 - **Refresh** reads the list now; the tab also reads it again by itself while it is on screen.
-- **Next** will move a line item on to the next step, after asking "Move ... from ... to ...?". It is turned off for now (*Moving to the next step is not available yet*): move it on the Kanban in DeepCarve.
+- **Next** will move a line item on to the next step, after asking "Move ... from ... to its next step?" (DeepCarve knows the next step: each line item follows its own workflow). It is turned off for now (*Moving to the next step is not available yet*): move it on the Kanban in DeepCarve.
 
 ## Messages
 
 - **Sign in to beta.deepcarve.online**: beta's sign-in is needed (it is separate from DeepCarve's).
-- **No production Kanban here yet**: the tab is set to DeepCarve, which has no Kanban yet. Choose DeepCarve beta in Settings > Stage tabs.
+- **No production Kanban on deepcarve.online yet**: the stage tabs are set to DeepCarve, which has no Kanban yet. Choose DeepCarve beta in Settings > Stage tabs. (This is what the first Plotting tab shows until beta is chosen.)
+- **Only the first ... line items at this step are shown**: a very long list was cut short.
 - **Nothing at Plotting right now**: no line item is at that step.
 - **Could not reach ...**: no connection; press Retry.
 

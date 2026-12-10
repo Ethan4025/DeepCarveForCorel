@@ -79,6 +79,8 @@
     ctx = ctx || {};
     var site = (res && res.site) || ctx.site || "deepcarve.online";
     if (!res) return { title: "Reading the stage", text: "", act: null };
+    if (!res.ok && res.code === "no-kanban" && res.server === "deepcarve")
+      return { title: "No production Kanban on deepcarve.online yet", text: "Stage tabs need the production Kanban. For now it is on DeepCarve beta: choose \"DeepCarve beta\" under \"Production stages from\" in Settings > Stage tabs, then sign in to beta.", act: "settings", actLabel: "Stage tab settings" };
     if (res.ok) {
       if ((res.rows || []).length) return null;
       return { title: "Nothing at " + ((res.step && res.step.name) || ctx.stepName || "this step") + " right now", text: "Line items show here when they reach this step.", act: null };
@@ -100,11 +102,26 @@
     }
   }
 
-  // The Next button's confirm question.
-  function nextQuestion(row, step, next) {
-    var q = "Move " + (row && row.lineItem || "this line item") + " from " + (step && step.name || "this step") + " to " + (next && next.name || "the next step") + "?";
+  // The Next button's confirm question. No step is named after "to": each line item follows its own workflow, so only
+  // DeepCarve knows its next step (the step after this one on the Kanban may not be it).
+  function nextQuestion(row, step, site) {
+    var q = "Move " + (row && row.lineItem || "this line item") + " from " + (step && step.name || "this step") + " to its next step" + (site ? " on " + site : "") + "?";
     if (step && step.requireSignoff) q += "\n\nThis step needs a sign-off: moving it on signs it off as you.";
     return q;
+  }
+
+  // The question before a dropped file is uploaded: names the file, the bucket, the order and the site it goes to.
+  function uploadQuestion(fileName, bucket, order, site) {
+    return "Upload " + fileName + " to " + bucket + " for order " + order + (site ? " on " + site : "") + "?";
+  }
+
+  // The settings editor's rows after the server was switched: a step id belongs to the server it was chosen on, so on
+  // the other server only the step name is kept (the tab finds its step there by name).
+  function switchServer(rows, server) {
+    (rows || []).forEach(function (t) {
+      if (t && t.stepId && t.stepServer !== server) { t.stepId = null; t.stepServer = null; }
+    });
+    return rows;
   }
 
   // A file's size in plain words.
@@ -121,7 +138,7 @@
       version: 1, server: server === "beta" ? "beta" : "deepcarve",
       refreshSeconds: Math.max(15, Math.min(900, Math.round(+refresh || 60))),
       tabs: (rows || []).filter(function (t) { return t && String(t.name || "").trim(); }).map(function (t) {
-        return { id: t.id || "", name: String(t.name).trim(), stepId: t.stepId || null, stepName: t.stepName || null,
+        return { id: t.id || "", name: String(t.name).trim(), stepId: t.stepId || null, stepServer: t.stepId ? t.stepServer || null : null, stepName: t.stepName || null,
                  buckets: (t.buckets || []).map(function (b) { return typeof b === "string" ? { name: b } : { name: b.name, key: b.key || null }; }) };
       })
     };
@@ -129,7 +146,7 @@
 
   var api = { FIXED: FIXED, isStage: isStage, stageId: stageId, tabOf: tabOf, restoreTab: restoreTab, dropDecision: dropDecision,
               daysText: daysText, rowModel: rowModel, listKey: listKey, ago: ago, messageFor: messageFor, nextQuestion: nextQuestion,
-              sizeText: sizeText, settingsOut: settingsOut };
+              sizeText: sizeText, settingsOut: settingsOut, uploadQuestion: uploadQuestion, switchServer: switchServer };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.DCStageModel = api;
 })(typeof window !== "undefined" ? window : null);

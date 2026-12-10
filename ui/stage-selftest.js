@@ -55,16 +55,22 @@ check(M.messageFor({ ok: false, code: "network" }).act === "retry", "message: ne
 check(M.messageFor({ ok: false, code: "odd", error: "x" }).act === "retry", "message: other");
 
 // Next question
-var q = M.nextQuestion({ lineItem: "A-1" }, { name: "Plotting" }, { name: "Layout" });
-check(q === "Move A-1 from Plotting to Layout?", "next question");
-check(/sign-off/.test(M.nextQuestion({ lineItem: "A-1" }, { name: "Etching", requireSignoff: true }, { name: "Done" })), "next question: sign-off");
+var q = M.nextQuestion({ lineItem: "A-1" }, { name: "Plotting" }, "beta.deepcarve.online");
+check(q === "Move A-1 from Plotting to its next step on beta.deepcarve.online?", "next question: names no step DeepCarve did not give");
+check(/sign-off/.test(M.nextQuestion({ lineItem: "A-1" }, { name: "Etching", requireSignoff: true })), "next question: sign-off");
+check(M.uploadQuestion("cut.dxf", "Cut File", "2188-26-0009", "beta.deepcarve.online") === "Upload cut.dxf to Cut File for order 2188-26-0009 on beta.deepcarve.online?", "upload question names the site");
+var sw = M.switchServer([{ stepId: "18", stepServer: "beta", stepName: "Plotting" }, { stepId: "4", stepServer: "deepcarve", stepName: "Etching" }, { stepId: "7", stepName: "Old" }], "deepcarve");
+check(sw[0].stepId === null && sw[0].stepName === "Plotting" && sw[1].stepId === "4" && sw[2].stepId === null, "switching server keeps step names, drops the other server's ids");
+var nkp = M.messageFor({ ok: false, code: "no-kanban", server: "deepcarve" });
+check(nkp.act === "settings" && /DeepCarve beta/.test(nkp.text), "message: no Kanban on DeepCarve points to beta");
 
 // misc
 check(M.ago(2) === "updated just now" && M.ago(30) === "updated 30 s ago" && M.ago(125) === "updated 2 min ago" && M.ago(7300) === "updated 2 h ago", "ago");
 check(M.sizeText(500) === "500 B" && M.sizeText(2048) === "2 KB" && M.sizeText(5 * 1048576) === "5 MB" && M.sizeText(0) === "", "sizes");
-var out = M.settingsOut("BETA?", 3, [{ id: "t-1", name: " Etching ", stepId: "25", stepName: "Etching", buckets: ["Production Etching", { name: "CAM File", key: "cam" }] }, { name: "  " }]);
+var out = M.settingsOut("BETA?", 3, [{ id: "t-1", name: " Etching ", stepId: "25", stepServer: "beta", stepName: "Etching", buckets: ["Production Etching", { name: "CAM File", key: "cam" }] }, { name: "  " }]);
 check(out.server === "deepcarve" && out.refreshSeconds === 15 && out.tabs.length === 1 && out.tabs[0].name === "Etching", "settings out: cleaned");
 check(out.tabs[0].buckets[0].name === "Production Etching" && out.tabs[0].buckets[1].key === "cam", "settings out: buckets");
+check(out.tabs[0].stepServer === "beta", "settings out: a step id goes with its server");
 check(M.settingsOut("beta", 99999, []).server === "beta" && M.settingsOut("beta", 99999, []).refreshSeconds === 900, "settings out: beta, at most 900 s");
 
 // the page

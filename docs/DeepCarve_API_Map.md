@@ -198,12 +198,15 @@ beta.deepcarve.online). Read from beta's public bundles; not yet called signed i
   (a Kanban answer with `cards: [{ kind, step: {...} }]` is read too). Batching cards are left out. Kept 5 minutes.
 - **Line items at a step**: `GET /api/production/stages/{stepId}?page=N&limit=50` -> `{ step, facets, entries: [{ id, version, lineItemNumber,
   orderNumber, orderLineItemId, familyName, organization: { name }, itemType: { name }, dimensions: { length, width, height }, stoneColor,
-  blockers: [], currentStepId, ... }], pagination }`. Read page after page (at most 20). *Guessed*: the date the line item reached
+  blockers: [], currentStepId, ... }], pagination }`. Read page after page (see Paging below). *Guessed*: the date the line item reached
   the step (enteredStepAt, stepEnteredAt, atStepSince ...); without one the days count from updatedAt and say so.
 - **An order's documents**: `GET /api/order-detail/{order}/documents` -> `documents.groups[{ category, types[{ id, name, key, files[...] }] }]`.
   *Guessed*: the file fields (id, name or fileName, url or downloadUrl or mediaUrl, size, createdAt); a generated type's `versions` are used when `files` is empty.
 - **Upload**: `POST /api/order-detail/{order}/documents/files`, multipart `typeId` + `file` (the same call as the proofs and plot files, see Order documents above), 25 MB at most.
-- **Advance (Next)**: *unknown*. The body would carry the line item's `version` (an optimistic lock), the next step and a sign-off when the
+- **Advance (Next)**: *unknown*. The body would carry the line item's `version` (an optimistic lock) and a sign-off when the
   step needs one (ProductionParse.BuildAdvanceBody), but the path and method were not in the public bundles. Until it is known,
   ProductionApi.CanAdvance is false and Next is off with "Moving to the next step is not available yet."
+  The next step is never worked out by the add-on: entries carry their own `workflow`, so DeepCarve's call must choose it.
+- **Paging of stage lists**: the add-on asks `limit=50` and follows the answer's `pagination` (pages, total or hasMore); with none,
+  it reads until a page brings nothing new (beta's own page asks `limit=20`; the cap is not known). At most 50 pages.
 - **File downloads**: tried plain first; a 401/403 is tried once more with the site's token, only for the site's own web or API host, over https, no redirects followed with the token.

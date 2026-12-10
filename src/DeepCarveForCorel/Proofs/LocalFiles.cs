@@ -294,25 +294,37 @@ namespace DeepCarve.Corel.Proofs
         /// Downloads a file of the order's documents into <paramref name="dest"/> (GET only). A copy already there is used
         /// again when its size is the size DeepCarve gives (or, with no size given, when it is newer than the file's date).
         /// A plain download first; when the site refuses it (401 or 403), again with the session's sign-in, only for an
-        /// address of the session's own site (<see cref="Connection.DeepCarveSession.GetFileWithTokenAsync"/>). True when
-        /// it was downloaded now, false when the copy was used. Throws with plain words.
+        /// address of the session's own site (<see cref="Connection.DeepCarveSession.GetFileWithTokenAsync"/>). A file
+        /// there that is not DeepCarve's (edited on this PC) is never written over: the download gets the next free name
+        /// ("cut (2).cdr"). Gives the file's path and whether it was downloaded now. Throws with plain words.
         /// </summary>
-        public static async Task<bool> DownloadAuthedAsync(Connection.DeepCarveSession session, string url, string dest, long? size, DateTime? changedUtc)
+        public static async Task<Tuple<string, bool>> DownloadAuthedAsync(Connection.DeepCarveSession session, string url, string dest, long? size, DateTime? changedUtc)
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
                 throw new InvalidOperationException("DeepCarve gave no address to download this file from.");
             var folder = Path.GetDirectoryName(dest);
             var bad = CheckWritable(folder);
             if (bad != null) throw new InvalidOperationException(bad);
-            try
+            // a copy that is DeepCarve's file: the name itself, or one downloaded beside it before ("cut (2).cdr")
+            string free = null;
+            for (int n = 1; n <= 50; n++)
             {
-                if (File.Exists(dest))
+                var candidate = n == 1 ? dest : Numbered(dest, n);
+                try
                 {
-                    var fi = new FileInfo(dest);
-                    if (fi.Length > 0 && (size != null ? fi.Length == size.Value : changedUtc == null || fi.LastWriteTimeUtc >= changedUtc.Value)) return false;
+                    if (!File.Exists(candidate)) { free = free ?? candidate; if (n > 1) break; continue; }
+                    var fi = new FileInfo(candidate);
+                    if (fi.Length > 0 && (size != null ? fi.Length == size.Value : changedUtc == null || fi.LastWriteTimeUtc >= changedUtc.Value))
+                        return Tuple.Create(candidate, false);
                 }
+                catch { /* not this one */ }
             }
-            catch { /* download it again */ }
+            // none: a new name when the file is there but not DeepCarve's (changed on this PC, or DeepCarve's was replaced):
+            // a copy someone worked on here is never written over
+            if (free == null) throw new InvalidOperationException("There are too many copies of " + Path.GetFileName(dest) + " in " + folder + ". Tidy the folder and try again.");
+            if (!string.Equals(free, dest, StringComparison.OrdinalIgnoreCase))
+                Log.Write("stage tabs: the local copy differs from DeepCarve's, the download gets another name");
+            dest = free;
             byte[] bytes = null;
             try
             {
@@ -350,13 +362,17 @@ namespace DeepCarve.Corel.Proofs
             try
             {
                 File.WriteAllBytes(tmp, bytes);
-                if (File.Exists(dest)) File.Replace(tmp, dest, null); else File.Move(tmp, dest);
+                File.Move(tmp, dest);                     // never over a file: dest was free (another program may just have made it)
             }
-            catch (IOException ex) { throw new InvalidOperationException("The file could not be saved on this PC (" + ex.Message.TrimEnd('.') + "). Is it open in another program?"); }
+            catch (IOException ex) { throw new InvalidOperationException("The file could not be saved on this PC (" + ex.Message.TrimEnd('.') + "). Press Refresh and try again."); }
             finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* best effort */ } }
             Log.Write("stage tabs: downloaded a file of an order's documents into the local folder");
-            return true;
+            return Tuple.Create(dest, true);
         }
+
+        /// <summary>"C:\x\cut.cdr" with n 2 is "C:\x\cut (2).cdr": the name of another copy beside a file.</summary>
+        public static string Numbered(string path, int n)
+            => Path.Combine(Path.GetDirectoryName(path) ?? "", Path.GetFileNameWithoutExtension(path) + " (" + n + ")" + Path.GetExtension(path));
 
         /// <summary>Downloads a picture DeepCarve keeps (a GET only) into the folder, under the given name.</summary>
         private static async Task<string> DownloadAsync(string url, string folder, string stem)

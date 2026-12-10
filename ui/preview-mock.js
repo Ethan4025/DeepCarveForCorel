@@ -76,7 +76,6 @@ window.DCMock = (function () {
         var step = stSteps.filter(function (x) { return x.id === t.stepId || (t.stepName && x.name.toLowerCase() === t.stepName.toLowerCase()); })[0];
         var site = s.server === "beta" ? "beta.deepcarve.online" : "deepcarve.online";
         if (!step) return { ok: false, code: "no-step", error: "The step " + (t.stepName || "") + " is not on " + site + ".", site: site, server: s.server };
-        var next = stSteps[stSteps.indexOf(step) + 1] || null;
         var sample = (window.__DC_SAMPLE || []).slice(0, step.name === "Plotting" ? 4 : 2);
         var rows = sample.map(function (o, i) {
           return { id: "r" + i, version: "1", lineItem: o.orderId + "-" + (i + 1), order: o.orderId, family: String(o.familyLastName || "SAMPLE").toUpperCase(), color: "Georgia Gray",
@@ -85,7 +84,7 @@ window.DCMock = (function () {
                    missing: [], docsError: "" };
         });
         return { ok: true, server: s.server, site: site, label: s.server === "beta" ? "DeepCarve beta" : "DeepCarve", tab: { id: t.id, name: t.name, buckets: t.buckets },
-                 step: step, next: next, canAdvance: false, advanceNote: "Moving to the next step is not available yet. Move it on the Kanban in DeepCarve for now.", rows: rows, at: new Date().toISOString() };
+                 step: step, canAdvance: false, advanceNote: "Moving to the next step is not available yet. Move it on the Kanban in DeepCarve for now.", rows: rows, at: new Date().toISOString() };
       }
       return null;
     }

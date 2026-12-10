@@ -23,10 +23,12 @@ namespace DeepCarve.Corel.Production
     ///   setStageTabs  { settings }                 the same, after saving
     ///   stageSteps    { server?, fresh? }          { ok, steps: [ { id, name, requireSignoff } ] } or { ok: false, code, error }
     ///   stageDocTypes { server? }                  { ok, groups: [ { category, types: [ { name, key } ] } ] }
-    ///   stageList     { tabId, fresh? }            { ok, tab, step, next, rows: [ ... files by bucket ... ] }
-    ///   stageOpen     { tabId, order, bucket, fileId }
-    ///   stageUpload   { tabId, order, bucket } + the dropped file
-    ///   stageAdvance  { tabId, lineItemId }        not available yet: { ok: false, code: "not-available", error }
+    ///   stageList     { tabId, fresh? }            { ok, server, tab, step, rows: [ ... files by bucket ... ], note? }
+    ///   stageOpen     { server, tabId, order, bucket, fileId }
+    ///   stageUpload   { server, tabId, order, bucket } + the dropped file
+    ///   stageAdvance  { server, tabId, lineItemId } not available yet: { ok: false, code: "not-available", error }
+    /// "server" is the server of the list the page shows: when Settings (in either program) switched to the other
+    /// server since, the action is refused ("switched") so a file never goes to the other site's order of that number.
     ///   stageSignIn   { server? }, stageSignOut { server? }
     /// Failures are { ok: false, code, error } with plain words: signed-out, no-kanban, no-step, network, refused, error.
     /// </summary>
@@ -56,7 +58,8 @@ namespace DeepCarve.Corel.Production
         public static bool Locked(string action) => action == "stageUpload" || action == "stageAdvance";
 
         private static readonly object Gate = new object();
-        // the orders each tab listed last: an upload or a file is only for an order the tab shows
+        // the orders each tab listed last, per server and tab ("beta|t-plotting"): an upload or a file is only for an
+        // order the tab shows from that same server; emptied when the settings are saved
         private static readonly Dictionary<string, HashSet<string>> Listed = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         private static readonly Dictionary<string, List<StageRow>> RowsOf = new Dictionary<string, List<StageRow>>(StringComparer.Ordinal);
         // the documents of an order, kept a minute per site
@@ -79,60 +82,69 @@ namespace DeepCarve.Corel.Production
             switch (action)
             {
                 case "getStageTabs":
-                    return State(StageTabsSettings.Load());
+                    return State(await LoadAsync().ConfigureAwait(false));
                 case "setStageTabs":
                 {
-                    var before = StageTabsSettings.Load().Server;
-                    var saved = StageTabsSettings.Save(payload["settings"]);
-                    if (!string.Equals(before, saved.Server, StringComparison.OrdinalIgnoreCase)) ProductionApi.ForgetSteps();
+                    var saved = await Task.Run(() =>
+                    {
+                        var before = StageTabsSettings.Load().Server;
+                        var s = StageTabsSettings.Save(payload["settings"]);
+                        if (!string.Equals(before, s.Server, StringComparison.OrdinalIgnoreCase)) ProductionApi.ForgetSteps();
+                        return s;
+                    }).ConfigureAwait(false);
+                    // the lists shown before were read with the old settings: an upload or a file needs a new list first
+                    lock (Gate) { Listed.Clear(); RowsOf.Clear(); }
                     Log.Write("stage tabs: settings saved (" + saved.Tabs.Count + " tabs, " + saved.Server + ")");
                     return State(saved);
                 }
                 case "stageSteps":
                 {
-                    var session = SessionFor(payload);
-                    var steps = await ProductionApi.GetStepsAsync(session, (bool?)payload["fresh"] ?? false);
+                    var session = await SessionForAsync(payload).ConfigureAwait(false);
+                    var steps = await ProductionApi.GetStepsAsync(session, (bool?)payload["fresh"] ?? false).ConfigureAwait(false);
                     if (!steps.Ok) return Failed(steps.Code, steps.Error, session);
                     return new { ok = true, server = session.Profile.Key, steps = steps.Data.Select(s => new { id = s.Id, name = s.Name, requireSignoff = s.RequireSignoff }) };
                 }
                 case "stageDocTypes":
-                    return await DocTypesAsync(SessionFor(payload));
+                    return await DocTypesAsync(await SessionForAsync(payload).ConfigureAwait(false)).ConfigureAwait(false);
                 case "stageList":
-                    return await ListAsync((string)payload["tabId"], (bool?)payload["fresh"] ?? false);
+                    return await ListAsync((string)payload["tabId"], (bool?)payload["fresh"] ?? false).ConfigureAwait(false);
                 case "stageOpen":
                 {
+                    // no ConfigureAwait here: Windows opens the file from the caller's (UI) thread
                     var got = await FileAsync(payload);
                     var ext = Path.GetExtension(got.Item1);
                     if (Opened.Contains(ext)) Process.Start(new ProcessStartInfo(got.Item1) { UseShellExecute = true });
                     else Process.Start("explorer.exe", "/select,\"" + got.Item1 + "\"");
-                    return new { ok = true, file = got.Item1, downloaded = got.Item2, shownInFolder = !Opened.Contains(ext) };
+                    return new { ok = true, file = got.Item1, downloaded = got.Item2, renamed = got.Item3, shownInFolder = !Opened.Contains(ext) };
                 }
                 case "stageUpload":
-                    return await UploadAsync(payload, droppedPath);
+                    return await UploadAsync(payload, droppedPath).ConfigureAwait(false);
                 case "stageAdvance":
                 {
-                    var s = StageTabsSettings.Load();
+                    var s = await LoadAsync().ConfigureAwait(false);
                     var session = AddonRuntime.Stages(s.Server);
+                    var switched = Switched(payload, s);
+                    if (switched != null) return Failed("switched", switched, session);
                     var tab = s.Tab((string)payload["tabId"]);
                     StageRow row = null;
-                    lock (Gate) if (tab != null && RowsOf.TryGetValue(tab.Id, out var rows)) row = rows.FirstOrDefault(r => r.Id == (string)payload["lineItemId"]);
+                    lock (Gate) if (tab != null && RowsOf.TryGetValue(KeyOf(s.Server, tab.Id), out var rows)) row = rows.FirstOrDefault(r => r.Id == (string)payload["lineItemId"]);
                     if (row == null) return Failed("error", "That line item is not in this tab's list any more. Press Refresh.", session);
-                    var res = await ProductionApi.AdvanceAsync(session, row, null, (bool?)payload["signoff"] ?? false);
+                    var res = await ProductionApi.AdvanceAsync(session, row, (bool?)payload["signoff"] ?? false).ConfigureAwait(false);
                     return res.Ok ? (object)new { ok = true } : Failed(res.Code, res.Error, session);
                 }
                 case "stageSignIn":
                 {
-                    var session = SessionFor(payload);
-                    bool signedIn = await session.SignInAsync();
+                    var session = await SessionForAsync(payload).ConfigureAwait(false);
+                    bool signedIn = await session.SignInAsync().ConfigureAwait(false);     // the window is shown on the UI thread by the session
                     if (signedIn) ProductionApi.ForgetSteps();
                     return new { ok = signedIn, cancelled = !signedIn, server = session.Profile.Key, site = session.Site, signedIn = session.IsSignedIn };
                 }
                 case "stageSignOut":
                 {
-                    var session = SessionFor(payload);
+                    var session = await SessionForAsync(payload).ConfigureAwait(false);
                     // production's sign-out is the one of Settings > DeepCarve account; here only beta's is offered
                     if (session.Profile.IsProduction) return Failed("error", "Sign out of DeepCarve in Settings > DeepCarve account.", session);
-                    await session.SignOutAsync();
+                    await session.SignOutAsync().ConfigureAwait(false);
                     return new { ok = true, server = session.Profile.Key, site = session.Site, signedIn = session.IsSignedIn };
                 }
                 default:
@@ -142,23 +154,28 @@ namespace DeepCarve.Corel.Production
 
         // ---- the file a stage tab drags out (the bridges' dragOut, kind "stagefile") ---------------------------
 
-        /// <summary>The local file for { tabId, order, bucket, fileId }, downloaded first when needed: (path, downloaded).</summary>
-        public static async Task<Tuple<string, bool>> FileAsync(JObject payload)
+        /// <summary>The local file for { server, tabId, order, bucket, fileId }, downloaded first when needed: (path, downloaded,
+        /// renamed: a copy there that is not DeepCarve's was kept and the download has another name).</summary>
+        public static async Task<Tuple<string, bool, bool>> FileAsync(JObject payload)
         {
-            var s = StageTabsSettings.Load();
+            var s = await LoadAsync().ConfigureAwait(false);
             var session = AddonRuntime.Stages(s.Server);
+            var switched = Switched(payload, s);
+            if (switched != null) throw new InvalidOperationException(switched);
             var tab = s.Tab((string)payload["tabId"]) ?? throw new InvalidOperationException("That stage tab is not in Settings any more.");
             var order = (string)payload["order"];
-            if (!Shows(tab.Id, order)) throw new InvalidOperationException("Order " + order + " is not in this tab's list any more. Press Refresh.");
+            if (!Shows(s.Server, tab.Id, order)) throw new InvalidOperationException("Order " + order + " is not in this tab's list any more. Press Refresh.");
             var bucket = (string)payload["bucket"];
+            if (!tab.Buckets.Any(b => string.Equals(b.Name, bucket, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("That bucket is not one of this tab's any more. Press Refresh.");
             var fileId = (string)payload["fileId"];
-            var docs = await DocumentsAsync(session, order, false);
+            var docs = await DocumentsAsync(session, order, false).ConfigureAwait(false);
             if (!docs.Ok) throw new InvalidOperationException(docs.Error);
             var type = docs.Data.FirstOrDefault(t => string.Equals(t.Name, bucket, StringComparison.OrdinalIgnoreCase));
             var file = type?.Files.FirstOrDefault(f => f.Id == fileId);
             if (file == null)
             {
-                docs = await DocumentsAsync(session, order, true);           // it may have been replaced meanwhile
+                docs = await DocumentsAsync(session, order, true).ConfigureAwait(false);           // it may have been replaced meanwhile
                 if (!docs.Ok) throw new InvalidOperationException(docs.Error);
                 type = docs.Data.FirstOrDefault(t => string.Equals(t.Name, bucket, StringComparison.OrdinalIgnoreCase));
                 file = type?.Files.FirstOrDefault(f => f.Id == fileId);
@@ -168,31 +185,31 @@ namespace DeepCarve.Corel.Production
             var dest = LocalFiles.StageFile(order, type.Name, file.Name);
             DateTime? changed = null;
             if (DateTimeOffset.TryParse(file.CreatedAt ?? "", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at)) changed = at.UtcDateTime;
-            bool downloaded = await LocalFiles.DownloadAuthedAsync(session, file.Url, dest, file.Size, changed);
-            return Tuple.Create(dest, downloaded);
+            var got = await LocalFiles.DownloadAuthedAsync(session, file.Url, dest, file.Size, changed).ConfigureAwait(false);
+            return Tuple.Create(got.Item1, got.Item2, !string.Equals(got.Item1, dest, StringComparison.OrdinalIgnoreCase));
         }
 
         // ---- the list ------------------------------------------------------------------------------------
 
         private static async Task<object> ListAsync(string tabId, bool fresh)
         {
-            var s = StageTabsSettings.Load();
+            var s = await LoadAsync().ConfigureAwait(false);
             var session = AddonRuntime.Stages(s.Server);
             var tab = s.Tab(tabId);
             if (tab == null) return Failed("no-tab", "This stage tab is not in Settings any more.", session);
-            var steps = await ProductionApi.GetStepsAsync(session, fresh);
+            var steps = await ProductionApi.GetStepsAsync(session, fresh).ConfigureAwait(false);
             if (!steps.Ok) return Failed(steps.Code, steps.Error, session);
-            var step = StageTabsSettings.MatchStep(tab, steps.Data, out bool idChanged);
+            var step = StageTabsSettings.MatchStep(tab, steps.Data, s.Server, out bool idChanged);
             if (step == null)
                 return Failed("no-step", "The step \"" + (tab.StepName ?? "(none chosen)") + "\" is not on " + session.Profile.Label + " (" + session.Site + "). Choose its step in Settings > Stage tabs.", session);
-            if (idChanged) StageTabsSettings.KeepStepId(tab.Id, step.Id);
-            var stage = await ProductionApi.GetStageAsync(session, step.Id);
+            if (idChanged) StageTabsSettings.KeepStepId(tab.Id, tab.StepName, s.Server, step.Id);
+            var stage = await ProductionApi.GetStageAsync(session, step.Id).ConfigureAwait(false);
             if (!stage.Ok) return Failed(stage.Code, stage.Error, session);
             var rows = stage.Data;
             lock (Gate)
             {
-                Listed[tab.Id] = new HashSet<string>(rows.Select(r => r.Order), StringComparer.OrdinalIgnoreCase);
-                RowsOf[tab.Id] = rows;
+                Listed[KeyOf(s.Server, tab.Id)] = new HashSet<string>(rows.Select(r => r.Order), StringComparer.OrdinalIgnoreCase);
+                RowsOf[KeyOf(s.Server, tab.Id)] = rows;
             }
 
             // the documents of each order (4 at a time, kept a minute), only when the tab has buckets
@@ -208,11 +225,10 @@ namespace DeepCarve.Corel.Production
                         try { var d = await DocumentsAsync(session, o, fresh).ConfigureAwait(false); lock (byOrder) byOrder[o] = d; }
                         finally { four.Release(); }
                     }).ToList();
-                    await Task.WhenAll(work);
+                    await Task.WhenAll(work).ConfigureAwait(false);
                 }
             }
 
-            var next = ProductionParse.NextStep(steps.Data, step.Id);
             var outRows = rows.Select(r =>
             {
                 ProductionResult<List<DocTypeFiles>> d = null;
@@ -240,10 +256,11 @@ namespace DeepCarve.Corel.Production
                 server = session.Profile.Key, site = session.Site, label = session.Profile.Label,
                 tab = new { id = tab.Id, name = tab.Name, buckets = tab.Buckets.Select(b => new { name = b.Name, key = b.Key }) },
                 step = new { id = step.Id, name = step.Name, requireSignoff = step.RequireSignoff },
-                next = next == null ? null : new { id = next.Id, name = next.Name, requireSignoff = next.RequireSignoff },
+                // no next step: each line item's workflow decides it, DeepCarve's advance call moves it there
                 canAdvance = ProductionApi.CanAdvance,
                 advanceNote = ProductionApi.CanAdvance ? null : ProductionApi.AdvanceUnknown,
                 rows = outRows,
+                note = stage.Note,
                 at = DateTime.UtcNow.ToString("o")
             };
         }
@@ -257,15 +274,15 @@ namespace DeepCarve.Corel.Production
             if (types == null)
             {
                 // the documents list of one order at any step: every order has the same types
-                var steps = await ProductionApi.GetStepsAsync(session);
+                var steps = await ProductionApi.GetStepsAsync(session).ConfigureAwait(false);
                 if (!steps.Ok) return Failed(steps.Code, steps.Error, session);
                 foreach (var step in steps.Data)
                 {
-                    var stage = await ProductionApi.GetStageAsync(session, step.Id);
+                    var stage = await ProductionApi.GetStageAsync(session, step.Id, default, 1).ConfigureAwait(false);
                     if (!stage.Ok) return Failed(stage.Code, stage.Error, session);
                     var first = stage.Data.FirstOrDefault();
                     if (first == null) continue;
-                    var docs = await DocumentsAsync(session, first.Order, false);
+                    var docs = await DocumentsAsync(session, first.Order, false).ConfigureAwait(false);
                     if (!docs.Ok) return Failed(docs.Code, docs.Error, session);
                     lock (Gate) TypesSeen.TryGetValue(session.Site, out types);
                     break;
@@ -306,39 +323,58 @@ namespace DeepCarve.Corel.Production
 
         private static async Task<object> UploadAsync(JObject payload, string droppedPath)
         {
-            var s = StageTabsSettings.Load();
+            var s = await LoadAsync().ConfigureAwait(false);
             var session = AddonRuntime.Stages(s.Server);
+            var switched = Switched(payload, s);
+            if (switched != null) return Failed("switched", switched, session);
             var tab = s.Tab((string)payload["tabId"]);
             if (tab == null) return Failed("no-tab", "This stage tab is not in Settings any more.", session);
             var order = (string)payload["order"];
-            if (!Shows(tab.Id, order)) return Failed("error", "Order " + order + " is not in this tab's list any more. Press Refresh.", session);
+            if (!Shows(s.Server, tab.Id, order)) return Failed("error", "Order " + order + " is not in this tab's list any more. Press Refresh.", session);
             var bucket = tab.Buckets.FirstOrDefault(b => string.Equals(b.Name, (string)payload["bucket"], StringComparison.OrdinalIgnoreCase));
             if (bucket == null) return Failed("error", "Choose one of this tab's buckets for the file.", session);
             if (string.IsNullOrEmpty(droppedPath)) return Failed("no-file", "Drag a file from a Windows folder (or the desktop) onto the line item.", session);
             if (Directory.Exists(droppedPath)) return Failed("no-file", "Drag a file, not a folder.", session);
-            var docs = await DocumentsAsync(session, order, true);
+            var docs = await DocumentsAsync(session, order, true).ConfigureAwait(false);
             if (!docs.Ok) return Failed(docs.Code, docs.Error, session);
             var pair = StageTabsSettings.MatchBuckets(new[] { bucket }, docs.Data.Select(t => new StageTabsSettings.DocType { Id = t.Id, Name = t.Name, Key = t.Key, Category = t.Category }).ToList()).First();
             if (pair.Value == null || !int.TryParse(pair.Value.Id, out var typeId))
                 return Failed("refused", "Order " + order + " has no \"" + bucket.Name + "\" in its documents on " + session.Site + ".", session);
-            var up = await ProductionApi.UploadAsync(session, order, typeId, bucket.Name, droppedPath);
+            var up = await ProductionApi.UploadAsync(session, order, typeId, bucket.Name, droppedPath).ConfigureAwait(false);
             lock (Gate) Docs.Remove(session.Site + "|" + order);            // the next list shows the new file
             if (!up.Ok) return Failed(up.Code, up.Error, session);
-            return new { ok = true, message = "Added " + Path.GetFileName(droppedPath) + " to " + bucket.Name + " of order " + order + "." };
+            return new { ok = true, message = "Added " + Path.GetFileName(droppedPath) + " to " + bucket.Name + " of order " + order + " on " + session.Site + "." };
         }
 
         // ---- helpers -----------------------------------------------------------------------------------------
 
-        private static bool Shows(string tabId, string order)
+        private static string KeyOf(string server, string tabId) => (server ?? "") + "|" + (tabId ?? "");
+
+        private static bool Shows(string server, string tabId, string order)
         {
             if (string.IsNullOrWhiteSpace(order)) return false;
-            lock (Gate) return Listed.TryGetValue(tabId ?? "", out var set) && set.Contains(order);
+            lock (Gate) return Listed.TryGetValue(KeyOf(server, tabId), out var set) && set.Contains(order);
         }
 
-        private static DeepCarveSession SessionFor(JObject payload)
+        /// <summary>Why an action on a shown list is refused because Settings now names another server (or the page did
+        /// not say which server its list came from); null when it is the same server.</summary>
+        internal static string Switched(JObject payload, StageTabsSettings s)
+        {
+            var shown = (string)payload?["server"];
+            if (string.IsNullOrWhiteSpace(shown)) return "This list does not say which DeepCarve it came from. Press Refresh.";
+            var now = SiteProfile.Of(s.Server);
+            if (SiteProfile.Of(shown) == now) return null;
+            return "The stage tabs were switched to " + now.Label + " (" + now.Site + ") in Settings. Nothing was done: press Refresh to see that list.";
+        }
+
+        /// <summary>The settings, read off the caller's thread (a disk read never holds up CorelDRAW).</summary>
+        private static Task<StageTabsSettings> LoadAsync() => Task.Run(() => StageTabsSettings.Load());
+
+        private static async Task<DeepCarveSession> SessionForAsync(JObject payload)
         {
             var server = (string)payload["server"];
-            return AddonRuntime.Stages(string.IsNullOrWhiteSpace(server) ? StageTabsSettings.Load().Server : server);
+            if (string.IsNullOrWhiteSpace(server)) server = (await LoadAsync().ConfigureAwait(false)).Server;
+            return AddonRuntime.Stages(server);
         }
 
         private static object State(StageTabsSettings s)
@@ -347,6 +383,7 @@ namespace DeepCarve.Corel.Production
             return new
             {
                 settings = s,
+                loadProblem = s.LoadProblem,
                 server = session.Profile.Key, site = session.Site, label = session.Profile.Label,
                 signedIn = session.IsSignedIn, canAdvance = ProductionApi.CanAdvance,
                 servers = new[] { SiteProfile.Production, SiteProfile.Beta }.Select(p => new { key = p.Key, label = p.Label, site = p.Site })

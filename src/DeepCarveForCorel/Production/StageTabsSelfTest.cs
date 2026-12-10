@@ -10,7 +10,7 @@ namespace DeepCarve.Corel.Tools
 {
     /// <summary>
     /// The self-test of the stage tabs (owner, 2026-12-09): the settings rules (StageTabsSettings), the answers of the
-    /// production calls (ProductionParse, on samples shaped like beta's answers of 2026-12-09), the next step, the Next
+    /// production calls (ProductionParse, on samples shaped like beta's answers of 2026-12-09), the pages of a list, the Next
     /// body and the cookie rule of the beta sign-out. Text only: no network, no CorelDRAW; the settings file is written
     /// only in a temporary folder (the real stage-tabs.json is never touched). Run by tools\check-build.ps1.
     /// </summary>
@@ -40,8 +40,25 @@ namespace DeepCarve.Corel.Tools
                     var read = StageTabsSettings.Load();
                     Check(read.Server == "beta" && read.Tabs.Count == 1 && read.Tabs[0].Name == "Etching", "load: an existing file is read");
                     Check(File.ReadAllText(StageTabsSettings.FilePath) == mine, "load: an existing file is not changed");
-                    StageTabsSettings.KeepStepId("t-a", "99");
-                    Check(StageTabsSettings.Load().Tabs[0].StepId == "99", "a step id found by name is kept");
+                    StageTabsSettings.KeepStepId("t-a", "Etching", "beta", "99");
+                    var kept = StageTabsSettings.Load().Tabs[0];
+                    Check(kept.StepId == "99" && kept.StepServer == "beta", "a step id found by name is kept, with its server");
+                    StageTabsSettings.KeepStepId("t-a", "Plotting", "beta", "18");
+                    Check(StageTabsSettings.Load().Tabs[0].StepId == "99", "a step id is not kept when the tab's step was changed meanwhile");
+                    StageTabsSettings.KeepStepId("t-a", "Etching", "deepcarve", "5");
+                    Check(StageTabsSettings.Load().Tabs[0].StepId == "99", "a step id is not kept when the server was changed meanwhile");
+                    var before = File.ReadAllText(StageTabsSettings.FilePath);
+                    bool refused = false;
+                    try { StageTabsSettings.Save(null); } catch (InvalidOperationException) { refused = true; }
+                    try { StageTabsSettings.Save(JObject.Parse("{\"server\":\"beta\"}")); refused = false; } catch (InvalidOperationException) { }
+                    Check(refused && File.ReadAllText(StageTabsSettings.FilePath) == before, "save: no settings sent is refused, the file kept");
+                    var switched = StageTabsSettings.Save(JObject.Parse("{\"server\":\"deepcarve\",\"tabs\":[{\"id\":\"t-a\",\"name\":\"Etching\",\"stepId\":\"99\",\"stepServer\":\"beta\",\"stepName\":\"Etching\"}]}"));
+                    Check(switched.Tabs[0].StepId == null && switched.Tabs[0].StepName == "Etching", "save: a step id of the other server is dropped, the name kept");
+                    Check(!Directory.GetFiles(dir).Any(f => f.Contains(".tmp")), "save: no temporary file left");
+                    File.WriteAllText(StageTabsSettings.FilePath, "{ not json");
+                    var broken = StageTabsSettings.Load();
+                    Check(broken.Tabs.Count == 0 && broken.LoadProblem != null && File.ReadAllText(StageTabsSettings.FilePath + ".bad") == "{ not json", "load: an unreadable file is copied to .bad and said");
+                    File.WriteAllText(StageTabsSettings.FilePath, mine);
                     var saved = StageTabsSettings.Save(JObject.Parse("{\"server\":\"nope\",\"tabs\":[{\"name\":\"  Milling \",\"buckets\":[\"Cut File\",\"cut file\",{\"name\":\"Designs Misc\",\"key\":\"designs_misc\"}]}]}"));
                     Check(saved.Server == "deepcarve" && saved.Tabs[0].Name == "Milling" && saved.Tabs[0].Buckets.Count == 2 && saved.Tabs[0].Buckets[1].Key == "designs_misc", "save: cleaned first");
                 }
@@ -66,13 +83,17 @@ namespace DeepCarve.Corel.Tools
 
                 // ---- MatchStep
                 var steps = ProductionParse.ParseSteps(StepsSample);
-                var byId = StageTabsSettings.MatchStep(new StageTab { StepId = "18", StepName = "Old name" }, steps, out bool ch1);
-                Check(byId != null && byId.Name == "Plotting" && !ch1, "match step: by id");
-                var byName = StageTabsSettings.MatchStep(new StageTab { StepId = "7", StepName = "plotting" }, steps, out bool ch2);
+                var byId = StageTabsSettings.MatchStep(new StageTab { StepId = "18", StepServer = "beta", StepName = "Old name" }, steps, "beta", out bool ch1);
+                Check(byId != null && byId.Name == "Plotting" && !ch1, "match step: by id on its own server");
+                var otherServer = StageTabsSettings.MatchStep(new StageTab { StepId = "18", StepServer = "beta", StepName = "Layout" }, steps, "deepcarve", out bool ch4);
+                Check(otherServer != null && otherServer.Id == "19" && ch4, "match step: an id of the other server is not used, the name is");
+                Check(StageTabsSettings.MatchStep(new StageTab { StepId = "18", StepServer = "beta", StepName = "Milling" }, steps, "deepcarve", out _) == null, "match step: the other server's id alone finds nothing");
+                Check(StageTabsSettings.MatchStep(new StageTab { StepId = "18", StepName = "Milling" }, steps, "beta", out _) == null, "match step: an id with no server only with its name");
+                var byName = StageTabsSettings.MatchStep(new StageTab { StepId = "7", StepServer = "beta", StepName = "plotting" }, steps, "beta", out bool ch2);
                 Check(byName != null && byName.Id == "18" && ch2, "match step: by name when the id changed, case ignored");
-                var noId = StageTabsSettings.MatchStep(new StageTab { StepName = "Plotting" }, steps, out bool ch3);
+                var noId = StageTabsSettings.MatchStep(new StageTab { StepName = "Plotting" }, steps, "deepcarve", out bool ch3);
                 Check(noId != null && noId.Id == "18" && ch3, "match step: the migrated tab finds Plotting");
-                Check(StageTabsSettings.MatchStep(new StageTab { StepId = "7", StepName = "Milling" }, steps, out _) == null, "match step: not found");
+                Check(StageTabsSettings.MatchStep(new StageTab { StepId = "7", StepName = "Milling" }, steps, "beta", out _) == null, "match step: not found");
 
                 // ---- MatchBuckets
                 var types = new List<StageTabsSettings.DocType>
@@ -97,10 +118,16 @@ namespace DeepCarve.Corel.Tools
                 Check(kanban.Count == 1 && kanban[0].Id == "18", "steps: Kanban cards read, batching left out");
                 Check(ProductionParse.ParseSteps("<html>Cannot GET</html>").Count == 0, "steps: not JSON gives none");
 
-                // ---- NextStep
-                Check(ProductionParse.NextStep(steps, "18")?.Name == "Layout", "next step: Plotting to Layout");
-                Check(ProductionParse.NextStep(steps, "25") == null, "next step: none after the last");
-                Check(ProductionParse.NextStep(steps, "x") == null, "next step: unknown step");
+                // ---- the pages of a stage list
+                var pg = ProductionParse.ParsePaging("{\"entries\":[],\"pagination\":{\"page\":1,\"limit\":20,\"total\":45,\"totalPages\":3}}");
+                Check(pg.Total == 45 && pg.Pages == 3, "paging: total and pages read");
+                Check(ProductionParse.ParsePaging("{\"entries\":[]}").Total == null && ProductionParse.ParsePaging("{\"meta\":{\"pagination\":{\"hasMore\":true}}}").HasMore == true, "paging: none, or has more");
+                Check(ProductionApi.MorePages(pg, 1, 20, 20) && !ProductionApi.MorePages(pg, 3, 5, 45), "paging: a page of 20 of 45 goes on, the last page stops");
+                Check(ProductionApi.MorePages(new ProductionParse.Paging(), 1, 20, 20) && !ProductionApi.MorePages(new ProductionParse.Paging(), 2, 0, 20), "paging: with no paging, on until an empty page");
+                Check(!ProductionApi.MorePages(new ProductionParse.Paging { Total = 20 }, 1, 20, 20), "paging: stops at the total");
+
+                // ---- a downloaded stage file changed on this PC is never written over
+                Check(Proofs.LocalFiles.Numbered(@"C:\x\cut.cdr", 2) == @"C:\x\cut (2).cdr" && Proofs.LocalFiles.Numbered(@"C:\x\cut", 3) == @"C:\x\cut (3)", "a stage file's other names");
 
                 // ---- ParseStageRow
                 var now = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
@@ -126,8 +153,8 @@ namespace DeepCarve.Corel.Tools
                 Check(ack != null && ack.Key == "order_acknowledgement" && ack.Files.Count == 1, "documents: a generated type's versions with an address");
 
                 // ---- the Next body and the answers
-                var body = ProductionParse.BuildAdvanceBody(r, steps[2], true);
-                Check(body["version"] != null && (long)body["version"] == 3 && (string)body["toStepId"] == "19" && (bool)body["signoff"], "next body: version, step and sign-off");
+                var body = ProductionParse.BuildAdvanceBody(r, null, true);
+                Check(body["version"] != null && (long)body["version"] == 3 && body["toStepId"] == null && (bool)body["signoff"], "next body: version and sign-off, the next step left to DeepCarve");
                 Check(ProductionParse.Problem(404, "<!DOCTYPE html><pre>Cannot GET /api/production/steps</pre>").Code == "no-kanban", "404 Cannot GET is no Kanban");
                 var p409 = ProductionParse.Problem(409, "{\"code\":\"VERSION_CONFLICT\",\"error\":\"Changed by someone else\",\"requestId\":\"rq-1\"}");
                 Check(p409.Code == "VERSION_CONFLICT" && p409.RequestId == "rq-1" && p409.Error == "Changed by someone else", "an answer's code, error and request id");

@@ -1968,7 +1968,7 @@
       setTab("orders", !!open);                                          // uncovers an open order, pieces kept
       if (!open) {
         if (artboardId && byId[artboardId]) { openDetail(artboardId, null, true); fresh = true; }
-        else { cmdNote("Open the order this artwork belongs to, then press " + (name === "plot" ? "Plot file" : "Proof") + " again."); return; }
+        else { cmdNote("Open the order this artwork belongs to, then " + (name === "plot" ? "press Plot file" : "press Proof (or choose DeepCarve > Make proof)") + " again."); return; }
       }
     }
     var id = S.detailId, go = function () { if (dropMode !== name) act("mode-" + name); startProof(null); };
