@@ -218,7 +218,7 @@
   /* ---------------------------------------------------------------- the stones on screen -> parts (three.js) */
   function collect(rootObj, T) {
     rootObj.updateMatrixWorld(true);
-    const parts = [], textures = [], texOf = new Map(), pieceIds = new Map();
+    const parts = [], textures = [], texOf = new Map(), pieceIds = new Map(); let nextPiece = 0;
     const nm = new T.Matrix3(), v = new T.Vector3();
     rootObj.traverse(o => {
       if (!o.isMesh || !o.geometry || !o.material) return;
@@ -234,8 +234,10 @@
       // owner, 2026-12-09: which stone (the builder's piece group, sb-3d.js rebuild3D) and what the part is
       let piece = null;
       for (let q = o.parent; q && q !== rootObj.parent; q = q.parent) if (q.userData && q.userData.piece !== undefined) { piece = q; break; }
-      if (piece && !pieceIds.has(piece)) pieceIds.set(piece, pieceIds.size);
       const ud = o.userData || {};
+      // owner, 2026-12-10 (review): a mesh that names its own stone (a part of a model, sb-3d.js) is a stone of its own in its piece
+      let pid = null;
+      if (piece) { if (!pieceIds.has(piece)) pieceIds.set(piece, new Map()); const sub = pieceIds.get(piece), sk = ud.stone != null ? String(ud.stone) : ''; if (!sub.has(sk)) sub.set(sk, nextPiece++); pid = sub.get(sk); }
       const kind = ud.p3art ? 'art' : (mat.isMeshBasicMaterial || (mat.transparent && !ud.key)) ? 'overlay' : 'stone';
       const pos = new Float32Array(P.count * 3), nrm = new Float32Array(P.count * 3);
       nm.getNormalMatrix(o.matrixWorld);
@@ -285,7 +287,7 @@
       const ei = mat.emissiveIntensity == null ? 1 : mat.emissiveIntensity;
       parts.push({
         pos, nrm, uv, idx: g.index ? Array.from(g.index.array) : null,
-        kind, piece: piece ? pieceIds.get(piece) : null, pieceName: piece && piece.userData.name ? String(piece.userData.name) : null,
+        kind, piece: pid, pieceName: piece && piece.userData.name ? String(piece.userData.name) + (ud.stone != null ? ' ' + String(ud.stone) : '') : null,
         key: ud.key || null, look: ud.look || null, exact: !!ud.occ, rock: !!(o.geometry.userData && o.geometry.userData.rock), smooth: !flat && (!!o.geometry.index || !!(o.geometry.userData && o.geometry.userData.smooth)),
         mat: {
           color: col, alpha: mat.transparent ? (mat.opacity == null ? 1 : mat.opacity) : 1,

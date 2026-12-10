@@ -103,6 +103,20 @@ if (core) {
     check(t < 20000, label + ': the export took ' + t + ' ms');
     return { sc, t };
   };
+  /* owner, 2026-12-10 (review): a model's parts are stones of their own in the export (as a die on a base is): each is sound
+     (no side shared by three faces, none pointing in, none of no size), and with the faces where parts touch kept (they are
+     left out of the AR file) each part is one closed solid */
+  const exportParts = (label, S0) => {
+    const { C, T, win } = S0, root = new T.Group(); root.add(C.T3.group);
+    const c = X.collect(root, T), t0 = performance.now();
+    const sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) })));
+    const by = new Map(); c.parts.filter(p => p.kind === 'stone').forEach(p => { const k = p.piece == null ? 'auto' : p.piece; if (!by.has(k)) by.set(k, { name: p.pieceName, parts: [] }); by.get(k).parts.push({ pos: p.pos, nrm: p.nrm, uv: null, idx: p.idx, mat: 0, rock: p.rock, smooth: p.smooth, exact: p.exact }); });
+    const kept = win.P3Mesh.clean([...by.values()], { keepHidden: true }).map(M => win.P3Mesh.stats(M)), n = C.LAST.parts.length, t = ms(t0);
+    check(sc.report.stones.length === n && kept.length === n, label + ': ' + sc.report.stones.length + ' stones exported for its ' + n + ' parts');
+    sc.report.stones.forEach(s => check(s.inward === 0 && s.zero === 0 && s.nonManifold === 0, label + ': export ' + s.name + ' is not sound: ' + JSON.stringify(s)));
+    kept.forEach(s => check(s.closed === true && s.open === 0 && s.nonManifold === 0 && s.inward === 0 && s.zero === 0, label + ': a part is not one closed solid: ' + JSON.stringify(s)));
+    check(t < 20000, label + ': the export took ' + t + ' ms');
+  };
   const occMeshes = C => { const o = []; C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.occ) o.push(m); }); return o; };
   const keysOf = C => { const o = new Set(); C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.key) o.add(m.userData.key); }); return o; };
 
@@ -120,6 +134,35 @@ if (core) {
     });
     check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
     if (label === 'bevel front base') check(occMeshes(S0.C).some(m => m.userData.key === 'main.e_front~top'), label + ': the bevel is not an exact face');
+  }
+  // owner, 2026-12-10: the model builder. A columbarium is one exact solid per part (base, walls, shelves, dividers, doors,
+  // cap), each closed and valid; a bevelled cap's bevels and a serp cap (an upright part shaped by a top) are built too
+  for (const [label, st] of [['columbarium 2 x 1, bevelled cap', { nx: 2, ny: 1, cap: 'bevel' }], ['columbarium 1 x 1, serp cap, double doors', { nx: 1, ny: 1, cap: 'serp', doors: 'double' }]]) {
+    const S0 = await builder(C => { const P = C.newPiece('columbarium'); Object.assign(P.model.params, st); C.P = P; C.refresh(true); }, label);
+    const n = S0.C.LAST.parts.length;
+    check(n > 8 && S0.log.length === n, label + ': ' + S0.log.length + ' of its ' + n + ' parts sent to OpenCascade');
+    S0.log.forEach(x => {
+      check(x.r.ok, label + ': ' + x.id + ' not built: ' + x.r.why);
+      if (x.r.check) check(x.r.check.valid && x.r.check.solids === 1 && x.r.check.volume > 0, label + ': ' + x.id + ' is not closed and valid: ' + JSON.stringify(x.r.check));
+    });
+    check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
+    if (st.cap === 'bevel') check(occMeshes(S0.C).some(m => m.userData.key === 'cap.e_front~top'), label + ': the cap\'s bevel is not an exact face');
+    exportParts(label, S0);
+  }
+  // owner, 2026-12-10: the bench units are models too: one exact solid per part (seat, legs, back, pedestals, the walls,
+  // floor and niche doors of an urn compartment), each closed and valid; a seat edge is an exact face
+  for (const [label, type, st] of [['bench on two legs, bevelled seat', 'model:bench', { edge: 'bevel' }], ['bench with a back on its own legs', 'model:benchback', { backOn: 'legs' }],
+    ['cremation bench, doors on the end', 'model:benchcrem', { door: 'end' }], ['bench with the seat between end pedestals', 'model:benchped', { seatAt: 'between', pedH: 24, drop: 6 }]]) {
+    const S0 = await builder(C => { const P = C.newPiece('bench'); P.model = { type, params: st }; C.P = P; C.refresh(true); }, label);
+    const n = S0.C.LAST.parts.length;
+    check(n >= 3 && S0.log.length === n, label + ': ' + S0.log.length + ' of its ' + n + ' parts sent to OpenCascade');
+    S0.log.forEach(x => {
+      check(x.r.ok, label + ': ' + x.id + ' not built: ' + x.r.why);
+      if (x.r.check) check(x.r.check.valid && x.r.check.solids === 1 && x.r.check.volume > 0, label + ': ' + x.id + ' is not closed and valid: ' + JSON.stringify(x.r.check));
+    });
+    check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
+    if (st.edge === 'bevel') check(occMeshes(S0.C).some(m => m.userData.key === 'seat.e_front~top'), label + ': the seat\'s bevel is not an exact face');
+    exportParts(label, S0);
   }
   // owner, 2026-12-10: "Shell rock is where the rock pitch comes onto the face of the granite by x amount, it would be an
   // interior contour of the shape that would be rock pitch". A shell rock tablet is built exactly now: see 2c.

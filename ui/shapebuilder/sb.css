@@ -541,3 +541,15 @@ table.grid,table.grid input{font-size:12px}
 @media (max-width:480px){.brand span{font-size:24px}.topbar{padding:0 12px;gap:8px}.topnav{gap:12px;margin-left:4px}.adminsw{font-size:0;gap:0}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 
+/* owner, 2026-12-10: the Model Builder (sb-app.js modelEditor) */
+.mcard{border:1px solid var(--hairline);border-radius:10px;padding:10px;margin:0 0 10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.mcard .fld{min-width:0}.mcard .fld.wide{grid-column:1/-1}
+.mcard .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mcard.row3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto auto;align-items:end;gap:8px}
+.mpart>summary{cursor:pointer;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.mpart h3{margin:6px 0 0}
+input.mrule{width:100%;font-family:ui-monospace,Consolas,monospace}
+.mrule.fixed{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+.mprobs{border:1px solid var(--warn-ink,#b54708);border-radius:8px;padding:8px 10px;margin:6px 0;color:var(--warn-ink,#b54708);font-size:13px}
+.mprobs ul{margin:4px 0 0;padding-left:18px}
+.macts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 0}

@@ -35,11 +35,37 @@
     ((r && r.stack) || []).forEach(s => { if (s && s.uid && s.piece) out.push({ uid: String(s.uid), role: s.role || 'die', piece: s.piece, place: s.place || NONE() }); });
     return out;
   }
+  /* owner, 2026-12-10 (the model builder): the three stacking roles are built-in anchor presets. Each says which face of its
+     support it sits on and what it may sit on (owner, 2026-12-08: a die on a base or a sub-base, a base on a sub-base, a
+     sub-base on the ground). A model's parts use the same anchors (modelLayout, below). */
+  const PRESETS = {
+    die: { face: 'top', on: ['base', 'subbase'] },
+    base: { face: 'top', on: ['subbase'] },
+    subbase: { face: 'top', on: [] }
+  };
   // what a piece of each role may sit on (owner, 2026-12-08)
   function canSit(role, onRole) {
-    if (role === 'die') return onRole === 'base' || onRole === 'subbase';
-    if (role === 'base') return onRole === 'subbase';
-    return false;
+    const p = Object.prototype.hasOwnProperty.call(PRESETS, role) ? PRESETS[role] : null;
+    return !!p && p.on.indexOf(onRole) >= 0;
+  }
+  /* where a box goes against a target box (owner, 2026-12-10). Boxes are { x, y, z, L, W, H }: x and z the centre, y the
+     bottom, L along x, W along z (+z is the front), H up. face: which face of the target it is put against ('top',
+     'bottom', 'front', 'back', 'left', 'right', or 'inside': in the target, on its bottom). align: words for the other
+     two directions, 'left' / 'right', 'back' / 'front', 'bottom' / 'top' / 'middle' (none: centred, and on the bottom
+     beside a side face). Gives the box's { x, y, z }. */
+  function anchorAt(T, me, face, align) {
+    const a = String(align || '').toLowerCase().split(/[\s,-]+/), has = w => a.indexOf(w) >= 0;
+    let x = T.x, y = T.y, z = T.z;
+    if (has('left')) x = T.x - T.L / 2 + me.L / 2; else if (has('right')) x = T.x + T.L / 2 - me.L / 2;
+    if (has('back')) z = T.z - T.W / 2 + me.W / 2; else if (has('front')) z = T.z + T.W / 2 - me.W / 2;
+    if (has('top')) y = T.y + T.H - me.H; else if (has('middle')) y = T.y + (T.H - me.H) / 2;
+    if (face === 'top') y = T.y + T.H;
+    else if (face === 'bottom') y = T.y - me.H;
+    else if (face === 'front') z = T.z + T.W / 2 + me.W / 2;
+    else if (face === 'back') z = T.z - T.W / 2 - me.W / 2;
+    else if (face === 'left') x = T.x - T.L / 2 - me.L / 2;
+    else if (face === 'right') x = T.x + T.L / 2 + me.L / 2;
+    return { x, y, z };
   }
   /* which piece each one really sits on: a missing piece, a piece of the wrong kind or a loop means it is on the ground */
   function supports(list) {
@@ -85,14 +111,347 @@
         if (free >= 0) x = S.x - SL / 2 + gap * (i + 1) + before + Ls[i] / 2;
         else { x = S.x - (SL - free) / 2 + before + Ls[i] / 2; wide = true; }   // wider than the support: touching, centred
       }
-      let z = S.z;
+      // the role's anchor preset: on the support's top, centred front to back (a typed setback moves it)
+      const at = anchorAt({ x: S.x, y: S.y, z: S.z, L: SL, W: SW, H: SH }, { L: dim(me.piece, 'length'), W, H: dim(me.piece, 'height') }, (PRESETS[me.role] || PRESETS.die).face);
+      let z = at.z;
       if (sb != null) z = SETBACK_FROM === 'back' ? S.z - SW / 2 + sb + W / 2 : S.z + SW / 2 - sb - W / 2;
-      const o = { x: +x.toFixed(6), y: +(S.y + SH).toFixed(6), z: +z.toFixed(6) };
+      const o = { x: +x.toFixed(6), y: +at.y.toFixed(6), z: +z.toFixed(6) };
       if (wide) o.wide = true;
       out[uid] = o; busy[uid] = false;
       return o;
     };
     list.forEach(p => pos(p.uid));
+    return out;
+  }
+
+  /* ---------- models (owner, 2026-12-10: the model builder, plan step 3) ----------
+     A model is a shape type of kind 'model' (sb-data.js, 'model:columbarium'): the settings the user types (params), values
+     worked out from them (vars) and its parts. Each size, offset, count and "when" of a part is a rule:
+       a number;
+       a text sum over the settings, the vars and other parts' sizes with + - * / and brackets only, e.g. "nx*nw+(nx-1)*wall"
+         or "base.height" (a part's length, width or height); nothing else is read and nothing is run as code;
+       or data: {p:'nx'}, {sum:[...]}, {sub:[a, b]}, {mul:[...]}, {div:[a, b]}, {min:[...]}, {max:[...]},
+         {eq:['doors', 'double']} (1 or 0), {pick:'cap', of:{flat: 0, bevel: 1}, else: 2} (by the id of a choice),
+         {part:'base', dim:'height'}.
+     In a sum a choice setting counts as its value (choices [{id, name, value}]; with no value, its place in the list).
+     A part: {id, name, item, role, dims:{length, width, height}, anchor:{to: a part id or 'ground', face, align, offset:{x, y, z}},
+       repeat:{nx, ny, gapX, gapY}, when, shape:{top, rise, profile}, finish:{face: finish}, edges:{'front~top': {type, size,
+       finish, when}}}. A repeated part's copies are numbered in reading order (1 at the top left): door1, door2 ...
+     modelLayout(model, given) -> { params, vars, parts:[{id, tid, name, item, role, dims, pos:[x, y, z], shape, finish, edges}],
+       size, counts }. pos is the part's centre in x and z and its bottom in y; the whole model is centred on x = z = 0 and
+       stands on y = 0, as a stone's parts are (sb-app.js buildParts). */
+  const ID_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+  const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  const fin = v => (typeof v === 'number' && isFinite(v) ? v : 0);
+  const exprCache = new Map();
+  function tokens(s) {
+    const out = []; let i = 0;
+    while (i < s.length) {
+      const c = s[i], rest = s.slice(i);
+      if (/\s/.test(c)) { i++; continue; }
+      if ('+-*/()'.indexOf(c) >= 0) { out.push({ op: c }); i++; continue; }
+      const n = /^(\d+\.?\d*|\.\d+)/.exec(rest); if (n) { out.push({ n: +n[1] }); i += n[1].length; continue; }
+      const w = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z]+)?/.exec(rest); if (w) { out.push({ id: w[0] }); i += w[0].length; continue; }
+      return null;
+    }
+    return out;
+  }
+  // the text of a rule as a tree ({n}, {id}, {neg}, {op, a, b}); null when it is not a sum this reads
+  function parseExpr(src) {
+    const key = String(src); if (exprCache.has(key)) return exprCache.get(key);
+    const t = tokens(key); let i = 0, ok = !!t && t.length > 0;
+    const peek = () => (t ? t[i] : null), take = () => (t ? t[i++] : null);
+    const atom = () => {
+      const k = take(); if (!k) { ok = false; return { n: 0 }; }
+      if (k.n != null) return { n: k.n };
+      if (k.id) return { id: k.id };
+      if (k.op === '-') return { neg: atom() };
+      if (k.op === '+') return atom();
+      if (k.op === '(') { const v = sum(); const c = take(); if (!c || c.op !== ')') ok = false; return v; }
+      ok = false; return { n: 0 };
+    };
+    const prod = () => { let a = atom(); while (peek() && (peek().op === '*' || peek().op === '/')) { const o = take().op; a = { op: o, a, b: atom() }; } return a; };
+    const sum = () => { let a = prod(); while (peek() && (peek().op === '+' || peek().op === '-')) { const o = take().op; a = { op: o, a, b: prod() }; } return a; };
+    const tree = ok ? sum() : null, out = ok && tree && i === t.length ? tree : null;
+    if (exprCache.size > 500) exprCache.clear();
+    exprCache.set(key, out);
+    return out;
+  }
+  function runExpr(n, look) {
+    if (n.n != null) return n.n;
+    if (n.id) return look(n.id);
+    if (n.neg) return -runExpr(n.neg, look);
+    const a = runExpr(n.a, look), b = runExpr(n.b, look);
+    return n.op === '+' ? a + b : n.op === '-' ? a - b : n.op === '*' ? a * b : (Math.abs(b) < 1e-12 ? 0 : a / b);
+  }
+  /* a rule's number. env: { num(id): a setting (a choice as its value) or a var, choice(id): a choice's id,
+     part(id, 'length' | 'width' | 'height') } */
+  function evalRule(r, env) {
+    if (r == null) return 0;
+    if (typeof r === 'number') return fin(r);
+    if (typeof r === 'boolean') return r ? 1 : 0;
+    if (typeof r === 'string') {
+      const tr = parseExpr(r);
+      return tr ? fin(runExpr(tr, id => { const k = id.indexOf('.'); return fin(k > 0 ? env.part(id.slice(0, k), id.slice(k + 1)) : env.num(id)); })) : 0;
+    }
+    if (Array.isArray(r) || typeof r !== 'object') return 0;
+    const L = k => (Array.isArray(r[k]) ? r[k].map(x => evalRule(x, env)) : []);
+    if (own(r, 'p')) return fin(env.num(String(r.p)));
+    if (own(r, 'sum')) return fin(L('sum').reduce((s, v) => s + v, 0));
+    if (own(r, 'mul')) return fin(L('mul').reduce((s, v) => s * v, 1));
+    if (own(r, 'sub')) { const v = L('sub'); return fin((v[0] || 0) - v.slice(1).reduce((s, x) => s + x, 0)); }
+    if (own(r, 'div')) { const v = L('div'); return v.length > 1 && Math.abs(v[1]) > 1e-12 ? fin(v[0] / v[1]) : 0; }
+    if (own(r, 'min')) { const v = L('min'); return v.length ? Math.min(...v) : 0; }
+    if (own(r, 'max')) { const v = L('max'); return v.length ? Math.max(...v) : 0; }
+    if (own(r, 'eq')) { const v = Array.isArray(r.eq) ? r.eq : []; return env.choice(String(v[0])) === String(v[1]) ? 1 : 0; }
+    if (own(r, 'pick')) { const c = env.choice(String(r.pick)), of = r.of && typeof r.of === 'object' ? r.of : {}; return evalRule(own(of, c) ? of[c] : r.else, env); }
+    if (own(r, 'part')) return fin(env.part(String(r.part), String(r.dim || 'height')));
+    return 0;
+  }
+  // a rule that gives a word (a shape type id, a finish): the word itself, or {pick} of words; anything else null
+  function evalWord(r, env) {
+    if (typeof r === 'string') return r;
+    if (r && typeof r === 'object' && !Array.isArray(r) && own(r, 'pick')) { const c = env.choice(String(r.pick)), of = r.of && typeof r.of === 'object' ? r.of : {}; return evalWord(own(of, c) ? of[c] : r.else, env); }
+    return null;
+  }
+  // a setting's choices as [{id, name, value}] (written as [id, name, value] or as objects)
+  function choicesOf(p) {
+    return (p && Array.isArray(p.choices) ? p.choices : []).map((c, i) => {
+      if (Array.isArray(c)) return { id: String(c[0]), name: String(c[1] != null ? c[1] : c[0]), value: c[2] != null && isFinite(+c[2]) ? +c[2] : i };
+      if (c && typeof c === 'object' && c.id != null) return { id: String(c.id), name: String(c.name != null ? c.name : c.id), value: c.value != null && isFinite(+c.value) ? +c.value : i };
+      return null;
+    }).filter(Boolean);
+  }
+  // a setting's value as given (else its default), held to its choices or to its min, max and step
+  function paramValue(p, v) {
+    const ch = choicesOf(p);
+    if (ch.length) { const ids = ch.map(c => c.id); return ids.indexOf(String(v)) >= 0 ? String(v) : (ids.indexOf(String(p.def)) >= 0 ? String(p.def) : ids[0]); }
+    let x = num(v); if (x == null) x = num(p.def); if (x == null) x = 0;
+    const lo = num(p.min), hi = num(p.max), st = num(p.step);
+    if (st != null && st > 0) x = (lo != null ? lo : 0) + Math.round((x - (lo != null ? lo : 0)) / st) * st;
+    if (hi != null) x = Math.min(hi, x);
+    if (lo != null) x = Math.max(lo, x);
+    return +x.toFixed(6);
+  }
+  function modelParams(model, given) {
+    const o = {};
+    ((model && model.params) || []).forEach(p => { if (p && ID_RE.test(String(p.id)) && !own(o, p.id)) o[p.id] = paramValue(p, given && own(given, p.id) ? given[p.id] : undefined); });
+    return o;
+  }
+  const MAX_PARTS = 2000;
+  /* owner, 2026-12-10 (review): every table kept by an id a designer types is an empty map with nothing inherited, so a part
+     or setting named valueOf, toString or constructor is an id like any other */
+  const bag = () => Object.create(null);
+  function modelLayout(model, given) {
+    const params = modelParams(model, given), pdef = bag(), vars = {}, tpl = bag(), order = [], notes = [];
+    ((model && model.params) || []).forEach(p => { if (p && own(params, p.id) && !pdef[p.id]) pdef[p.id] = p; });
+    ((model && model.parts) || []).forEach(t => { if (t && ID_RE.test(String(t.id)) && !tpl[t.id]) { tpl[t.id] = t; order.push(t.id); } });
+    const dimMemo = bag(), busyDim = bag(), boxMemo = bag(), busyBox = bag(), repMemo = bag();
+    const env = {
+      num: id => {
+        if (own(params, id)) { if (typeof params[id] !== 'string') return params[id]; const c = choicesOf(pdef[id]).find(x => x.id === params[id]); return c ? c.value : 0; }
+        return own(vars, id) ? vars[id] : 0;
+      },
+      choice: id => (own(params, id) ? String(params[id]) : ''),
+      part: (id, k) => { const d = tpl[id] ? dimsOf(id) : null; return d && own(d, k) ? d[k] : 0; }
+    };
+    ((model && model.vars) || []).forEach(v => { if (v && ID_RE.test(String(v.id)) && !own(params, v.id) && !own(vars, v.id)) vars[v.id] = evalRule(v.rule, env); });
+    function dimsOf(id) {
+      if (dimMemo[id]) return dimMemo[id];
+      if (busyDim[id]) return { length: 0, width: 0, height: 0 };   // a size that needs itself
+      busyDim[id] = true;
+      const d = tpl[id].dims || {}, o = {};
+      ['length', 'width', 'height'].forEach(k => { o[k] = Math.max(0, evalRule(d[k], env)); });
+      busyDim[id] = false;
+      return (dimMemo[id] = o);
+    }
+    function repOf(id) {
+      if (repMemo[id]) return repMemo[id];
+      const r = tpl[id].repeat, n = v => Math.max(0, Math.min(400, Math.floor(evalRule(v == null ? 1 : v, env) + 1e-9)));
+      return (repMemo[id] = r && typeof r === 'object' ? { nx: n(r.nx), ny: n(r.ny), gx: evalRule(r.gapX, env), gy: evalRule(r.gapY, env), on: true } : { nx: 1, ny: 1, gx: 0, gy: 0, on: false });
+    }
+    // copy k of a repeated part (reading order, 0 at the top left): its column and its row from the bottom
+    const cell = (r, k) => ({ i: k % r.nx, j: r.ny - 1 - Math.floor(k / r.nx) });
+    function groupBox(id) {
+      if (boxMemo[id]) return boxMemo[id];
+      const d = dimsOf(id), r = repOf(id);
+      const me = { L: Math.max(0, r.nx * d.length + Math.max(0, r.nx - 1) * r.gx), W: d.width, H: Math.max(0, r.ny * d.height + Math.max(0, r.ny - 1) * r.gy) };
+      if (busyBox[id]) return Object.assign({ x: 0, y: 0, z: 0 }, me);   // a part anchored to itself (round about): on the ground
+      busyBox[id] = true;
+      // owner, 2026-12-10 (bench units): the part it is set against, the face and the alignment may be picked by a choice too
+      const a = tpl[id].anchor && typeof tpl[id].anchor === 'object' ? tpl[id].anchor : {}, aw = v => (v == null ? null : evalWord(v, env));
+      const toW = aw(a.to), to = toW == null || toW === '' || toW === 'ground' ? null : String(toW);
+      const got = to && to !== id ? boxOf(to) : null, T = got || { x: 0, y: 0, z: 0, L: 0, W: 0, H: 0 };   // the ground, or a part that is not there
+      const p = anchorAt(T, me, to ? String(aw(a.face) || 'top') : 'top', aw(a.align)), off = a.offset && typeof a.offset === 'object' ? a.offset : {};
+      const o = { x: p.x + evalRule(off.x, env), y: p.y + evalRule(off.y, env), z: p.z + evalRule(off.z, env), L: me.L, W: me.W, H: me.H };
+      /* owner, 2026-12-10 (review): set against a copy that is not built at these settings ('door16' with fewer niches), or
+         against a part that is: it has no place, so it is left out and the layout says why (never put at the middle) */
+      const lost = got ? got.lost : (to && to !== id && copyRef(to) ? to : null);
+      if (lost) o.lost = lost;
+      busyBox[id] = false;
+      return (boxMemo[id] = o);
+    }
+    // 'door3': a copy of a repeated part (the part's id), else null
+    function copyRef(id) { const m = /^(.*?)(\d+)$/.exec(id); return m && tpl[m[1]] && tpl[m[1]].repeat ? m[1] : null; }
+    // a part's box: a part id gives all its copies together, 'door3' the third copy of door
+    function boxOf(id) {
+      if (tpl[id]) return groupBox(id);
+      const m = /^(.*?)(\d+)$/.exec(id); if (!m || !tpl[m[1]] || !tpl[m[1]].repeat) return null;
+      const r = repOf(m[1]), k = +m[2] - 1; if (!(k >= 0 && k < r.nx * r.ny)) return null;
+      const g = groupBox(m[1]), d = dimsOf(m[1]), c = cell(r, k);
+      return { x: g.x - g.L / 2 + c.i * (d.length + r.gx) + d.length / 2, y: g.y + c.j * (d.height + r.gy), z: g.z, L: d.length, W: d.width, H: d.height, lost: g.lost };
+    }
+    const words = o => { const out = {}; if (o && typeof o === 'object') Object.keys(o).forEach(k => { const w = evalWord(o[k], env); if (w) out[k] = w; }); return out; };
+    const parts = [], used = new Set();
+    order.forEach(id => {
+      const t = tpl[id], d = dimsOf(id), r = repOf(id);
+      if (t.when != null && !(evalRule(t.when, env) > 0)) return;
+      if (!(d.length > 1e-6 && d.width > 1e-6 && d.height > 1e-6) || r.nx < 1 || r.ny < 1) return;
+      const g = groupBox(id);
+      if (g.lost) { notes.push({ where: `Part "${String(t.name || id)}"`, text: `It is set against "${g.lost}", which is not built at these settings, so it is left out.` }); return; }
+      const sh = t.shape && typeof t.shape === 'object' ? t.shape : {}, shape = {};
+      ['top', 'profile'].forEach(k => { const w = evalWord(sh[k], env); if (w) shape[k] = w; });
+      if (sh.rise != null) shape.rise = Math.max(0, evalRule(sh.rise, env));
+      const edges = {};
+      if (t.edges && typeof t.edges === 'object') Object.keys(t.edges).forEach(k => { const x = t.edges[k]; if (!x || typeof x !== 'object' || (x.when != null && !(evalRule(x.when, env) > 0))) return;
+        const type = evalWord(x.type, env); if (type) edges[k] = { type, size: x.size == null ? '' : typeof x.size === 'string' && /^[\d.]+(x[\d.]+)?$/.test(x.size) ? x.size : String(+evalRule(x.size, env).toFixed(4)), finish: evalWord(x.finish, env) || 'polished' }; });
+      for (let k = 0; k < r.nx * r.ny && parts.length < MAX_PARTS; k++) {
+        const c = cell(r, k);
+        let pid = r.on ? id + (k + 1) : id; while (used.has(pid)) pid += '_';
+        used.add(pid);
+        parts.push({ id: pid, tid: id, name: String(t.name || id) + (r.on ? ' ' + (k + 1) : ''), item: String(t.item || 'tablet'), role: String(t.role || id),
+          dims: { length: d.length, width: d.width, height: d.height },
+          pos: [g.x - g.L / 2 + c.i * (d.length + r.gx) + d.length / 2, g.y + c.j * (d.height + r.gy), g.z],
+          shape, finish: words(t.finish), edges });
+      }
+    });
+    // the whole model centred on x = z = 0, standing on y = 0
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    parts.forEach(p => { const d = p.dims; x0 = Math.min(x0, p.pos[0] - d.length / 2); x1 = Math.max(x1, p.pos[0] + d.length / 2); y0 = Math.min(y0, p.pos[1]); y1 = Math.max(y1, p.pos[1] + d.height); z0 = Math.min(z0, p.pos[2] - d.width / 2); z1 = Math.max(z1, p.pos[2] + d.width / 2); });
+    const r6 = v => +(Math.abs(v) < 5e-7 ? 0 : v).toFixed(6);
+    if (parts.length) { const dx = (x0 + x1) / 2, dz = (z0 + z1) / 2; parts.forEach(p => { p.pos = [r6(p.pos[0] - dx), r6(p.pos[1] - y0), r6(p.pos[2] - dz)]; ['length', 'width', 'height'].forEach(k => { p.dims[k] = r6(p.dims[k]); }); }); }
+    const size = parts.length ? { length: r6(x1 - x0), width: r6(z1 - z0), height: r6(y1 - y0) } : { length: 0, width: 0, height: 0 };
+    const counts = ((model && model.counts) || []).filter(c => c && c.name).map(c => ({ name: String(c.name), one: String(c.one || c.name), n: c.role != null ? parts.filter(p => p.role === String(c.role)).length : Math.max(0, Math.round(evalRule(c.rule, env))) }));
+    // the settings that matter as the others are set (a setting with show: 0 is left off the panel)
+    const shown = {}; Object.keys(pdef).forEach(id => { shown[id] = pdef[id].show == null || evalRule(pdef[id].show, env) > 0; });
+    // owner, 2026-12-10 (review): what is wrong at these settings only (notes), apart from mistakes in the model (problems)
+    if (!parts.length && order.length) notes.unshift({ where: 'Model', text: 'At these settings it builds no parts: every part is 0 in size or not built.' });
+    return { params, vars, parts, size, counts, shown, full: parts.length >= MAX_PARTS, problems: modelCheck(model), notes };
+  }
+
+  /* owner, 2026-12-10 (the model builder for every designer): what is wrong with a model, in plain words, so the Model
+     Builder can say so instead of building nothing. Never throws. modelCheck(model) -> [{ where, text }]:
+       a rule that is not a sum this reads ("seatL*"), a name that is not a setting, a worked-out value or a part's size,
+       a worked-out value used before it is worked out, a part's size that needs itself, a part set against a part that is
+       not there, parts set against each other in a loop (anchor loop), ids used twice or not usable in a sum, a setting
+       whose default is outside its smallest and largest, a choice setting with no choices. */
+  const FACES = ['top', 'bottom', 'front', 'back', 'left', 'right', 'inside'];
+  const DIMS = ['length', 'width', 'height'];
+  function modelCheck(model) {
+    const out = [], say = (where, text) => { if (out.length < 60) out.push({ where, text }); };
+    try {
+      const m = model && typeof model === 'object' ? model : {}, params = Array.isArray(m.params) ? m.params : [], vars = Array.isArray(m.vars) ? m.vars : [], parts = Array.isArray(m.parts) ? m.parts : [];
+      const pids = new Set(), vids = new Set(), tids = new Set(), choice = new Set(), nameOf = bag();
+      const idOk = (id, what, where) => { if (!ID_RE.test(String(id == null ? '' : id))) { say(where, `${what} "${id == null ? '' : id}" cannot be used in a sum: start with a letter, then letters, digits or _ only.`); return false; } return true; };
+      params.forEach((p, i) => {
+        if (!p || typeof p !== 'object') return;
+        const where = `Setting "${p.name || p.id || i + 1}"`;
+        if (!idOk(p.id, 'The name', where)) return;
+        if (pids.has(p.id)) { say(where, `The name "${p.id}" is used by two settings.`); return; }
+        pids.add(p.id);
+        const ch = choicesOf(p);
+        if (Array.isArray(p.choices)) { if (!ch.length) say(where, 'It is a list with no choices.'); else { choice.add(p.id); if (p.def != null && !ch.some(c => c.id === String(p.def))) say(where, `Its default "${p.def}" is not one of its choices.`); } return; }
+        const lo = num(p.min), hi = num(p.max), d = num(p.def);
+        if (d == null) say(where, 'Its default is not a number.');
+        if (lo != null && hi != null && lo > hi) say(where, 'Its smallest is more than its largest.');
+        else if (d != null && ((lo != null && d < lo) || (hi != null && d > hi))) say(where, `Its default ${d} is outside ${lo != null ? lo : '...'} to ${hi != null ? hi : '...'}.`);
+      });
+      parts.forEach((t, i) => {
+        if (!t || typeof t !== 'object') return;
+        const where = `Part "${t.name || t.id || i + 1}"`;
+        if (!idOk(t.id, 'The id', where)) return;
+        if (t.id === 'ground') { say(where, 'The id "ground" is kept for the ground.'); return; }
+        if (tids.has(t.id)) { say(where, `The id "${t.id}" is used by two parts.`); return; }
+        tids.add(t.id); nameOf[t.id] = String(t.name || t.id);
+      });
+      const tplOf = ref => { if (tids.has(ref)) return ref; const mm = /^(.*?)(\d+)$/.exec(ref); return mm && tids.has(mm[1]) ? mm[1] : null; };
+      // the names one rule reads; bad: the rule cannot be read at all
+      function namesIn(r, acc) {
+        if (r == null || typeof r === 'number' || typeof r === 'boolean') return acc;
+        if (typeof r === 'string') {
+          if (!r.trim()) return acc;
+          const tr = parseExpr(r); if (!tr) { acc.bad.push(r); return acc; }
+          const walk = n => { if (!n) return; if (n.id) acc.ids.push(n.id); if (n.neg) walk(n.neg); if (n.a) walk(n.a); if (n.b) walk(n.b); };
+          walk(tr); return acc;
+        }
+        if (Array.isArray(r) || typeof r !== 'object') { acc.bad.push(JSON.stringify(r)); return acc; }
+        if (own(r, 'p')) acc.ids.push(String(r.p));
+        ['sum', 'mul', 'sub', 'div', 'min', 'max'].forEach(k => { if (own(r, k)) (Array.isArray(r[k]) ? r[k] : []).forEach(x => namesIn(x, acc)); });
+        if (own(r, 'eq')) acc.choices.push(String((Array.isArray(r.eq) ? r.eq : [])[0]));
+        if (own(r, 'pick')) { acc.choices.push(String(r.pick)); const of = r.of && typeof r.of === 'object' ? r.of : {}; Object.keys(of).forEach(k => namesIn(of[k], acc)); if (own(r, 'else')) namesIn(r.else, acc); }
+        if (own(r, 'part')) acc.ids.push(String(r.part) + '.' + String(r.dim || 'height'));
+        return acc;
+      }
+      const sizeDeps = bag();   // part id -> the parts whose sizes its own sizes read
+      function rule(r, where, label, known, self) {
+        const acc = namesIn(r, { ids: [], choices: [], bad: [] });
+        acc.bad.forEach(b => say(where, `${label}: "${String(b).slice(0, 40)}" is not a sum that can be read. Use numbers, setting names, part sizes (seat.height), + - * / and brackets.`));
+        acc.ids.forEach(id => {
+          const k = id.indexOf('.');
+          if (k > 0) {
+            const ref = id.slice(0, k), dm = id.slice(k + 1), tp = tplOf(ref);
+            if (!tp) say(where, `${label}: "${ref}" is not a part.`);
+            else if (DIMS.indexOf(dm) < 0) say(where, `${label}: a part's size is ${ref}.length, ${ref}.width or ${ref}.height, not ${id}.`);
+            else if (self && sizeDeps[self]) sizeDeps[self].add(tp);
+          } else if (!pids.has(id) && !known.has(id)) say(where, vids.has(id) ? `${label}: "${id}" is used before it is worked out (move it down the list of worked-out values).` : `${label}: "${id}" is not a setting, a worked-out value or a part's size.`);
+        });
+        acc.choices.forEach(c => { if (!choice.has(c)) say(where, `${label}: "${c}" is not a setting with choices.`); });
+      }
+      const allV = new Set();
+      vars.forEach(v => { if (v && ID_RE.test(String(v.id))) vids.add(v.id); });
+      vars.forEach((v, i) => {
+        if (!v || typeof v !== 'object') return;
+        const where = `Worked-out value "${v.id || i + 1}"`;
+        if (!idOk(v.id, 'The name', where)) return;
+        if (pids.has(v.id) || allV.has(v.id)) { say(where, `The name "${v.id}" is already used.`); return; }
+        rule(v.rule, where, 'Rule', allV, null); allV.add(v.id);
+      });
+      parts.forEach(t => { if (t && tids.has(t.id)) sizeDeps[t.id] = new Set(); });
+      const anchorTo = bag();
+      parts.forEach(t => {
+        if (!t || typeof t !== 'object' || !tids.has(t.id) || anchorTo[t.id]) return;
+        const where = `Part "${nameOf[t.id]}"`, d = t.dims && typeof t.dims === 'object' ? t.dims : {};
+        [['length', 'Length'], ['width', 'Width'], ['height', 'Height']].forEach(([k, lab]) => { if (d[k] == null || d[k] === '') say(where, `${lab} is empty.`); else rule(d[k], where, lab, allV, t.id); });
+        const a = t.anchor && typeof t.anchor === 'object' ? t.anchor : {}, off = a.offset && typeof a.offset === 'object' ? a.offset : {};
+        ['x', 'y', 'z'].forEach(k => rule(off[k], where, 'Offset ' + ({ x: 'left-right', y: 'up', z: 'front-back' })[k], allV, null));
+        if (t.repeat && typeof t.repeat === 'object') [['nx', 'Across'], ['ny', 'High'], ['gapX', 'Gap across'], ['gapY', 'Gap up']].forEach(([k, lab]) => rule(t.repeat[k], where, lab, allV, null));
+        if (t.when != null) rule(t.when, where, 'Built when', allV, null);
+        if (t.shape && typeof t.shape === 'object' && t.shape.rise != null) rule(t.shape.rise, where, 'Rise', allV, null);
+        // every part it may be set against (a choice may pick among several)
+        const words = v => { if (v == null) return []; if (typeof v === 'string') return [v]; if (v && typeof v === 'object' && own(v, 'pick')) { const of = v.of && typeof v.of === 'object' ? v.of : {}; return [].concat(...Object.keys(of).map(k => words(of[k])), own(v, 'else') ? words(v.else) : []); } return [null]; };
+        const tos = words(a.to);
+        anchorTo[t.id] = [];
+        tos.forEach(w => {
+          if (w === null) { say(where, 'It is set against something that is not a part id.'); return; }
+          if (w === '' || w === 'ground') return;
+          const tp = tplOf(w);
+          if (!tp) say(where, `It is set against "${w}", which is not a part.`); else anchorTo[t.id].push(tp);
+        });
+        words(a.face).forEach(w => { if (w !== null && w !== '' && FACES.indexOf(w) < 0) say(where, `"${w}" is not a face (top, bottom, front, back, left, right or inside).`); });
+      });
+      // loops: parts set against each other round about (anchor loop), and sizes that need themselves
+      const loops = (edges, text) => {
+        const state = bag(), seen = new Set();
+        const visit = (id, path) => {
+          if (state[id] === 2) return; if (state[id] === 1) { const cyc = path.slice(path.indexOf(id)).concat([id]), key = cyc.slice(0, -1).slice().sort().join(); if (!seen.has(key)) { seen.add(key); text(cyc); } return; }
+          state[id] = 1; (edges[id] ? [...edges[id]] : []).forEach(n => visit(n, path.concat([id]))); state[id] = 2;
+        };
+        Object.keys(edges).forEach(id => visit(id, []));
+      };
+      loops(anchorTo, cyc => say(`Part "${nameOf[cyc[0]]}"`, `Anchor loop: ${cyc.map(c => nameOf[c]).join(' → ')}. A part cannot be set against itself, even round about; set one of them against the ground or another part.`));
+      loops(sizeDeps, cyc => say(`Part "${nameOf[cyc[0]]}"`, `Size loop: ${cyc.map(c => nameOf[c]).join(' → ')}. Each size reads the next one; give one of them a size of its own.`));
+      if (!tids.size) say('Parts', 'The model has no parts.');
+    } catch (err) { say('Model', 'The model could not be checked: ' + (err && err.message ? err.message : err)); }
     return out;
   }
 
@@ -142,5 +501,6 @@
     return true;
   }
 
-  root.SBPlace = { placeAll, pieces, supports, canSit, addPiece, removePiece, partId, key, SETBACK_FROM, GROUND_GAP };
+  root.SBPlace = { placeAll, pieces, supports, canSit, addPiece, removePiece, partId, key, SETBACK_FROM, GROUND_GAP,
+    PRESETS, anchorAt, parseExpr, evalRule, evalWord, choicesOf, paramValue, modelParams, modelLayout, modelCheck, MAX_PARTS };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
