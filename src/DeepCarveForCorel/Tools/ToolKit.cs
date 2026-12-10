@@ -100,13 +100,16 @@ namespace DeepCarve.Corel.Tools
             return result;
         }
 
-        /// <summary>Reads the drawing in inches without making an undo step (for tools that only look).</summary>
+        /// <summary>Reads the drawing in inches without making an undo step (for tools that only look). The drawing's unit is
+        /// set (and put back) only when it is not inches already (crash review 2026-12-09: the automatic 3D refresh reads
+        /// through here; a drawing in inches is then not written to at all).</summary>
         public static T Look<T>(Func<Document, T> read)
         {
             var doc = Doc;
             var unit = doc.Unit;
-            try { doc.Unit = cdrUnit.cdrInch; return read(doc); }
-            finally { try { doc.Unit = unit; } catch { } }
+            bool set = unit != cdrUnit.cdrInch;
+            try { if (set) doc.Unit = cdrUnit.cdrInch; return read(doc); }
+            finally { if (set) { try { doc.Unit = unit; } catch { } } }
         }
 
         /// <summary>Redraws CorelDRAW's window (also what "Redraw the screen" does after a stuck tool elsewhere).</summary>

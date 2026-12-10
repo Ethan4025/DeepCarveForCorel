@@ -48,24 +48,37 @@ namespace DeepCarve.Corel.Tools
                 Check(steps.Where(s => s.StartsWith("mask")).All(s => Proof3DSteps.SwitchOf(s) == Proof3DSteps.SafeCarve), "switch: every mask step turns the carving off");
                 Check(Proof3DSteps.SwitchOf("shadows") == Proof3DSteps.SafeShadowPass && Proof3DSteps.SwitchOf("export-carved") == Proof3DSteps.SafeShadowPass, "switch: the shadow pass its own");
                 Check(Proof3DSteps.SwitchOf("copy-outline") == Proof3DSteps.SafeCopyOutline, "switch: the copy with the outline its own");
-                Check(new[] { "copy", "measure", "export", "close" }.All(s => Proof3DSteps.SwitchOf(s) == Proof3DSteps.SafeAutoArt), "switch: copy, measure, export and close turn the automatic refresh off");
+                Check(new[] { "copy", "measure", "export", "close" }.All(s => Proof3DSteps.SwitchOf(s) == Proof3DSteps.SafeArt), "switch: copy, measure, export and close turn the old picture way off");
                 // review 2026-12-09: a crash in the user's own request turns the face pictures off (else the same click closes
                 // CorelDRAW every time); the carving, shadow and outline steps keep their own switch whoever asked
-                foreach (var um in new[] { "sb-user", "sb-fresh", "p3-fresh" })
+                foreach (var um in new[] { "sb-user", "sb-fresh", "p3-fresh", "sb-picture", "p3-picture" })
                 {
                     Check(new[] { "copy", "measure", "export", "close" }.All(s => Proof3DSteps.SwitchOf(s, um) == Proof3DSteps.SafeArt), "switch: a crash in the user's request (" + um + ") turns the face pictures off");
                     Check(Proof3DSteps.SwitchOf("mask-export", um) == Proof3DSteps.SafeCarve && Proof3DSteps.SwitchOf("shadows", um) == Proof3DSteps.SafeShadowPass
                           && Proof3DSteps.SwitchOf("copy-outline", um) == Proof3DSteps.SafeCopyOutline, "switch: the own switches whoever asked (" + um + ")");
                 }
+                // design 2026-12-09: pictures are made only on a click now; an older automatic marker turns the old way off
                 foreach (var am in new[] { "sb-auto", "p3-auto", "", null, "user" })
-                    Check(Proof3DSteps.SwitchOf("export", am) == Proof3DSteps.SafeAutoArt, "switch: an automatic (or unknown) caller turns only the automatic refresh off (" + (am ?? "null") + ")");
+                    Check(Proof3DSteps.SwitchOf("export", am) == Proof3DSteps.SafeArt, "switch: an older automatic (or unknown) picture marker turns the old picture way off (" + (am ?? "null") + ")");
+                // design 2026-12-09: the vector reading and the face pages' read before it turn the vector reading off, whoever asked
+                foreach (var vm in new[] { "vec-auto", "vec-user", "sb-auto", "sb-user", "p3-auto", "p3-user" })
+                    foreach (var vs in new[] { "vec-box", "vec-design", "vec-text", "vec-classes", "vec-done", "after-vec-text", "sb-read", "p3-read" })
+                        Check(Proof3DSteps.SwitchOf(vs, vm) == Proof3DSteps.SafeVector, "switch: " + vs + " (" + vm + ") turns the vector reading off");
+                foreach (var picm in new[] { "sb-picture", "p3-picture" })
+                    foreach (var ps in new[] { "pic-read", "after-pic-read", "sb-read", "p3-read" })
+                        Check(Proof3DSteps.SwitchOf(ps, picm) == Proof3DSteps.SafeArt, "switch: " + ps + " (" + picm + ") turns the picture button off, not the vector reading");
+                Check(Proof3DSteps.SwitchOf("vec-unit", "vec-auto") == Proof3DSteps.SafeVector && Proof3DSteps.SwitchOf("vec-read", "vec-user") == Proof3DSteps.SafeVector, "switch: the unit change and the stones' read round the vector reading turn it off");
+                Check(Proof3DSteps.SwitchOf("something", "vec-auto") == Proof3DSteps.SafeVector, "switch: any marker of the vector method turns the vector reading off");
+                Check(Proof3DSteps.IsUserMethod("vec-user") && !Proof3DSteps.IsUserMethod("vec-auto") && Proof3DSteps.IsUserMethod("sb-picture"), "switch: vec-user and a picture click are the user's own");
+                var vtrip = Proof3DSteps.TripFor(Proof3DSteps.Format("vec-text", "main.front", "vec-auto", DateTime.UtcNow));
+                Check(vtrip != null && vtrip.Value.Switch == Proof3DSteps.SafeVector && vtrip.Value.Marker.Step == "vec-text", "switch: a leftover vec-text marker trips the vector reading and names the step");
                 var tripUser = Proof3DSteps.TripFor(Proof3DSteps.Format("export", "main.front", "sb-user", DateTime.UtcNow));
                 Check(tripUser != null && tripUser.Value.Switch == Proof3DSteps.SafeArt, "switch: a leftover marker of the user's request trips the face pictures");
                 var own = Proof3DSteps.Format("export", "main.front", "sb-user", DateTime.UtcNow);
                 Check(Proof3DSteps.OwnMarker(own + "\r\n", own) && !Proof3DSteps.OwnMarker(own, null) && !Proof3DSteps.OwnMarker(null, own)
                       && !Proof3DSteps.OwnMarker(Proof3DSteps.Format("copy", "main.front", "sb-user", DateTime.UtcNow.AddSeconds(-5)), own),
                       "switch: a marker this process wrote itself is no crash, any other is");
-                Check(Proof3DSteps.SwitchOf("something-new") == Proof3DSteps.SafeAutoArt && Proof3DSteps.SwitchOf(null) == Proof3DSteps.SafeAutoArt, "switch: an unknown step turns the automatic refresh off");
+                Check(Proof3DSteps.SwitchOf("something-new") == Proof3DSteps.SafeArt && Proof3DSteps.SwitchOf(null) == Proof3DSteps.SafeArt, "switch: an unknown step turns the old picture way off");
                 var trip = Proof3DSteps.TripFor(Proof3DSteps.Format("mask-export", "main.back", "sb-user", DateTime.UtcNow));
                 Check(trip != null && trip.Value.Switch == Proof3DSteps.SafeCarve && trip.Value.Marker.Face == "main.back", "switch: a leftover mask marker trips the carving");
                 Check(Proof3DSteps.TripFor("") == null && Proof3DSteps.TripFor("junk") == null && Proof3DSteps.TripFor(null) == null, "switch: no marker or a garbled one trips nothing");
@@ -77,7 +90,7 @@ namespace DeepCarve.Corel.Tools
                 var live = Proof3DSteps.TripFor(other, 100, p => p == 4321, out var leave);
                 Check(live == null && leave, "pid: the marker of another CorelDRAW still running is its live step: left alone");
                 var dead = Proof3DSteps.TripFor(other, 100, p => false, out leave);
-                Check(dead != null && !leave && dead.Value.Switch == Proof3DSteps.SafeAutoArt, "pid: the marker of a CorelDRAW that is gone is a crash");
+                Check(dead != null && !leave && dead.Value.Switch == Proof3DSteps.SafeArt, "pid: the marker of a CorelDRAW that is gone is a crash");
                 var reused = Proof3DSteps.TripFor(other, 4321, p => true, out leave);
                 Check(reused != null && !leave, "pid: this process's id on a line it did not write (an id come round again) is a crash");
             });
@@ -126,6 +139,19 @@ namespace DeepCarve.Corel.Tools
                 Check(G(link: 0) == "link" && G(link: 1499) == "link" && G(link: 1500) == null, "gate: 1500 ms after the last face link copy");
                 Check(G(edit: 0, user: true) == null && G(link: 0, user: true) == null && G(edit: 0, link: 0, tool: true, user: true) == null,
                       "gate: the user's own Update or 3D switch is never held back by an edit, a link copy or the Text tool");
+                // design 2026-12-09 (the crash came ~3 s after text was placed with the lettering tool): any tool but Pick, Zoom
+                // or Pan in hand holds an automatic refresh back, never the user's own
+                Check(Proof3DSteps.RunGate(false, false, false, true, false, false, false, int.MaxValue, int.MaxValue, false, true) == "tool"
+                      && Proof3DSteps.RunGate(false, false, false, true, false, false, false, int.MaxValue, int.MaxValue, true, true) == null,
+                      "gate: another tool in hand waits for an automatic refresh only");
+                Check(Proof3DSteps.RunGate(false, false, false, true, true, false, false, int.MaxValue, int.MaxValue, false, true) == "typing"
+                      && Proof3DSteps.RunGate(true, false, false, true, false, false, false, int.MaxValue, int.MaxValue, false, true) == "busy", "gate: busy and typing come before the tool");
+                var T = typeof(global::Corel.Interop.VGCore.cdrTools);
+                foreach (global::Corel.Interop.VGCore.cdrTools tl in Enum.GetValues(T))
+                {
+                    bool looks = tl == global::Corel.Interop.VGCore.cdrTools.cdrToolPick || tl == global::Corel.Interop.VGCore.cdrTools.cdrToolZoom || tl == global::Corel.Interop.VGCore.cdrTools.cdrToolPan;
+                    Check(Proof3DSteps.LooksOnly(tl) == looks, "gate: tool " + tl + (looks ? " lets" : " holds back") + " an automatic refresh");
+                }
                 Check(G(busy: true, typing: true) == "busy" && G(typing: true, mouse: true) == "typing", "gate: busy first, then typing");
                 Check(Proof3DSteps.Since(0) == int.MaxValue && Proof3DSteps.Since(Environment.TickCount) < 1000, "gate: never is long ago, now is now");
             });
@@ -159,7 +185,7 @@ namespace DeepCarve.Corel.Tools
                     Proof3DSteps.Clear();
                     var after = Proof3DSteps.ReadMarker();
                     Check(Proof3DSteps.Parse(after)?.Step == "after-mask-curves" && Proof3DSteps.OwnMarker(after, Proof3DSteps.LastWritten), "file: after the step it says after-mask-curves, this process's own");
-                    Check(Proof3DSteps.TripFor(after)?.Switch == Proof3DSteps.SafeAutoArt, "file: a crash after a step (not in the mask) turns the automatic refresh off, not the carving");
+                    Check(Proof3DSteps.TripFor(after)?.Switch == Proof3DSteps.SafeArt, "file: a crash after a step (not in the mask) turns the old picture way off, not the carving");
                     int r = Proof3DSteps.Step("measure", "k", () => 7);
                     Check(r == 7 && Proof3DSteps.Parse(Proof3DSteps.ReadMarker())?.Step == "after-measure" && Proof3DSteps.OwnMarker(Proof3DSteps.ReadMarker(), Proof3DSteps.LastWritten), "file: a step that ends leaves after-measure, its own");
                     try { Proof3DSteps.Step("export", "k", () => { throw new InvalidOperationException("x"); }); } catch (InvalidOperationException) { }
@@ -171,7 +197,7 @@ namespace DeepCarve.Corel.Tools
                     Check(Proof3DSteps.AfterStep("copy") == "after-copy" && Proof3DSteps.AfterStep("after-copy") == "after-copy" && Proof3DSteps.AfterStep(null) == null
                         && Proof3DSteps.AfterStep(new string('x', 60)).Length <= 40 && Proof3DSteps.Parse(Proof3DSteps.Format(Proof3DSteps.AfterStep("export-carved"), "k", "sb-user", DateTime.UtcNow)) != null,
                         "file: after- names are valid marker steps");
-                    Check(Proof3DSteps.SwitchOf("after-mask-export", "sb-user") == Proof3DSteps.SafeArt && Proof3DSteps.SwitchOf("sb-marks", "sb-auto") == Proof3DSteps.SafeAutoArt,
+                    Check(Proof3DSteps.SwitchOf("after-mask-export", "sb-user") == Proof3DSteps.SafeArt && Proof3DSteps.SwitchOf("sb-marks", "sb-auto") == Proof3DSteps.SafeArt && Proof3DSteps.SwitchOf("sb-read", "sb-auto") == Proof3DSteps.SafeVector,
                         "file: between steps and the builder's face read turn the general switch off");
                     Check(!string.Equals(Path.GetFullPath(dir).TrimEnd('\\'), Path.GetFullPath(keep ?? ".").TrimEnd('\\'), StringComparison.OrdinalIgnoreCase), "file: the test never writes the real folder");
                 }

@@ -556,7 +556,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 // copy): no faceArt, automatic or the user's own (switch to 3D, Update; review 2026-12-09), runs inside the
                 // dispatch that carried the page's message; it waits until CorelDRAW is idle (every message before it
                 // handled), then SbHost.FaceArt checks Proof3DSteps.RunGate
-                if (panel == "sb" && action == "faceArt")
+                if (panel == "sb" && (action == "faceArt" || action == "faceArtPicture"))
                     await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                 // crash review 2026-12-09 (0.1.5): one drawing action at a time. A dialog or a CorelDRAW call that lets
                 // messages run (Update's question, Export 3D's save window) must not start a second Update, link or 3D read

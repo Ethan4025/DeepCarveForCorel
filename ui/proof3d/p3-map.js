@@ -241,6 +241,23 @@
 
   /* ------------------------------------------------------------ carving (p3-carve.js) */
   function carveLib() { return root.P3Carve || (typeof require === 'function' ? require('./p3-carve.js') : null); }
+  function vecLib() { return root.P3Vec || (typeof require === 'function' ? require('./p3-vec.js') : null); }
+
+  /* the note of a face drawn from vectors that could not all be read (design 2026-12-09): shown flat, with the button */
+  function vecNote(label, why) {
+    const sk = (why && why.skipped) || {};
+    if (+sk.back > 0) return 'The ' + label + ' design could not be read while its face page is not in front, so it is shown flat. Use Make picture the old way to see it.';
+    if (why && why.partial && !Object.keys(sk).some(k => +sk[k] > 0)) return 'The ' + label + ' design is too detailed for the live 3D view, so it is shown flat. Use Make picture the old way to see it.';
+    return 'The ' + label + ' design has a picture or an effect that the 3D view cannot read, so it is shown flat. Use Make picture the old way to see it.';
+  }
+
+  /* the granite pictures a face's vectors name, loaded (a picture that does not load is left out: the shape's own colour) */
+  async function vecFills(vec, load) {
+    const urls = [...new Set(((vec && vec.shapes) || []).map(s => s && s.granite && s.granite.url).filter(u => typeof u === 'string' && u))];
+    const got = new Map();
+    for (const u of urls) { try { got.set(u, await load(u)); } catch (e) { /* the shape's own colour */ } }
+    return got;
+  }
 
   /* review 2026-12-09: the maps of a face depend only on its mask, its classes (depths), its place on the face's canvas and
      its roughness, never on the stone, so the Shape Builder's redraw after each edit (sb-corel.js artSoon) does not make
@@ -270,9 +287,8 @@
     if (!K) throw new Error('p3-carve.js is not loaded');
     const s = K.scaleFor(r.cw, r.ch), w = Math.max(1, Math.round(r.cw * s)), h = Math.max(1, Math.round(r.ch * s));
     const key = carveKeyOf(carve, r, rough, w, h, mask);
-    let m = carveKept.get(key);
-    if (m) { carveKept.delete(key); carveKept.set(key, m); }
-    else {
+    // the mask picture drawn at the maps' size and read back (only when the maps are not kept already)
+    const decode = () => {
       const mc = opts.canvas(); mc.width = w; mc.height = h;
       const mx = mc.getContext('2d');
       if (!mx || typeof mx.getImageData !== 'function' || typeof mx.putImageData !== 'function') throw new Error('no canvas pixels');
@@ -281,10 +297,28 @@
       mx.drawImage(mask, r.dx * s, r.dy * s, r.dw * s, r.dh * s);
       const px = mx.getImageData(0, 0, w, h).data, gray = new Uint8Array(w * h), alpha = new Uint8Array(w * h);
       for (let i = 0; i < w * h; i++) { gray[i] = px[i * 4]; alpha[i] = px[i * 4 + 3]; }
-      const b = K.build(gray, alpha, w, h, carve.classes, 1 / (r.ppi * s), { rough });
+      return { gray, alpha };
+    };
+    return carveMapsFrom(T, opts, r, decode, null, w, h, carve.classes, cv, rough, key);
+  }
+
+  /* the carving maps from class ids already decoded (gray, alpha: w x h bytes; gray may be a function giving { gray, alpha },
+     called only when the maps of this key are not kept): the mask picture's (carveMaps) or the vectors' (P3Vec.ids, design
+     2026-12-09). key: the cache key (the same face drawn again with nothing changed reuses its maps). -> as carveMaps */
+  function carveMapsFrom(T, opts, r, gray, alpha, w, h, classes, cv, rough, key) {
+    const K = carveLib();
+    if (!K) throw new Error('p3-carve.js is not loaded');
+    const s = K.scaleFor(r.cw, r.ch);           // the same scale the caller made w x h at
+    let m = key != null ? carveKept.get(key) : null;
+    if (m) { carveKept.delete(key); carveKept.set(key, m); }
+    else {
+      if (typeof gray === 'function') { const g = gray(); gray = g.gray; alpha = g.alpha; }
+      const b = K.build(gray, alpha, w, h, classes, 1 / (r.ppi * s), { rough });
       m = { normal: b.normal, ao: b.ao, aoVals: b.aoVals, mr: b.mr, stats: b.stats };
-      carveKept.set(key, m);
-      while (carveKept.size > CARVE_KEEP) carveKept.delete(carveKept.keys().next().value);
+      if (key != null) {
+        carveKept.set(key, m);
+        while (carveKept.size > CARVE_KEEP) carveKept.delete(carveKept.keys().next().value);
+      }
     }
     const aoShare = 1 - (K.AO_MAP == null ? 0.5 : K.AO_MAP);
     const tex = rgba => {
@@ -337,6 +371,9 @@
      -> { notes: [...], placed: ['Front', ...] (labels, as the 3D Proof shows them), placedKeys: [key ...],
           dropped: [{ key, label, reason, detail }], carved: [key ...] (the designs shown carved) }
      arts may carry carve: { mask, classes } (Proof3DCarve.cs); opts.carve false shows every design flat.
+     Since 2026-12-09 an art usually comes as vectors instead (vec, no url: Proof3D\FaceVector.cs, drawn by p3-vec.js); one
+     the add-on could not read whole is shown flat with reason 'vector' (detail { skipped, partial }) and the note says to use
+     Make picture the old way (faceArtPicture), whose answer is an art with url as before.
      owner, 2026-12-08: every design left off says why (reason: 'gone' not a face of this stone, 'size' the page and the face
      differ (detail { page: [w, h], face: [w, h] }), 'rock', 'edge' a rounded edge, 'surface', 'align', 'picture'), so the
      Shape Builder can say it under its 3D view instead of only in the console */
@@ -383,20 +420,49 @@
         say('The ' + label + ' design could not be lined up exactly, so it is left off.', 'align', { design: ob, face: kb || null });
         continue;
       }
+      const rough = built.rough && typeof built.rough[a.key] === 'number' ? built.rough[a.key] : 0.6;
+      let r, cv, carve = null;
+      if (a.vec && !a.url) {
+        // design 2026-12-09: the design read as vectors (Proof3D\FaceVector.cs): drawn here, and its carving mask made here
+        const V = vecLib(), vec = a.vec;
+        if (!V) { say('The ' + label + ' design could not be drawn (p3-vec.js is not loaded), so it is left off.', 'picture', { error: 'p3-vec.js' }); continue; }
+        const why = V.flatWhy(vec);
+        if (why) say(vecNote(label, why), 'vector', { skipped: why.skipped, partial: why.partial });
+        if (!Array.isArray(vec.shapes) || !vec.shapes.length) continue;
+        r = composeRect(fd, Array.isArray(vec.box) && vec.box.length === 4 ? vec.box : [0, 0, fd.w, fd.h]);
+        cv = opts.canvas();
+        cv.width = r.cw; cv.height = r.ch;
+        const cx = cv.getContext('2d');
+        cx.clearRect(0, 0, r.cw, r.ch);
+        const classes = Array.isArray(vec.classes) ? vec.classes : [];
+        const willCarve = !why && opts.carve !== false && classes.length > 0;
+        V.drawColour(cx, vec, r, await vecFills(vec, opts.load || loadImage), { carve: willCarve });
+        if (willCarve) {
+          try {
+            const K = carveLib(), s = K.scaleFor(r.cw, r.ch), w = Math.max(1, Math.round(r.cw * s)), h = Math.max(1, Math.round(r.ch * s));
+            const m = { ppi: r.ppi * s, ox: r.dx * s, oy: (r.dy + r.dh) * s };
+            carve = carveMapsFrom(T, opts, r, () => V.ids(vec, w, h, m), null, w, h, classes, cv, rough, 'vec:' + a.key + '|' + vec.hash + '|' + rough + '|' + w + 'x' + h
+              // correctness review 2026-12-09: where and how big the design sits on the canvas (a resized face draws anew)
+              + '|' + [r.ppi, r.dx, r.dy, r.dw, r.dh].map(v => Math.round(v * 1000) / 1000).join(','));
+          } catch (e) {
+            carve = null;
+            console.warn('3D Proof: the ' + label + ' carving was not made', e && e.message);
+            notes.push((opts.name ? '"' + opts.name + '": ' : '') + 'The ' + label + ' design is shown flat (its carving could not be read).');
+          }
+        }
+      } else {
       let img;
       try { img = await (opts.load || loadImage)(a.url); }
       catch (e) { say('The ' + label + ' design picture could not be read, so it is left off.', 'picture', { error: String((e && e.message) || 'not loaded') }); continue; }
-      const r = composeRect(fd, a.rect);
-      const cv = opts.canvas();
+      r = composeRect(fd, a.rect);
+      cv = opts.canvas();
       cv.width = r.cw; cv.height = r.ch;
       const cx = cv.getContext('2d');
       cx.clearRect(0, 0, r.cw, r.ch);
       cx.imageSmoothingQuality = 'high';
       cx.drawImage(img, r.dx, r.dy, r.dw, r.dh);
-      const rough = built.rough && typeof built.rough[a.key] === 'number' ? built.rough[a.key] : 0.6;
       // carving (owner, 2026-12-09): the mask made into normal, occlusion and leaf maps. Never a silent drop: a mask that
       // cannot be read leaves the design flat, with a note (the design itself is still placed)
-      let carve = null;
       if (a.carve && a.carve.mask && opts.carve !== false) {
         try {
           const mimg = await (opts.load || loadImage)(a.carve.mask);
@@ -406,6 +472,7 @@
           console.warn('3D Proof: the ' + label + ' carving was not read', e && e.message);
           notes.push((opts.name ? '"' + opts.name + '": ' : '') + 'The ' + label + ' design is shown flat (its carving could not be read).');
         }
+      }
       }
       const tex = new T.CanvasTexture(cv);
       tex.encoding = T.sRGBEncoding;
@@ -438,6 +505,6 @@
     return { notes, placed, placedKeys, dropped, carved };
   }
 
-  root.P3Map = { carveMaps, freeArt, APP_METAL, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
+  root.P3Map = { carveMaps, carveMapsFrom, vecNote, freeArt, APP_METAL, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Map;
 })(typeof window !== 'undefined' ? window : globalThis);

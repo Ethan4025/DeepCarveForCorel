@@ -83,7 +83,7 @@ namespace DeepCarve.Corel.Tools
             "library.folder",           // the shop library folder as this PC reaches it (LibraryStore; owner, 2026-12-09)
             "lettering.role-date-format", // this PC's date format for Names and dates and Format dates (round 11, owner answer 4)
             // the 3D face pictures' safety switches, turned off on THIS PC when CorelDRAW closed in one of their steps (Proof3DSteps)
-            "proof3d.safe-carve", "proof3d.safe-copy-outline", "proof3d.safe-auto-art", "proof3d.safe-shadow-pass", "proof3d.safe-art",
+            "proof3d.safe-carve", "proof3d.safe-copy-outline", "proof3d.safe-vector", "proof3d.safe-shadow-pass", "proof3d.safe-art",
         };
 
         /// <summary>

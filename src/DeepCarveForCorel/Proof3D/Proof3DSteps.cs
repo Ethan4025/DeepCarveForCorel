@@ -30,15 +30,18 @@ namespace DeepCarve.Corel.Proof3D
         public const string SafeCarve = "proof3d.safe-carve";
         /// <summary>The fallback copy of the design WITH its face outline (the outline's granite fill is a suspect).</summary>
         public const string SafeCopyOutline = "proof3d.safe-copy-outline";
-        /// <summary>New pictures made by an automatic refresh (off: only the user's Update or 3D switch makes them).</summary>
-        public const string SafeAutoArt = "proof3d.safe-auto-art";
+        /// <summary>The face designs read as vectors for the 3D views (FaceVector; crash 2026-12-09 21:02: the automatic
+        /// refresh no longer makes temporary documents). Off after CorelDRAW closed while reading them: the 3D views show the
+        /// stones without their designs (the old picture way stays on a click).</summary>
+        public const string SafeVector = "proof3d.safe-vector";
         /// <summary>The second picture without the sunk panels' drawn shadows (carving only).</summary>
         public const string SafeShadowPass = "proof3d.safe-shadow-pass";
-        /// <summary>Face design pictures at all (review 2026-12-09: CorelDRAW closed while making one the user asked for; off,
-        /// the 3D views show the stones without their designs, so the same click cannot close CorelDRAW again and again).</summary>
+        /// <summary>Face design pictures the old way (a temporary document and ExportBitmap; since 2026-12-09 only on the
+        /// "Make picture the old way" click, faceArtPicture). Off after CorelDRAW closed while making one, so the same click
+        /// cannot close CorelDRAW again and again.</summary>
         public const string SafeArt = "proof3d.safe-art";
 
-        public static readonly string[] Switches = { SafeCarve, SafeCopyOutline, SafeAutoArt, SafeShadowPass, SafeArt };
+        public static readonly string[] Switches = { SafeCarve, SafeCopyOutline, SafeVector, SafeShadowPass, SafeArt };
 
         /// <summary>The key of a switch's note (why it was turned off; this PC only).</summary>
         public static string NoteKey(string sw) => sw + ".note";
@@ -51,33 +54,47 @@ namespace DeepCarve.Corel.Proof3D
                 case SafeCarve: return "CorelDRAW closed while making the carved 3D picture last time, so carving is off on this PC. Settings > Proofs can turn it back on.";
                 case SafeShadowPass: return "CorelDRAW closed while taking the drawn shadows off the 3D picture last time, so they stay on the picture on this PC. Settings > Proofs can turn it back on.";
                 case SafeCopyOutline: return "CorelDRAW closed while copying a face outline for the 3D picture last time, so that way of placing a design is off on this PC. Settings > Proofs can turn it back on.";
-                case SafeArt: return "CorelDRAW closed while making a 3D face picture you asked for last time, so the 3D views show no face designs on this PC. Settings > Proofs can turn them back on.";
-                default: return "CorelDRAW closed while making a 3D face picture last time, so on this PC the 3D view only makes new pictures when you click Update. Settings > Proofs can turn it back on.";
+                case SafeArt: return "CorelDRAW closed while making a 3D face picture the old way last time, so Make picture the old way is off on this PC. Settings > Proofs can turn it back on.";
+                default: return "CorelDRAW closed while reading the face designs for the 3D view last time, so the 3D views show no face designs on this PC. Settings > Proofs can turn them back on.";
             }
         }
 
         /// <summary>
-        /// The switch a step turns off when CorelDRAW closed during it (pure): mask-* the carving, the shadow pass its own,
-        /// the copy with the outline its own; any other step (copy, measure, export, close, unknown) the automatic refresh
-        /// when an automatic refresh was running, else (the user's own request, <see cref="IsUserMethod"/>; review
-        /// 2026-12-09) the face pictures altogether, so the same click cannot close CorelDRAW every time.
+        /// The switch a step turns off when CorelDRAW closed during it (pure). The vector reading (vec-*, and the face pages'
+        /// read before it, sb-read and p3-read; also "after-" one of them, or a marker of the vec-auto or vec-user method) turns
+        /// the vector reading off (<see cref="SafeVector"/>). Of the old picture way: mask-* the carving, the shadow pass its
+        /// own, the copy with the outline its own, and any other step (copy, measure, export, close, unknown) the old picture
+        /// way itself (<see cref="SafeArt"/>; since 2026-12-09 pictures are made only on the user's click, so an older
+        /// automatic marker turns that click off too).
         /// </summary>
         public static string SwitchOf(string step, string method = null)
         {
             var s = (step ?? "").Trim();
+            var bare = s.StartsWith("after-", StringComparison.Ordinal) ? s.Substring(6) : s;
+            var m = (method ?? "").Trim();
+            // crash review 2026-12-09: the face pages' read at the start of "Make picture the old way" (pic-read; older
+            // builds: sb-read or p3-read under a -picture method) belongs to that button, not to the vector reading
+            if (bare == "pic-read" || (m.EndsWith("-picture", StringComparison.Ordinal) && (bare == "sb-read" || bare == "p3-read"))) return SafeArt;
+            if (bare.StartsWith("vec-", StringComparison.Ordinal) || bare == "sb-read" || bare == "p3-read" || m.StartsWith("vec-", StringComparison.Ordinal)) return SafeVector;
             if (s.StartsWith("mask", StringComparison.Ordinal)) return SafeCarve;
             if (s == "shadows" || s == "export-carved") return SafeShadowPass;
             if (s == "copy-outline") return SafeCopyOutline;
-            return IsUserMethod(method) ? SafeArt : SafeAutoArt;
+            return SafeArt;
         }
 
-        /// <summary>Whether a marker's method is a user's own request ("sb-user", "p3-fresh", "sb-fresh"; pure). Anything
-        /// else, also an unknown or empty method, counts as an automatic refresh.</summary>
+        /// <summary>Whether a marker's method is a user's own request ("sb-user", "p3-fresh", "vec-user", "sb-picture";
+        /// pure). Anything else, also an unknown or empty method, counts as an automatic refresh.</summary>
         public static bool IsUserMethod(string method)
         {
             var m = (method ?? "").Trim();
-            return m.EndsWith("-user", StringComparison.Ordinal) || m.EndsWith("-fresh", StringComparison.Ordinal);
+            return m.EndsWith("-user", StringComparison.Ordinal) || m.EndsWith("-fresh", StringComparison.Ordinal) || m.EndsWith("-picture", StringComparison.Ordinal);
         }
+
+        /// <summary>Whether a CorelDRAW tool lets an automatic 3D refresh run (pure): only the Pick, Zoom and Pan tools. Any
+        /// other tool in hand (text, shapes, nodes, a DeepCarve tool CorelDRAW does not know: None) means the owner is
+        /// drawing (design 2026-12-09: the crash came about 3 s after text was placed with the lettering tool).</summary>
+        public static bool LooksOnly(global::Corel.Interop.VGCore.cdrTools t)
+            => t == global::Corel.Interop.VGCore.cdrTools.cdrToolPick || t == global::Corel.Interop.VGCore.cdrTools.cdrToolZoom || t == global::Corel.Interop.VGCore.cdrTools.cdrToolPan;
 
         /// <summary>Whether a switch is on now (default on).</summary>
         public static bool On(string sw)
@@ -119,16 +136,16 @@ namespace DeepCarve.Corel.Proof3D
             {
                 Key = key, Group = "Proofs", Section = "proofs", Label = label, Unit = "on/off", Default = 1, Min = 0, Max = 1, Help = help
             };
-            yield return Def(SafeAutoArt, "3D view: make new face pictures by itself",
-                "On: the Shape Builder's 3D view makes new face design pictures by itself after an edit. Turned off on this PC if CorelDRAW closed while making one; then only Update makes them.");
+            yield return Def(SafeVector, "3D views: read the face designs",
+                "On: the 3D Proof and the Shape Builder's 3D view read the face page designs (as shapes, nothing is changed or exported). Turned off on this PC if CorelDRAW closed while reading them; the stones are then shown without their designs.");
             yield return Def(SafeCarve, "3D carving works on this PC",
                 "Turned off on this PC if CorelDRAW closed while making a carved 3D picture (the designs are then shown flat). Turn it back on to try again.");
             yield return Def(SafeShadowPass, "3D carving: take the drawn shadows off",
                 "Turned off on this PC if CorelDRAW closed while taking the sunk panels' drawn shadows off a 3D picture. Turn it back on to try again.");
             yield return Def(SafeCopyOutline, "3D pictures: copy the face outline when needed",
                 "Turned off on this PC if CorelDRAW closed while copying a face outline to place a design. Turn it back on to try again.");
-            yield return Def(SafeArt, "3D views: show the face designs",
-                "Turned off on this PC if CorelDRAW closed while making a face design picture you asked for (the stones are then shown without their designs). Turn it back on to try again.");
+            yield return Def(SafeArt, "3D views: Make picture the old way",
+                "The button under the 3D views for a face design the live view cannot read (pictures, PowerClips, effects). Turned off on this PC if CorelDRAW closed while making such a picture. Turn it back on to try again.");
         }
 
         // ------------------------------------------------------------------ when a picture may be made (pure)
@@ -141,18 +158,19 @@ namespace DeepCarve.Corel.Proof3D
         /// then, and events left off by something else must not make the 3D view wait for ever). Text being typed ->
         /// "typing", a mouse button down -> "mouse" (always). Only for an automatic refresh (review 2026-12-09: the user's own
         /// Update or 3D switch is never held back by these): the Text tool in hand -> "tool", until 1500 ms after the last
-        /// edit -> "edit", and after the last face link copy -> "link". Every request, the user's too, already runs only
+        /// edit -> "edit", and after the last face link copy -> "link"; design 2026-12-09: any tool but Pick, Zoom or Pan in hand
+        /// (<paramref name="otherTool"/>, <see cref="LooksOnly"/>) -> "tool" too. Every request, the user's too, already runs only
         /// once CorelDRAW is idle (the dockers defer faceArt to ApplicationIdle), never inside the page's message.
         /// </summary>
         public static string RunGate(bool busy, bool exporting, bool toolkitRunning, bool eventsOn, bool editingText, bool textTool,
-            bool mouseDown, int msSinceLastEdit, int msSinceLinkCopy, bool user)
+            bool mouseDown, int msSinceLastEdit, int msSinceLinkCopy, bool user, bool otherTool = false)
         {
             if (busy || exporting || toolkitRunning) return "busy";
             if (!eventsOn && !user) return "busy";
             if (editingText) return "typing";
             if (mouseDown) return "mouse";
             if (user) return null;
-            if (textTool) return "tool";
+            if (textTool || otherTool) return "tool";
             if (msSinceLastEdit >= 0 && msSinceLastEdit < QuietMs) return "edit";
             if (msSinceLinkCopy >= 0 && msSinceLinkCopy < QuietMs) return "link";
             return null;
@@ -166,17 +184,17 @@ namespace DeepCarve.Corel.Proof3D
         public static string GateNow(bool user)
         {
             var app = ToolKit.App;
-            bool eventsOn = false, editing = false, textTool = false;
+            bool eventsOn = false, editing = false, textTool = false, otherTool = false;
             if (app != null)
             {
                 try { eventsOn = app.EventsEnabled && !app.Optimization; } catch { eventsOn = false; }
-                try { textTool = app.ActiveTool == global::Corel.Interop.VGCore.cdrTools.cdrToolDrawText; } catch { editing = true; }
+                try { var at = app.ActiveTool; textTool = at == global::Corel.Interop.VGCore.cdrTools.cdrToolDrawText; otherTool = !LooksOnly(at); } catch { editing = true; }
                 try { var d = app.ActiveDocument; editing = editing || (d != null && d.SelectionInfo.IsEditingText); } catch { editing = true; }
             }
             bool toolAtWork = ToolKit.Running;
             try { toolAtWork = toolAtWork || ToolCatalog.Active; } catch { }
             return RunGate(SbLinks.Busy, Proof3DArt.Exporting, toolAtWork, eventsOn, editing, textTool, DrawingWatch.MouseDown(),
-                Since(DrawingWatch.LastEditTick), Since(SbLinks.LastCopyTick), user);
+                Since(DrawingWatch.LastEditTick), Since(SbLinks.LastCopyTick), user, otherTool);
         }
 
         /// <summary>How long after an edit or a face link copy the pictures wait.</summary>

@@ -728,6 +728,92 @@ const M = require(path.join(here, 'p3-map.js'));
   }
 }
 
+// design 2026-12-09 (owner: "It crashed when I tried to put text on the tablet"): the face designs come as vectors read in
+// place (Proof3D\FaceVector.cs); p3-vec.js draws them and makes the carving mask, p3-map.js dresses the stone with them
+{
+  const PV = require(path.join(here, 'p3-vec.js'));
+  const subs = PV.parse('M 0 0 L 4 0 L 4 4 L 0 4 Z M 1 1 L 1 3 L 3 3 L 3 1 Z');
+  check(subs.length === 2 && subs.every(s => s.closed) && subs[0].segs.length === 3 && subs[1].start[0] === 1, 'vec: an O parses as two closed sub-paths');
+  const k = 0.5522847498;
+  const circ = PV.parse('M 6 5 C 6 ' + (5 + k) + ' ' + (5 + k) + ' 6 5 6 C ' + (5 - k) + ' 6 4 ' + (5 + k) + ' 4 5 C 4 ' + (5 - k) + ' ' + (5 - k) + ' 4 5 4 C ' + (5 + k) + ' 4 6 ' + (5 - k) + ' 6 5 Z');
+  const pts = PV.flatten(circ[0], 0.001);
+  check(circ[0].segs.length === 4 && pts.length > 16 && pts.every(p => Math.abs(Math.hypot(p[0] - 5, p[1] - 5) - 1) < 0.002), 'vec: a circle flattens onto the circle (' + pts.length + ' points)');
+  check(PV.parse('m 1 1 l 2 0 h 1 v 1 z')[0].segs.map(s => s.p.join(',')).join(' ') === '3,1 4,1 4,2', 'vec: relative and H, V forms');
+  check(PV.parse('').length === 0 && PV.parse(null).length === 0, 'vec: nothing parses as nothing');
+  // the mask: a 4 x 4 O at 10 px per inch, with a hole; a later shape over an earlier one; a shadow (id 0) left off
+  const vec = { v: 1, box: [0, 0, 4, 4], hash: 'h1', partial: false, skipped: {},
+    shapes: [{ d: 'M 0 0 L 4 0 L 4 4 L 0 4 Z M 1 1 L 1 3 L 3 3 L 3 1 Z', rule: 'evenodd', fill: '#000000', a: 1, id: 1 },
+             { d: 'M 3.5 3.5 L 4 3.5 L 4 4 L 3.5 4 Z', rule: 'evenodd', fill: '#ff0000', a: 1, id: 2 },
+             { d: 'M 0 0 L 1 0 L 1 1 L 0 1 Z', rule: 'evenodd', fill: '#333333', a: 1, id: 0, shadow: true }],
+    classes: [{ id: 1, cls: 'vcut', profile: 'v', depth: 0.125, metal: false }, { id: 2, cls: 'polish', profile: 'flat', depth: 0, metal: false }] };
+  const m = PV.ids(vec, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  const at = (x, y) => m.ids[y * 40 + x];
+  check(at(5, 35) === 1 && at(20, 20) === 0 && at(37, 2) === 2 && at(15, 35) === 1 && at(15, 25) === 0, 'vec: the mask has the O, its hole and the shape over it (y up)');
+  check(m.gray[5 * 40 + 5] === 1 * PV.STEP && m.alpha[20 * 40 + 20] === 0 && m.alpha[5 * 40 + 5] === 255 && m.gray[2 * 40 + 37] === 2 * PV.STEP, 'vec: gray is id x 17, alpha marks the cuts');
+  const lineOnly = PV.ids({ shapes: [{ d: 'M 0 2 L 4 2', fill: null, line: { color: '#000', w: 0.4 }, id: 3 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  check(lineOnly.ids[20 * 40 + 20] === 3 && lineOnly.ids[10 * 40 + 20] === 0, 'vec: an outline pen is in the mask at its width');
+  // correctness review 2026-12-09: a font's overlapping strokes (nonzero) are not holes; even-odd keeps its holes
+  const two = 'M 0 0 L 3 0 L 3 3 L 0 3 Z M 1 1 L 4 1 L 4 4 L 1 4 Z';
+  const nz = PV.ids({ shapes: [{ d: two, rule: 'nonzero', fill: '#000', id: 1 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  const eo = PV.ids({ shapes: [{ d: two, rule: 'evenodd', fill: '#000', id: 1 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  check(nz.ids[20 * 40 + 20] === 1 && eo.ids[20 * 40 + 20] === 0 && nz.ids[35 * 40 + 5] === 1 && eo.ids[35 * 40 + 5] === 1, 'vec: nonzero fills overlapping letter strokes, even-odd leaves the overlap open');
+  const hole = PV.ids({ shapes: [{ d: 'M 0 0 L 4 0 L 4 4 L 0 4 Z M 1 1 L 1 3 L 3 3 L 3 1 Z', rule: 'nonzero', fill: '#000', id: 1 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  check(hole.ids[20 * 40 + 20] === 0 && hole.ids[35 * 40 + 5] === 1, 'vec: nonzero still keeps a counter drawn the other way round (the hole of an O)');
+  // correctness review 2026-12-09: an open curve's fill is not painted or carved (CorelDRAW paints closed paths only)
+  const open = PV.ids({ shapes: [{ d: 'M 0 0 L 4 0 L 4 4 L 0 4', rule: 'evenodd', fill: '#000', id: 1 }] }, 40, 40, { ppi: 10, ox: 0, oy: 40 });
+  check(open.ids[20 * 40 + 20] === 0 && PV.fillable(PV.parse('M 0 0 L 4 0 L 4 4 L 0 0')[0]) && !PV.fillable(PV.parse('M 0 0 L 4 0')[0]), 'vec: an open path is not filled; one ending on its start is');
+  // the colour picture: the transform puts y up on the face's canvas; shadows left off when carving; granite as a pattern
+  const calls = [];
+  const cx = { save() {}, restore() {}, setTransform(...a) { calls.push(['T', a]); }, beginPath() { calls.push(['B']); }, moveTo() {}, lineTo() {}, bezierCurveTo() {}, closePath() {},
+    fill(r) { calls.push(['F', r, this.fillStyle, this.globalAlpha]); }, stroke() { calls.push(['S', this.strokeStyle, this.lineWidth]); },
+    createPattern(img) { return { img, setTransform() {} }; } };
+  const r = { ppi: 10, dx: 2, dy: 3, dh: 40, dw: 40 };
+  const img = { width: 100, height: 50 };
+  const vec2 = { shapes: [{ d: 'M 0 0 L 1 0 L 1 1 Z', fill: '#111111', a: 0.5, line: { color: '#ffffff', w: 0.02, behind: true }, id: 1 },
+    { d: 'M 0 0 L 1 0 L 1 1 Z', fill: '#222222', granite: { url: 'g.jpg', tileIn: 12 }, id: 1 },
+    { d: 'M 0 0 L 1 1 Z', fill: '#333333', id: 0, shadow: true }] };
+  const n = PV.drawColour(cx, vec2, r, new Map([['g.jpg', img]]), { carve: true });
+  const T0 = calls[0], fills = calls.filter(c => c[0] === 'F');
+  check(n === 2 && T0[1].join(',') === '10,0,0,-10,2,43' && fills.length === 2, 'vec: the picture is drawn y up from the face rect, shadow left off when carved');
+  check(fills[0][1] === 'evenodd' && fills[0][2] === '#111111' && fills[0][3] === 0.5 && calls.findIndex(c => c[0] === 'S') < calls.findIndex(c => c[0] === 'F'), 'vec: even-odd fill, its transparency, a pen behind drawn first');
+  check(fills[1][2] && fills[1][2].img === img, 'vec: a granite fill is its picture as a pattern');
+  calls.length = 0;
+  PV.drawColour(cx, vec2, r, new Map(), { carve: false });
+  check(calls.filter(c => c[0] === 'F').map(c => c[2]).join(' ') === '#111111 #222222 #333333', 'vec: no granite picture: its shade; flat: the shadow drawn');
+  check(PV.flatWhy(vec) === null && PV.flatWhy({ skipped: { bitmap: 1 } }).skipped.bitmap === 1 && PV.flatWhy({ partial: true, skipped: {} }).partial, 'vec: why a face is flat');
+  // dress with vectors: carved from the vectors, no image loaded but the granite; a face not read whole is flat with a note
+  const T = require(path.join(ui, 'shapebuilder', 'vendor', 'three.min.js'));
+  const V = (x, y) => ({ x, y }), rect = [V(0, 0), V(4, 0), V(4, 4), V(0, 4)];
+  const fd = M.facetData({ key: 'v.front', name: 'Front', look: 'polished', w: 4, h: 4, pos: [0, 0, 0],
+    items: [{ x: 0, w: 4, h: 4, x0: 0, y0: 0, src: { poly: rect, holes: [], cap: q => [q.x - 2, q.y, 1], n: [0, 0, 1] } }] });
+  const G = new T.Group(), box = new T.Mesh(new T.BoxGeometry(4, 4, 0.0001), new T.MeshStandardMaterial()); box.position.set(0, 2, 1); box.userData = { key: 'v.front' }; G.add(box);
+  const built = Object.assign({ group: G, faces: [fd] }, M.keyInfo(T, G));
+  const canvas = () => {
+    const c = { width: 0, height: 0 };
+    const buf = () => { if (!c.data || c.data.length !== c.width * c.height * 4) c.data = new Uint8ClampedArray(c.width * c.height * 4); return c.data; };
+    c.getContext = () => Object.assign(Object.create(cx), { clearRect() { buf().fill(0); }, getImageData(x, y, w, h) { return { data: buf().slice(0, w * h * 4) }; }, putImageData(im) { buf().set(im.data); },
+      createImageData(w, h) { return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h }; } });
+    return c;
+  };
+  const loads = [];
+  const art = { key: 'v.front', label: 'Front', face: [4, 4], vec };
+  M.dress(built, [art], { T, canvas, load: u => { loads.push(u); return Promise.resolve(img); }, into: new T.Group() }).then(rr => {
+    check(rr.placed.length === 1 && rr.carved.length === 1 && !rr.dropped.length && loads.length === 0, 'dress: a design from vectors is placed and carved, nothing loaded: ' + JSON.stringify(rr.notes));
+    const flat = Object.assign({}, art, { vec: Object.assign({}, vec, { hash: 'h2', skipped: { powerclip: 1 } }) });
+    return M.dress(built, [flat], { T, canvas, load: () => Promise.resolve(img), into: new T.Group() }).then(r2 => {
+      const d = r2.dropped[0] || {};
+      check(r2.placed.length === 1 && !r2.carved.length && d.reason === 'vector' && d.detail.skipped.powerclip === 1 && /Make picture the old way/.test(r2.notes.join(' ')),
+        'dress: a design not read whole is shown flat, said with reason vector and the button: ' + JSON.stringify(r2.dropped));
+    });
+  }).catch(e => check(false, 'dress (vec) threw: ' + e.message));
+  const back = Object.assign({}, art, { vec: { v: 1, box: [0, 0, 4, 4], hash: 'h3', partial: false, shapes: [], classes: [], skipped: { back: 1 } } });
+  M.dress(built, [back], { T, canvas, load: () => Promise.resolve(img), into: new T.Group() }).then(r3 => {
+    check(!r3.placed.length && r3.dropped.length === 1 && r3.dropped[0].reason === 'vector' && /not in front/.test(r3.notes.join(' ')), 'dress: a face not readable from behind says so: ' + JSON.stringify(r3.notes));
+  }).catch(e => check(false, 'dress (vec back) threw: ' + e.message));
+}
+{ const h2 = fs.readFileSync(path.join(ui, 'proof3d.html'), 'utf8'), at = n => h2.indexOf('<script src="proof3d/' + n + '"'); check(at('p3-vec.js') > 0 && at('p3-vec.js') < at('p3-map.js'), 'proof3d.html loads p3-vec.js before p3-map.js'); }
+{ const h3 = fs.readFileSync(path.join(ui, 'shapebuilder.html'), 'utf8'), at = n => h3.indexOf('<script src="proof3d/' + n + '"'); check(at('p3-vec.js') > 0 && at('p3-vec.js') < at('p3-map.js'), 'shapebuilder.html loads p3-vec.js before p3-map.js'); }
+
 const html = fs.readFileSync(path.join(ui, 'proof3d.html'), 'utf8');
 for (const m of html.matchAll(/<script src="([^"]+)"/g)) check(fs.existsSync(path.join(ui, m[1])), 'proof3d.html names a missing script: ' + m[1]);
 { const at = n => html.indexOf('<script src="proof3d/' + n + '"'); check(at('p3-mesh.js') > 0 && at('p3-mesh.js') < at('p3-export.js'), 'proof3d.html loads p3-mesh.js before p3-export.js'); }

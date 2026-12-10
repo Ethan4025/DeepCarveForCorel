@@ -464,7 +464,7 @@
         try {
           const r = await window.SBHost.call('linkFaces', { stone: ST.stone });
           window.SBHost.note(r && r.message ? r.message : 'The face pages and the stone match.');
-          fetchArt(false);   // owner, 2026-12-08: the linked design shows on the 3D view
+          artLater();   // owner, 2026-12-08: the linked design shows on the 3D view (design 2026-12-09: a moment later)
         } catch (err) { window.SBHost.note(err.message, err.stop ? '' : 'error'); }
       } }, 'Link Drawing Now');
   }
@@ -758,7 +758,9 @@
       // the drawing in front is the one this stone is in (the selection and the project news are both of it)
       ST.docKey = ST.project ? ST.project.docKey : null;
       if (ST.docKey && ST.stone) ST.docOpen[ST.docKey] = ST.stone;
-      settleBase(); askFacePages(); fetchArt(true);
+      // crash review 2026-12-09: a stone opened by itself (from what is selected in CorelDRAW) is not the user's own
+      // request, so its designs wait for the Pick tool and the quiet time after an edit like any automatic refresh
+      settleBase(); askFacePages(); fetchArt(true, !opts.auto);
       window.SBHost.note(opts.say || ('Editing ' + (selName(r) || 'the stone') + '. Update in CorelDRAW replaces it.'));
       paintProject();
     } else if (r.legacy && typeof r.legacy === 'object') {
@@ -932,8 +934,21 @@
     // owner, 2026-12-09 ("the engraving does not show ... NO yellow note"): what the note under the 3D view is made of
     // (artNoteLines): the last answer (answered, faces found, faces asked, faces skipped), busy, an error; was3d: the
     // last refresh showed the 3D view (a switch from 2D asks again, as the user's own request)
-    answered: false, asked: [], skipped: [], busy: false, error: '', was3d: false };
+    answered: false, asked: [], skipped: [], busy: false, error: '', was3d: false,
+    // design 2026-12-09: the faces shown flat for the vectors ([{ stone, key, label, hash }]) and the pictures made the old
+    // way on a click ('stone|key' -> { hash, art }, P3Vec.withPictures)
+    flat: [], pics: new Map() };
   const artOn = () => !!(C && window.SBHost.inHost && !window.__p3 && ST.stone);
+
+  /* fn called once, ms after the last call (pure; sb-selftest.js). timers: { set, clear } (setTimeout, clearTimeout) */
+  function debounce(fn, ms, timers) {
+    const T = timers || { set: (f, n) => setTimeout(f, n), clear: id => clearTimeout(id) };
+    let id = null;
+    return function () { if (id != null) T.clear(id); id = T.set(() => { id = null; fn(); }, ms); };
+  }
+  // design 2026-12-09 (owner: "It crashed when I tried to put text on the tablet"): an edit or a link copy asks for the
+  // designs once, 1.5 s after the last one, not on every one
+  const artLater = debounce(() => { ART.busyTries = 0; fetchArt(false); }, 1500);
 
   /* owner, 2026-12-08 ("as for the text on the 3D view I want to see the engraving"): a design left off the 3D view used to
      be said only in the console. Now the reasons show in a line under the 3D view (#art3dNote), and one summary goes to the
@@ -948,6 +963,13 @@
     if (d.reason === 'edge') return `${lab} design not shown: it is on a rounded edge, which the 3D view does not show yet.`;
     if (d.reason === 'align') return `${lab} design not shown: it could not be lined up with the face exactly.`;
     if (d.reason === 'picture') return `${lab} design not shown: its picture could not be read${x.error ? ' (' + x.error + ')' : ''}.`;
+    // design 2026-12-09: the add-on reads the designs as vectors; what it could not read is shown flat (or not at all from behind)
+    if (d.reason === 'vector') {
+      const sk = x.skipped || {};
+      if (+sk.back > 0) return `${lab} design not shown: CorelDRAW could not read it while its face page is not in front. Click Make picture the old way.`;
+      if (x.partial && !Object.keys(sk).some(k => +sk[k] > 0)) return `${lab} design shown flat: it is too detailed for the live 3D view. Click Make picture the old way to see all of it.`;
+      return `${lab} design shown flat: it has a picture, a PowerClip or an effect the 3D view cannot read. Click Make picture the old way to see it.`;
+    }
     return d.text || (lab + ' design not shown.');
   }
   /* owner, 2026-12-09 ("I do not have a note"): the lines under the 3D view, never empty when no design could be shown.
@@ -977,8 +999,31 @@
     const lines = artOn() ? artNoteLines(artState()) : [];
     box.textContent = lines.join(' ');
     box.title = lines.join('\n');
+    // design 2026-12-09: a face shown flat can have its picture made the old way, only on this click (it asks first)
+    if (lines.length && ART.flat.length && !ART.picBusy) box.append(' ', el('button', { type: 'button', class: 'link', onclick: () => pictureOldWay() }, 'Make picture the old way'));
     box.classList.toggle('gone', !lines.length || !C || C.VIEW !== '3d');
   }
+  /* design 2026-12-09: the faces shown flat get their picture made the old way (faceArtPicture: a temporary document and an
+     export in CorelDRAW, which has closed CorelDRAW before), only after the owner says yes */
+  async function pictureOldWay() {
+    const list = ART.flat.slice(), stone = ST.stone;
+    if (!list.length || ART.picBusy || !C) return;
+    const P = window.P3Vec;
+    if (!(await C.askYes((P ? P.PICTURE_WARN : 'CorelDRAW has closed while doing this before. Save your drawing first.') + ' Make the picture of ' + list.map(f => f.label).join(', ') + ' the old way?', 'Make picture'))) return;
+    ART.picBusy = true; artNote();
+    try {
+      for (const f of list) {
+        const r = await window.SBHost.call('faceArtPicture', { stone: f.stone || stone, key: f.key });
+        if (ST.stone !== stone) return;
+        if (r && r.busy) { window.SBHost.note('CorelDRAW is busy. Finish what you are doing there, then click Make picture the old way again.'); break; }
+        const face = ((r && r.faces) || []).find(x => x.key === f.key);
+        if (face && face.url) ART.pics.set((f.stone || stone) + '|' + f.key, { hash: f.hash, art: face });
+        else { window.SBHost.note(((r && r.notes) || []).join(' ') || 'The ' + f.label + ' picture could not be made.'); break; }
+      }
+    } catch (err) { window.SBHost.note(err.message, err.stop ? '' : 'error'); }
+    finally { ART.picBusy = false; artNote(); artSoon(); }
+  }
+
   // one line in the add-on's log ('log', contract C3), not twice in a row
   function artLogLine(text) {
     if (text === ART.logged) return;
@@ -1011,6 +1056,7 @@
   function artClear() {
     ART.gen++; clearTimeout(ART.timer);
     ART.stone = null; ART.mark = ''; ART.arts = []; ART.stale = true; ART.fresh = false; ART.imgs.clear();
+    ART.flat = []; ART.pics.clear();
     ART.hostNotes = []; ART.drawNotes = []; ART.answered = false; ART.asked = []; ART.skipped = []; ART.busy = false; ART.error = ''; artNote();
     const T3 = C && C.T3;
     if (ART.group) { artFree(ART.group); if (T3 && T3.scene) T3.scene.remove(ART.group); ART.group = null; if (T3 && T3.ok && C.VIEW === '3d') C.render3D(); }
@@ -1125,7 +1171,9 @@
     const keyOf = k => P3.faceKey(k.indexOf('|') >= 0 || act === 'main' ? k : act + '|' + k);
     const built = Object.assign({ group: T3.group, faces }, P3.keyInfo(T, T3.group, keyOf));
     const into = new T.Group();
-    const r = await P3.dress(built, ART.arts, { T, canvas: () => document.createElement('canvas'), load: artImage, into });
+    // design 2026-12-09: a face whose picture was made the old way (and is unchanged since) is shown from its picture
+    const V = window.P3Vec, arts = V ? V.withPictures(ART.arts, ART.pics, ST.stone) : ART.arts;
+    const r = await P3.dress(built, arts, { T, canvas: () => document.createElement('canvas'), load: artImage, into });
     if (gen !== ART.gen || !C.T3 || C.T3.scene !== T3.scene) { artFree(into); return; }   // rebuilt or cleared meanwhile
     if (old) { artFree(old); T3.scene.remove(old); }
     ART.group = into; T3.scene.add(into);
@@ -1136,6 +1184,7 @@
     // owner, 2026-12-09: a design whose carving could not be read is shown flat, and said so under the 3D view
     const flat = ((r && r.notes) || []).filter(n => /shown flat/.test(n));
     if (placedKeys.length || dropped.length) ART.drawNotes = dropped.map(dropText).concat(flat);
+    ART.flat = V ? V.flatFaces(dropped, ST.stone).map(x => { const a = ART.arts.find(z => z.key === x.key); return a && a.vec ? Object.assign(x, { hash: a.vec.hash }) : null; }).filter(Boolean) : [];
     artNote(); artLog(placedKeys, dropped);
     C.render3D();
   }
@@ -1730,7 +1779,7 @@
     // another PC saved into the shared folder: only the collection named is listed again (all of them for an older add-on)
     window.SBHost.on('store', p => { if (p && p.coll) C.storeReload(p.coll); else C.storeLoadAll(); });
     // owner, 2026-12-08: the drawing was edited (ShapeBuilderDocker, DrawingWatch): the face designs on the 3D view follow it
-    window.SBHost.on('drawing', () => { ART.busyTries = 0; fetchArt(false); });
+    window.SBHost.on('drawing', () => artLater());
     window.SBHost.onSelection(selectionChanged);
     window.SBHost.ready();
 
