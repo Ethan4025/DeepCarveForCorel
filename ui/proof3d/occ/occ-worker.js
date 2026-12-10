@@ -3,8 +3,10 @@
  * CorelDRAW. Messages in: { id, cmd: 'init' | 'build' | 'step' | 'free', ... }; each gets one reply { id, ok, ... }.
  *   init                      -> { ms, streaming, heapMB }        loads OpenCascade (replicad_single.wasm stays its own file)
  *   build { items: [{ sig, spec }] } -> { results: [{ sig, ok, why, notes, meshes, ms, ... }], heapMB }   arrays transferred
- *   step  { items: [{ sig, spec, off, name }] } -> { bytes: ArrayBuffer }                                 a STEP file, inch
+ *   step  { items: [{ sig, spec, off, name }] } -> { bytes: ArrayBuffer, skipped: [names] }               a STEP file, inch
  *   free                      -> {}                                frees every kept solid
+ * (review 2026-12-09) When OpenCascade itself stops (an abort, out of memory) the answer says dead: true and this worker
+ * lets go of OpenCascade; the page then stops it and starts a new one for the next build.
  */
 const VENDOR = '../../shapebuilder/vendor/';
 let core = null, oc = null;
@@ -12,9 +14,10 @@ let core = null, oc = null;
 async function init() {
   const t0 = performance.now();
   let streaming = true;
-  const was = console.warn;
-  // Emscripten says so when the wasm did not come with its MIME type and was compiled from an ArrayBuffer instead
-  console.warn = (...a) => { if (/ArrayBuffer instantiation|falling back/i.test(a.join(' '))) streaming = false; else was.apply(console, a); };
+  const was = console.warn, fellBack = t => /ArrayBuffer instantiation|falling back/i.test(t);
+  // Emscripten says so (through printErr, or console.warn) when the wasm did not come with its MIME type and was compiled
+  // from an ArrayBuffer instead
+  console.warn = (...a) => { if (fellBack(a.join(' '))) streaming = false; else was.apply(console, a); };
   try {
     const occ = await import(VENDOR + 'occ/replicad_single.js');
     const R = await import(VENDOR + 'replicad/replicad.js');
@@ -22,12 +25,17 @@ async function init() {
     oc = await occ.default({
       locateFile: f => new URL(VENDOR + 'occ/' + f, import.meta.url).href,
       // OpenCascade's own console words (the STEP writer's banner) are not wanted in the page's log
-      print() {}, printErr() {}
+      print() {}, printErr(t) { if (fellBack(String(t))) streaming = false; }
     });
     R.setOC(oc);
     core = createCore(R, oc);
   } finally { console.warn = was; }
   return { ms: Math.round(performance.now() - t0), streaming, heapMB: heapMB() };
+}
+/* OpenCascade itself stopped (Emscripten's abort, out of memory, a wasm trap): nothing more can be built with it */
+function fatal(x) {
+  if (typeof WebAssembly !== 'undefined' && WebAssembly.RuntimeError && x instanceof WebAssembly.RuntimeError) return true;
+  return /abort|out of memory|unreachable|memory access out of bounds/i.test(String((x && x.message) || x));
 }
 function heapMB() { try { return Math.round((oc.HEAPU8 ? oc.HEAPU8.length : oc.wasmMemory.buffer.byteLength) / 1048576); } catch (x) { return 0; } }
 
@@ -48,13 +56,15 @@ self.onmessage = async ev => {
       return;
     }
     if (m.cmd === 'step') {
-      const bytes = await core.step(m.items || []).arrayBuffer();
-      reply({ ok: true, bytes }, [bytes]);
+      const st = core.step(m.items || []), bytes = await st.blob.arrayBuffer();
+      reply({ ok: true, bytes, skipped: st.skipped }, [bytes]);
       return;
     }
     if (m.cmd === 'free') { core.free(); reply({ ok: true }); return; }
     reply({ ok: false, error: 'unknown command ' + m.cmd });
   } catch (x) {
-    reply({ ok: false, error: String((x && x.message) || x) });
+    const dead = fatal(x);
+    if (dead) { core = null; oc = null; }
+    reply({ ok: false, error: String((x && x.message) || x), dead });
   }
 };

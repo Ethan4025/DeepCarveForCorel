@@ -1,7 +1,8 @@
 /* DeepCarve exact 3D (OpenCascade, branch opencascade): a Shape Builder part as a plain stone spec for the OpenCascade
  * worker (ui\proof3d\occ\occ-worker.js). Pure, so it runs on the page and in node (occ-selftest.js).
  *   OccSpec.partSpec(e, pt, kit)  -> { spec } or { why }   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key) }
- *   OccSpec.sig(spec)             -> FNV-1a hash of the spec and the OpenCascade module version (the caches' key)
+ *   OccSpec.sig(spec)             -> FNV-1a hash of the spec's shape (not its finishes) and the module version (the caches' key)
+ *   OccSpec.hasRock(spec)         -> true when a face or edge of the part is rock pitch (the part keeps the standard mesh)
  *   OccSpec.PROFILES              -> the edge profiles as data (op and section nodes; see occ\occ-edges.js)
  *   OccSpec.profileOf(typeId)     -> the profile entry a Shape Builder edge type is built with
  * A part is a prism: its outline (the upright's front, the profile's end section) in its own x, y, pushed along t from 0
@@ -83,14 +84,21 @@
     }
   }
 
-  /* FNV-1a, 32 bit, of the spec as JSON and the module version */
+  /* FNV-1a, 32 bit, of the spec as JSON and the module version. (review 2026-12-09) The finishes (looks, an edge's look) are
+     left out: they do not change the solid, so a finish change is put on the meshes the page already has and never builds
+     the solid again in OpenCascade (sb-3d.js occSwap takes each face's finish from the spec of now). */
+  const noLooks = (k, v) => (k === 'looks' || k === 'look' ? undefined : v);
   function sig(spec, extra) {
-    const s = JSON.stringify(spec) + '|' + VERSION + '|' + (extra || '');
+    const s = JSON.stringify(spec, noLooks) + '|' + VERSION + '|' + (extra || '');
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return ('0000000' + h.toString(16)).slice(-8) + ':' + s.length;
   }
 
-  root.OccSpec = { VERSION, PROFILES, SB_EDGE, profileOf, partSpec, sig, isJoin };
+  /* rock pitch is the builder's own chipped surface, which bulges past the outline: a part with any rock face stays on the
+     standard mesh as a whole (review 2026-12-09: an exact front next to a chipped side left the export open at the seam) */
+  const hasRock = spec => !!spec && Object.keys(spec.looks || {}).some(k => spec.looks[k] === 'rock');
+
+  root.OccSpec = { VERSION, PROFILES, SB_EDGE, profileOf, partSpec, sig, hasRock, isJoin };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.OccSpec;
 })(typeof window !== 'undefined' ? window : globalThis);

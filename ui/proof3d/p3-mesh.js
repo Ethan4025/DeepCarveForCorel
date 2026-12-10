@@ -461,11 +461,13 @@
       const u = new Map(); out.forEach(x => u.set(x[1], x[0]));
       return [...u.entries()].map(([v, t]) => [t, v]).sort((x, y) => x[0] - y[0]);
     }
-    let n = 0, guard = 0;
-    const queue = M.T.slice(), out = [];
+    // (review 2026-12-09) past M.deadline (clean's time limit) the sides left are not split: a slow stone is never a hang
+    let n = 0, guard = 0, late = false;
+    const queue = M.T.slice(), out = [], dl = M.deadline || 0;
     while (queue.length) {
       const t = queue.pop();
-      if (++guard > 2000000) { out.push(t); continue; }
+      if (dl && !late && (guard & 255) === 0 && Date.now() > dl) late = true;
+      if (late || ++guard > 2000000) { out.push(t); continue; }
       let done = false;
       for (let k = 0; k < 3 && !done; k++) {
         const a = t.v[k], b = t.v[(k + 1) % 3], c = t.v[(k + 2) % 3], on = onSide(a, b);
@@ -826,14 +828,20 @@
 
   /* ---------------------------------------------------------------- the whole pass */
   // pieces: [{ parts, name }] in inches -> [{ P, T, name }] (stones with no triangle left are not returned)
+  // (review 2026-12-09) a stone of exact OpenCascade faces (pc.exact) is closed already and keeps its own triangles; the
+  // even triangles stop after o.budgetMs (12 s) of the whole pass and sealing a little after (M.deadline), so a stone
+  // that would take minutes is left as it is (the export's report then says what is wrong with it) instead of freezing
   function clean(pieces, opts) {
-    const o = opts || {};
-    const ms = pieces.map(pc => { const M = fromParts(pc.parts); M.name = pc.name; orientMesh(M, { each: true }); fixNormals(M); return M; });
+    const o = opts || {}, t0 = Date.now(), budget = o.budgetMs || 12000, now = () => Date.now();
+    const ms = pieces.map(pc => { const M = fromParts(pc.parts); M.name = pc.name; M.exact = !!pc.exact; M.deadline = t0 + 2.5 * budget; orientMesh(M, { each: true }); fixNormals(M); return M; });
     const dropped = o.keepHidden ? 0 : dropHidden(ms);
     ms.forEach(M => {
       dropDegenerate(M);
-      seal(M);
-      if (o.even !== false) { splitLong(M); retriangulateFlat(M, o); seal(M); }
+      // an exact stone's faces already share every point of their common edges: nothing to seal (on its long thin fillet
+      // triangles sealing split on and on, minutes for a thin stone)
+      if (!M.exact) seal(M);
+      if (o.even !== false && !M.exact && now() - t0 < budget) { splitLong(M); retriangulateFlat(M, o); seal(M); }
+      delete M.deadline;
       fixNormals(M);
       compact(M);
     });

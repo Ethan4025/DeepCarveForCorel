@@ -1207,14 +1207,17 @@
     EXP.busy = true; if (btn) btn.disabled = true;
     window.SBHost.note('Making the STEP file…');
     try {
-      const bytes = await O.step(T3.occItems.map(it => ({ sig: it.sig, spec: it.spec, off: it.off, name: it.name })));
-      const left = (T3.occNotes || []).length ? ' Some parts are not exact: ' + T3.occNotes.join(' ') : '';
-      const id = await sendBytes(bytes);
+      const st = await O.step(T3.occItems.map(it => ({ sig: it.sig, spec: it.spec, off: it.off, name: it.name })));
+      // (review 2026-12-09) a part that is not exact is left out of the file and named; rock pitch is only a finish, so a
+      // rock pitch stone is in the file as its exact solid
+      const notExact = (T3.occNotes || []).filter(n => !/rock pitch/.test(n));
+      const left = (st.skipped.length ? ' Left out (not exact): ' + st.skipped.join(', ') + '.' : '') + (notExact.length ? ' Some parts are not exact: ' + notExact.join(' ') : '');
+      const id = await sendBytes(st.bytes);
       const r = await window.SBHost.call('saveStep', { step: id, name: C.projectName ? C.projectName() : 'Stone' });
       window.SBHost.note(((r && r.message) || 'STEP file saved.') + left, left ? 'error' : '');
     } catch (err) {
       console.error('Shape Builder: Save STEP', err);
-      window.SBHost.note('The STEP file could not be made: ' + ((err && err.message) || 'unknown error') + '.', 'error');
+      window.SBHost.note(err && err.stop ? err.message : 'The STEP file could not be made: ' + ((err && err.message) || 'unknown error') + '.', err && err.stop ? '' : 'error');
     } finally { EXP.busy = false; if (btn && btn.isConnected) btn.disabled = false; }
   }
 

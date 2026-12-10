@@ -4,7 +4,11 @@
  * the real sb-3d.js path with exact solids swapped in, and checks: every solid closed and valid, every triangle pointing
  * out, no zero-size triangles or slivers, the fillet there, a pocket's depth, the tablet bottom dropped from the export,
  * the face keys of the standard mesh all there, every edge profile and Shape Builder edge type, a polish band's area, the
- * STEP file, and the fallback when OpenCascade does not load. Prints one line per problem and the times; exit code 1 on
+ * STEP file, and the fallback when OpenCascade does not load.
+ * (review 2026-12-09) Also: every exported stone closed (no open side), a rock pitch stone kept whole on the standard mesh,
+ * a finish change not building the solid again, the 3D Proof's hold let go only by its own request, the STEP file
+ * leaving out a part that is not exact, and the worker client's limits (a slow load counted as failed, one request at a
+ * time, a stopped request asked again, a slow piece kept as failed, OpenCascade stopping). Prints one line per problem and the times; exit code 1 on
  * a problem. The last line is "exact 3D OK" or "exact 3D: N problems".
  */
 import { createRequire } from 'node:module';
@@ -33,7 +37,8 @@ let R = null, oc = null, core = null;
     core = createCore(R, oc);
   } catch (e) { check(false, 'OpenCascade did not load from ui\\shapebuilder\\vendor: ' + ((e && e.message) || e)); }
   const t = ms(t0); times.push('load ' + t + ' ms');
-  check(t < 3000 || !core, 'OpenCascade took ' + t + ' ms to load (over 3 s)');
+  // (review 2026-12-09) only the page's own limit (15 s) fails the check: a cold disk or a busy PC is slower than usual
+  check(t < 15000 || !core, 'OpenCascade took ' + t + ' ms to load (over 15 s, the page\'s limit)');
 }
 const OccSpec = require(path.join(p3, 'occ-spec.js'));
 const { checkSolid, normalise, buildSolid } = await import('./occ-stone.js');
@@ -48,7 +53,9 @@ if (core) {
     return {
       enabled: () => true, note: '', state: 'ready',
       cached: sig => cache.get(sig) || null,
+      builds: 0,
       build(items) {
+        this.builds += items.length;
         const t0 = performance.now();
         items.forEach(it => { trace('build', it.spec.kind, it.sig); const r = core.build(it.spec, it.sig); trace('built', r.ok, r.why || '', JSON.stringify(r.ms)); r.sig = it.sig; cache.set(it.sig, r); log.push({ id: it.spec.id, kind: it.spec.kind, r }); });
         times.push('build ' + items.length + ' part(s) ' + ms(t0) + ' ms (' + items.map(it => it.spec.kind).join(', ') + ')');
@@ -66,6 +73,30 @@ if (core) {
     for (let i = 0; i < 4; i++) { await tick(); }
     return { C, win, T: K.THREE, log };
   }
+  const POL = P => ['top', 'left', 'right', 'bottom', 'front', 'back'].forEach(f => { P.faces['main.' + f] = { finish: 'polished', billing: 'granite' }; });
+  // every exported stone is one closed mesh: no open side, no face pointing in, none of no size
+  // the open sides of an exported stone that are not the rim of its bottom left out (lying on the stone below): must be none
+  const openOffBottom = (sc, name) => {
+    const m = sc.meshes.find(x => x.name === name); if (!m) return -1;
+    const id = new Map(), key = i => { const k = [0, 1, 2].map(j => Math.round(m.pos[i * 3 + j] * 1e4)).join(','); if (!id.has(k)) id.set(k, id.size); return id.get(k); };
+    let ymin = Infinity; for (let i = 1; i < m.pos.length; i += 3) ymin = Math.min(ymin, m.pos[i]);
+    const E = new Map(), Y = new Map();
+    for (let t = 0; t < m.idx.length; t += 3) for (let k = 0; k < 3; k++) {
+      const a = m.idx[t + k], b = m.idx[t + (k + 1) % 3], A = key(a), B = key(b), e = A < B ? A + ':' + B : B + ':' + A;
+      E.set(e, (E.get(e) || 0) + 1); Y.set(e, Math.max(Math.abs(m.pos[a * 3 + 1] - ymin), Math.abs(m.pos[b * 3 + 1] - ymin)));
+    }
+    let n = 0; E.forEach((c, e) => { if (c === 1 && Y.get(e) > 1e-3) n++; });
+    return n;
+  };
+  const exportClosed = (label, C, T) => {
+    const root = new T.Group(); root.add(C.T3.group);
+    const c = X.collect(root, T), t0 = performance.now();
+    const sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) })));
+    const t = ms(t0);
+    sc.report.stones.forEach(s => check(s.inward === 0 && s.zero === 0 && (s.closed === true || openOffBottom(sc, s.name) === 0), label + ': export ' + s.name + ' is not one closed mesh: ' + JSON.stringify(s)));
+    check(t < 20000, label + ': the export took ' + t + ' ms');
+    return { sc, t };
+  };
   const occMeshes = C => { const o = []; C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.occ) o.push(m); }); return o; };
   const keysOf = C => { const o = new Set(); C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.key) o.add(m.userData.key); }); return o; };
 
@@ -75,10 +106,10 @@ if (core) {
     const S = await builder((C, win) => {
       const P = C.newPiece('tablet'); P.top = 'top:french'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8;
       ['top', 'left', 'right'].forEach(s => { P.edges['main.front~' + s] = { type: 'edge:pencil', size: '0.5', finish: 'polished' }; });
-      P.faces['main.top'] = { finish: 'polished', billing: 'granite' };
+      POL(P);
       C.P = P; C.refresh(true);
       const b = C.newPiece('base'); b.dims.length = 48; b.dims.width = 14; b.dims.height = 8;
-      b.faces['main.front'] = { finish: 'polished', billing: 'granite' };
+      POL(b);
       win.SBPlace.addPiece(C.ROOT, 'base', b); C.refresh(true);
     });
     times.push('sample tablet + base (page path) ' + ms(t0) + ' ms');
@@ -123,7 +154,7 @@ if (core) {
     trace('finish');
     const sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) })));
     check(X.problems(sc.report) === null, 'sample: export problems: ' + X.problems(sc.report));
-    sc.report.stones.forEach(s => { check(s.inward === 0 && s.zero === 0 && s.volume > 0, 'sample: export ' + s.name + ' is not clean: ' + JSON.stringify(s)); times.push('export ' + s.name + ': ' + s.tris + ' triangles, ' + s.slivers + ' long thin ones (aspect over 20, none of no size)'); });
+    sc.report.stones.forEach(s => { check(s.inward === 0 && s.zero === 0 && s.volume > 0 && (s.closed === true || openOffBottom(sc, s.name) === 0), 'sample: export ' + s.name + ' is not clean and closed (open off the bottom: ' + openOffBottom(sc, s.name) + '): ' + JSON.stringify(s)); times.push('export ' + s.name + ': ' + s.tris + ' triangles, ' + s.slivers + ' long thin ones (aspect over 20, none of no size)'); });
     check(sc.report.hidden >= 1, 'sample: the tablet bottom (on the base) was not dropped from the export: ' + sc.report.hidden);
     const tb = sc.meshes.find(m => m.name === 'Tablet');
     if (tb) {
@@ -139,8 +170,9 @@ if (core) {
   for (const [label, set] of [['serpentine', P => { P.top = 'top:serp'; }], ['oval', P => { P.top = 'top:oval'; }],
     ['heart', P => { P.outlineMode = 'special'; P.outline = 'outline:heart'; }], ['circle', P => { P.outlineMode = 'special'; P.outline = 'outline:circle'; }]]) {
     const t0 = performance.now();
-    const S = await builder(C => { const P = C.newPiece('tablet'); set(P); ['top', 'left', 'right'].forEach(s => { P.edges['main.front~' + s] = { type: 'edge:bevel', size: '1', finish: 'polished' }; }); C.P = P; C.refresh(true); });
+    const S = await builder(C => { const P = C.newPiece('tablet'); set(P); POL(P); ['top', 'left', 'right'].forEach(s => { P.edges['main.front~' + s] = { type: 'edge:bevel', size: '1', finish: 'polished' }; }); C.P = P; C.refresh(true); });
     times.push(label + ' ' + ms(t0) + ' ms');
+    { const e = exportClosed(label, S.C, S.T); times.push(label + ' export ' + e.t + ' ms'); }
     check(S.log.length >= 1 && S.log.every(x => x.r.ok && x.r.check && x.r.check.valid), label + ': not built exact: ' + S.log.map(x => x.r.why || JSON.stringify(x.r.check)).join(' | '));
     check(!S.C.T3.occNotes.length && occMeshes(S.C).length > 0, label + ': kept the standard mesh: ' + S.C.T3.occNotes.join(' | '));
   }
@@ -153,7 +185,7 @@ if (core) {
     check(types.length >= 6 || !SB, 'edge types: fewer than 6 read from sb-data.js: ' + types.length);
     for (const ty of types) {
       const t0 = performance.now();
-      const S = await builder(C => { const P = C.newPiece('tablet'); P.top = 'top:flat'; P.faces['main.top'] = { finish: 'polished', billing: 'granite' }; P.edges['main.front~top'] = { type: ty.id, size: '', finish: 'polished' }; C.P = P; C.refresh(true); });
+      const S = await builder(C => { const P = C.newPiece('tablet'); P.top = 'top:flat'; POL(P); P.edges['main.front~top'] = { type: ty.id, size: '', finish: 'polished' }; C.P = P; C.refresh(true); });
       times.push(ty.id + ' ' + ms(t0) + ' ms');
       if (ty.taper) { check(S.C.T3.occNotes.some(n => /diminishing/.test(n)), ty.id + ': a diminishing edge is not noted as kept on the standard mesh: ' + S.C.T3.occNotes.join(' | ')); continue; }
       check(S.log.length && S.log.every(x => x.r.ok), ty.id + ': not built: ' + S.log.map(x => x.r.why).join(' | '));
@@ -212,13 +244,75 @@ if (core) {
     check(h.ok && h.meshes.some(x => x.key === 'main.front~hole') && Math.abs(h.check.volume - (24 * 30 - 64) * 6) < 1e-3, 'cut-out: ' + (h.why || JSON.stringify(h.check)));
   }
 
+  // ---- 6b. rock pitch (the builder's default sides): the whole stone stays on the standard mesh, with a note, and closed
+  {
+    const S = await builder(C => { const P = C.newPiece('tablet'); C.P = P; C.refresh(true); });
+    check(S.C.T3.occNotes.some(n => /rock pitch/.test(n)) && occMeshes(S.C).length === 0, 'rock pitch: not kept whole on the standard mesh: ' + S.C.T3.occNotes.join(' | ') + ' exact meshes ' + occMeshes(S.C).length);
+    check(S.log.length === 0, 'rock pitch: the stone was sent to OpenCascade anyway');
+    check(S.C.T3.occItems.length === 1, 'rock pitch: the stone is not in the STEP list');
+    exportClosed('rock pitch', S.C, S.T);
+  }
+  // ---- 6c. a margin 0.5 in on a base with a polished tablet (a polish band 0.004 in wide): the export closed and quick
+  {
+    const S = await builder((C, win) => {
+      const P = C.newPiece('tablet'); POL(P); C.P = P; C.refresh(true);
+      const b = C.newPiece('base'); b.dims.length = 30; b.dims.width = 10; b.dims.height = 2; POL(b);
+      ['top', 'left', 'right'].forEach(s => { b.edges['main.front~' + s] = { type: 'edge:margin', size: '0.5', finish: 'polished' }; });
+      win.SBPlace.addPiece(C.ROOT, 'base', b); C.refresh(true);
+    });
+    check(S.log.length >= 2 && S.log.every(x => x.r.ok), 'margin base: not built: ' + S.log.map(x => x.r.why).join(' | '));
+    const e = exportClosed('margin base', S.C, S.T); times.push('margin base export ' + e.t + ' ms');
+  }
+  // ---- 6d. a finish change: the solid is not built again, the face takes the new finish
+  {
+    const S = await builder(C => { const P = C.newPiece('tablet'); POL(P); C.P = P; C.refresh(true); });
+    const before = S.win.OccClient.builds;
+    S.C.P.faces['main.front'] = { finish: 'sawn', billing: 'granite' }; S.C.refresh(true);
+    for (let i = 0; i < 4; i++) await tick();
+    check(S.win.OccClient.builds === before, 'finish change: the solid was built again (' + before + ' -> ' + S.win.OccClient.builds + ')');
+    const fr = occMeshes(S.C).find(m => m.userData.key === 'main.front');
+    check(fr && fr.userData.look !== 'polished', 'finish change: the front still has the old finish: ' + (fr && fr.userData.look));
+  }
+  // ---- 6e. the 3D Proof's hold: a request lets go of only its own hold (a newer build still running keeps the page waiting)
+  {
+    const K = kit.loadBuilder({ real: true, pictures: true }), { C, win } = K, waiting = [];
+    win.OccSpec = OccSpec; win.OccThree = require(path.join(p3, 'occ-three.js'));
+    const cache = new Map();
+    win.OccClient = { enabled: () => true, note: '', state: 'ready', cached: s => cache.get(s) || null,
+      build(items) { return new Promise(res => waiting.push(() => { items.forEach(it => { const r = core.build(it.spec, it.sig); r.sig = it.sig; cache.set(it.sig, r); }); res([]); })); } };
+    win.__p3 = { pending: 0 };
+    const P = C.newPiece('tablet'); POL(P); C.P = P; C.refresh(true);
+    for (let i = 0; i < 3; i++) await tick();
+    P.dims.height = 30; C.refresh(true);
+    for (let i = 0; i < 3; i++) await tick();
+    check(waiting.length === 2 && win.__p3.pending === 2, 'hold: two builds should hold the 3D Proof twice: ' + waiting.length + ' / ' + win.__p3.pending);
+    waiting[0]();
+    for (let i = 0; i < 6; i++) await tick();
+    check(win.__p3.pending === 1, 'hold: the older build let go of the newer one\'s hold: pending ' + win.__p3.pending);
+    waiting[1]();
+    for (let i = 0; i < 6; i++) await tick();
+    check(win.__p3.pending === 0, 'hold: not let go after the newer build: pending ' + win.__p3.pending);
+    check(occMeshes(C).length > 0, 'hold: the newer stone was not swapped in');
+    const n = waiting.length; C.refresh(true); for (let i = 0; i < 3; i++) await tick();
+    check(waiting.length === n && win.__p3.pending === 0, 'hold: a refresh with nothing to build held the 3D Proof');
+  }
+
   // ---- 7. STEP: the stones in one file
   {
     const t0 = performance.now();
-    const blob = core.step([{ sig: 'profile-roundover1', spec: rect(null), off: [0, 8, 0], name: 'Tablet' }]);
-    const txt = await blob.text();
+    const st = core.step([{ sig: 'profile-roundover1', spec: rect(null), off: [0, 8, 0], name: 'Tablet' }]);
+    const txt = await st.blob.text();
     times.push('STEP ' + ms(t0) + ' ms, ' + Math.round(txt.length / 1024) + ' KB');
     check(txt.startsWith('ISO-10303-21;') && /Tablet/.test(txt), 'STEP: not a STEP file of the tablet: ' + txt.slice(0, 40));
+    check(st.skipped.length === 0, 'STEP: left out ' + st.skipped.join(', '));
+    // a part not exact (a cut-out that cannot be cut) and one that does not build (outline not closed) are left out, named
+    const notCut = rect(null, false, { holes: [[[8, 8], [8, 8.00000001], [8, 8]]] });
+    const open = rect(null); open.loop[1] = Object.assign({}, open.loop[1], { p: [[24, 0.5], [24, 30]] });
+    const st2 = core.step([{ sig: 'step-ok', spec: rect(null), name: 'Tablet' }, { sig: 'step-notcut', spec: notCut, name: 'Not cut' }, { sig: 'step-open', spec: open, name: 'Open' }]);
+    const t2 = await st2.blob.text();
+    check(/Tablet/.test(t2) && st2.skipped.includes('Open'), 'STEP: a part that does not build is not left out and named: ' + JSON.stringify(st2.skipped));
+    let none = null; try { core.step([{ sig: 'step-open2', spec: open, name: 'Open' }]); } catch (e) { none = e; }
+    check(none && /no part/.test(none.message), 'STEP: a file with no part made exactly did not stop with a reason');
   }
   core.free();
 }
@@ -233,11 +327,67 @@ if (core) {
   try { Object.defineProperty(win.document, 'baseURI', { value: 'https://deepcarve.local/shapebuilder.html', configurable: true }); } catch (e) { /* kept */ }
   win.performance = performance; win.setTimeout = setTimeout; win.clearTimeout = clearTimeout;
   vm.runInContext(fs.readFileSync(path.join(p3, 'occ-load.js'), 'utf8'), win, { filename: 'occ-load.js' });
-  const P = C.newPiece('tablet'); C.P = P; C.refresh(true);
+  const P = C.newPiece('tablet'); ['top', 'left', 'right', 'bottom', 'front', 'back'].forEach(f => { P.faces['main.' + f] = { finish: 'polished', billing: 'granite' }; }); C.P = P; C.refresh(true);
   for (let i = 0; i < 20 && !C.T3.occNotes.length; i++) await new Promise(r => setTimeout(r, 5));
   let occ = 0; C.T3.group.traverse(m => { if (m.isMesh && m.userData.occ) occ++; });
   check(C.T3.occNotes.some(x => /off \(/.test(x) && /standard mesh/.test(x)), 'fallback: no note when OpenCascade does not load: ' + JSON.stringify(C.T3.occNotes));
   check(occ === 0 && C.T3.meshes.length > 0, 'fallback: the standard mesh is not what is shown');
+}
+
+// ---- 9. the worker client (occ-load.js) with a stand-in worker: its limits (review 2026-12-09)
+{
+  const runClient = (behave, limits) => {
+    const ctx = { console: { log() {}, info() {}, warn() {}, error() {} }, performance, setTimeout, clearTimeout, URL, Promise, Map, Set, Object, Error, Math, Array, document: { baseURI: 'https://deepcarve.local/shapebuilder.html' }, WebAssembly: {} };
+    ctx.window = ctx; let made = 0;
+    ctx.Worker = class { constructor() { made++; this.n = made; } postMessage(m) { const r = behave(m, this); if (r) setTimeout(() => this.onmessage && this.onmessage({ data: Object.assign({ id: m.id }, r) }), r.after || 0); } terminate() { this.dead = true; } };
+    vm.createContext(ctx);
+    let src = fs.readFileSync(path.join(p3, 'occ-load.js'), 'utf8');
+    src = src.replace('const LOAD_MS = 15000, PIECE_MS = 5000', 'const LOAD_MS = ' + limits.load + ', PIECE_MS = ' + limits.piece);
+    vm.runInContext(src, ctx, { filename: 'occ-load.js' });
+    return { O: ctx.OccClient, made: () => made };
+  };
+  const res = sig => ({ ok: true, results: [{ sig, ok: true, meshes: [] }], heapMB: 10 });
+  const it = sig => ({ sig, spec: {} });
+  // a load too slow: counted as failed (the note), the second one keeps it off
+  {
+    const { O, made } = runClient(m => m.cmd === 'init' ? null : res('x'), { load: 40, piece: 50 });
+    let e1 = null; try { await O.build([it('a')]); } catch (e) { e1 = e; }
+    check(e1 && O.state === 'off' && /longer/.test(O.note), 'client: a slow load was not counted as failed: ' + O.state + ' ' + O.note);
+    try { await O.build([it('a')]); } catch (e) { /* the second */ }
+    check(O.state === 'failed' && !O.enabled() && made() === 2, 'client: after two slow loads exact 3D is not off: ' + O.state + ' workers ' + made());
+    check(!O.cached('a'), 'client: a piece was kept as failed because the load was slow');
+  }
+  // one request at a time: three pieces of 30 ms each with a 50 ms limit all come back
+  {
+    let busy = 0, most = 0;
+    const { O } = runClient(m => { if (m.cmd === 'init') return { ok: true, ms: 1, heapMB: 1 }; busy++; most = Math.max(most, busy); setTimeout(() => busy--, 30); return Object.assign(res(m.items[0].sig), { after: 30 }); }, { load: 200, piece: 50 });
+    const r = await O.build([it('a'), it('b'), it('c')]);
+    check(r.length === 3 && most === 1 && ['a', 'b', 'c'].every(s => O.cached(s) && O.cached(s).ok), 'client: pieces waiting their turn were timed out: ' + r.length + ' at once ' + most);
+  }
+  // a slow piece is kept as failed, the next piece is built by a new worker; OpenCascade stopping starts a new worker too
+  {
+    const { O, made } = runClient(m => {
+      if (m.cmd === 'init') return { ok: true, ms: 1, heapMB: 1 };
+      const s = m.items[0].sig;
+      if (s === 'slow') return null;
+      if (s === 'dead') return { ok: false, error: 'Aborted(OOM)', dead: true };
+      return res(s);
+    }, { load: 200, piece: 40 });
+    const r = await O.build([it('slow'), it('b')]);
+    check(r.length === 1 && O.cached('slow') && O.cached('slow').ok === false && /too long/.test(O.cached('slow').why) && made() === 2, 'client: a slow piece: ' + JSON.stringify(O.cached('slow')) + ' workers ' + made());
+    let e = null; try { await O.build([it('dead')]); } catch (x) { e = x; }
+    check(e && O.cached('dead') && O.cached('dead').ok === false && O.state === 'off', 'client: OpenCascade stopping: ' + O.state + ' ' + JSON.stringify(O.cached('dead')));
+    await O.build([it('c')]);
+    check(made() === 3 && O.cached('c') && O.cached('c').ok, 'client: no new worker after OpenCascade stopped: workers ' + made());
+  }
+  // a request stopped because the setting was turned off is not kept as failed (asked again later)
+  {
+    const { O } = runClient(m => m.cmd === 'init' ? { ok: true, ms: 1, heapMB: 1 } : Object.assign(res(m.items[0].sig), { after: 30 }), { load: 200, piece: 200 });
+    await O.build([it('warm')]);
+    const p = O.build([it('a')]); setTimeout(() => O.setEnabled(false), 5);
+    let e = null; try { await p; } catch (x) { e = x; }
+    check(e && e.stopped && !O.cached('a'), 'client: a stopped request was kept as failed: ' + JSON.stringify(O.cached('a')));
+  }
 }
 
 times.forEach(t => console.log('exact 3D time: ' + t));

@@ -81,32 +81,54 @@ function segment(a, b, i) {
   return { i, a, b, dist(x, y) { const k = L2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)) : 0; return Math.hypot(x - a[0] - dx * k, y - a[1] - dy * k); } };
 }
 
-/* the exact solid of a normalised spec: { shape, geo, notes } */
+/* frees OpenCascade objects (faces, edges, wires, tools) once they are used; one already freed or null is passed over */
+function free(...xs) { for (const x of xs) { if (Array.isArray(x)) free(...x); else if (x && typeof x.delete === 'function') { try { x.delete(); } catch (e) { /* freed */ } } } }
+/* a closed loop of points as a face at height z (its edges, wire and face freed by the caller through free) */
+function loopFace(R, pts, z, made) {
+  const r = pts.concat([pts[0]]);
+  for (let k = 0; k < r.length - 1; k++) if (Math.hypot(r[k + 1][0] - r[k][0], r[k + 1][1] - r[k][1]) > 1e-7) made.push(R.makeLine([r[k][0], r[k][1], z], [r[k + 1][0], r[k + 1][1], z]));
+  const w = R.assembleWire(made.slice()); made.push(w);
+  const face = R.makeFace(w); made.push(face);
+  return face;
+}
+
+/* the exact solid of a normalised spec: { shape, geo, notes }
+ * (review 2026-12-09) every face, edge, wire and cutting tool is freed once used, also when a cut throws, and the solid
+ * itself when a later step throws, so a long session does not keep OpenCascade memory it no longer needs */
 export function buildSolid(R, oc, spec) {
   const notes = [], geo = geometryOf(R, spec), T = spec.T;
   const all = spec.loop.map((_, i) => i);
-  const wire = R.assembleWire(geo.edgesOf(all, 0).edges);
-  let shape = R.basicFaceExtrusion(R.makeFace(wire), new R.Vector([0, 0, T]));
-  wire.delete();
-  // cut-outs (wire saw shapes): through the whole stone
-  for (const h of spec.holes || []) {
-    const r = h.concat([h[0]]), es = [];
-    for (let k = 0; k < r.length - 1; k++) if (Math.hypot(r[k + 1][0] - r[k][0], r[k + 1][1] - r[k][1]) > 1e-7) es.push(R.makeLine([r[k][0], r[k][1], -0.1], [r[k + 1][0], r[k + 1][1], -0.1]));
+  let shape = null;
+  {
+    const edges = geo.edgesOf(all, 0).edges, made = [];
     try {
-      const hw = R.assembleWire(es), tool = R.basicFaceExtrusion(R.makeFace(hw), new R.Vector([0, 0, T + 0.2]));
-      const next = shape.cut(tool); shape.delete(); tool.delete(); hw.delete(); shape = next;
-    } catch (x) { notes.push('a cut-out was not cut (' + ((x && x.message) || x) + ')'); geo.failed = true; }
+      const wire = R.assembleWire(edges); made.push(wire);
+      const face = R.makeFace(wire); made.push(face);
+      const v = new R.Vector([0, 0, T]); made.push(v);
+      shape = R.basicFaceExtrusion(face, v);
+    } finally { free(made, edges); }
   }
-  // pockets: flat-bottom cuts down from the hi cap (a recessed panel; phase 2: the lettering's real cuts), depth in inches
-  for (const pk of spec.pockets || []) {
-    const r = pk.p.concat([pk.p[0]]), es = [], z0 = T - pk.depth;
-    for (let k = 0; k < r.length - 1; k++) if (Math.hypot(r[k + 1][0] - r[k][0], r[k + 1][1] - r[k][1]) > 1e-7) es.push(R.makeLine([r[k][0], r[k][1], z0], [r[k + 1][0], r[k + 1][1], z0]));
-    try {
-      const pw = R.assembleWire(es), tool = R.basicFaceExtrusion(R.makeFace(pw), new R.Vector([0, 0, pk.depth + 0.1]));
-      const next = shape.cut(tool); shape.delete(); tool.delete(); pw.delete(); shape = next;
-    } catch (x) { notes.push('a pocket was not cut (' + ((x && x.message) || x) + ')'); geo.failed = true; }
-  }
-  shape = applyEdges(R, oc, shape, spec, geo, notes);
+  try {
+    // cut-outs (wire saw shapes): through the whole stone
+    for (const h of spec.holes || []) {
+      const made = [];
+      try {
+        const face = loopFace(R, h, -0.1, made), v = new R.Vector([0, 0, T + 0.2]); made.push(v);
+        const tool = R.basicFaceExtrusion(face, v); made.push(tool);
+        const next = shape.cut(tool); shape.delete(); shape = next;
+      } catch (x) { notes.push('a cut-out was not cut (' + ((x && x.message) || x) + ')'); geo.failed = true; } finally { free(made); }
+    }
+    // pockets: flat-bottom cuts down from the hi cap (a recessed panel; phase 2: the lettering's real cuts), depth in inches
+    for (const pk of spec.pockets || []) {
+      const made = [];
+      try {
+        const face = loopFace(R, pk.p, T - pk.depth, made), v = new R.Vector([0, 0, pk.depth + 0.1]); made.push(v);
+        const tool = R.basicFaceExtrusion(face, v); made.push(tool);
+        const next = shape.cut(tool); shape.delete(); shape = next;
+      } catch (x) { notes.push('a pocket was not cut (' + ((x && x.message) || x) + ')'); geo.failed = true; } finally { free(made); }
+    }
+    shape = applyEdges(R, oc, shape, spec, geo, notes);
+  } catch (x) { free(shape); throw x; }
   return { shape, geo, notes };
 }
 

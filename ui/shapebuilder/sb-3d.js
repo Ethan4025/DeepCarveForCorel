@@ -604,9 +604,15 @@ function rebuild3DMesh(e,parts,name){
    picking, finishes, the face designs, the carving and Export 3D work as before). Rock pitch faces keep the builder's own
    chipped surface. A part the worker cannot build exactly (slant tops, wings, diminishing edges, a refused solid, a face
    missing) keeps the standard mesh, and the reason is noted (T3.occNotes, shown under the view and by the 3D Proof). */
-T3.occNotes=[]; T3.occItems=[]; T3.occHeld=0; T3.occGen=0;
-const occHold=n=>{T3.occHeld+=n;const P=window.__p3;if(P)P.pending=(P.pending|0)+n;};
-const occRelease=()=>{const P=window.__p3;if(P&&T3.occHeld)P.pending=Math.max(0,(P.pending|0)-T3.occHeld);T3.occHeld=0;};
+/* (review 2026-12-09) A part with a rock pitch face keeps the standard mesh as a whole (OccSpec.hasRock): the chipped
+   surface bulges past the outline, so an exact face next to it left the stone open at the seam. A signature already being
+   built is not sent again (T3.occFlight). Each request holds the 3D Proof once (__p3.pending) and lets go of only its own
+   hold, after the rebuild that swaps its solids in has run (a frame after the refresh), or when it fails. */
+T3.occNotes=[]; T3.occItems=[]; T3.occFlight=new Map(); T3.occWant=new Set();
+const occHold=()=>{const P=window.__p3;let held=!!P;if(P)P.pending=(P.pending|0)+1;
+  return ()=>{if(!held)return;held=false;const Q=window.__p3;if(Q)Q.pending=Math.max(0,(Q.pending|0)-1);};};
+// the refresh's own frame was asked for first, so this one runs after the rebuild it does
+const afterFrame=f=>{if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>f());else setTimeout(f,16);};
 function occNoteShow(){
   const el=typeof document!=='undefined'&&document.getElementById?document.getElementById('occNote'):null; if(!el) return;
   const t=T3.occNotes.length?'Exact 3D: '+T3.occNotes.join(' '):''; el.textContent=t; el.classList.toggle('gone',!t||LIVE.VIEW!=='3d');
@@ -617,50 +623,63 @@ function occMesh(G,e,pt,pre,key,geo,look){
   mesh.userData={key:pre?pre+'|'+key:key,look,lib:!!lib,gray:lib&&lib.gray!=null?lib.gray:null,occ:true}; setMat(mesh); G.add(mesh); T3.meshes.push(mesh);
   const ln=new THREE.LineSegments(new THREE.EdgesGeometry(geo,35),new THREE.LineBasicMaterial({color:0x4c5257,transparent:true,opacity:0.45}));ln.userData={};G.add(ln);mesh.userData.line=ln;
 }
-/* the part's standard meshes swapped for the exact ones -> '' or why not */
-function occSwap(G,item,pt,res){
+/* the part's standard meshes swapped for the exact ones -> '' or why not. The finish of each face is the one of now (spec:
+   this rebuild's spec; the solid is kept by its shape only, so a finish change does not build it again) */
+function occSwap(G,item,pt,res,spec){
   const pre=item.pre||'', P=pre?pre+'|':'', pref=P+pt.id+'.', mine=o=>o.isMesh&&o.userData&&o.userData.key&&String(o.userData.key).startsWith(pref);
-  const old=G.children.filter(mine), rock=new Set(old.filter(o=>o.userData.look==='rock').map(o=>o.userData.key));
-  const got=new Set(res.meshes.map(m=>P+m.key)), miss=[...new Set(old.map(o=>o.userData.key))].filter(k=>!rock.has(k)&&!got.has(k));
-  if(miss.length) return 'the face '+miss[0].replace(/^[^|]*\|/,'')+' did not come out';
-  const gone=new Set();
-  old.forEach(o=>{if(rock.has(o.userData.key))return;gone.add(o);G.remove(o);if(o.userData.line){G.remove(o.userData.line);o.userData.line.geometry.dispose();o.userData.line.material.dispose();}o.geometry.dispose();o.material.dispose();});
-  T3.meshes=T3.meshes.filter(m=>!gone.has(m));
-  res.meshes.forEach(m=>{if(rock.has(P+m.key))return;const look=m.look||lookForKey(item.e,m.key);occMesh(G,item.e,pt,pre,m.key,OccThree.geometry(THREE,m),look);});
+  const old=G.children.filter(mine);
+  if(old.some(o=>o.userData.look==='rock')) return 'it has rock pitch faces (the whole stone keeps them, so it stays closed)';
+  const got=new Set(res.meshes.map(m=>P+m.key)), miss=[...new Set(old.map(o=>o.userData.key))].filter(k=>!got.has(k));
+  if(miss.length) return 'the face '+miss[0].replace(/^[^|]*|/,'')+' did not come out';
+  const looks=(spec&&spec.looks)||{}, lookOfKey=k=>Object.prototype.hasOwnProperty.call(looks,k)&&looks[k]?looks[k]:(lookForKey(item.e,k)||null);
+  old.forEach(o=>{G.remove(o);if(o.userData.line){G.remove(o.userData.line);o.userData.line.geometry.dispose();o.userData.line.material.dispose();}o.geometry.dispose();o.material.dispose();});
+  const gone=new Set(old); T3.meshes=T3.meshes.filter(m=>!gone.has(m));
+  res.meshes.forEach(m=>{occMesh(G,item.e,pt,pre,m.key,OccThree.geometry(THREE,m),lookOfKey(m.key)||m.look);});
   return '';
 }
 function occBuild(list){
-  const O=window.OccClient, S=window.OccSpec; T3.occNotes=[]; T3.occItems=[];
-  if(!O||!S||!window.OccThree||!T3.ok){occRelease();return;}
-  if(!O.enabled()){if(O.note)T3.occNotes.push('off ('+O.note+'); shown with the standard mesh.');occRelease();occNoteShow();return;}
+  const O=window.OccClient, S=window.OccSpec; T3.occNotes=[]; T3.occItems=[]; T3.occWant=new Set();
+  if(!O||!S||!window.OccThree||!T3.ok) return;
+  if(!O.enabled()){if(O.note)T3.occNotes.push('off ('+O.note+'); shown with the standard mesh.');occNoteShow();return;}
   const want=[], why=new Map(), kit={capEdge,lookForKey};
   list.forEach((item,gi)=>{
     const G=T3.group.children[gi]; if(!G) return;
     item.parts.forEach(pt=>{
       const r=S.partSpec(item.e,pt,kit), label=(item.name||'stone')+' '+pt.id;
       if(!r.spec){why.set(label,r.why);return;}
-      const sig=S.sig(r.spec), hit=O.cached(sig);
+      const sig=S.sig(r.spec);
+      // the STEP file has every part's exact solid (rock pitch is a finish, not a shape)
       T3.occItems.push({sig,spec:r.spec,off:item.off||[0,0,0],name:item.name||pt.name||pt.id});
-      if(!hit){want.push({sig,spec:r.spec});return;}
+      if(S.hasRock&&S.hasRock(r.spec)){why.set(label,'it has rock pitch faces (the whole stone keeps them, so it stays closed)');return;}
+      T3.occWant.add(sig);
+      const hit=O.cached(sig);
+      if(!hit){if(!T3.occFlight.has(sig)&&!want.some(w=>w.sig===sig))want.push({sig,spec:r.spec});return;}
       if(!hit.ok){why.set(label,hit.why);return;}
-      let w=''; try{w=occSwap(G,item,pt,hit);}catch(err){w=(err&&err.message)||String(err);}
+      let w=''; try{w=occSwap(G,item,pt,hit,r.spec);}catch(err){w=(err&&err.message)||String(err);}
       if(w) why.set(label,w);
     });
   });
   why.forEach((w,k)=>T3.occNotes.push(k+': '+w+'; shown with the standard mesh.'));
   occNoteShow();
-  if(!want.length){occRelease();return;}
-  /* the 3D Proof waits for the exact stone (p3-engine.js settle: __p3.pending), released when it is swapped in or fails */
-  const gen=++T3.occGen; occHold(1);
-  O.build(want).then(()=>{if(gen===T3.occGen)refresh();else occRelease();},err=>{
-    if(gen!==T3.occGen) return;
-    T3.occNotes.push('off ('+((err&&err.message)||err)+'); shown with the standard mesh.'); occNoteShow(); occRelease();
+  if(!want.length) return;
+  /* the 3D Proof waits for the exact stone (p3-engine.js settle: __p3.pending): this request's own hold */
+  const release=occHold();
+  want.forEach(w=>T3.occFlight.set(w.sig,true));
+  const done=()=>want.forEach(w=>T3.occFlight.delete(w.sig));
+  O.build(want).then(()=>{
+    done();
+    // a rebuild only when the stone of now still has one of these solids; the hold goes after that rebuild has run
+    if(want.some(w=>T3.occWant.has(w.sig))){refresh();afterFrame(release);}else release();
+  },err=>{
+    done();
+    if(want.some(w=>T3.occWant.has(w.sig))&&!(err&&err.stopped)){T3.occNotes.push('off ('+((err&&err.message)||err)+'); shown with the standard mesh.');occNoteShow();}
+    release();
   });
 }
 function rebuild3D(e,parts,name){
   rebuild3DMesh(e,parts,name);
   if(!T3.ok) return;
-  try{occBuild(Array.isArray(e)?e:[{e,parts,off:[0,0,0],pre:'',name}]);}catch(err){console.warn('Shape Builder 3D: exact 3D not used',err);occRelease();}
+  try{occBuild(Array.isArray(e)?e:[{e,parts,off:[0,0,0],pre:'',name}]);}catch(err){console.warn('Shape Builder 3D: exact 3D not used',err);}
   render3D();
 }
 return {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,rebuild3DMesh,orientPiece};

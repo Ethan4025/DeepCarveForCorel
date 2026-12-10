@@ -6,7 +6,7 @@ They are distributed under the GNU Lesser General Public License version 2.1 (th
 folder) and are not changed.
 
 The library is kept as two separate, replaceable files and is loaded at run time only (by
-ui\proof3d\occ\occ-worker.mjs, through a dynamic import). DeepCarve does not link it into its own code.
+ui\proof3d\occ\occ-worker.js, through a dynamic import). DeepCarve does not link it into its own code.
 To use another build of the library, replace replicad_single.js and replicad_single.wasm in this folder
 with a compatible build of the same names (the same exports as replicad-opencascadejs 1.2.x). If the new
 build does not load, DeepCarve shows the stone with its standard 3D mesh and says so under the 3D view.

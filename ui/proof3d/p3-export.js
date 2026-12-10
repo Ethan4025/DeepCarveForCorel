@@ -113,11 +113,14 @@
         const k = p.piece == null ? 'auto' : p.piece;
         if (!pieceOf.has(k)) { pieceOf.set(k, pieces.length); pieces.push({ key: k, name: p.pieceName || null, parts: [] }); }
         const tex = p.mat && p.mat.tex != null && images && images[p.mat.tex];
-        pieces[pieceOf.get(k)].parts.push({ pos: p.pos, nrm: p.nrm, uv: tex ? p.uv : null, idx: p.idx, mat: lookId.get(look(p)), rock: !!p.rock, smooth: !!p.smooth });
+        pieces[pieceOf.get(k)].parts.push({ pos: p.pos, nrm: p.nrm, uv: tex ? p.uv : null, idx: p.idx, mat: lookId.get(look(p)), rock: !!p.rock, smooth: !!p.smooth, exact: !!p.exact });
       });
       // no piece group known: the parts that share points are one stone
       const split = [];
       pieces.forEach(pc => { if (pc.key === 'auto') X.components(pc.parts).forEach(ps => split.push({ name: null, parts: ps })); else split.push(pc); });
+      // a stone made only of exact OpenCascade faces (sb-3d.js occSwap) is already closed with its points shared: it is not
+      // drawn again with even triangles (review 2026-12-09: on a polish band 0.004 in wide that took 20 s and broke it)
+      split.forEach(pc => { pc.exact = pc.parts.length > 0 && pc.parts.every(q => q.exact); });
       const stones = split.length ? X.clean(split) : [];
       made = { stones, hidden: stones.hidden || 0, stats: stones.map(S => X.stats(S)), solid: stones.length ? X.solidIndex(stones) : null };
       if (cache) { cache.parts = parts; cache.stones = made; }
@@ -283,7 +286,7 @@
       parts.push({
         pos, nrm, uv, idx: g.index ? Array.from(g.index.array) : null,
         kind, piece: piece ? pieceIds.get(piece) : null, pieceName: piece && piece.userData.name ? String(piece.userData.name) : null,
-        key: ud.key || null, look: ud.look || null, rock: !!(o.geometry.userData && o.geometry.userData.rock), smooth: !flat && (!!o.geometry.index || !!(o.geometry.userData && o.geometry.userData.smooth)),
+        key: ud.key || null, look: ud.look || null, exact: !!ud.occ, rock: !!(o.geometry.userData && o.geometry.userData.rock), smooth: !flat && (!!o.geometry.index || !!(o.geometry.userData && o.geometry.userData.smooth)),
         mat: {
           color: col, alpha: mat.transparent ? (mat.opacity == null ? 1 : mat.opacity) : 1,
           emissive: mat.emissive ? [mat.emissive.r * ei, mat.emissive.g * ei, mat.emissive.b * ei] : [0, 0, 0],
