@@ -27,7 +27,10 @@ Tabs saved in the Orders docker show up in DeepCarve Files (and the other way ro
 - The bucket buttons at the top hide or show a bucket's files on this PC.
 - **Drop a file on a line item** (from a Windows folder or the desktop) to add it to that order's documents in DeepCarve: you are asked first (the question names the file, the bucket, the order and the site, deepcarve.online or beta.deepcarve.online), and when the tab has more than one bucket you pick which one. If the stage tabs were switched to the other site in Settings meanwhile, nothing is uploaded: press Refresh. Files over 25 MB are refused.
 - **Refresh** reads the list now; the tab also reads it again by itself while it is on screen.
-- **Next** will move a line item on to the next step, after asking "Move ... from ... to its next step?" (DeepCarve knows the next step: each line item follows its own workflow). It is turned off for now (*Moving to the next step is not available yet*): move it on the Kanban in DeepCarve.
+- **Next** moves a line item on to its next step. You are asked first: "Move ... from ... to its next step on ...?" (the question names the line item, the step and the site). DeepCarve knows the next step: each line item follows its own workflow. After it moved, the list is read again and the row leaves the tab. If the stage tabs were switched to the other site in Settings meanwhile, nothing is moved: press Refresh.
+  - *This item was changed by someone else. The list was refreshed; try again.*: someone moved or changed the line item after your list was read. Look at the row again and press Next once more if it is still there.
+  - *DeepCarve did not move ...*: DeepCarve refused, and its reason is shown (for example the step needs a sign-off or a Quality Check pass, or the line item is blocked). Do that one on the Kanban in DeepCarve. Next here only moves a line item on; sign-off, Quality Check with a photo, sending back and skipping a hold are done on the Kanban.
+  - If DeepCarve took too long to answer, look at the refreshed list before pressing Next again.
 
 ## Messages
 
@@ -36,6 +39,7 @@ Tabs saved in the Orders docker show up in DeepCarve Files (and the other way ro
 - **Only the first ... line items at this step are shown**: a very long list was cut short.
 - **Nothing at Plotting right now**: no line item is at that step.
 - **Could not reach ...**: no connection; press Retry.
+- **This item was changed by someone else. The list was refreshed; try again.**: see Next above.
 
 Stage tabs need a DeepCarve subscription for uploading and moving line items, as the other DeepCarve actions do.
 

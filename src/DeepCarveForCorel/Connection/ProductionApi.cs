@@ -29,7 +29,7 @@ namespace DeepCarve.Corel.Connection
     /// <summary>
     /// DeepCarve's production Kanban calls for the stage tabs (owner, 2026-12-09), against the site of the session given
     /// (production, or DeepCarve beta: production has no Kanban yet). Only reads, the upload of a dropped file and the
-    /// Next call (not known yet: <see cref="AdvanceAsync"/> answers "not-available"). Every call goes through
+    /// Next call (<see cref="AdvanceAsync"/>, on since 2026-12-10). Every call goes through
     /// <see cref="DeepCarveSession.SendApiAsync"/> (bearer token in memory only; never logged). Never throws for a
     /// refusal or a network fault.
     /// </summary>
@@ -133,21 +133,42 @@ namespace DeepCarve.Corel.Connection
             catch (UnauthorizedAccessException) { return ProductionResult<ProofUploadResult>.Fail("no-file", "Windows does not allow reading the file."); }
         }
 
-        /// <summary>The words shown while moving a line item to the next step is not available.</summary>
-        public const string AdvanceUnknown = "Moving to the next step is not available yet. Move it on the Kanban in DeepCarve for now.";
-
         /// <summary>
-        /// Moves a line item to the next step. NOT AVAILABLE YET: DeepCarve's call for the Next button was not seen
-        /// (the beta stage page needs a sign-in, 2026-12-09). Until it is known this answers "not-available" and sends
-        /// nothing. When it is added: send ProductionParse.BuildAdvanceBody (with the entry's version) and answer a 409
-        /// with code "conflict", so the page reads the list again. The next step is DeepCarve's to choose (each line item
-        /// follows its own workflow): never send a step worked out here.
+        /// Moves a line item to its next step (the Next button): POST /api/production/execution/{entry id}/next with
+        /// { "version": n } on the session's site (read from beta's JS bundle, 2026-12-10; not yet tried against
+        /// DeepCarve). The next step is DeepCarve's to choose (each line item follows its own workflow): no step is sent,
+        /// and no holdMinutes. Sent once, never again by itself. An entry without an id or a whole-number version sends
+        /// nothing. A 409 (or a version error) answers "conflict", so the page reads the list again; any other refusal
+        /// answers "refused" with what DeepCarve said (a sign-off, a QA pass, a blocker) and points to the Kanban.
         /// </summary>
-        public static Task<ProductionResult<bool>> AdvanceAsync(DeepCarveSession session, StageRow row, bool signoff, CancellationToken ct = default)
-            => Task.FromResult(ProductionResult<bool>.Fail("not-available", AdvanceUnknown));
+        public static async Task<ProductionResult<bool>> AdvanceAsync(DeepCarveSession session, StageRow row, CancellationToken ct = default)
+        {
+            var path = ProductionParse.AdvancePath(row);
+            var body = ProductionParse.BuildAdvanceBody(row);
+            if (path == null || body == null)
+                return ProductionResult<bool>.Fail("refused", "DeepCarve's list gave no id or version for " + (row?.LineItem ?? "this line item") + ", so it cannot be moved from here. Move it on the Kanban in DeepCarve (" + session.Site + ").");
+            var url = session.ApiHost + path;
+            var json = body.ToString(Newtonsoft.Json.Formatting.None);
+            try
+            {
+                var res = await session.SendApiAsync(() => new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+                }, ct).ConfigureAwait(false);
+                Log.Write("stage tabs: Next answered " + res.Status + " (" + session.Site + ")");
+                if (res.Ok) return ProductionResult<bool>.Good(true);
+                var p = ProductionParse.Problem(res.Status, res.Body);
+                var refusal = ProductionParse.AdvanceRefusal(res.Status, res.Body, row.LineItem, session.Site);
+                return ProductionResult<bool>.Fail(refusal.Item1, refusal.Item2, res.Status, p.RequestId);
+            }
+            catch (NotSignedInException) { return ProductionResult<bool>.Fail("signed-out", "Sign in to " + session.Site + " first. Nothing was moved."); }
+            catch (HttpRequestException) { return Unreachable<bool>(session); }
+            catch (TaskCanceledException) { return ProductionResult<bool>.Fail("timeout", session.Label() + " took too long to answer, so it is not known whether " + row.LineItem + " moved. The list was refreshed: look before pressing Next again."); }
+            catch (InvalidOperationException ex) { return ProductionResult<bool>.Fail("signed-out", ex.Message); }   // still starting: no browser yet
+        }
 
-        /// <summary>Whether <see cref="AdvanceAsync"/> can move a line item yet.</summary>
-        public static bool CanAdvance => false;
+        /// <summary>Whether <see cref="AdvanceAsync"/> can move a line item (on since 2026-12-10).</summary>
+        public static bool CanAdvance => true;
 
         // ---- helpers -----------------------------------------------------------------------------------
 

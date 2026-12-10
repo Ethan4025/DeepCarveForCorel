@@ -36,7 +36,7 @@
   }
 
   // One row of a stage tab, ready to draw: the line item, its second line, its files by bucket (in the tab's order),
-  // and the buckets this order has none of.
+  // and the buckets this order has none of. id and version are the stage entry's own (Next sends them back).
   function rowModel(row, buckets) {
     var r = row || {}, files = r.files || [];
     var byBucket = {};
@@ -44,7 +44,7 @@
     var missing = (r.missing || []).map(function (m) { return String(m).toLowerCase(); });
     var line2 = [r.color, r.type, r.org].filter(function (x) { return x && String(x).trim(); }).join(" · ");
     return {
-      id: r.id, lineItem: r.lineItem || "", order: r.order || "", family: r.family || "", line2: line2,
+      id: r.id, version: r.version == null ? null : r.version, lineItem: r.lineItem || "", order: r.order || "", family: r.family || "", line2: line2,
       blocked: !!r.blocked, days: daysText(r), docsError: r.docsError || "",
       buckets: (buckets || []).map(function (b) {
         var name = typeof b === "string" ? b : b.name, k = String(name || "").toLowerCase();
@@ -106,8 +106,31 @@
   // DeepCarve knows its next step (the step after this one on the Kanban may not be it).
   function nextQuestion(row, step, site) {
     var q = "Move " + (row && row.lineItem || "this line item") + " from " + (step && step.name || "this step") + " to its next step" + (site ? " on " + site : "") + "?";
-    if (step && step.requireSignoff) q += "\n\nThis step needs a sign-off: moving it on signs it off as you.";
+    if (step && step.requireSignoff) q += "\n\nThis step needs a sign-off: if DeepCarve refuses to move it from here, move it on the Kanban in DeepCarve.";
     return q;
+  }
+
+  // What the page sends with Next (the host's "stageAdvance"): the server of the list shown, the tab, and the stage
+  // entry's own id and version as listed (the host sends POST .../api/production/execution/{id}/next { version }).
+  // Null when the list or the row cannot be moved from here.
+  function advanceArgs(res, row, tabId) {
+    if (!res || !res.ok || !res.canAdvance || !row || row.id == null || row.id === "") return null;
+    return { server: res.server, tabId: tabId, lineItemId: row.id, version: row.version == null ? null : row.version };
+  }
+
+  var CONFLICT = "This item was changed by someone else. The list was refreshed; try again.";
+  // What the page does with the host's answer to Next: { moved, text, warn, refresh, reload }. A conflict (the item was
+  // changed by someone else) says so plainly; any other refusal shows the host's words (what DeepCarve said) and
+  // points to the Kanban. The list is read again either way; "switched" reads the tabs again instead.
+  function advanceOutcome(a, row) {
+    var name = (a && a.lineItem) || (row && row.lineItem) || "The line item";
+    if (a && a.ok) return { moved: true, text: name + " moved to its next step.", warn: false, refresh: true, reload: false };
+    var code = a && a.code;
+    if (code === "conflict") return { moved: false, text: CONFLICT, warn: true, refresh: true, reload: false };
+    if (code === "switched") return { moved: false, text: a.error || "The stage tabs were switched to the other site in Settings. Nothing was done.", warn: true, refresh: false, reload: true };
+    var text = (a && a.error) || name + " was not moved.";
+    if (code === "refused" && !/Kanban/.test(text)) text += " Move it on the Kanban in DeepCarve.";
+    return { moved: false, text: text, warn: true, refresh: true, reload: false };
   }
 
   // The question before a dropped file is uploaded: names the file, the bucket, the order and the site it goes to.
@@ -146,7 +169,8 @@
 
   var api = { FIXED: FIXED, isStage: isStage, stageId: stageId, tabOf: tabOf, restoreTab: restoreTab, dropDecision: dropDecision,
               daysText: daysText, rowModel: rowModel, listKey: listKey, ago: ago, messageFor: messageFor, nextQuestion: nextQuestion,
-              sizeText: sizeText, settingsOut: settingsOut, uploadQuestion: uploadQuestion, switchServer: switchServer };
+              sizeText: sizeText, settingsOut: settingsOut, uploadQuestion: uploadQuestion, switchServer: switchServer,
+              advanceArgs: advanceArgs, advanceOutcome: advanceOutcome, CONFLICT: CONFLICT };
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.DCStageModel = api;
 })(typeof window !== "undefined" ? window : null);

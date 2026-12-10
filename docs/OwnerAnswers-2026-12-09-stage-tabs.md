@@ -17,11 +17,11 @@ chosen in Settings, to drag out or open.
 
 - Settings > Stage tabs; stage-tabs.json per PC (%LOCALAPPDATA%\DeepCarveForCorel), shared by the docker and DeepCarve Files.
 - The first start makes one tab, Plotting, with the Cut File bucket. proofs.json and plots.json are read-only and untouched.
-- Next is built but off: DeepCarve's call for moving a line item is not known yet.
+- Next was built but off at first (DeepCarve's call for moving a line item was not known); it is on since 2026-12-10, see below.
 
 ## Still to answer
 
-1. **Next**: may we capture the call the Kanban makes when a card is moved on beta (one move of a test line item), so Next can be turned on?
+1. **Next**: answered 2026-12-10 (see "Next is on" below). Still open: may we try one move of a test line item on beta, to see the real answers?
 2. **Days**: should the days count from when the line item reached the step, from the order date, or from the due date? (Now: reached the step when DeepCarve sends it, else the last change.)
 3. **Shop setup file**: should the stage tabs go into the shop setup file so every PC gets the same tabs, or stay per PC?
 4. **Drop confirm**: ask every time, or only the first time per tab?
@@ -38,3 +38,26 @@ chosen in Settings, to drag out or open.
 - A downloaded stage file changed on this PC is never written over; DeepCarve's file goes beside it as "name (2)".
 - stage-tabs.json: one lock for both programs, a temporary file per save, an unreadable file kept as stage-tabs.json.bad, and a save without settings refused.
 - The tab strip is read again when a window gets focus, so tabs saved in the other program show up.
+
+## Next is on (2026-12-10)
+
+The owner read the call from beta's JS bundle: `POST {api}/api/production/execution/{id}/next` with `{ "version": n }`, where
+`{id}` is the stage entry's own id and `version` its version from the list.
+
+- **Next is on**, in the docker and in DeepCarve Files. **Not tested live**: no call was made to any DeepCarve server; only the
+  self-tests (the address, the body, conflicts, the words) were run.
+- It asks first, naming the line item, the step and the site ("Move X from Plotting to its next step on beta.deepcarve.online?").
+- Refused, with nothing sent: Settings names another site than the list shown; the row is no longer in the list; the version shown is
+  not the last one listed; no subscription; a Next for the same line item is still out.
+- After it moved, the list is read again and the row leaves the tab.
+- A conflict (409, or a version error): "This item was changed by someone else. The list was refreshed; try again."
+- Any other refusal: DeepCarve's own message, and "Move it on the Kanban in DeepCarve".
+- Not built (they stay on the Kanban): Quality Check pass with a photo, send back, skip a hold, undo complete. No sign-off is sent:
+  a step that needs one is expected to be refused by DeepCarve with its reason. The confirm for such a step says so.
+
+### To check on the first live try
+
+1. That a plain step moves, and what DeepCarve answers (the add-on only needs a 2xx).
+2. What DeepCarve answers for a step that needs a sign-off, a Quality Check step and a blocked line item (status, code, message), so
+   the words shown read well.
+3. That a stale version really answers 409 (or a code with "version" or "conflict" in it).

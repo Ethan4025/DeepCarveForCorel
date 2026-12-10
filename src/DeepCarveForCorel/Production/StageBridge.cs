@@ -26,7 +26,8 @@ namespace DeepCarve.Corel.Production
     ///   stageList     { tabId, fresh? }            { ok, server, tab, step, rows: [ ... files by bucket ... ], note? }
     ///   stageOpen     { server, tabId, order, bucket, fileId }
     ///   stageUpload   { server, tabId, order, bucket } + the dropped file
-    ///   stageAdvance  { server, tabId, lineItemId } not available yet: { ok: false, code: "not-available", error }
+    ///   stageAdvance  { server, tabId, lineItemId, version }   Next: { ok, lineItem } or { ok: false, code, error }; "conflict" = changed
+    ///                                              by someone else (the page reads the list again), "refused" = what DeepCarve said
     /// "server" is the server of the list the page shows: when Settings (in either program) switched to the other
     /// server since, the action is refused ("switched") so a file never goes to the other site's order of that number.
     ///   stageSignIn   { server? }, stageSignOut { server? }
@@ -65,6 +66,8 @@ namespace DeepCarve.Corel.Production
         // the documents of an order, kept a minute per site
         private static readonly Dictionary<string, Tuple<DateTime, List<DocTypeFiles>>> Docs = new Dictionary<string, Tuple<DateTime, List<DocTypeFiles>>>(StringComparer.OrdinalIgnoreCase);
         private static readonly TimeSpan DocsFor = TimeSpan.FromSeconds(60);
+        // the line items a Next call is out for ("site|row id"): a second press meanwhile sends nothing
+        private static readonly HashSet<string> Moving = new HashSet<string>(StringComparer.Ordinal);
         // the document types seen in documents lists, per site, for the bucket picker
         private static readonly Dictionary<string, List<DocTypeFiles>> TypesSeen = new Dictionary<string, List<DocTypeFiles>>(StringComparer.OrdinalIgnoreCase);
 
@@ -126,11 +129,25 @@ namespace DeepCarve.Corel.Production
                     var switched = Switched(payload, s);
                     if (switched != null) return Failed("switched", switched, session);
                     var tab = s.Tab((string)payload["tabId"]);
+                    if (tab == null) return Failed("no-tab", "This stage tab is not in Settings any more.", session);
+                    var key = KeyOf(s.Server, tab.Id);
                     StageRow row = null;
-                    lock (Gate) if (tab != null && RowsOf.TryGetValue(KeyOf(s.Server, tab.Id), out var rows)) row = rows.FirstOrDefault(r => r.Id == (string)payload["lineItemId"]);
+                    lock (Gate) if (RowsOf.TryGetValue(key, out var rows)) row = rows.FirstOrDefault(r => r.Id == (string)payload["lineItemId"]);
                     if (row == null) return Failed("error", "That line item is not in this tab's list any more. Press Refresh.", session);
-                    var res = await ProductionApi.AdvanceAsync(session, row, (bool?)payload["signoff"] ?? false).ConfigureAwait(false);
-                    return res.Ok ? (object)new { ok = true } : Failed(res.Code, res.Error, session);
+                    // the page asked about the row it shows: when the list read since has another version of it, nothing is sent
+                    if (!string.IsNullOrWhiteSpace(row.Version) && !SameVersion(payload["version"], row.Version)) return Failed("conflict", ProductionParse.AdvanceConflict, session);
+                    var moving = session.Site + "|" + row.Id;
+                    lock (Gate) if (!Moving.Add(moving)) return Failed("busy", row.LineItem + " is being moved already.", session);
+                    try
+                    {
+                        // LoadAsync above left the caller's thread: the call never runs on CorelDRAW's UI thread
+                        var res = await ProductionApi.AdvanceAsync(session, row).ConfigureAwait(false);
+                        if (!res.Ok) return Failed(res.Code, res.Error, session);
+                        // moved: it is not this tab's row any more (a second Next needs a new list)
+                        lock (Gate) if (RowsOf.TryGetValue(key, out var now)) RowsOf[key] = now.Where(r => r.Id != row.Id).ToList();
+                        return new { ok = true, lineItem = row.LineItem };
+                    }
+                    finally { lock (Gate) Moving.Remove(moving); }
                 }
                 case "stageSignIn":
                 {
@@ -258,7 +275,7 @@ namespace DeepCarve.Corel.Production
                 step = new { id = step.Id, name = step.Name, requireSignoff = step.RequireSignoff },
                 // no next step: each line item's workflow decides it, DeepCarve's advance call moves it there
                 canAdvance = ProductionApi.CanAdvance,
-                advanceNote = ProductionApi.CanAdvance ? null : ProductionApi.AdvanceUnknown,
+                advanceNote = (string)null,
                 rows = outRows,
                 note = stage.Note,
                 at = DateTime.UtcNow.ToString("o")
@@ -349,6 +366,13 @@ namespace DeepCarve.Corel.Production
         // ---- helpers -----------------------------------------------------------------------------------------
 
         private static string KeyOf(string server, string tabId) => (server ?? "") + "|" + (tabId ?? "");
+
+        /// <summary>Whether the version the page sent with Next is the one of the row listed last (as text: 3 and "3" are the same).</summary>
+        internal static bool SameVersion(JToken sent, string listed)
+        {
+            if (sent == null || sent.Type == JTokenType.Null || string.IsNullOrWhiteSpace(listed)) return false;
+            return string.Equals(sent.ToString().Trim(), listed.Trim(), StringComparison.Ordinal);
+        }
 
         private static bool Shows(string server, string tabId, string order)
         {

@@ -3,8 +3,8 @@
    programs on the PC). A stage tab is named by the user and linked to one step of DeepCarve's production Kanban; it lists
    only the line items at that step, one row each, with the files of the tab's buckets (document types) of the order.
    A file can be dragged out (to CorelDRAW, the desktop, a CAM program) or double-clicked to open; a file dropped on a
-   line item goes into the tab's bucket of that order. Next moves a line item on (not available until DeepCarve's call
-   is known). The list is read again on a timer and with Refresh.
+   line item goes into the tab's bucket of that order. Next moves a line item on to its next step, after a confirm (on
+   since 2026-12-10). The list is read again on a timer and with Refresh.
    Host actions: getStageTabs, setStageTabs, stageSteps, stageDocTypes, stageList, stageOpen, stageUpload, stageAdvance,
    stageSignIn, stageSignOut (Production\StageBridge.cs); files are dragged out with dragOut { kind: "stagefile", ... }.
    The rules without the page are in ui/stage-model.js (DCStageModel), checked by ui/stage-selftest.js.
@@ -127,11 +127,13 @@ window.DCStageTabs = (function () {
   function visible() { return !!T.cur && !$("mod-stage").hidden && document.visibilityState !== "hidden"; }
 
   function refresh(fresh) {
-    if (!T.cur || T.busy) return;
+    if (!T.cur) return;
+    if (T.busy) { if (fresh) T.again = true; return; }       // asked while a read is out (after Next or an upload): read once more after it
     var id = T.cur, seq = ++T.seq;
     T.busy = true; $("stRefresh").disabled = true;
     C.send("stageList", { tabId: id, fresh: !!fresh }).then(function (res) {
       T.busy = false; $("stRefresh").disabled = false;
+      if (T.again) { T.again = false; refresh(true); return; }
       if (T.cur !== id || seq !== T.seq) return;
       T.at = Date.now();
       if (!res || res.error && res.ok === undefined) res = { ok: false, code: "error", error: (res && res.error) || "No answer." };
@@ -285,16 +287,26 @@ window.DCStageTabs = (function () {
   function advance(id) {
     var res = T.res; if (!res || !res.ok) return;
     var row = (res.rows || []).filter(function (r) { return r.id === id; })[0]; if (!row) return;
-    if (!res.canAdvance) { note(res.advanceNote || "Moving to the next step is not available yet.", true); return; }
+    var args = M.advanceArgs(res, row, T.cur);
+    if (!args) { note(res.advanceNote || "Moving to the next step is not available here. Move it on the Kanban in DeepCarve.", true); return; }
+    if (!C.hasHost) { note("Next works in the DeepCarve Orders docker and in DeepCarve Files, not in the browser preview."); return; }
+    if (moving[id]) return;                                            // one call per line item at a time
     if (!window.confirm(M.nextQuestion(row, res.step, res.site))) return;
-    C.send("stageAdvance", { server: res.server, tabId: T.cur, lineItemId: id, signoff: !!(res.step && res.step.requireSignoff) }).then(function (a) {
-      if (!a || !a.ok) { note((a && a.error) || "The line item was not moved.", true); if (a && a.code === "conflict") refresh(true); if (a && a.code === "switched") reloadSoon(); return; }
-      res.rows = res.rows.filter(function (r) { return r.id !== id; });
-      T.key = ""; draw(res);
-      note(row.lineItem + " moved to its next step.");
-      refresh(true);
-    });
+    moving[id] = 1;
+    note("Moving " + row.lineItem + " ...");
+    C.send("stageAdvance", args).then(function (a) {
+      delete moving[id];
+      var o = M.advanceOutcome(a, row);
+      if (o.moved && T.res === res) {                                  // the row leaves the tab at once; the new list confirms it
+        res.rows = res.rows.filter(function (r) { return r.id !== id; });
+        T.key = ""; draw(res);
+      }
+      note(o.text, o.warn);
+      if (o.reload) reloadSoon();
+      if (o.refresh) refresh(true);
+    }, function () { delete moving[id]; note("No answer for " + row.lineItem + ". The list was refreshed: look before pressing Next again.", true); refresh(true); });
   }
+  var moving = {};
 
   function reloadSoon() { lastReload = 0; reloadTabs(); }
   function note(text, warn) {

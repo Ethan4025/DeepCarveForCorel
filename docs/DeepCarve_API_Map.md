@@ -203,10 +203,22 @@ beta.deepcarve.online). Read from beta's public bundles; not yet called signed i
 - **An order's documents**: `GET /api/order-detail/{order}/documents` -> `documents.groups[{ category, types[{ id, name, key, files[...] }] }]`.
   *Guessed*: the file fields (id, name or fileName, url or downloadUrl or mediaUrl, size, createdAt); a generated type's `versions` are used when `files` is empty.
 - **Upload**: `POST /api/order-detail/{order}/documents/files`, multipart `typeId` + `file` (the same call as the proofs and plot files, see Order documents above), 25 MB at most.
-- **Advance (Next)**: *unknown*. The body would carry the line item's `version` (an optimistic lock) and a sign-off when the
-  step needs one (ProductionParse.BuildAdvanceBody), but the path and method were not in the public bundles. Until it is known,
-  ProductionApi.CanAdvance is false and Next is off with "Moving to the next step is not available yet."
-  The next step is never worked out by the add-on: entries carry their own `workflow`, so DeepCarve's call must choose it.
+- **Advance (Next)**: `POST /api/production/execution/{id}/next` with JSON `{ "version": <entry.version> }` and the bearer token
+  (read from beta's JS bundle, 2026-12-10; **not yet tried against DeepCarve from the add-on**). `{id}` is the stage-list entry's own `id`
+  (for example "19"; not `orderLineItemId`, not `lineItemNumber`), URL-escaped; `version` is the entry's `version` number from the stage
+  list (an optimistic lock). The bundle can also send `"holdMinutes": n`; the add-on never does. ProductionParse.AdvancePath and
+  BuildAdvanceBody build it, ProductionApi.AdvanceAsync sends it once (never again by itself), and ProductionApi.CanAdvance is true.
+  An entry without an id or a whole-number version sends nothing. The next step is never worked out by the add-on: entries carry
+  their own `workflow`, so DeepCarve chooses it.
+  - Errors are JSON with `status`, `code`, `errors`, `details` (a "Production API error"). A stale version gives a conflict: a 409
+    (also a 412, or a code naming a conflict or the version) is shown as "This item was changed by someone else. The list was
+    refreshed; try again." and the list is read again. Any other refusal (a step that needs a sign-off or a QA pass, a blocker) is
+    shown with DeepCarve's own words and "Move it on the Kanban in DeepCarve" (ProductionParse.AdvanceRefusal).
+  - Before sending, the host refuses when Settings names another site than the list shown ("switched"), when the row is no longer in
+    the tab's last list, when the version the page shows is not the last one listed (a conflict), and while a Next for the same
+    line item is still out. It needs the subscription, like uploads (StageBridge.Locked).
+  - **In the same root, not used by the add-on**: `/api/production/execution/{id}/qa/pass` (multipart `version` + an optional photo, for
+    Quality Check steps), `/send-back` (`{ version, toPosition, reason }`), `/hold/skip`, `/undo-complete`. These stay on the Kanban.
 - **Paging of stage lists**: the add-on asks `limit=50` and follows the answer's `pagination` (pages, total or hasMore); with none,
   it reads until a page brings nothing new (beta's own page asks `limit=20`; the cap is not known). At most 50 pages.
 - **File downloads**: tried plain first; a 401/403 is tried once more with the site's token, only for the site's own web or API host, over https, no redirects followed with the token.

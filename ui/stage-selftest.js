@@ -36,7 +36,7 @@ check(M.daysText({ days: 3, daysFrom: "since the last change" }).long === "3 day
 check(M.rowModel({}, []).line2 === "" && M.rowModel(null, null).buckets.length === 0, "row: empty");
 
 // list key changes only when the list does
-var res = { ok: true, step: { id: "18" }, canAdvance: false, rows: [row] };
+var res = { ok: true, step: { id: "18" }, canAdvance: true, rows: [row] };
 var k1 = M.listKey(res);
 check(k1 === M.listKey(JSON.parse(JSON.stringify(res))), "list key: same list");
 var res2 = JSON.parse(JSON.stringify(res)); res2.rows[0].files[0].files.push({ id: "f2" });
@@ -57,7 +57,29 @@ check(M.messageFor({ ok: false, code: "odd", error: "x" }).act === "retry", "mes
 // Next question
 var q = M.nextQuestion({ lineItem: "A-1" }, { name: "Plotting" }, "beta.deepcarve.online");
 check(q === "Move A-1 from Plotting to its next step on beta.deepcarve.online?", "next question: names no step DeepCarve did not give");
-check(/sign-off/.test(M.nextQuestion({ lineItem: "A-1" }, { name: "Etching", requireSignoff: true })), "next question: sign-off");
+var qs = M.nextQuestion({ lineItem: "A-1" }, { name: "Etching", requireSignoff: true }, "beta.deepcarve.online");
+check(/^Move A-1 from Etching to its next step on beta\.deepcarve\.online\?/.test(qs) && /sign-off/.test(qs) && /Kanban/.test(qs) && !/signs it off/.test(qs), "next question: sign-off (nothing is signed off from here)");
+
+// Next: what is sent, and what the answer does
+var live = { ok: true, server: "beta", site: "beta.deepcarve.online", canAdvance: true, step: { id: "18", name: "Plotting" }, rows: [{ id: "19", version: 4, lineItem: "2188-26-0009-1", order: "2188-26-0009", orderLineItemId: "77" }] };
+var rm = M.rowModel(live.rows[0], []);
+check(rm.id === "19" && rm.version === 4 && M.rowModel({ id: "20", version: "7" }, []).version === "7" && M.rowModel({ id: "21" }, []).version === null, "row: the entry's id and version are kept");
+var args = M.advanceArgs(live, live.rows[0], "t-plotting");
+check(JSON.stringify(args) === '{"server":"beta","tabId":"t-plotting","lineItemId":"19","version":4}', "next: sends the list's server, the tab, the entry's id and version (" + JSON.stringify(args) + ")");
+check(!("signoff" in args) && !("holdMinutes" in args) && !("toStepId" in args) && args.lineItemId !== live.rows[0].orderLineItemId && args.lineItemId !== live.rows[0].lineItem, "next: no sign-off, hold or step is sent; the id is the entry's");
+check(M.advanceArgs({ ok: true, canAdvance: false, rows: [] }, live.rows[0], "t") === null && M.advanceArgs({ ok: false }, live.rows[0], "t") === null && M.advanceArgs(live, null, "t") === null && M.advanceArgs(live, { lineItem: "x" }, "t") === null, "next: nothing sent without a list, a row or its id");
+var okOut = M.advanceOutcome({ ok: true, lineItem: "2188-26-0009-1" }, live.rows[0]);
+check(okOut.moved && !okOut.warn && okOut.refresh && !okOut.reload && okOut.text === "2188-26-0009-1 moved to its next step.", "next: moved, the list is read again");
+var cf = M.advanceOutcome({ ok: false, code: "conflict", error: "anything" }, live.rows[0]);
+check(!cf.moved && cf.warn && cf.refresh && cf.text === "This item was changed by someone else. The list was refreshed; try again.", "next: a conflict says so plainly and reads the list again");
+var rf = M.advanceOutcome({ ok: false, code: "refused", error: "DeepCarve did not move 2188-26-0009-1 (422): This step requires sign-off. Move it on the Kanban in DeepCarve (beta.deepcarve.online)." }, live.rows[0]);
+check(!rf.moved && rf.warn && rf.refresh && /This step requires sign-off\./.test(rf.text) && rf.text.match(/Kanban/g).length === 1, "next: a refusal shows what DeepCarve said, with the Kanban once");
+check(/QA pass needed\. Move it on the Kanban in DeepCarve\.$/.test(M.advanceOutcome({ ok: false, code: "refused", error: "QA pass needed." }, live.rows[0]).text), "next: a refusal without the Kanban gets it added");
+var swo = M.advanceOutcome({ ok: false, code: "switched", error: "The stage tabs were switched to DeepCarve (deepcarve.online) in Settings. Nothing was done: press Refresh to see that list." }, live.rows[0]);
+check(!swo.moved && swo.reload && !swo.refresh && /Nothing was done/.test(swo.text), "next: refused when Settings names another site");
+var na = M.advanceOutcome(null, live.rows[0]);
+check(!na.moved && na.warn && na.refresh && na.text === "2188-26-0009-1 was not moved.", "next: no answer");
+check(M.advanceOutcome({ ok: false, code: "network", error: "Could not be reached." }, live.rows[0]).text === "Could not be reached.", "next: other faults keep their words");
 check(M.uploadQuestion("cut.dxf", "Cut File", "2188-26-0009", "beta.deepcarve.online") === "Upload cut.dxf to Cut File for order 2188-26-0009 on beta.deepcarve.online?", "upload question names the site");
 var sw = M.switchServer([{ stepId: "18", stepServer: "beta", stepName: "Plotting" }, { stepId: "4", stepServer: "deepcarve", stepName: "Etching" }, { stepId: "7", stepName: "Old" }], "deepcarve");
 check(sw[0].stepId === null && sw[0].stepName === "Plotting" && sw[1].stepId === "4" && sw[2].stepId === null, "switching server keeps step names, drops the other server's ids");

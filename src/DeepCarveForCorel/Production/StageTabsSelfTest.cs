@@ -153,12 +153,39 @@ namespace DeepCarve.Corel.Tools
                 Check(ack != null && ack.Key == "order_acknowledgement" && ack.Files.Count == 1, "documents: a generated type's versions with an address");
 
                 // ---- the Next body and the answers
-                var body = ProductionParse.BuildAdvanceBody(r, null, true);
-                Check(body["version"] != null && (long)body["version"] == 3 && body["toStepId"] == null && (bool)body["signoff"], "next body: version and sign-off, the next step left to DeepCarve");
+                var body = ProductionParse.BuildAdvanceBody(r);
+                Check(body != null && body.ToString(Newtonsoft.Json.Formatting.None) == "{\"version\":3}", "next body: only the version, as a number (no step, no holdMinutes)");
+                Check(ProductionParse.AdvancePath(r) == "/api/production/execution/501/next", "next address: the entry's id");
+                Check(r.EntryId == "501" && r.OrderLineItemId == "77" && rows[1].EntryId == "502", "stage: the entry's id is kept apart from the order line item's");
+                Check(ProductionParse.AdvancePath(new StageRow { EntryId = "a/b 1?", Id = "x" }) == "/api/production/execution/a%2Fb%201%3F/next", "next address: the id is escaped");
+                var bare = ProductionParse.ParseStageRow(JObject.Parse("{\"lineItemNumber\":\"2188-26-0009-3\",\"version\":2}"), now);
+                Check(bare.Id == "2188-26-0009-3" && bare.EntryId == null && ProductionParse.AdvancePath(bare) == null, "next address: none without the entry's id (the line item number is never sent)");
+                Check(ProductionParse.AdvancePath(null) == null && ProductionParse.BuildAdvanceBody(null) == null, "next: no row, nothing to send");
+                Check(ProductionParse.BuildAdvanceBody(new StageRow { EntryId = "1" }) == null && ProductionParse.BuildAdvanceBody(new StageRow { EntryId = "1", Version = "abc" }) == null
+                      && ProductionParse.BuildAdvanceBody(new StageRow { EntryId = "1", Version = "-1" }) == null, "next body: none without a whole-number version");
+                Check((long)ProductionParse.BuildAdvanceBody(new StageRow { Version = " 12 " })["version"] == 12, "next body: the version read as a number");
+                // conflicts: a 409, or a version error under another status
+                const string conflictBody = "{\"status\":409,\"code\":\"VERSION_CONFLICT\",\"error\":\"Changed by someone else\",\"requestId\":\"rq-1\"}";
+                Check(ProductionParse.IsAdvanceConflict(409, conflictBody) && ProductionParse.IsAdvanceConflict(409, null) && ProductionParse.IsAdvanceConflict(412, "{}"), "next: a 409 or 412 is a conflict");
+                Check(ProductionParse.IsAdvanceConflict(400, "{\"code\":\"STALE_VERSION\",\"message\":\"x\"}") && ProductionParse.IsAdvanceConflict(422, "{\"code\":\"version_mismatch\"}"), "next: a version error is a conflict");
+                Check(!ProductionParse.IsAdvanceConflict(400, "{\"code\":\"SIGNOFF_REQUIRED\"}") && !ProductionParse.IsAdvanceConflict(403, "") && !ProductionParse.IsAdvanceConflict(500, "<html>"), "next: other refusals are not conflicts");
+                var c1 = ProductionParse.AdvanceRefusal(409, conflictBody, "2189-26-0002-2", "beta.deepcarve.online");
+                Check(c1.Item1 == "conflict" && c1.Item2 == "This item was changed by someone else. The list was refreshed; try again.", "next: the words for a conflict");
+                var c2 = ProductionParse.AdvanceRefusal(422, "{\"status\":422,\"code\":\"SIGNOFF_REQUIRED\",\"message\":\"This step requires sign-off.\"}", "2189-26-0002-2", "beta.deepcarve.online");
+                Check(c2.Item1 == "refused" && c2.Item2 == "DeepCarve did not move 2189-26-0002-2 (422): This step requires sign-off. Move it on the Kanban in DeepCarve (beta.deepcarve.online).", "next: a refusal shows what DeepCarve said and points to the Kanban (" + c2.Item2 + ")");
+                var c3 = ProductionParse.AdvanceRefusal(400, "{\"code\":\"BLOCKED\",\"errors\":[{\"message\":\"Line item has an open blocker\"}]}", "A-1", null);
+                Check(c3.Item1 == "refused" && c3.Item2 == "DeepCarve did not move A-1 (400): Line item has an open blocker. Move it on the Kanban in DeepCarve.", "next: the first of errors[] when there is no message (" + c3.Item2 + ")");
+                var c4 = ProductionParse.AdvanceRefusal(500, "<html>oops</html>", null, "beta.deepcarve.online");
+                Check(c4.Item1 == "refused" && c4.Item2 == "DeepCarve did not move this line item (500). Move it on the Kanban in DeepCarve (beta.deepcarve.online).", "next: a refusal with no words");
+                Check(ProductionParse.AdvanceMessage("{\"details\":\"QA pass needed\"}") == "QA pass needed" && ProductionParse.AdvanceMessage("{\"errors\":[\"Needs QA\"]}") == "Needs QA" && ProductionParse.AdvanceMessage("{}") == null, "next: details and errors read");
+                Check(StageBridge.SameVersion(new JValue(3), "3") && StageBridge.SameVersion(new JValue("3"), " 3 ") && !StageBridge.SameVersion(new JValue(2), "3") && !StageBridge.SameVersion(null, "3") && !StageBridge.SameVersion(new JValue(3), null), "next: only the version the page showed");
+                Check(StageBridge.Locked("stageAdvance") && StageBridge.Locked("stageUpload") && !StageBridge.Locked("stageList"), "Next and uploads need the subscription");
+                Check(StageBridge.Switched(JObject.Parse("{\"server\":\"beta\"}"), new StageTabsSettings { Server = "deepcarve" }) != null && StageBridge.Switched(new JObject(), new StageTabsSettings { Server = "beta" }) != null
+                      && StageBridge.Switched(JObject.Parse("{\"server\":\"beta\"}"), new StageTabsSettings { Server = "beta" }) == null, "Next is refused when Settings names another site than the list");
                 Check(ProductionParse.Problem(404, "<!DOCTYPE html><pre>Cannot GET /api/production/steps</pre>").Code == "no-kanban", "404 Cannot GET is no Kanban");
                 var p409 = ProductionParse.Problem(409, "{\"code\":\"VERSION_CONFLICT\",\"error\":\"Changed by someone else\",\"requestId\":\"rq-1\"}");
                 Check(p409.Code == "VERSION_CONFLICT" && p409.RequestId == "rq-1" && p409.Error == "Changed by someone else", "an answer's code, error and request id");
-                Check(!ProductionApi.CanAdvance, "Next stays off until DeepCarve's call is known");
+                Check(ProductionApi.CanAdvance, "Next is on (2026-12-10)");
 
                 // ---- the beta sign-out keeps production's cookies
                 Check(!SiteProfile.Beta.OwnsCookie(".deepcarve.online") && !SiteProfile.Beta.OwnsCookie("deepcarve.online"), "beta does not own production's cookies");

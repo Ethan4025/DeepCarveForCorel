@@ -54,7 +54,7 @@ window.DCMock = (function () {
       return { version: 1, server: "deepcarve", refreshSeconds: 60, tabs: [{ id: "t-plotting", name: "Plotting", stepId: null, stepName: "Plotting", buckets: [{ name: "Cut File" }] }] };
     }
     function stState(s) { return { settings: s, server: s.server, site: s.server === "beta" ? "beta.deepcarve.online" : "deepcarve.online", label: s.server === "beta" ? "DeepCarve beta" : "DeepCarve",
-      signedIn: true, canAdvance: false, servers: [{ key: "deepcarve", label: "DeepCarve", site: "deepcarve.online" }, { key: "beta", label: "DeepCarve beta", site: "beta.deepcarve.online" }] }; }
+      signedIn: true, canAdvance: true, servers: [{ key: "deepcarve", label: "DeepCarve", site: "deepcarve.online" }, { key: "beta", label: "DeepCarve beta", site: "beta.deepcarve.online" }] }; }
     function mockStage(action, payload) {
       if (action.indexOf("stage") !== 0 && action !== "getStageTabs" && action !== "setStageTabs") return null;
       var s = stSettings();
@@ -69,7 +69,7 @@ window.DCMock = (function () {
       if (action === "stageSignIn" || action === "stageSignOut") return { error: "Signing in works in the DeepCarve Orders docker and in DeepCarve Files, not in the browser preview." };
       if (action === "stageOpen") return { error: "Files cannot be opened from the preview." };
       if (action === "stageUpload") return { ok: false, error: "The preview has no DeepCarve connection." };
-      if (action === "stageAdvance") return { ok: false, code: "not-available", error: "Moving to the next step is not available yet. Move it on the Kanban in DeepCarve for now." };
+      if (action === "stageAdvance") return { ok: false, code: "error", error: "The preview has no DeepCarve connection: nothing was moved." };
       if (action === "stageList") {
         var t = s.tabs.filter(function (x) { return x.id === payload.tabId; })[0];
         if (!t) return { ok: false, code: "no-tab", error: "This tab is not in Settings any more." };
@@ -84,7 +84,7 @@ window.DCMock = (function () {
                    missing: [], docsError: "" };
         });
         return { ok: true, server: s.server, site: site, label: s.server === "beta" ? "DeepCarve beta" : "DeepCarve", tab: { id: t.id, name: t.name, buckets: t.buckets },
-                 step: step, canAdvance: false, advanceNote: "Moving to the next step is not available yet. Move it on the Kanban in DeepCarve for now.", rows: rows, at: new Date().toISOString() };
+                 step: step, canAdvance: true, advanceNote: null, rows: rows, at: new Date().toISOString() };
       }
       return null;
     }

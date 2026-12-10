@@ -10,7 +10,11 @@ namespace DeepCarve.Corel.Connection
     /// <summary>One line item at a production step, as a stage tab lists it.</summary>
     public sealed class StageRow
     {
+        /// <summary>The row's key on the page: the stage entry's id, or the line item number when the entry has none.</summary>
         public string Id { get; set; }
+        /// <summary>The stage entry's own id ("19"), as Next sends it in its address; null when the entry has none.</summary>
+        public string EntryId { get; set; }
+        /// <summary>The entry's version as listed: Next sends it back, so DeepCarve refuses when it was changed since.</summary>
         public string Version { get; set; }
         /// <summary>2188-26-0009-1</summary>
         public string LineItem { get; set; }
@@ -56,6 +60,7 @@ namespace DeepCarve.Corel.Connection
     ///   GET /api/production/steps          { entries: [ { id, kind, isAnchor, name, requireSignoff, displayOrder, ... } ] }
     ///   GET /api/production/stages/{step}  { step, facets, entries: [ { id, version, lineItemNumber, orderNumber, ... } ] }
     ///   GET /api/order-detail/{order}/documents   { documents: { groups: [ { category, types: [ { id, name, key, files } ] } ] } }
+    ///   POST /api/production/execution/{entry id}/next   { version }   (Next; read from beta's bundle 2026-12-10, see below)
     /// Fields that are missing or of another shape are left empty, never an error.
     /// </summary>
     public static class ProductionParse
@@ -93,7 +98,7 @@ namespace DeepCarve.Corel.Connection
 
         // No "next step" is worked out here: each line item follows its own workflow (entries' workflow, steps'
         // workflowCount), so the step after this one in the Kanban's order may not be its next step. DeepCarve's own
-        // advance call decides it when Next is added (ProductionApi.AdvanceAsync).
+        // advance call decides it (ProductionApi.AdvanceAsync sends only the entry's id and version).
 
         /// <summary>What a list answer says about its pages; each null when the answer does not say.</summary>
         public sealed class Paging
@@ -161,7 +166,8 @@ namespace DeepCarve.Corel.Connection
             var size = SizeText(e["dimensions"] as JObject);
             var row = new StageRow
             {
-                Id = DeepCarveMapper.Str(e["id"]) ?? line,
+                Id = Clean(DeepCarveMapper.Str(e["id"])) ?? line,
+                EntryId = Clean(DeepCarveMapper.Str(e["id"])),
                 Version = DeepCarveMapper.Str(e["version"]),
                 LineItem = line,
                 Order = order.Trim(),
@@ -265,22 +271,70 @@ namespace DeepCarve.Corel.Connection
             };
         }
 
-        /// <summary>
-        /// The body of the call that moves a line item to the next step. NOT KNOWN YET (the beta stage page's call was
-        /// not seen, 2026-12-09): this is the shape it is expected to have, with the entry's version for the site's check
-        /// that nobody else moved it meanwhile. <see cref="ProductionApi.AdvanceAsync"/> does not send it until the call
-        /// is confirmed.
-        /// </summary>
-        public static JObject BuildAdvanceBody(StageRow row, StageTabsSettings.Step next, bool signoff)
+        // ---- Next: POST {api}/api/production/execution/{entry id}/next with { "version": n } -------------------------
+        // Read from beta's JS bundle (2026-12-10); not yet tried against DeepCarve. The same root has calls the add-on
+        // does not make: /qa/pass (Quality Check steps), /send-back, /hold/skip, /undo-complete. "holdMinutes" is never sent.
+
+        /// <summary>The words for a line item that someone else changed since the list was read (a 409, or a version error).</summary>
+        public const string AdvanceConflict = "This item was changed by someone else. The list was refreshed; try again.";
+
+        /// <summary>The path of the Next call for a stage entry: its own id (not the order line item's id, not the line
+        /// item number), escaped. Null when the entry has no id: nothing is sent then.</summary>
+        public static string AdvancePath(StageRow row)
         {
-            var body = new JObject { ["version"] = VersionToken(row?.Version) };
-            if (next != null) body["toStepId"] = next.Id;
-            if (signoff) body["signoff"] = true;
-            return body;
+            var id = row?.EntryId;
+            return string.IsNullOrWhiteSpace(id) ? null : "/api/production/execution/" + Uri.EscapeDataString(id.Trim()) + "/next";
         }
 
-        private static JToken VersionToken(string v)
-            => long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? (JToken)n : v == null ? JValue.CreateNull() : (JToken)v;
+        /// <summary>The body of the Next call: only the entry's version as a number, for DeepCarve's check that nobody
+        /// changed it meanwhile. No step is named (each line item's workflow decides its next step). Null when the entry
+        /// has no whole-number version: nothing is sent then.</summary>
+        public static JObject BuildAdvanceBody(StageRow row)
+        {
+            if (!long.TryParse((row?.Version ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) || n < 0) return null;
+            return new JObject { ["version"] = n };
+        }
+
+        /// <summary>Whether a refusal of the Next call means the entry was changed since it was listed: a 409 or 412, or
+        /// a code that names a conflict or the version.</summary>
+        public static bool IsAdvanceConflict(int status, string body)
+        {
+            if (status == 409 || status == 412) return true;
+            var code = (Problem(status, body).Code ?? "").ToLowerInvariant();
+            return code.Contains("conflict") || code.Contains("version") || code.Contains("stale");
+        }
+
+        /// <summary>What a refusal says, for the page: message or error, else the first of errors[] or details.</summary>
+        public static string AdvanceMessage(string body)
+        {
+            var text = DeepCarveMapper.Message(body);
+            if (text != null) return text;
+            var root = DeepCarveMapper.Parse(body) as JObject;
+            if (root == null) return null;
+            foreach (var k in new[] { "errors", "details" })
+            {
+                var v = root[k];
+                var first = v is JArray a ? a.FirstOrDefault() : v;
+                var s = first is JObject o ? DeepCarveMapper.Str(o["message"]) ?? DeepCarveMapper.Str(o["error"]) ?? DeepCarveMapper.Str(o["reason"])
+                        : first != null && first.Type == JTokenType.String ? (string)first : null;
+                s = Clean(s == null ? null : System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " "));
+                if (s != null) return s.Length > 160 ? s.Substring(0, 160) + "…" : s;
+            }
+            return null;
+        }
+
+        /// <summary>The code and plain words for a refusal of the Next call. "conflict": changed by someone else (the page
+        /// reads the list again). Anything else is "refused" (a step that needs a sign-off or a QA pass, a blocker): what
+        /// DeepCarve said, and where to do it instead.</summary>
+        public static Tuple<string, string> AdvanceRefusal(int status, string body, string lineItem, string site)
+        {
+            if (IsAdvanceConflict(status, body)) return Tuple.Create("conflict", AdvanceConflict);
+            var said = AdvanceMessage(body);
+            var what = string.IsNullOrWhiteSpace(lineItem) ? "this line item" : lineItem;
+            var words = "DeepCarve did not move " + what + " (" + status + ")" + (said == null ? "." : ": " + said.TrimEnd('.', ' ') + ".")
+                        + " Move it on the Kanban in DeepCarve" + (string.IsNullOrWhiteSpace(site) ? "" : " (" + site + ")") + ".";
+            return Tuple.Create("refused", words);
+        }
 
         /// <summary>What a refusal of a production call says, read the way the site's own client reads it (code, error,
         /// details, requestId). A 404 whose body is not the site's JSON ("Cannot GET") is "no-kanban".</summary>
