@@ -46,6 +46,10 @@ namespace DeepCarve.Corel.ShapeBuilder
 
         static string S(JToken o, string n) => SbSiteBook.Str(o, n);
 
+        // owner, 2026-12-10 (third review): inches as the builder writes them (6", 12.5"), and the edge key of a segment's key
+        static string Inch(JToken v) { var n = SbSiteBook.Num(v); return (n == null ? "?" : Math.Round(n.Value, 2).ToString("0.##", CultureInfo.InvariantCulture)) + "\""; }
+        static string EdgeOf(string key) { var i = key.IndexOf('#'); return i < 0 ? key : key.Substring(0, i); }
+
         static readonly string[] SideNames = PricingMapDefaults.SideNames;
 
         /// <summary>The DeepCarve finish type of a builder finish: Polished is "Polish" (the site's word). A finish the shop
@@ -97,7 +101,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 // the shop's own row in the Pricing docker (owner, 2026-12-09: anyone may set it)
                 var hit = map?.Resolve(type, row.Kind, row.Key, null);
                 // owner, 2026-12-09: no charge (a 2" margin on a Tablet): left off quietly, unless the shop's own row says otherwise
-                if (hit == null && no == PricingMapDefaults.NoCharge) { w.Free = true; w.Groups.Clear(); w.Why = no; wants.Add(w); continue; }
+                if (hit == null && (no == PricingMapDefaults.NoCharge || no == PricingMapDefaults.WithBorder)) { w.Free = true; w.Groups.Clear(); w.Why = no; wants.Add(w); continue; }
                 if (hit != null && hit.NotSent) { w.MatchedBy = ShopTable; w.Groups.Clear(); w.Factor = 1; no = null; w.Why = PricingMap.NotSentWhy; }
                 else if (hit != null)
                 {
@@ -109,6 +113,18 @@ namespace DeepCarve.Corel.ShapeBuilder
                     // matched to Tapered Sides (or any other group) never gets it
                     no = null;
                 }
+                // owner, 2026-12-10 (third review): a border on the front and the back (Shell Rock on both faces) is on both sides of
+                // its entry; it was sent on the front only and DeepCarve did not bill the back
+                if (kind == "border" && w.Sides.Count > 0) { w.Sides.Clear(); w.Sides.AddRange(PricingMapDefaults.BorderSides(ask)); }
+                // owner, 2026-12-10 (third review): an entry carries no length (DeepCarve works the feet out from the stone and
+                // the sides), so an edge that runs part of its side would be billed for the whole side, and a segment of a
+                // profile in another finish for the whole edge again. The part run is held back with its stretch for the person
+                // to add in DeepCarve; a segment in another finish is held back when its edge is already on the quote (the edge
+                // is billed once, in its own finish), else it stands for the edge
+                if (no == null && ask["run"] is JObject run)
+                    no = "This edge runs " + Inch(run["from"]) + " to " + Inch(run["to"]) + " of its side only, and DeepCarve bills the whole side";
+                if (no == null && ask["segment"] != null && wants.Any(o => o.Key != null && w.Key != null && o.Why == null && EdgeOf(o.Key) == EdgeOf(w.Key)))
+                    no = "Segment " + S(ask, "segment") + " of this edge is in another finish; DeepCarve bills the edge once, in its own finish";
                 // the shop's own finish type for this builder finish
                 var fin = map?.Resolve(type, "finish", null, S(ask, "finish"));
                 if (fin != null && !fin.NotSent && !string.IsNullOrWhiteSpace(fin.Name)) w.Finish = fin.Name.Trim();

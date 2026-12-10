@@ -1297,6 +1297,14 @@ standard. Left for later or to check live:
   - **Serpentine top, sharp corners, Scalloped all round, 48 x 10 x 30** (6 stones, whatever the edge, with margin; and
     no margin with 1" bevels): 13 open edges in 2 places, where the band's inner line folds back at the top corner
     (the panel's outline runs down to 19.9" and back up to 22.1" at x = -22.9).
+  - **Third review sweep** (2026-12-10, the reviewers' 2,160 stones: tops flat, serp, ridge, apex, oval, gable x corners
+    sharp, round, check, OG x borders none, Scalloped top/all, Shell Rock top x six edges x three sizes): 2,045 closed
+    (2,032 before), none that was closed is now open, 13 open ones now closed (Scalloped all round with an Ogee top and
+    OG corners, oval with check corners and a Round-Over top, a large Serpentine with three bevels). Still not closed: 46
+    with open edges, all with a 2" Ogee on the top (68 before); 69 with only edges on more than two triangles (an Ogee
+    meets the top on 2; Shell Rock with Margins on a Ridge or Apex, 6 stones with 8; Scalloped all round with check
+    corners and a Round-Over top on serp or gable, 5 stones with 2 to 7). Since then an edge that three faces share is no
+    longer called a gap in Export 3D's note.
   - Owner to confirm: (1) both lines of a four-slope top count as drawn, the Height stays as typed and the shoulder
     moves (the reviewers expected the shoulder to stay); (2) dragging the peak in the 2D view scales the side profile
     with it; (3) the Top gets its earlier finish back when a Ridge or Apex top is taken off; (4) on a corner that runs
@@ -1313,8 +1321,15 @@ standard. Left for later or to check live:
   border is on (it would put the margin on the quote twice as an edge). The front view, the 3D view and the face pages have it.
 - **No screen for a type's own margin.** A copy of Scalloped keeps its margin; another profile, width, drop or finish is
   only set in the type's file (`margin: {w, d, profile, finish}`). For the Builder screen (plan step 4).
-- **DeepCarve:** a margin is sent under Scalloped Border on the front, the same group as the scallops, so DeepCarve may
-  count it as more scalloped border. The owner to say whether DeepCarve has (or should have) its own margin group.
+- **DeepCarve:** since the third review the margin is not sent (`PricingMapDefaults.WithBorder`, left off quietly as a
+  no-charge row): it was a second full Scalloped Border entry and DeepCarve billed the border twice. A shop that bills it
+  apart can match its Pricing docker row (border:scallop:margin). The owner to say whether DeepCarve has (or should have)
+  its own margin group.
+- **Third review (2026-12-10):** the margin's inner line crossed itself round scallops close together and went off the
+  stone (the front laid flat 39 x 26 on a 36 x 24 stone); `insetRing` now closes up where the line crosses itself
+  further round (up to 8 passes), and `borderOf` keeps the margin to at most half the pitch (owner to confirm). Still
+  open: scallops as deep as half their pitch or deeper (for example 2" apart and 1" or 1 1/2" deep, 3" apart and 1 1/2"
+  deep) export with 1 to 10 edges on more than two triangles and no open edge, with or without the margin, as on main.
 
 ## Edges that run part of their side, and a finish per segment (2026-12-10; branch borders-2026-12-10, code only, not yet tried in CorelDRAW)
 - **Where a part run is offered:** only the edges round the front and the back of an upright piece with no wings (not
@@ -1326,12 +1341,22 @@ standard. Left for later or to check live:
 - **Exact 3D:** a part run is not cut in the exact solid. As the margin, the stone keeps the standard mesh with a note and
   Save STEP has it without that edge. The way to do it: sweep the profile along the run only and cut it from the prism,
   a square end as a planar cut, a run-out as a loft to nothing.
-- **DeepCarve's feet:** SbFinishing sends no length; DeepCarve works the feet out from the stone and the sides. A part run
-  is sent with `run` {from, to, out}, and a segment in another finish as the edge's ask with its own finish and
-  `share` (its part of the length). Until DeepCarve reads those, its price is for the whole edge, and a segment in
-  another finish may be billed for the whole edge again. The Shape Builder's own quote has the true lengths.
-- **Face pages per segment:** the edge keeps one face page; a design on it is not split onto the segments' surfaces
-  (the 3D Proof finds no page for `<edge>#n`). The 2D drawing and the artboard draw the edge in its own finish.
+- **DeepCarve's feet:** SbFinishing sends no length; DeepCarve works the feet out from the stone and the sides. Since the
+  third review a part run is not sent (Add in DeepCarve, with where it runs), and a segment in another finish is not sent
+  when its edge is already on the quote (an edge all in other finishes is sent once, as its first segment). A run that
+  reaches the corner at both ends is the whole edge and is sent as one. When DeepCarve takes a length per entry, send
+  the run's feet and each segment's share instead. The Shape Builder's own quote has the true lengths.
+- **Face pages per segment:** since the third review a segment in another finish has a face page of its own
+  (`<edge>#n`, in its finish); the segments in the edge's finish stay on the edge's page. The 2D drawing and the artboard
+  still draw the edge in its own finish.
+- **Runs off the side (third review):** `edgeRunOf` holds a run to its side: one not on the side at all makes no edge; one
+  that starts at or before the start of the side, or stops at or past its end, goes on to the corner (owner to confirm).
+- **Still open after the third review** (measured 2026-12-10 on the reviewers' run sweep, 270 stones: tops flat, serp and
+  oval x corners sharp, round 2", OG 2" x a 1" Bevel and a 2" Ogee x five runs x three sizes; 64 bad before, 27
+  now). The bad ones: a 2" Ogee from a corner to the middle of the top, sharp corners, every top and size (27 stones: no
+  open edge, 1 edge on more than two triangles). Also: a 2" Ogee on the top with 1" Bevels on the sides has 4 such edges
+  whole (as on main), 4 with a second segment in another finish and 16 when it runs part of the top; a back top Bevel run
+  under a no-margin Scalloped front has 1. None has an open edge.
 - **Two edges on one side:** a side has one edge (one entry per side); two runs of different edges on one side are not
   offered.
 

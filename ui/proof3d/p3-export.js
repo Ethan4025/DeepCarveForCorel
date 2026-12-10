@@ -207,7 +207,7 @@
 
   // owner, 2026-12-10: a stone whose surface is not closed for a reason other than a face left out on purpose (the bottom of
   // a tablet on its base: P3Mesh.stats leftOut), said in plain words; empty when there is none. It never stops the file.
-  // (stats gaps: how many places, each a run of open edges, or of edges more than two faces share)
+  // (stats gaps: how many places, each a run of open edges; an edge more than two faces share is not one, third review)
   function gaps(report) {
     let all = 0;
     const said = ((report && report.stones) || []).filter(s => s.gaps > 0).map(s => {

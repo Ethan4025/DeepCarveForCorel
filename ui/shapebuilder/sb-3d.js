@@ -136,9 +136,37 @@ function mapSign(map3,nrm){
 }
 const ccw2=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 /* nrm: the way out of the stone (owner, 2026-12-09): every triangle is wound to point that way */
+/* owner, 2026-12-10 (third review): the triangles of a flat face turned (Lawson flips) until none has a point of its
+   neighbour inside its circle, the outline and the holes kept: the most even triangles those points allow. An ear cut
+   along a long straight side (a face's top with the two points where an edge that runs part of it stops, 0.02" apart)
+   made a needle to a corner point nearly on the same line: its point lay 0.00005" off a side, the export took it to be
+   on that side and the stone was open there (3 to 16 edges: a run on a stone with round or OG corners and polished sides) */
+function evenTris(all,tris,rings){
+  const T=tris.map(t=>ccw2(all[t[0]],all[t[1]],all[t[2]])<0?[t[0],t[2],t[1]]:t.slice()), K=all.length+1, key=(a,b)=>a<b?a*K+b:b*K+a, fixed=new Set();
+  rings.forEach(r=>r.forEach((v,i)=>fixed.add(key(v,r[(i+1)%r.length]))));
+  const inC=(a,b,c,d)=>{const A=all[a],B=all[b],C=all[c],D=all[d],ax=A.x-D.x,ay=A.y-D.y,bx=B.x-D.x,by=B.y-D.y,cx=C.x-D.x,cy=C.y-D.y;
+    return (ax*ax+ay*ay)*(bx*cy-cx*by)-(bx*bx+by*by)*(ax*cy-cx*ay)+(cx*cx+cy*cy)*(ax*by-bx*ay);};
+  for(let pass=0;pass<50;pass++){
+    const E=new Map(); T.forEach((t,ti)=>{for(let k=0;k<3;k++){const kk=key(t[k],t[(k+1)%3]);let u=E.get(kk);if(!u)E.set(kk,u=[]);u.push(ti);}});
+    let flips=0; const used=new Set();
+    for(const [kk,us] of E){
+      if(us.length!==2||fixed.has(kk)||used.has(us[0])||used.has(us[1])) continue;
+      const t1=T[us[0]], t2=T[us[1]], k1=[0,1,2].find(k=>key(t1[k],t1[(k+1)%3])===kk), a=t1[k1], b=t1[(k1+1)%3], c=t1[(k1+2)%3], d=t2.find(v=>v!==a&&v!==b);
+      const sc=Math.max(1e-12,Math.abs(ccw2(all[a],all[b],all[c]))*Math.abs(ccw2(all[b],all[a],all[d])));
+      if(!(inC(a,b,c,d)>1e-9*sc)) continue;
+      /* only where the four points make a shape the new side lies inside */
+      if(!(ccw2(all[c],all[a],all[d])>1e-12&&ccw2(all[d],all[b],all[c])>1e-12)) continue;
+      T[us[0]]=[c,a,d]; T[us[1]]=[d,b,c]; used.add(us[0]); used.add(us[1]); flips++;
+    }
+    if(!flips) break;
+  }
+  return T;
+}
 function capGeo(poly,holes,map3,nrm){
   const c=poly.map(p=>new THREE.Vector2(p.x,p.y)), hs=(holes||[]).map(hh=>hh.map(p=>new THREE.Vector2(p.x,p.y)));
-  const tris=THREE.ShapeUtils.triangulateShape(c,hs), all=poly.concat(...(holes||[])), pos=[],uv=[],idx=[], sg=mapSign(map3,nrm);
+  const all=poly.concat(...(holes||[])), pos=[],uv=[],idx=[], sg=mapSign(map3,nrm);
+  const rings=[poly.map((_,i)=>i)]; let at=poly.length; (holes||[]).forEach(hh=>{rings.push(hh.map((_,i)=>at+i));at+=hh.length;});
+  const tris=evenTris(all,THREE.ShapeUtils.triangulateShape(c,hs),rings);
   all.forEach(p=>{const q=map3(p);pos.push(q[0],q[1],q[2]);uv.push(p.x,p.y);});
   tris.forEach(t=>{if(ccw2(all[t[0]],all[t[1]],all[t[2]])*sg<0)idx.push(t[0],t[2],t[1]);else idx.push(t[0],t[1],t[2]);});
   const g=geoFrom(pos,uv,idx); g.userData.cap=true; return g;
@@ -427,9 +455,14 @@ function edgeSurf(r,cap,place,add,key,look){
   const parts=ed.segs?ed.spans.map((sp,i)=>({a:prim?sp[0]:S-1-sp[1],b:prim?sp[1]:S-1-sp[0],key:ed.segs[i]===ed.fin?ed.key:ed.key+'#'+(i+1),look:ed.segLooks[i]})):[{a:0,b:S-1,key:ed.key,look:ed.look}];
   const d3=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);
   if(other.length) parts.push({a:0,b:S-1,key,look,other:true});
+  /* owner, 2026-12-10 (third review): a span is cut where the edge comes to its full size (the end of a square end or a
+     run-out), each part with points of its own, so the steep end does not bend the normals of the long flat strip beside it.
+     The export took a planar strip with a bent corner normal for two surfaces, split the side between them and left the
+     stone open there (4 edges: a 1" Bevel from 6" to the end of a 36" top, polished sides) */
+  const cutAt=sp=>{if(!(ed.run&&r.m))return [sp];const out=[];let s0=sp[0];for(let k=sp[0]+1;k<sp[1];k++){const f=i=>r.m[i]>1-1e-9;if(f(k)!==f(k-1)||f(k)!==f(k+1)){out.push([s0,k]);s0=k;}}out.push([s0,sp[1]]);return out;};
   parts.forEach(sp=>{
     const pos=[],uv=[],idx=[];
-    (sp.other?other:spans).forEach(([i0,i1])=>{
+    [].concat(...(sp.other?other:spans).map(cutAt)).forEach(([i0,i1])=>{
       const rows=cols.slice(i0,i1+1).map(c=>c.slice(sp.a,sp.b+1)), n=rows.length, m=rows[0].length, base=pos.length/3, U=[0];
       for(let i=1;i<n;i++){let t=0;for(let j=0;j<m;j++)t+=d3(rows[i][j],rows[i-1][j]);U.push(U[i-1]+t/m);}
       rows.forEach((row,i)=>{let v=0;row.forEach((q,j)=>{if(j)v+=d3(q,row[j-1]);pos.push(q[0],q[1],q[2]);uv.push(U[i],v);});});

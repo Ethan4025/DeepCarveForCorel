@@ -923,15 +923,17 @@
     T.forEach((t, i) => { if (!live[i]) return; for (let k = 0; k < 3; k++) { const a = t.v[k], b = t.v[(k + 1) % 3]; dirE.set(a * NP + b, (dirE.get(a * NP + b) || 0) + 1); const key = a < b ? a * NP + b : b * NP + a; und.set(key, (und.get(key) || 0) + 1); } });
     let open = 0, nonManifold = 0, sameDir = 0; const bnd = [];
     for (const [k, n] of und) { if (n === 1) { open++; bnd.push(k); } else if (n > 2) nonManifold++; }
-    // owner, 2026-12-10: open edges that lie on a face left out on purpose (dropHidden: M.left) are meant (leftOut). The rest,
-    // and the edges more than two faces share, are faults: gaps is how many places they make (edges that touch, one place)
+    // owner, 2026-12-10: open edges that lie on a face left out on purpose (dropHidden: M.left) are meant (leftOut). The rest
+    // are faults: gaps is how many places they make (edges that touch, one place)
     let leftOut = 0; const bad = [];
     const box = (M.left || []).map(f => [0, 1, 2].map(k => [Math.min(f.p[0][k], f.p[1][k], f.p[2][k]) - HIDE_TOL, Math.max(f.p[0][k], f.p[1][k], f.p[2][k]) + HIDE_TOL]));
     for (const k of bnd) {
       const a = Math.floor(k / NP), m = lerp3(P[a], P[k - a * NP], 0.5);
       if (box.length && M.left.some((f, i) => box[i].every((r, j) => m[j] >= r[0] && m[j] <= r[1]) && inTri3(m, f.p, f.n, HIDE_TOL))) leftOut++; else bad.push(k);
     }
-    for (const [k, n] of und) if (n > 2) bad.push(k);
+    // owner, 2026-12-10 (third review): an edge more than two faces share is not a gap. The stone is closed there; its
+    // surface touches itself (a 2" Ogee on a plain tablet has 2 such edges, as it did before). It is counted as nonManifold
+    // and not said to the person (P3Export.gaps), so an ordinary Ogee stone is not called "not quite closed"
     let gaps = 0;
     if (bad.length) {
       const up = new Map(), find = v => { let r = v; while (up.has(r) && up.get(r) !== r) r = up.get(r); return r; };

@@ -38,6 +38,11 @@ namespace DeepCarve.Corel.Pricing
         /// SbFinishing leaves it off quietly (logged only): never "Not on the quote", never a missing DeepCarve rate.</summary>
         internal const string NoCharge = "No charge: there are no 2\" margins on a tablet (owner, 2026-12-09)";
 
+        /// <summary>Owner, 2026-12-10 (third review): a border's margin (the scalloped border's bevelled margin) is part of the
+        /// border on DeepCarve, "a row of scallops with a bevelled margin". Sent on its own it was a second Scalloped Border
+        /// entry, and DeepCarve billed the border twice. Left off quietly as NoCharge is; a shop's own row for it still wins.</summary>
+        internal const string WithBorder = "Part of the border on DeepCarve: a border's margin is not sent on its own (owner, 2026-12-10)";
+
         /// <summary>The groups a Base's top is tried as, in order (owner, 2026-12-09: "a base flat top is fine").</summary>
         internal static readonly string[] BaseTopGroups = { "Flat Top", "Face" };
 
@@ -223,15 +228,24 @@ namespace DeepCarve.Corel.Pricing
         /// <summary>
         /// Owner, 2026-12-10: a Shape Builder border (on the face of an upright piece, per linear foot): its group b_scallop
         /// is DeepCarve's "Scalloped Border" and b_shell "Shell Rock Border", on the front, as MapEdge matches e_bevelfront to
-        /// "Bevel Front". The scalloped border's bevelled margin (part "margin") is priced under the border's group too.
+        /// "Bevel Front". The scalloped border's bevelled margin (part "margin") is part of the border there (WithBorder).
         /// A border type of the shop's own with another group, or none, has no DeepCarve group.
         /// </summary>
         internal static string MapBorder(string type, JObject ask, Action<string, string[]> group)
         {
             var g = BorderGroup(S(ask, "group"));
             if (g == null) return "This border has no DeepCarve finishing group";
+            if (S(ask, "part") == "margin") return WithBorder;
             group("front", new[] { g });
             return null;
+        }
+
+        /// <summary>Owner, 2026-12-10 (third review): the faces a border's ask is on (its "faces": the front, or the front and
+        /// the back), as the sides of its DeepCarve entry, so a band on both faces is billed on both. The front when none.</summary>
+        internal static List<string> BorderSides(JObject ask)
+        {
+            var f = (ask?["faces"] as JArray)?.Select(x => (x?.ToString() ?? "").Trim().ToLowerInvariant()).Where(x => x == "front" || x == "back").Distinct().ToList();
+            return f != null && f.Count > 0 ? f : new List<string> { "front" };
         }
 
         internal static string MapAddition(string type, string addition, string variant, Action<string, string[]> group)

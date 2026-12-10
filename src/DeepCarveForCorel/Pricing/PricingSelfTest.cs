@@ -214,13 +214,14 @@ namespace DeepCarve.Corel.Tools
                         }
 
                     // owner, 2026-12-10: the builder's borders are DeepCarve's Scalloped Border and Shell Rock Border (on the front),
-                    // as the Bevel Front edge is DeepCarve's Bevel Front; the scalloped border's margin is under the border's group
+                    // as the Bevel Front edge is DeepCarve's Bevel Front; the scalloped border's margin is part of the border there (third
+                    // review: it was a second Scalloped Border entry), and a band on both faces is billed on both
                     JObject Bd(string group, string part) => new JObject { ["kind"] = "border", ["type"] = "border:" + group.Substring(2), ["group"] = group, ["part"] = part, ["faces"] = new JArray("front") };
                     var sc = PricingMapDefaults.BuiltIn("Tablet", Bd("b_scallop", "border"), new JObject());
                     var mg = PricingMapDefaults.BuiltIn("Tablet", Bd("b_scallop", "margin"), new JObject());
                     var sh = PricingMapDefaults.BuiltIn("Tablet", Bd("b_shell", "border"), new JObject());
                     Check(sc.Why == null && sc.Groups.SequenceEqual(new[] { "Scalloped Border" }) && sc.Side == "front", "a scalloped border is DeepCarve's Scalloped Border, front (" + (sc.Why ?? string.Join("|", sc.Groups)) + ")");
-                    Check(mg.Why == null && mg.Groups.SequenceEqual(new[] { "Scalloped Border" }) && mg.Side == "front", "a scalloped border's margin is under Scalloped Border (" + (mg.Why ?? string.Join("|", mg.Groups)) + ")");
+                    Check(mg.Why == PricingMapDefaults.WithBorder && mg.Groups.Count == 0, "a scalloped border's margin is not a Scalloped Border of its own (" + (mg.Why ?? string.Join("|", mg.Groups)) + ")");
                     Check(sh.Why == null && sh.Groups.SequenceEqual(new[] { "Shell Rock Border" }) && sh.Side == "front", "a shell rock border is DeepCarve's Shell Rock Border, front (" + (sh.Why ?? string.Join("|", sh.Groups)) + ")");
                     var own = PricingMapDefaults.BuiltIn("Tablet", new JObject { ["kind"] = "border", ["type"] = "c:mine", ["group"] = "" }, new JObject());
                     Check(own.Why != null && own.Groups.Count == 0, "a border with no group has no DeepCarve group");
@@ -229,12 +230,16 @@ namespace DeepCarve.Corel.Tools
                           && PricingMapDefaults.RowOf("Tablet", Bd("b_shell", "border"), new JObject()).Key == "border:shell"
                           && PricingMapDefaults.RowOf("Tablet", Bd("b_shell", "border"), new JObject()).Side == "front", "the border rows are border:scallop, border:scallop:margin, border:shell, on the front");
                     Check(new[] { "border:scallop", "border:scallop:margin", "border:shell" }.All(k => cat.Any(c => c.Key == k && c.Kind == "border")), "the Tablet rows have the borders");
-                    // through SbFinishing.Map with no shop row: the built-in group, the margin in its own finish
+                    // through SbFinishing.Map with no shop row: the border on the quote, its margin left off quietly (never Add in
+                    // DeepCarve), and a Shell Rock band on the front and the back on both sides of its entry
                     var bw = SbFinishing.Map("Tablet", new JObject { ["finishing"] = new JArray(
-                        new JObject { ["key"] = "main.border", ["kind"] = "border", ["type"] = "border:scallop", ["group"] = "b_scallop", ["part"] = "border", ["finish"] = "polished", ["finishName"] = "Polished" },
-                        new JObject { ["key"] = "main.b_front", ["kind"] = "border", ["type"] = "border:scallop", ["group"] = "b_scallop", ["part"] = "margin", ["finish"] = "steeled", ["finishName"] = "Steeled" }), ["shape"] = new JObject() });
-                    Check(bw.Count == 2 && bw.All(w => w.Why == null && w.Groups.SequenceEqual(new[] { "Scalloped Border" }) && w.Sides.SequenceEqual(new[] { "front" })) && bw[0].RowKey == "border:scallop" && bw[1].RowKey == "border:scallop:margin",
-                          "SbFinishing.Map: a scalloped border and its margin are not both Scalloped Border on the front (" + string.Join(" | ", bw.Select(w => w.RowKey + " " + (w.Why ?? string.Join(",", w.Groups)))) + ")");
+                        new JObject { ["key"] = "main.border", ["kind"] = "border", ["type"] = "border:scallop", ["group"] = "b_scallop", ["part"] = "border", ["faces"] = new JArray("front"), ["finish"] = "polished", ["finishName"] = "Polished" },
+                        new JObject { ["key"] = "main.b_front", ["kind"] = "border", ["type"] = "border:scallop", ["group"] = "b_scallop", ["part"] = "margin", ["faces"] = new JArray("front"), ["finish"] = "steeled", ["finishName"] = "Steeled" },
+                        new JObject { ["key"] = "main.border", ["kind"] = "border", ["type"] = "border:shell", ["group"] = "b_shell", ["part"] = "border", ["faces"] = new JArray("front", "back"), ["finish"] = "rock", ["finishName"] = "Rock Pitch" }), ["shape"] = new JObject() });
+                    Check(bw.Count == 3 && bw[0].Why == null && bw[0].Groups.SequenceEqual(new[] { "Scalloped Border" }) && bw[0].Sides.SequenceEqual(new[] { "front" }) && bw[0].RowKey == "border:scallop"
+                          && bw[1].Free && bw[1].Why == PricingMapDefaults.WithBorder && bw[1].RowKey == "border:scallop:margin"
+                          && bw[2].Why == null && bw[2].Groups.SequenceEqual(new[] { "Shell Rock Border" }) && bw[2].Sides.SequenceEqual(new[] { "front", "back" }),
+                          "SbFinishing.Map: a scalloped border's margin is billed again, or a band on both faces only on the front (" + string.Join(" | ", bw.Select(w => w.RowKey + " " + (w.Why ?? string.Join(",", w.Groups) + " " + string.Join(",", w.Sides)))) + ")");
                     // owner, 2026-12-10: an edge that runs part of its side, and a segment of a profile in another finish (its own
                     // key, "main.e_front~top#2"), are asked for under the edge's own group, as the whole edge is
                     JObject Ed(string key, string finish, JObject more)
@@ -243,13 +248,22 @@ namespace DeepCarve.Corel.Tools
                         if (more != null) foreach (var p in more.Properties()) o[p.Name] = p.Value;
                         return o;
                     }
+                    // third review: an entry has no length, so a part run is held back with its stretch (DeepCarve would bill the whole
+                    // side), and a segment in another finish is held back when its edge is already billed (the edge once)
+                    JObject Bv(JObject o) { o["type"] = "edge:bevel"; o["group"] = "e_bevel"; o["size"] = "1"; return o; } // a Bevel: DeepCarve's Chamfers on a tablet
                     var ew = SbFinishing.Map("Tablet", new JObject { ["finishing"] = new JArray(
-                        Ed("main.e_front~top", "polished", null),
-                        Ed("main.e_front~top", "polished", new JObject { ["run"] = new JObject { ["from"] = 6, ["to"] = 24, ["out"] = 0 } }),
-                        Ed("main.e_front~top#2", "steeled", new JObject { ["segment"] = 2, ["share"] = 0.5 })), ["shape"] = new JObject() });
-                    Check(ew.Count == 3 && ew.All(w => w.RowKey == ew[0].RowKey && w.Why == ew[0].Why && w.Groups.SequenceEqual(ew[0].Groups) && w.Sides.SequenceEqual(ew[0].Sides))
+                        Ed("main.e_front~top", "polished", Bv(new JObject { ["share"] = 0.5 })),
+                        Ed("main.e_front~top#2", "steeled", Bv(new JObject { ["segment"] = 2, ["share"] = 0.5 })),
+                        Ed("main.e_front~left", "polished", Bv(new JObject { ["run"] = new JObject { ["from"] = 6, ["to"] = 24, ["out"] = 0 } }))), ["shape"] = new JObject() });
+                    Check(ew.Count == 3 && ew[0].Why == null && ew[0].Groups.Count > 0 && ew[1].Why != null && ew[1].Why.Contains("Segment 2") && !ew[1].Free
+                          && ew[2].Why != null && ew[2].Why.Contains("6\" to 24\"") && ew[2].RowKey == ew[0].RowKey
                           && PricingMapDefaults.RowOf("Tablet", Ed("main.e_front~top#2", "steeled", null), new JObject()).Key == PricingMapDefaults.RowOf("Tablet", Ed("main.e_front~top", "polished", null), new JObject()).Key,
-                          "SbFinishing.Map: a part run or a segment of an edge is not asked for as the edge is (" + string.Join(" | ", ew.Select(w => w.RowKey + " " + (w.Why ?? string.Join(",", w.Groups)))) + ")");
+                          "SbFinishing.Map: a part run or a second finish on an edge is billed as the whole edge (" + string.Join(" | ", ew.Select(w => w.RowKey + " " + (w.Why ?? string.Join(",", w.Groups)))) + ")");
+                    // a profile all in other finishes: its first segment stands for the edge, the others are held back
+                    var ew2 = SbFinishing.Map("Tablet", new JObject { ["finishing"] = new JArray(
+                        Ed("main.e_front~top#1", "sawn", Bv(new JObject { ["segment"] = 1, ["share"] = 0.5 })),
+                        Ed("main.e_front~top#2", "steeled", Bv(new JObject { ["segment"] = 2, ["share"] = 0.5 }))), ["shape"] = new JObject() });
+                    Check(ew2.Count == 2 && ew2[0].Why == null && ew2[1].Why != null, "SbFinishing.Map: an edge all in other finishes is billed once");
                 });
 
                 // ------------------------------------------------------------ the finishing lookup fix (E3.2)

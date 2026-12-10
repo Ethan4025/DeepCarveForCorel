@@ -398,7 +398,10 @@ function typeOf(id,kind){
   const std=stdTypes();
   return std.find(t=>t.id===id)||customTypes().find(t=>t.id===id)||jobTypes[id]||std.find(t=>t.kind===kind)||null;
 }
-function usedIds(){return P?[P.border&&P.border.type,P.top,P.leftType,P.rightType,P.outline,P.profile,P.wings&&P.wings.L&&P.wings.L.top,P.wings&&P.wings.R&&P.wings.R.top].concat(Object.values(P.edges||{}).map(x=>x&&x.type),Object.values(P.corners).map(c=>c.type),(P.extras||[]).map(x=>x.type)):[];}
+/* owner, 2026-12-10 (third review): with the edge profile a border's margin is cut in (borderMarginType), so a stone saved
+   with a designer's border whose margin is a library or job edge keeps it when it is loaded again */
+const borderMarginType=()=>{const t=P&&P.border&&P.border.type?typeOf(P.border.type,'border'):null;return t&&t.id===P.border.type&&t.margin&&+t.margin.w>0?(t.margin.profile||'edge:bevel'):null;};
+function usedIds(){return P?[P.border&&P.border.type,borderMarginType(),P.top,P.leftType,P.rightType,P.outline,P.profile,P.wings&&P.wings.L&&P.wings.L.top,P.wings&&P.wings.R&&P.wings.R.top].concat(Object.values(P.edges||{}).map(x=>x&&x.type),Object.values(P.corners).map(c=>c.type),(P.extras||[]).map(x=>x.type)):[];}
 function latestCustom(){const best={};customTypes().forEach(t=>{const b=best[t.lineage];if(!b||t.ver>b.ver)best[t.lineage]=t;});return Object.values(best);}
 const allTypes=kind=>{
   const u=usedIds(), lat=latestCustom(), ids=lat.map(t=>t.id);
@@ -853,7 +856,7 @@ function edgeGet(e,pt,a,b){
   const o={t,mem:memberOf(t.group),size:ed.size||'',fin,look:lookOf(fin),id,key:pt.id+'.e_'+id,on,p1,p2,taper:!!t.taper,fade:ed.fade||'auto',minus:edgeRule(t)?(ed.minus!=null?+ed.minus:+edgeRule(t).minus||0):null};
   /* owner, 2026-12-10: an edge may run part of its side (run), and a profile of more than one segment may have a finish
      per segment (segs). Neither is set on an edge that does not use it, so such an edge is exactly as before */
-  const run=edgeRunOf(ed,pt,a,b,t); if(run) o.run=run;
+  const run=edgeRunOf(ed,pt,a,b,t); if(run&&run.miss) return null; if(run) o.run=run;
   const sg=edgeSegsOf(ed,t,fin); if(sg){o.segs=sg.fins;o.segLooks=sg.fins.map(lookOf);o.spans=sg.spans;}
   return o;
 }
@@ -866,8 +869,27 @@ function edgeRunOf(ed,pt,a,b,t){
   const r=ed&&ed.run; if(!r||typeof r!=='object'||!pt||pt.kind!=='upright'||(pt.front&&pt.front.wings)||(t&&t.taper)) return null;
   const caps=['front','back'], side=caps.includes(a)?b:caps.includes(b)?a:null; if(!side||caps.includes(side)) return null;
   if(pt.front&&pt.front.crown&&side==='top') return null;
-  const from=Math.max(0,+r.from||0), to=+r.to, out=Math.max(0,+r.out||0);
+  let from=Math.max(0,+r.from||0), to=+r.to; const out=Math.max(0,+r.out||0);
   if(!isFinite(to)||!(to>from+0.05)) return null;
+  /* owner, 2026-12-10 (third review): the run is held to the side it is on, measured as runWidths measures it (from the
+     left of the whole outline, the back from the right, an end from the bottom). A run that misses the side (40" to 50"
+     on a 36" top, or above where a Serpentine's end stops) is no edge at all (miss): it was quoted and sent to DeepCarve
+     but built nowhere, and one starting at the far end left the stone open. One that starts before the side does (within
+     a shaped corner) or stops past it goes on round the corner, as from 0 or to the end does (lo, hi false: no square end
+     there), and its ends are where the side and its corners end, so the quote has the length that is built */
+  const pcs=pt.front&&pt.front.pieces;
+  if(Array.isArray(pcs)&&pcs.length){
+    let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,a0=1e9,a1=-1e9,b0=1e9,b1=-1e9; const n=pcs.length, own=pcs.map(pc=>pc.tag===side), J=pc=>pc.tag.startsWith('c_')||pc.tag.startsWith('e_');
+    pcs.forEach((pc,i)=>pc.p.forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);if(own[i]){a0=Math.min(a0,p.x);a1=Math.max(a1,p.x);b0=Math.min(b0,p.y);b1=Math.max(b1,p.y);}}));
+    if(own.some(Boolean)){
+      const ax=(b1-b0)>=(a1-a0)?'y':'x', back=ax==='x'&&(a==='back'||b==='back'), sv=p=>ax==='y'?p.y-y0:back?x1-p.x:p.x-x0;
+      let sLo=1e9,sHi=-1e9,eLo=1e9,eHi=-1e9;
+      pcs.forEach((pc,i)=>{const end=own[i]||(J(pc)&&(own[(i+1)%n]||own[(i-1+n)%n]));if(!end)return;pc.p.forEach(p=>{const v=sv(p);eLo=Math.min(eLo,v);eHi=Math.max(eHi,v);if(own[i]){sLo=Math.min(sLo,v);sHi=Math.max(sHi,v);}});});
+      if(from>=sHi-0.05||to<=sLo+0.05) return {miss:true};
+      const lo=from>sLo+0.05, hi=to<sHi-0.05; if(!lo) from=Math.max(0,eLo); if(!hi) to=eHi;
+      return {from,to,out,lo,hi};
+    }
+  }
   return {from,to,out};
 }
 /* owner, 2026-12-10: the finish of each segment of an edge's profile (a segment runs from one node of the section to the
@@ -890,7 +912,8 @@ function segLens(ed){
 /* what CorelDRAW is told of a part run and the segments' finishes (the finish grid and Request Quote's asks); {} for an
    edge that uses neither, so its data is as before. share: the part of the edge's length that is that segment */
 function edgeMore(ed){
-  const o={}; if(ed.run) o.run={from:ed.run.from,to:ed.run.to,out:ed.run.out};
+  /* owner, 2026-12-10 (third review): a run that goes on to the corner at both ends is the whole edge, and is asked for as one */
+  const o={}; if(ed.run&&!(ed.run.lo===false&&ed.run.hi===false)) o.run={from:ed.run.from,to:ed.run.to,out:ed.run.out};
   if(ed.segs){const ls=segLens(ed), tot=ls.reduce((s,v)=>s+v,0)||1;o.segments=ed.segs.map((f,i)=>({n:i+1,key:ed.key+'#'+(i+1),finish:f,finishName:finOf(f).name,share:+(ls[i]/tot).toFixed(4)}));}
   return o;
 }
@@ -1002,7 +1025,7 @@ function runWidths(rows){
     if(!(r.ed&&r.ed.run)||r.join||r.p.length<2) return;
     let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9; rows.filter(q=>!q.join&&q.ed&&q.ed.key===r.ed.key).forEach(q=>q.p.forEach(p=>{a0=Math.min(a0,p.x);a1=Math.max(a1,p.x);b0=Math.min(b0,p.y);b1=Math.max(b1,p.y);}));
     const ax=(b1-b0)>=(a1-a0)?'y':'x', back=ax==='x'&&r.ed.id.split('~').includes('back'), span=ax==='y'?y1-y0:x1-x0;
-    const s=p=>ax==='y'?p.y-y0:back?x1-p.x:p.x-x0, R=r.ed.run, a=Math.min(R.from,span), b=Math.min(R.to,span), lo=a>1e-6, hi=b<span-1e-6;
+    const s=p=>ax==='y'?p.y-y0:back?x1-p.x:p.x-x0, R=r.ed.run, a=Math.min(R.from,span), b=Math.min(R.to,span), lo=R.lo!=null?R.lo&&a>1e-6:a>1e-6, hi=R.hi!=null?R.hi&&b<span-1e-6:b<span-1e-6;
     const o=Math.min(Math.max(R.out,SIDE_RUN),(b-a)/(lo&&hi?2:1));
     const m=v=>(lo&&v<a)||(hi&&v>b)?0:Math.max(0,Math.min(1,lo?(v-a)/o:1,hi?(b-v)/o:1));
     const cuts=[].concat(lo?[a,a+o]:[],hi?[b-o,b]:[]), out=[r.p[0]];
@@ -1070,9 +1093,13 @@ function insetRing(pcs){
        1" bevel past a short leg is closed up as before), and only where it is a true hair, under 1/50 of the edge's width;
        the legs after it then go too while they are too narrow to build. A first leg 0.003" wide (2" OG corners on a Gable
        or Oval top) is left as it was: taking it away folded the strip the same way. It keeps its depth (not one of none) */
-    const hair=0.02*Math.max(wA,wB), thin=least(Math.max(wA,wB)), L=pc.p.length-1;
-    if(wA>0&&dist(pc.p[0],pc.p[1])>wA&&pc.ws[0]<hair) for(let i=0;i<pc.ws.length&&pc.ws[i]<thin;i++) pc.ws[i]=0;
-    if(wB>0&&dist(pc.p[L-1],pc.p[L])>wB&&pc.ws[L-1]<hair) for(let i=pc.ws.length-1;i>=0&&pc.ws[i]<thin;i--) pc.ws[i]=0;
+    /* owner, 2026-12-10 (third review): and only where that leg runs nearly square off the side with the edge (the OG
+       corner's runs at 80 degrees to it). On an Oval top with 2" check corners the top comes into the corner so steeply
+       that the check's upright leg, in line with the plain side, had 0.015" of a 1" Round-Over; it was taken for a hair
+       and the stone, closed before, was left open with Scalloped sides (19 to 34 edges). That leg runs at 63 degrees */
+    const hair=0.02*Math.max(wA,wB), thin=least(Math.max(wA,wB)), L=pc.p.length-1, sq=(i,d)=>{const g=norm(sub(pc.p[i+1],pc.p[i]));return Math.abs(g.x*d.x+g.y*d.y)<0.35;};
+    if(wA>0&&dist(pc.p[0],pc.p[1])>wA&&pc.ws[0]<hair&&sq(0,dA)) for(let i=0;i<pc.ws.length&&pc.ws[i]<thin;i++) pc.ws[i]=0;
+    if(wB>0&&dist(pc.p[L-1],pc.p[L])>wB&&pc.ws[L-1]<hair&&sq(L-1,dB)) for(let i=pc.ws.length-1;i>=0&&pc.ws[i]<thin;i--) pc.ws[i]=0;
   });
   const segs=[]; pcs.forEach((pc,pi)=>{pc.inner=pc.p.slice();const w=pc.w||0;for(let i=0;i<pc.p.length-1;i++) if(dist(pc.p[i],pc.p[i+1])>1e-7) segs.push(pc.ws?{a:pc.p[i],b:pc.p[i+1],wa:pc.ws[i],wb:pc.ws[i],pi,i}:{a:pc.p[i],b:pc.p[i+1],wa:w*(pc.m?pc.m[i]:1),wb:w*(pc.m?pc.m[i+1]:1),pi,i});});
   const n=segs.length, nr=q=>{const u=norm(sub(q.b,q.a));return V(-u.y,u.x);};
@@ -1119,6 +1146,26 @@ function insetRing(pcs){
       for(let m=k;m<=j;m++){const sg=segs[(m%n+n)%n];si(sg,0,X);si(sg,1,X);}
       if(dist(P.b,segs[(k%n+n)%n].a)<1e-4) si(P,1,X); if(dist(segs[j%n].b,Q.a)<1e-4) si(Q,0,X);
       any=true; k0=Math.max(k0,j);
+    }
+    if(!any) break;
+  }
+  /* owner, 2026-12-10 (third review): where the inner line crosses itself further round, the piece of it between the two
+     crossing runs is closed up to the crossing point. A scalloped line's low points (cusps) mitre deep into the face; at the
+     top corner of a stone scalloped all round, the top's last cusp and the side's first one reached past each other, the
+     panel's outline crossed itself and the Scalloped border's margin left the stone open (14 to 106 edges) and laid flat
+     the face bigger than the stone. The shorter way round between them is closed up, a few times over */
+  const cut=(a,b,c,d)=>{const r=sub(b,a), s=sub(d,c), den=r.x*s.y-r.y*s.x; if(Math.abs(den)<1e-12) return null;
+    const t=((c.x-a.x)*s.y-(c.y-a.y)*s.x)/den, u=((c.x-a.x)*r.y-(c.y-a.y)*r.x)/den; return t>1e-6&&t<1-1e-6&&u>1e-6&&u<1-1e-6?add(a,mul(r,t)):null;};
+  for(let pass=0;pass<8&&n>3;pass++){
+    let any=false;
+    for(let i=0;i<n;i++){
+      const A=gi(segs[i],0), B=gi(segs[i],1); if(dist(A,B)<1e-9) continue;
+      for(let s=2;s<=Math.floor(n/2);s++){
+        const q=segs[(i+s)%n], C=gi(q,0), D=gi(q,1); if(dist(C,D)<1e-9) continue;
+        const X=cut(A,B,C,D); if(!X) continue;
+        si(segs[i],1,X); for(let m=1;m<s;m++){const sg=segs[(i+m)%n];si(sg,0,X);si(sg,1,X);} si(q,0,X);
+        any=true; break;
+      }
     }
     if(!any) break;
   }
@@ -1275,7 +1322,10 @@ function borderOf(e){
      finish; at most the same three tenths in, and 0 typed is none. Only where the repeat cuts (a depth), and not with a band */
   const tm=!band&&rep&&rep.depth>0&&t.margin&&+t.margin.w>0&&+t.margin.d>0?t.margin:null, mt=tm?typeOf(tm.profile||'edge:bevel','edge'):null;
   const mw=tm?num(b.margin,+tm.w):0, md=tm?num(b.mdepth,+tm.d):0;
-  const margin=tm&&mt&&mt.id===(tm.profile||'edge:bevel')&&mt.nodes&&mw>0&&md>0?{w:Math.max(0.125,Math.min(room,mw)),d:Math.max(0.0625,md),t:mt,
+  /* owner, 2026-12-10 (third review): and at most half a scallop (half the pitch). A margin wider than that swallows the
+     scallops it follows: at a 2" pitch a 1" margin went past the stone's top corners and the face laid flat came out 39" x
+     26" on a 36" x 24" stone */
+  const margin=tm&&mt&&mt.id===(tm.profile||'edge:bevel')&&mt.nodes&&mw>0&&md>0?{w:Math.max(0.125,Math.min(room,rep.pitch/2,mw)),d:Math.max(0.0625,md),t:mt,
     fin:b.mfinish||tm.finish||'polished',faces:b.faces==='both'?['front','back']:['front']}:null;
   if(!rep&&!band) return null;
   return {t,rep,band,margin,where:b.where==='all'?['top','left','right']:['top'],fin:band?band.fin:(b.finish||'polished')};
@@ -2647,7 +2697,7 @@ function moreControls(t,cur,set,sfx,noRun){
           h('option',{value:'square'},'Square'),h('option',{value:'out'},'Run out'))]);
       if(+run.out>0) out.push(['Run-Out',num(+run.out,'Edge run-out',(r,x)=>{r.out=x;})]);
       out.push([null,h('div',{class:'sub',text:noRun?'An edge runs part of its side only round the front and the back of an upright piece with no wings. Here it runs the whole edge.'
-        :'From and To are inches from the left end as you look at the face (from the bottom on an end). Square stops it straight across; Run out brings it up to nothing over the length typed.'})]);
+        :'From and To are inches from the left end as you look at the face (from the bottom on an end). Square stops it straight across; Run out brings it up to nothing over the length typed. A run that starts at or before the start of the side, or stops at or past its end, goes on to the corner; a run that is not on the side at all makes no edge.'})]);
     }
   }
   const ns=t.nodes?t.nodes.length-1:0, fin=cur.finish||'polished';
