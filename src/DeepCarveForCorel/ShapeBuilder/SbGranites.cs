@@ -320,6 +320,22 @@ namespace DeepCarve.Corel.ShapeBuilder
             return new { granite = word, key = main?.Key, name = main?.Name, library = main != null, finishes, notes };
         }
 
+        /// <summary>
+        /// The granite picture of a face design's granite-filled shape for the 3D views' vector reading (Proof3D\FaceVector):
+        /// { url, key, name, tileIn, tileH } of the library granite <paramref name="key"/> in <paramref name="finish"/>, or null
+        /// (a plain finish, a granite not in the library). Files only, no CorelDRAW call.
+        /// </summary>
+        internal static JToken PictureFor(string key, GraniteFinish finish)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(key) || FillsFinish.IsPlain(finish)) return null;
+                var g = Resolve(key, finish, out _);
+                return g == null ? null : Pic(g, finish, 1, 1);
+            }
+            catch { return null; }
+        }
+
         // the picture of a face of this box, as FillsGranite.Put picks and sizes it
         private static JToken Pic(Granite g, GraniteFinish f, double w, double h)
         {

@@ -22,8 +22,10 @@ namespace DeepCarve.Corel.Proof3D
     ///   readStone  -> { stones: [...], notes, order, drawing }: every Shape Builder stone in the drawing (Proof3DStone),
     ///                 read only (ToolKit.Look, no undo step). Each stone lists its face pages: faces [{ key, label, w, h,
     ///                 design }] (design: the page has a design).
-    ///   faceArt    -> { token, faces, notes }: a PNG of each face page's design (Proof3DArt.Export, temporary documents,
-    ///                 read only), only on the user's click.
+    ///   faceArt    -> { token: null, faces, notes }: each face page's design read as vectors (FaceVector: nothing made or
+    ///                 exported; design 2026-12-09), on the user's click and after an edit.
+    ///   faceArtPicture -> one face's picture the old way (Proof3DArt.Export, a temporary document), only on the click of
+    ///                 "Make picture the old way" under the view.
     ///   chunk, savePicture, saveAr -> Save Picture (a new proof version, uploaded) and Make AR file (Proof3DSave, p3c).
     /// </summary>
     internal static class Proof3DHost
@@ -52,6 +54,7 @@ namespace DeepCarve.Corel.Proof3D
                 case "sb": return Sb(args);
                 case "readStone": return ReadStone();
                 case "faceArt": return FaceArt(args);
+                case "faceArtPicture": return FaceArtPicture(args);
                 case "chunk": return Proof3DSave.Chunk(args);
                 case "saveAr": return Proof3DSave.SaveAr(args);
                 default:
@@ -240,19 +243,29 @@ namespace DeepCarve.Corel.Proof3D
             var drawing = (string)args?["drawing"];
             bool fresh = args?["fresh"] != null && args["fresh"].Type == JTokenType.Boolean && (bool)args["fresh"];
             // review 2026-12-09 (owner: CorelDRAW closed right after a face link copy): an automatic reload waits like the
-            // Shape Builder's (Proof3DSteps.RunGate: nothing of ours at work, no typing or drag, 1500 ms after an edit or a
-            // face link copy), and makes no pictures on a PC where one closed CorelDRAW (SafeAutoArt), with the
-            // changed-drawing words the page already retries on; the user's own click goes on (it waits only while
-            // something is at work)
+            // Shape Builder's (Proof3DSteps.RunGate: nothing of ours at work, no typing or drag, no tool but Pick, Zoom or Pan,
+            // 1500 ms after an edit or a face link copy), with the changed-drawing words the page already retries on; the
+            // user's own click goes on (it waits only while something is at work)
             var gate = Proof3DSteps.GateNow(fresh);
-            if (gate != null || (!fresh && !Proof3DSteps.On(Proof3DSteps.SafeAutoArt))) throw new ToolStop(DrawingChanged);
-            return ToolKit.Look(d =>
+            if (gate != null) throw new ToolStop(DrawingChanged);
+            Proof3DSteps.CheckLastRun();
+            // CorelDRAW closed while reading the face designs: not read on this PC (the note says where to turn it back on)
+            if (!Proof3DSteps.On(Proof3DSteps.SafeVector))
+                return new { token = (string)null, faces = new object[0], notes = Proof3DSteps.Notes().ToArray() };
+            return ToolKit.Look<object>(d =>
             {
                 var p = Proof3DStone.Pick(Proof3DStone.Read(d));
                 string now = null;
                 List<Proof3DStone.FaceMark> marks = null;
-                // round 14 review: the face pages' designs are read once here, for the mark and for the pictures
-                if (p.Refusal == null) { try { marks = Proof3DStone.FaceMarks(d, p.Stones.Select(s => s.Stone).ToList()); } catch { marks = null; } }
+                // round 14 review: the face pages' designs are read once here, for the mark and for the pictures (a marked
+                // step: a crash in it turns the vector reading off, Proof3DSteps.SwitchOf)
+                if (p.Refusal == null)
+                {
+                    Proof3DSteps.Begin(fresh ? "p3-user" : "p3-auto");
+                    try { Proof3DSteps.Mark("p3-read", ""); marks = Proof3DStone.FaceMarks(d, p.Stones.Select(s => s.Stone).ToList()); }
+                    catch { marks = null; }
+                    finally { Proof3DSteps.End(); }
+                }
                 try { now = Proof3DStone.DrawingMark(d, p.Stones, marks); } catch { }
                 if (p.Refusal != null || string.IsNullOrEmpty(drawing) || now != drawing) throw new ToolStop(DrawingChanged);
                 var known = new HashSet<string>(p.Stones.Select(s => s.Stone), StringComparer.Ordinal);
@@ -264,7 +277,45 @@ namespace DeepCarve.Corel.Proof3D
                 if (!fresh && Proof3DDocker.OwnerAtWork(d)) throw new ToolStop(DrawingChanged);
                 // crash review 2026-12-09: never nested in another export (the page retries on these words)
                 if (Proof3DArt.Exporting) throw new ToolStop(DrawingChanged);
-                return Proof3DArt.Export(d, take.ToList(), fresh, marks?.Where(m => take.Contains(m.Face.Stone)).ToList());
+                // design 2026-12-09 (crash at 21:02 right after a temporary copy of the design): read as vectors in place
+                return FaceVector.Faces(d, marks?.Where(m => take.Contains(m.Face.Stone)).ToList() ?? new List<Proof3DStone.FaceMark>(), "p3", fresh);
+            });
+        }
+
+        /// <summary>
+        /// faceArtPicture { drawing, stone, key }: one face design's picture the old way (Proof3DArt.Export: a temporary document
+        /// and ExportBitmap) for a face the vector reading could not read, only on the click of "Make picture the old way"
+        /// (the page warned first). Refused when the drawing changed since it was read; off on a PC where it closed CorelDRAW.
+        /// </summary>
+        private static object FaceArtPicture(JObject args)
+        {
+            Document doc;
+            try { doc = ToolKit.Doc; } catch (ToolStop) { throw new ToolStop(Proof3DStone.NoDrawing); }
+            if (doc == null) throw new ToolStop(Proof3DStone.NoDrawing);
+            var stone = ((string)args?["stone"] ?? "").Trim();
+            var key = ((string)args?["key"] ?? "").Trim();
+            if (stone.Length == 0 || key.Length == 0) throw new ToolStop("No face was named for the picture.");
+            var drawing = (string)args?["drawing"];
+            if (Proof3DSteps.GateNow(true) != null) throw new ToolStop("CorelDRAW is busy. Try again in a moment.");
+            Proof3DSteps.CheckLastRun();
+            if (!Proof3DSteps.On(Proof3DSteps.SafeArt))
+                return new { token = (string)null, faces = new object[0], notes = Proof3DSteps.Notes().ToArray() };
+            return ToolKit.Look(d =>
+            {
+                var p = Proof3DStone.Pick(Proof3DStone.Read(d));
+                if (p.Refusal != null) throw new ToolStop(DrawingChanged);
+                List<Proof3DStone.FaceMark> marks = null;
+                Proof3DSteps.Begin("p3-picture");
+                try { Proof3DSteps.Mark("p3-read", stone); marks = Proof3DStone.FaceMarks(d, p.Stones.Select(s => s.Stone).ToList()); }
+                finally { Proof3DSteps.End(); }
+                string now = null;
+                try { now = Proof3DStone.DrawingMark(d, p.Stones, marks); } catch { }
+                if (string.IsNullOrEmpty(drawing) || now != drawing) throw new ToolStop(DrawingChanged);
+                var one = marks.Where(m => m.Face.Stone == stone && m.Face.Key == key).ToList();
+                if (one.Count == 0) throw new ToolStop("That face page was not found in this drawing.");
+                if (Proof3DArt.Exporting) throw new ToolStop(DrawingChanged);
+                Log.Write("3d proof: picture the old way asked for " + key);
+                return Proof3DArt.Export(d, new List<string> { stone }, true, one, Proof3DArt.ForProof, "picture");
             });
         }
     }

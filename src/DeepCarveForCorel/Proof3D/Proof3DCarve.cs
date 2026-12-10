@@ -255,7 +255,7 @@ namespace DeepCarve.Corel.Proof3D
 
         /// <summary>The facts of one shape, from it and the groups round it (outermost first). A tag that cannot be read is
         /// said once a face (<paramref name="said"/>) and left unknown.</summary>
-        private static Facts FactsOf(Shape leaf, List<Shape> chain, Said said)
+        internal static Facts FactsOf(Shape leaf, List<Shape> chain, Said said)
         {
             var f = new Facts();
             void Fail(string what, Exception ex) => said?.Once(what, ex);

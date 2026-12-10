@@ -65,6 +65,9 @@ namespace DeepCarve.Corel.Proof3D
         {
             public HashSet<string> Live = new HashSet<string>(StringComparer.Ordinal);
             public Dictionary<string, Cached> Cache = new Dictionary<string, Cached>(StringComparer.Ordinal);
+            /// <summary>Design 2026-12-09: the folder of each face's picture made the old way on a click ("stone|key" -> token), kept
+            /// while the page may still show it (each click makes one face only, so the others' folders must stay).</summary>
+            public Dictionary<string, string> Pictures = new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
         private static readonly Dictionary<string, Owner> _owners = new Dictionary<string, Owner>(StringComparer.Ordinal)
@@ -295,6 +298,7 @@ namespace DeepCarve.Corel.Proof3D
                 }
             me.Live = new HashSet<string>(me.Live.Where(keep.Contains), StringComparer.Ordinal);
             me.Cache = me.Cache.Where(kv => keep.Contains(kv.Value.Token)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+            me.Pictures = me.Pictures.Where(kv => keep.Contains(kv.Value)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
         }
 
         /// <summary>
@@ -410,7 +414,7 @@ namespace DeepCarve.Corel.Proof3D
         }
 
         /// <summary>The face outline on a face page: the shape tagged as the outline, else the biggest shape tagged with the face key.</summary>
-        private static Shape Outline(Page p, string key)
+        internal static Shape Outline(Page p, string key)
         {
             Shape best = null; double area = -1;
             foreach (Shape s in p.Shapes)
@@ -428,7 +432,7 @@ namespace DeepCarve.Corel.Proof3D
         }
 
         /// <summary>The outline's sub-path boxes { left, bottom, right, top } in drawing order; its whole box when it is not a curve.</summary>
-        private static List<double[]> Boxes(Shape outline)
+        internal static List<double[]> Boxes(Shape outline)
         {
             var list = new List<double[]>();
             try
@@ -540,6 +544,9 @@ namespace DeepCarve.Corel.Proof3D
             me.Live.Add(token);
             // the cached pictures this export uses (round 14: a face whose design did not change is not made again)
             var used = new Dictionary<string, Cached>(StringComparer.Ordinal);
+            // design 2026-12-09: a picture made the old way on a click (method "picture") keeps the other faces' pictures
+            bool picture = method == "picture";
+            var madeFor = new List<(string Face, string Token)>();
 
             var faces = new List<object>();
             var notes = new List<string>();
@@ -698,6 +705,7 @@ namespace DeepCarve.Corel.Proof3D
                         };
                     }
                     used[artKey] = art;
+                    madeFor.Add((face.Stone + "|" + face.Key, art.Token));
                     if (art.Classes != null) carved++;
                     shown++;
                     shownKeys.Add(face.Key);
@@ -752,6 +760,11 @@ namespace DeepCarve.Corel.Proof3D
             // only the pictures this export shows are kept (the cache never grows past one drawing's faces), with their folders
             me.Cache = used;
             var keep = KeepOf(token, used.Values);
+            if (picture)
+            {
+                foreach (var (fk, tk) in madeFor) me.Pictures[fk] = tk;
+                keep.UnionWith(me.Pictures.Values);
+            }
             try { Clean(keep, who); } catch (Exception ex) { Log.Write("3d proof: old face pictures not cleaned: " + ex.Message); }
             me.Live = keep;
             // nothing to show: each face skipped is said under the Shape Builder's 3D view (with a design shown, an empty face is

@@ -59,6 +59,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 case "linkFaces": return SbLinks.LinkNow(args);
                 case "facePages": return SbLinks.Count(args);
                 case "faceArt": return FaceArt(args);
+                // design 2026-12-09: the old picture of one face (a temporary document and ExportBitmap), only on a click
+                case "faceArtPicture": return FaceArtPicture(args);
                 // round 17 (owner, 2026-12-08): a line in the add-on's log from the page (why a face design is not shown on
                 // the 3D view), the pieces of a 3D file the page made, and Export 3D (the whole project with its designs)
                 case "log": return LogLine(args);
@@ -79,7 +81,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         {
             switch (action ?? "")
             {
-                case "insert": case "faceArt": case "linkFaces": case "facesToPages": case "export3d":
+                case "insert": case "faceArt": case "faceArtPicture": case "linkFaces": case "facesToPages": case "export3d":
                 case "readSelection": case "project.read": case "project.forget": case "change.compare":
                     return true;
                 default: return false;
@@ -106,10 +108,10 @@ namespace DeepCarve.Corel.ShapeBuilder
         // ------------------------------------------------------------------ faceArt (owner, 2026-12-08)
 
         /// <summary>
-        /// faceArt { stone, fresh, mark }: a picture of each face page's design of the stone being edited, for the builder's
-        /// own 3D view (owner, 2026-12-08: "I did link it and the text is still not showing up on the 3D model"). The same
-        /// pictures as the 3D Proof's (Proof3DArt.Export), kept in the builder's own cache so neither docker deletes the
-        /// other's. -> { token, faces, notes, mark }; { same: true, mark } when the face pages did not change since
+        /// faceArt { stone, fresh, mark }: each face page's design of the stone being edited, for the builder's own 3D view
+        /// (owner, 2026-12-08: "I did link it and the text is still not showing up on the 3D model"). Since 2026-12-09 read as
+        /// vectors (FaceVector: no temporary document, no export; the page draws them). -> { token: null, faces: [{ stone, key,
+        /// label, face, vec }], notes, mark }; { same: true, mark } when the face pages did not change since
         /// <c>mark</c> (nothing is made); { busy: true, wait } when the owner is at work in the drawing (an automatic look
         /// waits: making the pictures switches documents and pages). fresh: every picture is made again. user: the user
         /// asked for it just now (switched to the 3D view, or clicked Update), so it is not put off for the owner at work
@@ -132,19 +134,12 @@ namespace DeepCarve.Corel.ShapeBuilder
             bool asked = user || fresh;
             var gate = Proof3DSteps.GateNow(asked);
             if (gate != null) return new { busy = true, wait = gate };
-            // CorelDRAW closed while making a picture last time: an automatic refresh makes no new pictures on this PC (the
-            // pictures shown stay; with none shown yet it answers busy, so the page keeps what it has: Update makes them)
-            // crash review 2026-12-09 (0.1.5): a marker left by the face pages' read below (sb-read) or by a picture turns its
-            // switch off now, before anything of the drawing is read
+            // crash review 2026-12-09 (0.1.5): a marker left by the face pages' read below (sb-read), by the vector reading
+            // (vec-*) or by a picture turns its switch off now, before anything of the drawing is read
             Proof3DSteps.CheckLastRun();
-            if (!asked && !Proof3DSteps.On(Proof3DSteps.SafeAutoArt))
-            {
-                if (!string.IsNullOrEmpty(was)) return new { same = true, mark = was };
-                return new { busy = true, wait = "busy" };
-            }
-            // CorelDRAW closed while reading or making a face picture the user asked for: on this PC the face pages are not
-            // read at all (the note says so and where to turn it back on), so the same click cannot close CorelDRAW again
-            if (!Proof3DSteps.On(Proof3DSteps.SafeArt))
+            // CorelDRAW closed while reading the face designs: on this PC they are not read at all (the note says so and where
+            // to turn it back on), so the same refresh cannot close CorelDRAW again
+            if (!Proof3DSteps.On(Proof3DSteps.SafeVector))
                 return new { token = (string)null, faces = new object[0], notes = Proof3DSteps.Notes().ToArray(), mark = was, asked = new string[0] };
             return ToolKit.Look<object>(d =>
             {
@@ -159,7 +154,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 // crash review 2026-12-09 (0.1.5, owner: "after I added a base and then a polish margin on the base it
                 // crashed", no marker left): the face pages' designs are read on every faceArt, the cheap "unchanged" one
                 // too, before any picture is made, so that read is a marked step of its own (a crash in it is named at the
-                // next start and turns the automatic look, or for the user's own request the face pictures, off on this PC)
+                // next start and turns the vector reading off on this PC, Proof3DSteps.SafeVector)
                 List<Proof3DStone.FaceMark> marks;
                 string now;
                 // review 2026-12-09: ONE marker for the whole read (written once, deleted by End), not one per part: this
@@ -183,9 +178,49 @@ namespace DeepCarve.Corel.ShapeBuilder
                     Log.Write("shape builder 3d: no face page of stone " + stone + " in this drawing");
                     return new { token = (string)null, faces = new object[0], notes = new[] { NoFacePages }, mark = now, asked = new string[0] };
                 }
-                var r = JObject.FromObject(Proof3DArt.Export(d, new List<string> { stone }, fresh, marks, Proof3DArt.ForBuilder, asked ? "user" : "auto"));
+                // design 2026-12-09 (crash at 21:02 right after the automatic refresh copied the design into a temporary
+                // document): the designs are read as vectors where they are (FaceVector), never copied or exported; the
+                // page draws them. The old picture is made only on a click (faceArtPicture)
+                var r = JObject.FromObject(FaceVector.Faces(d, marks, "sb", asked));
                 r["mark"] = now;
                 return r;
+            });
+        }
+
+        /// <summary>
+        /// faceArtPicture { stone, key }: the picture of ONE face design the old way (Proof3DArt.Export: a temporary document
+        /// and ExportBitmap), for a face the vector reading could not read (a picture, a PowerClip, an effect). Only on the
+        /// user's click under the 3D view, after the page warned "CorelDRAW has closed while doing this before". Waits like the
+        /// user's own refresh (Proof3DSteps.GateNow), and is off on a PC where it closed CorelDRAW (SafeArt).
+        /// -> { token, faces, notes, asked, skipped } (Export's answer) or { busy, wait }.
+        /// </summary>
+        private static object FaceArtPicture(JObject args)
+        {
+            var stone = ((string)args?["stone"] ?? "").Trim();
+            var key = ((string)args?["key"] ?? "").Trim();
+            if (stone.Length == 0 || key.Length == 0) throw new ToolStop("No face was named for the picture.");
+            try { if (ToolKit.Doc == null) throw new ToolStop(Proof3DStone.NoDrawing); }
+            catch (ToolStop) { throw new ToolStop("Open the drawing with this stone first."); }
+            var gate = Proof3DSteps.GateNow(true);
+            if (gate != null) return new { busy = true, wait = gate };
+            Proof3DSteps.CheckLastRun();
+            if (!Proof3DSteps.On(Proof3DSteps.SafeArt))
+                return new { token = (string)null, faces = new object[0], notes = Proof3DSteps.Notes().ToArray(), asked = new string[0] };
+            return ToolKit.Look<object>(d =>
+            {
+                var wait = DrawingWatch.ArtWaitNow(d, true);
+                if (wait != null) return new { busy = true, wait };
+                List<Proof3DStone.FaceMark> marks;
+                Proof3DSteps.Begin("sb-picture");
+                try
+                {
+                    Proof3DSteps.Mark("sb-read", stone);
+                    marks = Proof3DStone.FaceMarks(d, new List<string> { stone }).Where(m => m.Face.Key == key).ToList();
+                }
+                finally { Proof3DSteps.End(); }
+                if (marks.Count == 0) throw new ToolStop("That face page was not found in this drawing.");
+                Log.Write("shape builder 3d: picture the old way asked for " + key);
+                return Proof3DArt.Export(d, new List<string> { stone }, true, marks, Proof3DArt.ForBuilder, "picture");
             });
         }
 
