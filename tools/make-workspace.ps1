@@ -199,6 +199,8 @@ try {
                      @('514ec90b-42d6-4169-b0a0-3b389162b7f3', @($effectsItem, $sbItem, $shapesItem), '3D Proof'),
                      # DeepCarve Pricing (owner, 2026-12-09): after the 3D Proof
                      @('0a2892d5-c7be-410f-828f-b251fb68fab0', @('514ec90b-42d6-4169-b0a0-3b389162b7f3', $effectsItem, $sbItem, $shapesItem), 'Pricing'),
+                     # Make proof (owner, 2026-12-09: the Proofs tab is gone): after Pricing
+                     @('dfc124e1-132d-4723-9841-33f6733c23b6', @('0a2892d5-c7be-410f-828f-b251fb68fab0', '514ec90b-42d6-4169-b0a0-3b389162b7f3', $effectsItem, $sbItem, $shapesItem), 'Make proof'),
                      # the DeepCarve window (2026-12-06): "Show DeepCarve window" after "Show DeepCarve Tools docker"
                      @('207edabc-a32e-4c6c-ab8b-3c127afd60ff', @('8df92c8d-8363-4639-9994-454a615f9f18'), 'Show DeepCarve window'))) {
     $dm = Find-Bar $xml $dcMenuBar

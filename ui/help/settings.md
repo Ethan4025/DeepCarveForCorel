@@ -7,7 +7,7 @@ The design tool settings have their own docker: **DeepCarve Settings**. Open it 
 - the cog at the top of the **DeepCarve Tools** docker: it opens the tab that goes with the tab you are on (Granite, Finishes > Engraving, Panels, Lettering, Plot); the Shape Builder's cog opens **Stones › Shape Builder**,
 - **Open settings** on the DeepCarve Orders docker's Settings page.
 
-The **DeepCarve** docker's own Settings page keeps the things that belong to it: your DeepCarve account, order drawing autosave and the CorelDRAW workspace, and the plot files per piece. The DeepCarve Settings docker links to it (**Open ›**, on the Shop and Proofs tabs).
+The **DeepCarve** docker's own Settings page keeps the things that belong to it: your [stage tabs](#stage-tabs), your DeepCarve account, order drawing autosave and the CorelDRAW workspace, and the plot files per piece. The DeepCarve Settings docker links to it (**Open ›**, on the Shop and Proofs tabs).
 
 *Coming later:* once DeepCarve turns it on, changing settings will need a sign-in with an active DeepCarve subscription (looking at them will not), and signing in may bring in your shop's setup from DeepCarve, after a backup of your current settings. See [Orders and order drawings](#orders), *Signing in*. None of this is on yet.
 

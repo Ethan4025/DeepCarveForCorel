@@ -12,6 +12,29 @@ namespace DeepCarve.Corel
         public static DeepCarveSession Session { get; private set; }
         public static ConnectionManager Connection { get; private set; }
 
+        private static DeepCarveSession _beta;
+
+        /// <summary>
+        /// The stage tabs' sign-in to DeepCarve beta (owner, 2026-12-09: "Production stages from: DeepCarve beta"). Made
+        /// the first time it is asked for; it reads its sign-in through the production session's browser (the same cookie
+        /// store: cookies are per site), so it needs nothing of its own. Only the stage tabs use it; everything else stays
+        /// on production.
+        /// </summary>
+        public static DeepCarveSession BetaSession
+        {
+            get
+            {
+                DeepCarveSession beta;
+                lock (Gate) beta = _beta ?? (_beta = new DeepCarveSession(SiteProfile.Beta));
+                beta.FollowBrowserOf(Session);
+                return beta;
+            }
+        }
+
+        /// <summary>The session the stage tabs use for a server kept in stage-tabs.json ("deepcarve" or "beta").</summary>
+        public static DeepCarveSession Stages(string server)
+            => SiteProfile.Of(server).IsProduction ? Session : BetaSession;
+
         public static void EnsureStarted()
         {
             lock (Gate)

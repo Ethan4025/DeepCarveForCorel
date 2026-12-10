@@ -171,6 +171,10 @@
       <!-- opens the DeepCarve Pricing docker (owner, 2026-12-09) -->
       <itemData guid="0a2892d5-c7be-410f-828f-b251fb68fab0" noBmpOnMenu="true" type="button" enable="true"
                 userCaption="Pricing" onInvoke="*Bind(DataSource=DeepCarveMenuDS;Path=Pricing)"/>
+      <!-- Make proof (owner, 2026-12-09): the Proofs tab is gone, so the menu starts a proof of the open order (as the
+           order screen's Proof does); runs the docker's "proof" command -->
+      <itemData guid="dfc124e1-132d-4723-9841-33f6733c23b6" noBmpOnMenu="true" type="button" enable="true"
+                userCaption="Make proof" onInvoke="*Bind(DataSource=DeepCarveMenuDS;Path=Proof)"/>
 
       <!-- shown / hidden by CorelDRAW itself (no add-on code needed): they also load the add-on -->
       <itemData guid="b236255b-e48e-4c30-bb93-b6e64a568eb9" noBmpOnMenu="true" type="checkButton"
@@ -212,6 +216,7 @@
             <item guidRef="9eae5f6f-b084-4729-8817-7bb592369ac6"/>
             <item guidRef="514ec90b-42d6-4169-b0a0-3b389162b7f3"/>
             <item guidRef="0a2892d5-c7be-410f-828f-b251fb68fab0"/>
+            <item guidRef="dfc124e1-132d-4723-9841-33f6733c23b6"/>
             <item guidRef="226004a3-5f66-4e4f-87bb-7b11a185efba"/>
             <item guidRef="11357510-b60c-4a67-b3cb-cdab5d5955dd"/>
             <item guidRef="960fe31f-c485-43f2-baf5-19b282d7b916"/>
@@ -257,10 +262,18 @@
       <xsl:variable name="has3d" select="boolean(item[@guidRef='514ec90b-42d6-4169-b0a0-3b389162b7f3'])"/>
       <!-- Pricing (owner, 2026-12-09): right after 3D Proof when the menu has it, else at the end (once) -->
       <xsl:variable name="hasPricing" select="boolean(item[@guidRef='0a2892d5-c7be-410f-828f-b251fb68fab0'])"/>
+      <!-- Make proof (owner, 2026-12-09): right after Pricing, wherever Pricing is or is put (once) -->
+      <xsl:variable name="hasProof" select="boolean(item[@guidRef='dfc124e1-132d-4723-9841-33f6733c23b6'])"/>
       <xsl:for-each select="node()">
         <xsl:apply-templates select="."/>
         <xsl:if test="not($hasPricing) and self::item[@guidRef='514ec90b-42d6-4169-b0a0-3b389162b7f3']">
           <item guidRef="0a2892d5-c7be-410f-828f-b251fb68fab0"/>
+          <xsl:if test="not($hasProof)">
+            <item guidRef="dfc124e1-132d-4723-9841-33f6733c23b6"/>
+          </xsl:if>
+        </xsl:if>
+        <xsl:if test="not($hasProof) and self::item[@guidRef='0a2892d5-c7be-410f-828f-b251fb68fab0']">
+          <item guidRef="dfc124e1-132d-4723-9841-33f6733c23b6"/>
         </xsl:if>
         <xsl:if test="not($hasPaint) and self::item[@guidRef='12b82eac-4098-4769-b5ba-f4b7c1361928']">
           <item guidRef="8e6f5119-ea23-4a84-a5da-bb382f58a1e3"/>
@@ -300,6 +313,9 @@
       </xsl:if>
       <xsl:if test="not($hasPricing) and not($has3d)">
         <item guidRef="0a2892d5-c7be-410f-828f-b251fb68fab0"/>
+        <xsl:if test="not($hasProof)">
+          <item guidRef="dfc124e1-132d-4723-9841-33f6733c23b6"/>
+        </xsl:if>
       </xsl:if>
       <xsl:if test="not($hasPaint) and not($granite)">
         <item guidRef="8e6f5119-ea23-4a84-a5da-bb382f58a1e3"/>

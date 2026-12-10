@@ -35,9 +35,9 @@ A proof made for a SAMPLE order (signed out) shows **Saved, not uploaded**, with
 
 Proof v2 or later uploaded for an order that is Confirmed or in Production asks whether to send DeepCarve a change request (an order that left production gets plain words instead, as DeepCarve takes no change for it): see *Change request* in [Orders and order drawings](#orders).
 
-## The Proofs tab
+## Saved proofs
 
-Lists every saved proof with its order ID, version, format tag (PDF, PNG ...) and upload state (Uploaded to DeepCarve in green, Saved here only in amber, or Saved, not uploaded), with the file name, family, pieces and date under it. Click a proof to open its order: **Place in drawing** and **Show in folder** are on the order's **Saved proofs** list. **Print** on the confirm screen (and on the proof preview) prints the customer proof sheet. The sheet ends with the shop's approval footer, the same sentence as on the proof info bar (see [Proof info bar](#info-bar)); with the footer left empty, the sheet leaves it off.
+The Proofs tab was removed (2026-12-09); its place is taken by [Stage tabs](#stage-tabs). A proof is made from the order screen (**Make proof**) or with **DeepCarve > Make proof**, which makes a proof of the open order. Saved proofs are on the order screen: **Place in drawing** and **Show in folder** are on the order's **Saved proofs** list. **Print** on the confirm screen (and on the proof preview) prints the customer proof sheet. The sheet ends with the shop's approval footer, the same sentence as on the proof info bar (see [Proof info bar](#info-bar)); with the footer left empty, the sheet leaves it off.
 
 ## Drag a proof out
 

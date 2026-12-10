@@ -178,7 +178,12 @@ namespace DeepCarve.Files
                     {                             // (a file of the order's folder or the Files tab), onto CorelDRAW's drawing or any program
                         string dragged; bool downloaded = false;
                         var given = (string)payload["path"];
-                        if (!string.IsNullOrEmpty(given))
+                        if ((string)payload["kind"] == "stagefile")       // a stage tab's file (owner, 2026-12-09), downloaded first
+                        {
+                            var sf = await DeepCarve.Corel.Production.StageBridge.FileAsync(payload);
+                            dragged = sf.Item1; downloaded = sf.Item2;
+                        }
+                        else if (!string.IsNullOrEmpty(given))
                         {
                             if (!File.Exists(given)) throw new InvalidOperationException("The file is no longer there: " + given);
                             dragged = given;
@@ -195,6 +200,19 @@ namespace DeepCarve.Files
                         result = new { started = drag.Started, dropped = drag.Dropped, file = drag.File, downloaded, note = drag.Note };
                         break;
                     }
+                    // ---- stage tabs (owner, 2026-12-09): the line items at a production step, with their files (add-on Production\StageBridge.cs)
+                    case "getStageTabs":
+                    case "setStageTabs":
+                    case "stageSteps":
+                    case "stageDocTypes":
+                    case "stageList":
+                    case "stageOpen":
+                    case "stageUpload":           // a file dropped on a line item: into the tab's bucket of that order
+                    case "stageAdvance":
+                    case "stageSignIn":
+                    case "stageSignOut":
+                        result = await DeepCarve.Corel.Production.StageBridge.RunAsync(action, payload, droppedPath);
+                        break;
                     case "openFolder":            // the order's folder, in Windows
                     {
                         var dir = OrderDir((string)payload["orderId"]);
