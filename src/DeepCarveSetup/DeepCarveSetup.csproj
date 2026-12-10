@@ -40,14 +40,16 @@
   <!-- the small setup: no add-on files. Setup stays one file, so the few DLLs it needs before its download are inside
        it as resources "lib.<file>" (ShopSetupStep.cs PayloadAssemblies loads them): Newtonsoft.Json, and WebView2 for
        the sign-in window (its small native loader is written to the temp folder when the window opens). And the
-       read-only key for the releases repo, the same file the add-on build embeds (tools\make-update-key.ps1 writes
-       it; never in git). Without the key file this setup says it can't download. -->
+       read-only key for the releases repo: obj\setup.key, which tools\make-update-key.ps1 -Setup writes from
+       tools\setup-key.txt, a key of its own (this setup is a public file, so its key must be one that can be revoked
+       without stopping the installed add-ons' updates), or from the add-on's tools\update-key.txt when there is none
+       (make-setup.ps1 warns: for tests only). Never in git. Without a key file this setup says it can't download. -->
   <ItemGroup Condition="'$(FullSetup)' != 'true'">
     <EmbeddedResource Include="$(PkgNewtonsoft_Json)\lib\net45\Newtonsoft.Json.dll" LogicalName="lib.Newtonsoft.Json.dll" Link="lib\Newtonsoft.Json.dll" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll" LogicalName="lib.Microsoft.Web.WebView2.Core.dll" Link="lib\Microsoft.Web.WebView2.Core.dll" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll" LogicalName="lib.Microsoft.Web.WebView2.WinForms.dll" Link="lib\Microsoft.Web.WebView2.WinForms.dll" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="lib.WebView2Loader.dll" Link="lib\WebView2Loader.dll" />
-    <EmbeddedResource Include="..\DeepCarveForCorel\obj\update.key" LogicalName="DeepCarve.update.key" Link="update.key" Condition="Exists('..\DeepCarveForCorel\obj\update.key')" />
+    <EmbeddedResource Include="obj\setup.key" LogicalName="DeepCarve.update.key" Link="setup.key" Condition="Exists('obj\setup.key')" />
   </ItemGroup>
 
   <!-- the update mode's command line (/waitpid /quiet /log), shared with the add-on (owner, 2026-12-09) -->

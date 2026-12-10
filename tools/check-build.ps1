@@ -562,6 +562,29 @@ foreach ($name in $samples.Keys) {
     if ($again -ne $xml) { $bad += "$($name): a second run changed the workspace again" }
   }
 }
+# tools\make-update-key.ps1 -Setup with made-up keys in the private folder (2026-12-10; never tools\update-key.txt): the
+# small setup for the website takes its own key when there is one, says so when it had to take the add-on's key, and
+# is left without a key file when there is none. Its problems are listed here too, so the check keeps its seven lines.
+try {
+  $keys = Join-Path $Dir 'keys'
+  if (Test-Path -LiteralPath $keys) { Remove-Item -LiteralPath $keys -Recurse -Force }
+  New-Item -ItemType Directory -Force $keys | Out-Null
+  $script = Join-Path $Root 'tools\make-update-key.ps1'
+  $addonKey = Join-Path $keys 'addon.txt'; $siteKey = Join-Path $keys 'site.txt'; $none = Join-Path $keys 'none.txt'
+  [IO.File]::WriteAllText($addonKey, "selftest-not-a-real-key-addon`r`n")
+  [IO.File]::WriteAllText($siteKey, "`r`n  selftest-not-a-real-key-site  `r`n")
+  function KeyRun([string]$key, [string]$fallback, [string]$out) { return "$(& $script -Setup -KeyFile $key -FallbackFile $fallback -Out (Join-Path $keys $out))" }
+  function KeyHex([string]$name) { $f = Join-Path $keys $name; if (Test-Path -LiteralPath $f) { return [BitConverter]::ToString([IO.File]::ReadAllBytes($f)) }; return '' }
+  $plain = "$(& $script -KeyFile $addonKey -Out (Join-Path $keys 'plain.key'))"
+  if ($plain -ne 'Update key: embedded' -or -not (KeyHex 'plain.key').StartsWith('44-43-4B-31-')) { $bad += 'key script: the add-on key is not written as before' }
+  if ((KeyRun $siteKey $addonKey 'own.key') -ne 'Setup key: its own key embedded') { $bad += 'key script: a setup key of its own is not reported as its own' }
+  if (-not (KeyHex 'own.key') -or (KeyHex 'own.key') -eq (KeyHex 'plain.key')) { $bad += 'key script: with a key of its own the small setup still got the add-on key' }
+  if ((KeyRun $none $addonKey 'shared.key') -notlike '*add-on*update key embedded*' -or (KeyHex 'shared.key') -ne (KeyHex 'plain.key')) { $bad += 'key script: without a setup key the add-on key is not used and said' }
+  if ((KeyRun $addonKey $addonKey 'twice.key') -notlike '*add-on*update key embedded*') { $bad += 'key script: the same key saved twice counts as a key of its own' }
+  [IO.File]::WriteAllText((Join-Path $keys 'gone.key'), 'old')
+  if ((KeyRun $none $none 'gone.key') -ne 'Setup key: not found, the small setup cannot download' -or (KeyHex 'gone.key')) { $bad += 'key script: without any key an old key file is left for the build' }
+  Remove-Item -LiteralPath $keys -Recurse -Force
+} catch { $bad += "key script: stopped: $($_.Exception.Message)" }
 if ($bad.Count) { $bad | ForEach-Object { 'workspace script: ' + $_ } } else { 'workspace script OK' }
 '@
 function Invoke-WorkspaceCheck {

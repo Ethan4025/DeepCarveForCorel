@@ -37,9 +37,13 @@ if ($fontCount -eq 0 -and -not $NoFonts) {
 }
 
 # 0b. the read-only update key (owner, 2026-12-09): tools\update-key.txt -> src\DeepCarveForCorel\obj\update.key, which
-# the add-on build embeds, and the small setup's build too (it downloads with it after the sign-in). Without the key
-# file the add-on is built with updates off and the small setup says it can't download. Never prints the key.
+# the add-on build embeds. Without the key file the add-on is built with updates off. Never prints the key.
 & (Join-Path $PSScriptRoot 'make-update-key.ps1')
+# 0c. the small setup's key (2026-12-10): tools\setup-key.txt -> src\DeepCarveSetup\obj\setup.key, a key of its own,
+# because the small setup is a public file and its key can be taken out of it. Without tools\setup-key.txt it gets the
+# add-on's key (said below: fine for a test, not for the website); without either it says it can't download.
+$setupKey = "$(& (Join-Path $PSScriptRoot 'make-update-key.ps1') -Setup)"
+$setupKey
 
 # 1. the add-on, as it is in the source now, and DeepCarve Files (DeepCarveFiles.exe) beside it
 # (a DeepCarve Files started from dist keeps DeepCarve.dll open, and the build could not replace it)
@@ -142,5 +146,12 @@ foreach ($lib in 'lib.Newtonsoft.Json.dll', 'lib.Microsoft.Web.WebView2.Core.dll
   if ($inside -notcontains $lib) { throw "$smallExe lacks $lib, so its sign-in window could not open." }
 }
 "Made $smallExe, the small setup for the website ($([Math]::Round((Get-Item $smallExe).Length / 1MB, 1)) MB, no add-on files inside)"
-if ($inside -contains 'DeepCarve.update.key') { 'Small setup: download key embedded' }
-else { Write-Warning 'The small setup was built without tools\update-key.txt, so it cannot download DeepCarve. Do not put this one on the website.' }
+if ($inside -notcontains 'DeepCarve.update.key') {
+  Write-Warning 'The small setup was built without a key (tools\setup-key.txt or tools\update-key.txt), so it cannot download DeepCarve. Do not put this one on the website.'
+} elseif ($setupKey -like '*its own key*') {
+  'Small setup: download key embedded (its own key, tools\setup-key.txt)'
+  'Before it goes on the website: check on GitHub that this key is for DeepCarveForCorel-Releases only, Contents: Read-only, nothing else (docs\Updates.md).'
+} else {
+  'Small setup: download key embedded'
+  Write-Warning "This small setup carries the add-on's update key (there is no tools\setup-key.txt with a key of its own). Fine for a test on your own PC. Do not put this one on the website: anyone can take the key out of a public file, and revoking it would stop the updates of every installed add-on. Make a second read-only key first (docs\Updates.md, 'What to do to put it on the website')."
+}

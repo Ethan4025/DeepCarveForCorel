@@ -382,6 +382,7 @@ namespace DeepCarve.Setup
         private bool _ready;                 // the small setup's files are downloaded and checked
         private bool _busy;
         private string _version;             // the DeepCarve version that was downloaded
+        private string _askedFor;            // the CorelDRAW folder for which "Install anyway" was asked (InstalledBuild)
         private readonly Label _steps = new Label();
         private readonly ProgressBar _bar = new ProgressBar();
         private readonly string[] _stepNames = { "Sign in to DeepCarve", "Checking your sign-in", "Downloading DeepCarve", "Checking the download", "Installing" };
@@ -673,6 +674,9 @@ namespace DeepCarve.Setup
                 _fontsHint.Text = FontsHintText();
                 if (Installer.PayloadNote != null) Say(Installer.PayloadNote);
                 Say("DeepCarve " + r.Version + " is downloaded and checked." + (r.Notes.Length > 0 ? " What's new: " + r.Notes : ""));
+                // what this PC has now, so nobody puts an older or another build over it without knowing (2026-12-10)
+                var has = DeepCarve.Shared.InstalledBuild.Look(_folder.Text, Installer.Payload, r.Version);
+                if (has.Words.Length > 0) Say(has.Words);
                 Say("The sign-in is kept for DeepCarve Files on this PC. CorelDRAW asks for it once more, in the DeepCarve Orders docker.");
                 Say("Close CorelDRAW and DeepCarve Files, then press Install. Windows will ask for administrator rights.");
                 _install.Text = "Install";
@@ -721,6 +725,19 @@ namespace DeepCarve.Setup
                 Say("DeepCarve Files is running. Close it, then press Try again. Setup never closes it for you.");
                 _install.Text = "Try again";
                 return;
+            }
+            // the small setup: a newer DeepCarve, or another build with the same number, is on this PC. Said, and asked
+            // once more, before the published one goes over it (2026-12-10).
+            if (_web)
+            {
+                var has = DeepCarve.Shared.InstalledBuild.Look(corel, Installer.Payload, _version);
+                if (has.AskFirst && !string.Equals(_askedFor, corel, StringComparison.OrdinalIgnoreCase))
+                {
+                    _askedFor = corel;
+                    Say(has.Words);
+                    _install.Text = "Install anyway";
+                    return;
+                }
             }
             if (_web) Step(4, "now");
             // setup's own files, against their check code (owner, 2026-12-09)

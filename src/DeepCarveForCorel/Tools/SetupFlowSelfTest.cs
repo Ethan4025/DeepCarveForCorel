@@ -253,6 +253,21 @@ namespace DeepCarve.Corel.Tools
                 Check(steps.SequenceEqual(new[] { SetupStep.SignIn, SetupStep.Checking, SetupStep.Finding, SetupStep.Downloading, SetupStep.Verifying, SetupStep.Ready }), "the steps come in order: " + string.Join(" ", steps));
                 Check(r.File != null && File.Exists(r.File) && File.ReadAllBytes(r.File).SequenceEqual(v2) && !File.Exists(r.File + ".part"), "the download is kept under its own name");
 
+                // ---- 5b. what this PC has now, against the download (version one is installed, the download is 9.9.9):
+                // an older or another build never goes over a newer one without a second press
+                InstalledBuild.Found Has(string version) => InstalledBuild.Look(corel, r.Payload, "v9.9.9", f => version);
+                Check(InstalledBuild.Look(files, r.Payload, "9.9.9", f => "9.9.9").Kind == InstalledBuild.Kind.None, "no DeepCarve in the folder: nothing to say");
+                var has = Has("9.9.8+abc123");
+                Check(has.Kind == InstalledBuild.Kind.Older && !has.AskFirst && has.Version == "9.9.8" && has.Words.Contains("updates it to 9.9.9"), "an older DeepCarve: updated without asking again");
+                has = Has("9.9.9+abc123");
+                Check(has.Kind == InstalledBuild.Kind.OtherBuild && has.AskFirst && has.Words.Contains("not the same build") && has.Words.Contains("Install anyway"), "the same number but another build: asks first");
+                has = Has("9.10.0");
+                Check(has.Kind == InstalledBuild.Kind.Newer && has.AskFirst && has.Words.Contains("newer than this download (9.9.9)") && has.Words.Contains("keep 9.10.0"), "a newer DeepCarve: asks first");
+                has = Has(null);
+                Check(has.Kind == InstalledBuild.Kind.Older && !has.AskFirst && has.Version == "" && has.Words.Length > 0, "a DeepCarve whose version can't be read: said, not blocked");
+                Check(InstalledBuild.Look(corel, r.Payload, "9.9.9", f => throw new IOException("held")).Kind == InstalledBuild.Kind.Older, "a version that can't be read never stops setup");
+                Check(Read("DeepCarve.dll") == "one", "looking changes nothing");
+
                 // ---- 6. a file of the add-on is held open: reported, and the folder is as it was
                 using (new FileStream(Path.Combine(target, "DeepCarve.dll"), FileMode.Open, FileAccess.Read, FileShare.None))
                     Check(Throws(() => SetupInstall.InstallAddon(r.Payload, corel), "put back as it was"), "a held file: the copy says the add-on was put back");
@@ -265,6 +280,9 @@ namespace DeepCarve.Corel.Tools
                 Check(Read("ui\\old.js") == null, "a file the new version no longer has is taken out");
                 Check(!File.Exists(Path.Combine(corel, "Programs64", "outside.txt")) && !File.Exists(Path.Combine(corel, "Programs64", "Addons", "outside.txt"))
                       && Directory.GetFiles(temp, "outside.txt", SearchOption.AllDirectories).Length == 0, "an entry that points outside the add-on folder is never written");
+                has = Has("9.9.9+abc123");
+                Check(has.Kind == InstalledBuild.Kind.Same && !has.AskFirst && has.Words.Contains("already has this DeepCarve 9.9.9"), "the very same DeepCarve: said, installs again without asking");
+                Check(Has("9.10.0").Kind == InstalledBuild.Kind.Same, "the same file is the same build, whatever number it shows");
                 var list = (Read(SetupInstall.InstalledList) ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                 Check(list.Length == 4 && list.Contains("DeepCarveFiles.exe") && !list.Contains("ui\\old.js"), "the list of installed files is the new version's");
 

@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using DeepCarve.Corel.Updates;
 
 namespace DeepCarve.Shared
 {
@@ -372,6 +373,111 @@ namespace DeepCarve.Shared
                 made++;
             }
             return made;
+        }
+    }
+
+    /// <summary>
+    /// What is in the add-on folder now, against the download (2026-12-10). The small setup always brings the newest
+    /// published release and used to copy it over whatever was there: on a PC with a newer DeepCarve, or with a test
+    /// build that carries the same number, the last line still read "DeepCarve 0.1.10 is installed" while newer work was
+    /// gone. Now setup looks first, says what it found, and asks once more before it puts an older or another build
+    /// over the one that is there. Only reads: the installed DeepCarve.dll's version and bytes.
+    /// </summary>
+    internal static class InstalledBuild
+    {
+        public enum Kind
+        {
+            /// <summary>No DeepCarve in that folder.</summary>
+            None,
+            /// <summary>An older DeepCarve (or one whose version can't be read): the download updates it.</summary>
+            Older,
+            /// <summary>The very same DeepCarve.dll as in the download.</summary>
+            Same,
+            /// <summary>The same version number, but not the same file (a test build, for example).</summary>
+            OtherBuild,
+            /// <summary>A higher version number than the download's.</summary>
+            Newer
+        }
+
+        public sealed class Found
+        {
+            public Kind Kind { get; set; }
+            /// <summary>The installed version ("0.1.10"), or "" when it can't be read.</summary>
+            public string Version { get; set; } = "";
+            /// <summary>Plain words for the window, or "" when there is nothing to say.</summary>
+            public string Words { get; set; } = "";
+            /// <summary>Installing would put an older or another build over the one that is there: ask once more first.</summary>
+            public bool AskFirst => Kind == Kind.Newer || Kind == Kind.OtherBuild;
+        }
+
+        public const string MainFile = "DeepCarve.dll";
+
+        /// <summary>The version Windows shows for a program file ("0.1.10+abc"), or null.</summary>
+        public static string FileVersion(string path)
+        {
+            try { return System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion; }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// Looks at &lt;<paramref name="corel"/>&gt;\Programs64\Addons\DeepCarve\DeepCarve.dll. <paramref name="versionOf"/>
+        /// reads a file's version (<see cref="FileVersion"/> when null; the self-test gives its own). Never throws: what
+        /// can't be read counts as not there or not the same.
+        /// </summary>
+        public static Found Look(string corel, SetupPayload payload, string downloadVersion, Func<string, string> versionOf = null)
+        {
+            var none = new Found { Kind = Kind.None };
+            try
+            {
+                var dll = Path.Combine(SetupInstall.AddonTarget(SetupInstall.Clean(corel)), MainFile);
+                if (!File.Exists(dll)) return none;
+                var down = UpdateVersion.Clean(downloadVersion);
+                string raw = null;
+                try { raw = (versionOf ?? FileVersion)(dll); } catch { /* counts as unreadable */ }
+                var have = UpdateVersion.IsVersion(raw) ? UpdateVersion.Clean(raw) : "";
+                if (SameFile(dll, payload))
+                    return new Found { Kind = Kind.Same, Version = have, Words = "This PC already has this DeepCarve " + down + ". Install puts the same files in again." };
+                if (have.Length == 0)
+                    return new Found { Kind = Kind.Older, Words = "This PC has a DeepCarve already (setup can't read its version). Install replaces it with DeepCarve " + down + "." };
+                int c = UpdateVersion.Compare(have, down);
+                if (c < 0)
+                    return new Found { Kind = Kind.Older, Version = have, Words = "This PC has DeepCarve " + have + ". Install updates it to " + down + "." };
+                if (c > 0)
+                    return new Found
+                    {
+                        Kind = Kind.Newer, Version = have,
+                        Words = "This PC has DeepCarve " + have + ", which is newer than this download (" + down + "). Installing puts the older " + down +
+                                " back. Press Install anyway to do that, or close setup to keep " + have + "."
+                    };
+                return new Found
+                {
+                    Kind = Kind.OtherBuild, Version = have,
+                    Words = "This PC has a DeepCarve " + have + " that is not the same build as this download (a test build, for example). Installing replaces it with the published " +
+                            down + ". Press Install anyway to do that, or close setup to keep what is there."
+                };
+            }
+            catch { return none; }
+        }
+
+        /// <summary>True when the installed DeepCarve.dll is byte for byte the one in the download.</summary>
+        private static bool SameFile(string dll, SetupPayload payload)
+        {
+            if (payload == null) return false;
+            try
+            {
+                string have, want;
+                // CorelDRAW may have it loaded: reading beside it is fine
+                using (var f = new FileStream(dll, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    have = VerifiedDownload.Sha256Hex(f);
+                using (var zip = payload.Open())
+                {
+                    var entry = zip.GetEntry(SetupInstall.AddonFolder + "/" + MainFile);
+                    if (entry == null) return false;
+                    using (var s = entry.Open()) want = VerifiedDownload.Sha256Hex(s);
+                }
+                return have == want;
+            }
+            catch { return false; }
         }
     }
 }
