@@ -26,6 +26,17 @@
 # then installs that preview through the small setup's own code, from a local test server.
 # -NoFonts: the release carries no MLC fonts (owner, 2026-12-10: left out of what the website setup downloads). Checked:
 # the payload then holds nothing under DeepCarve/Fonts/MLC.
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -NoFonts -FromPreview
+#
+# -FromPreview (2026-12-10, after review): publishes the very files the dry run made and tools\test-small-setup.ps1
+# installed, nothing rebuilt (a rebuild never gives the same bytes twice). It stops unless dist\release-preview\tested.json
+# (written by the test only on "E2E OK") has the SHA-256 of DeepCarveSetup.exe, release.json, release-notes.txt and the
+# small setup dist\DeepCarveSetup.exe as they are now, the commit checked out is the one tested (with no uncommitted
+# changes), release.json is the version in src\Directory.Build.props and the channel asked for, and the add-on inside is
+# that version, carries the update key and, with -NoFonts, no MLC font (tools\release-preview.ps1). The version is never
+# changed (-Bump patch is refused): bump it in a commit first, then dry run, test, publish with -FromPreview. The notes are
+# the dry run's (release-notes.txt); a different -Notes is refused.
 param(
   [ValidateSet('patch', 'none')][string]$Bump = 'patch',
   [string]$Notes = '',
@@ -34,7 +45,8 @@ param(
   [ValidateSet('beta', 'stable')][string]$Channel = 'beta',
   [switch]$Approved,
   [switch]$WhatIf,
-  [switch]$DryRun
+  [switch]$DryRun,
+  [switch]$FromPreview
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -43,26 +55,38 @@ $props = Join-Path $root 'src\Directory.Build.props'
 $repo  = 'Ethan4025/DeepCarveForCorel-Releases'
 $gh    = 'C:\Program Files\GitHub CLI\gh.exe'
 $full  = Join-Path $root 'dist\DeepCarveSetup-Full.exe'
-$outDir = Join-Path $root $(if ($DryRun) { 'dist\release-preview' } else { 'dist\release' })
+$preview = Join-Path $root 'dist\release-preview'
+$small = Join-Path $root 'dist\DeepCarveSetup.exe'
+$inPreview = $DryRun -or $FromPreview
+$outDir = if ($inPreview) { $preview } else { Join-Path $root 'dist\release' }
 $exe   = Join-Path $outDir 'DeepCarveSetup.exe'
-$json  = Join-Path $root $(if ($DryRun) { 'dist\release-preview\release.json' } else { 'dist\release.json' })
+$json  = if ($inPreview) { Join-Path $preview 'release.json' } else { Join-Path $root 'dist\release.json' }
 $payloadZip = Join-Path $root 'src\DeepCarveSetup\payload.zip'
 $keyFile = Join-Path $PSScriptRoot 'update-key.txt'
+. (Join-Path $PSScriptRoot 'release-preview.ps1')
+if ($FromPreview -and $DryRun) { throw '-FromPreview publishes the preview a dry run made; it cannot be a dry run itself.' }
+if ($FromPreview -and $PSBoundParameters.ContainsKey('Bump') -and $Bump -ne 'none') { throw '-FromPreview never changes the version: the preview was built with the version in src\Directory.Build.props. Leave out -Bump.' }
 
 # 1. the version
 $propsText = [IO.File]::ReadAllText($props)
 $m = [regex]::Match($propsText, '<Version>(\d+)\.(\d+)\.(\d+)</Version>')
 if (-not $m.Success) { throw 'No <Version>a.b.c</Version> in src\Directory.Build.props.' }
 $old = '{0}.{1}.{2}' -f $m.Groups[1].Value, $m.Groups[2].Value, $m.Groups[3].Value
-$ver = if ($Bump -eq 'patch') { '{0}.{1}.{2}' -f $m.Groups[1].Value, $m.Groups[2].Value, ([int]$m.Groups[3].Value + 1) } else { $old }
+$ver = if ($Bump -eq 'patch' -and -not $FromPreview) { '{0}.{1}.{2}' -f $m.Groups[1].Value, $m.Groups[2].Value, ([int]$m.Groups[3].Value + 1) } else { $old }
 $tag = 'v' + $ver
 $title = if ($Channel -eq 'beta') { "DeepCarve $ver (beta)" } else { "DeepCarve $ver" }
+$notesFile = Join-Path $root $(if ($inPreview) { 'dist\release-preview\release-notes.txt' } else { 'dist\release-notes.txt' })
+if ($FromPreview -and (Test-Path -LiteralPath $notesFile)) {
+  # the notes are the dry run's: release.json carries them too, and the test stamped both files
+  $previewNotes = [IO.File]::ReadAllText($notesFile).TrimStart([char]0xFEFF)
+  if ($Notes -and $Notes -ne $previewNotes) { throw "-Notes differs from the dry run's notes ('$previewNotes'). Leave -Notes out, or run the dry run and the test again with the new notes." }
+  $Notes = $previewNotes
+}
 if (-not $Notes) { $Notes = $title }
 if ($Channel -eq 'stable' -and -not $Approved -and -not $WhatIf -and -not $DryRun) { throw 'A stable release needs the owner''s approval: add -Approved once the owner has approved this release.' }
 
 # The notes go to gh in a file: Windows PowerShell 5.1 does not escape a " inside an argument to a program, so
 # -Notes 'Fixed the "Proof" button' would reach gh split into several arguments (owner, 2026-12-09).
-$notesFile = Join-Path $root $(if ($DryRun) { 'dist\release-preview\release-notes.txt' } else { 'dist\release-notes.txt' })
 $ghArgs = @('release', 'create', $tag, $exe, $json, '--repo', $repo, '--title', $title, '--notes-file', $notesFile)
 if ($Channel -eq 'beta') { $ghArgs += '--prerelease' }
 $makeArgs = @('-Full'); if ($NoFonts) { $makeArgs += '-NoFonts' }
@@ -76,6 +100,25 @@ function Get-ReleaseJson([string]$file) {
   $o.date = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
   $o.notes = $Notes
   return ($o | ConvertTo-Json)
+}
+
+function Get-GhLine { '& "' + $gh + '" ' + (($ghArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ') }
+
+# -FromPreview: the checks before anything goes to GitHub (also with -WhatIf, which then only reports them)
+function Show-PreviewGate($gate) {
+  "From the tested preview ($preview), nothing rebuilt:"
+  foreach ($l in $gate.Seen) { '  ' + $l }
+  foreach ($p in $gate.Problems) { '  STOP  ' + $p }
+}
+
+if ($WhatIf -and $FromPreview) {
+  'What if (nothing is changed, built or published):'
+  "  version: $ver (src\Directory.Build.props; -FromPreview never changes it)   channel: $Channel"
+  $gate = Test-DcPreview -Preview $preview -Small $small -Root $root -Version $ver -Channel $Channel -NoFonts:$NoFonts -AllowNoKey:$AllowNoKey
+  Show-PreviewGate $gate
+  if ($gate.Problems.Count) { '  The real run would stop here: nothing would be published.' } else { '  All checks pass. The real run would check that ' + $tag + ' is not in ' + $repo + ', then: ' + (Get-GhLine) }
+  "  notes: $Notes"
+  return
 }
 
 if ($WhatIf) {
@@ -96,14 +139,22 @@ if ($WhatIf) {
   return
 }
 
-# 2. the key
-if (-not (Test-Path -LiteralPath $keyFile) -and -not $AllowNoKey) {
+# 2. the key (-FromPreview: the add-on inside the tested setup is checked for it instead)
+if (-not $FromPreview -and -not (Test-Path -LiteralPath $keyFile) -and -not $AllowNoKey) {
   throw 'tools\update-key.txt is missing, so this setup could never update itself. Save the read-only key there (docs\Updates.md), or add -AllowNoKey.'
 }
 if (-not $DryRun -and -not (Test-Path -LiteralPath $gh)) { throw "GitHub CLI not found at $gh." }
 
 $bumped = $false
 try {
+ if ($FromPreview) {
+  # 2-5 were done by the dry run and checked by the end-to-end test: publish those bytes, or nothing
+  $gate = Test-DcPreview -Preview $preview -Small $small -Root $root -Version $ver -Channel $Channel -NoFonts:$NoFonts -AllowNoKey:$AllowNoKey
+  Show-PreviewGate $gate
+  if ($gate.Problems.Count) { throw "$($gate.Problems.Count) check(s) above failed. Nothing was published." }
+ } else {
+  # a new preview: the stamp of the last one no longer applies
+  if ($DryRun) { Remove-Item -LiteralPath (Join-Path $preview 'tested.json') -Force -ErrorAction SilentlyContinue }
   if ($ver -ne $old) {
     [IO.File]::WriteAllText($props, $propsText.Replace($m.Value, "<Version>$ver</Version>"))
     $bumped = $true
@@ -145,10 +196,10 @@ try {
   [IO.File]::WriteAllText($json, (Get-ReleaseJson $exe), (New-Object Text.UTF8Encoding $false))
   [IO.File]::WriteAllText($notesFile, $Notes, (New-Object Text.UTF8Encoding $false))
   "Wrote $json"
+ }
 
   if ($DryRun) {
     # nothing goes to GitHub; the version change (if any) is put back below
-    $small = Join-Path $root 'dist\DeepCarveSetup.exe'
     $info = [IO.File]::ReadAllText($json) | ConvertFrom-Json
     ''
     'Dry run: nothing was published. It would publish:'
@@ -166,8 +217,10 @@ try {
       $si = Get-Item -LiteralPath $small
       '  not published (the website file): dist\DeepCarveSetup.exe {0:N0} bytes  sha256 {1}' -f $si.Length, (Get-FileHash -LiteralPath $small -Algorithm SHA256).Hash.ToLowerInvariant()
     }
-    '  the real run would then: & "' + $gh + '" ' + (($ghArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
-    '  Next: powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-small-setup.ps1   (installs this preview through the small setup''s code, locally)'
+    '  the real run (-FromPreview) would then: ' + (Get-GhLine)
+    '  Next: powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-small-setup.ps1   (installs this preview through the small setup''s code, locally; on "E2E OK" it stamps these files in tested.json)'
+    '  Then: powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 ' + $(if ($NoFonts) { '-NoFonts ' } else { '' }) + $(if ($Channel -ne 'beta') { "-Channel $Channel -Approved " } else { '' }) + '-FromPreview   (publishes exactly these files, or nothing)'
+    if ($ver -ne $old) { "  (the version is put back to $old now: for -FromPreview, commit <Version>$ver</Version> first, then dry run and test again with -Bump none)" }
     return
   }
 
@@ -193,6 +246,7 @@ try {
   }
   $bumped = $false
   "Published $title to $repo"
+  if ($FromPreview) { 'The small setup for the website (not published here) is the one the test checked: dist\DeepCarveSetup.exe sha256 ' + (Get-DcSha256 $small) }
 }
 finally {
   if ($bumped) { [IO.File]::WriteAllText($props, $propsText); "Version put back to $old" }

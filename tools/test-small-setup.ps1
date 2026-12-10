@@ -11,10 +11,18 @@
 #    local server on 127.0.0.1 serves release.json and DeepCarveSetup.exe, a FAKE validated sign-in goes through the
 #    flow's seams, and the files are installed into temp "Corel" and "Files" folders (see the .cs file).
 # Prints each check and "E2E OK"; exit code 1 when anything failed.
+# 3. Only when everything passed, writes tested.json into the preview folder: the SHA-256 of DeepCarveSetup.exe,
+#    release.json, release-notes.txt and the small setup, taken before the test and checked again after it, with the
+#    version and git commit. publish-release.ps1 -FromPreview publishes those files only while they still match it
+#    (tools\release-preview.ps1). Any run of this test first removes the old tested.json, so a failed run leaves none.
 param([string]$Preview = '', [string]$Version = '', [string]$Name = 'e2e')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'release-preview.ps1')
 if (-not $Preview) { $Preview = Join-Path $root 'dist\release-preview' }
+Remove-Item -LiteralPath (Join-Path $Preview 'tested.json') -Force -ErrorAction SilentlyContinue
+$smallSetup = Join-Path $root 'dist\DeepCarveSetup.exe'
+$before = Get-DcPreviewHashes $Preview $smallSetup
 if (-not $Version) {
   $Version = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'src\Directory.Build.props')), '<Version>([^<]+)</Version>').Groups[1].Value
 }
@@ -96,4 +104,16 @@ if ($LASTEXITCODE -ne 0) {
 'Flow (fake sign-in, local server, temp folders):'
 & (Join-Path $out 'SmallSetupE2E.exe') $Preview $Version
 if ($LASTEXITCODE -ne 0) { $bad++ }
-if ($bad) { "small setup end to end: FAILED"; exit 1 } else { 'small setup end to end: OK' }
+
+# 3. the stamp: only for files that are all there and did not change while the test ran
+$after = Get-DcPreviewHashes $Preview $smallSetup
+foreach ($k in $before.Keys) {
+  if (-not $before[$k]) { "  FAIL  $k is missing, so this preview cannot be published with -FromPreview"; $bad++ }
+  elseif ($before[$k] -ne $after[$k]) { "  FAIL  $k changed while the test ran"; $bad++ }
+}
+if ($bad) { "small setup end to end: FAILED (no tested.json: publish-release.ps1 -FromPreview will refuse this preview)"; exit 1 }
+Write-DcStamp $Preview $smallSetup $root $Version $before
+$src = Get-DcSource $root
+"Stamped $(Join-Path $Preview 'tested.json'): these files, commit $($src.commit)" + $(if ($src.dirty) { ' WITH UNCOMMITTED CHANGES (-FromPreview will refuse it: commit, dry run and test again)' } else { '' })
+foreach ($k in $before.Keys) { '  {0,-12} sha256 {1}' -f $k, $before[$k] }
+'small setup end to end: OK'
