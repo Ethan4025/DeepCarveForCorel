@@ -264,7 +264,7 @@ if (B && B.LAST) {
       }
     }
     // borders: a repeat run along the outline. The ends of each side stay put, nothing goes outside the stone's own line
-    for (const [bt, where] of [['border:scallop', 'top'], ['border:scallop', 'all'], ['border:shell', 'all']]) {
+    for (const [bt, where] of [['border:scallop', 'top'], ['border:scallop', 'all']]) {
       const T = B.newPiece('tablet'); T.top = 'top:oval'; T.dims.length = 36; T.dims.height = 24; B.P = T; B.refresh(true);
       const o0 = B.LAST.parts[0].front, ends = o => o.pieces.map(p => p.tag + ' ' + p.p[0].x.toFixed(4) + ',' + p.p[0].y.toFixed(4)).join('|');
       const area = o => Math.abs(o.poly.reduce((t, p, i) => { const q = o.poly[(i + 1) % o.poly.length]; return t + p.x * q.y - q.x * p.y; }, 0)) / 2;
@@ -273,10 +273,172 @@ if (B && B.LAST) {
       check(ends(o) === ends(o0), bt + ' ' + where + ': the ends of the sides moved');
       check(o.poly.length > o0.poly.length + 20 && area(o) < area(o0) - 1 && area(o) > area(o0) * 0.85, bt + ' ' + where + ': the outline is not cut in a little all along');
       check(Math.min(...xs) > -1e-6 && Math.max(...xs) < 36 + 1e-6 && Math.max(...ys) < 24 + 1e-6, bt + ' ' + where + ': the border goes outside the Length or Height');
-      check(o.border && o.border.run > (where === 'all' ? 60 : 30), bt + ' ' + where + ': no length for the quote');
+      check(o.border && o.border.run > (where === 'all' ? 60 : 30) && !o.border.band, bt + ' ' + where + ': no length for the quote, or a band it does not have');
       const sides = o.pieces.filter(p => p.tag === 'left' || p.tag === 'right');
       check((where === 'all') === sides.some(p => p.p.length > 4), bt + ' ' + where + ': the sides are ' + (where === 'all' ? 'not ' : '') + 'cut');
-      if (bt === 'border:shell') { B.refresh(true); const again = B.LAST.parts[0].front; check(JSON.stringify(again.poly) === JSON.stringify(o.poly), 'shell rock: the same stone is drawn differently the second time'); }
+      check(!B.exportDesign().parts[0].front.bands.some(b => /\.b_/.test(b.key)) && B.facesSVG(B.LAST.e, B.LAST.parts).facets.find(f => f.key === 'main.front').w === 36, bt + ' ' + where + ': a repeat border has a band on the face');
+    }
+    // owner, 2026-12-10: "Shell rock is not right shell rock is where the rock pitch comes onto the face of the granite by x
+    // amount, it would be an interior contour of the shape that would be rock pitch". Shell Rock was built as a new outline
+    // (uneven scallops cut into the stone's line). It is a band on the FACE: the outline stays as it is, the interior
+    // contour is the outline moved in by the width typed along the top (or the top and both sides, never the bottom), the
+    // strip between them is rock pitch, and the panel inside keeps the face's finish and is the part that is engraved.
+    {
+      const near = (a, b, tol) => Math.abs(a - b) < (tol || 1e-6);
+      const area = pl => Math.abs(pl.reduce((t, p, i) => { const q = pl[(i + 1) % pl.length]; return t + p.x * q.y - q.x * p.y; }, 0)) / 2;
+      const mk = set => { const T = B.newPiece('tablet'); T.dims.length = 36; T.dims.height = 24; T.dims.width = 8; set(T); B.P = T; B.refresh(true); return B.LAST.parts[0]; };
+      const sig = o => o.pieces.map(p => p.tag + ':' + p.p.map(q => q.x.toFixed(5) + ',' + q.y.toFixed(5)).join(' ')).join('|');
+      const facets = () => B.facesSVG(B.LAST.e, B.LAST.parts).facets, face = k => facets().find(f => f.key === 'main.' + k);
+      const segD = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t); };
+      const toRun = (p, o, tags) => { let d = 1e9; o.pieces.filter(pc => tags.includes(pc.tag)).forEach(pc => { for (let i = 1; i < pc.p.length; i++) d = Math.min(d, segD(p, pc.p[i - 1], pc.p[i])); }); return d; };
+      const runOf = (o, tags) => o.pieces.filter(pc => tags.includes(pc.tag)).reduce((t, pc) => { for (let i = 1; i < pc.p.length; i++) t += Math.hypot(pc.p[i].x - pc.p[i - 1].x, pc.p[i].y - pc.p[i - 1].y); return t; }, 0);
+      const shell = (where, more) => Object.assign({ type: 'border:shell', where, pitch: '', depth: '', band: '', faces: 'front' }, more || {});
+      const line = () => B.LAST.q.lines.find(l => l.key === 'main.border');
+      // the quote counts whole 2" of run, 24" at least (r2 in sb-app.js)
+      const ftOf = len => Math.max(24, Math.floor(len / 2 + 0.5) * 2) / 12;
+      // a face page starts at its own left edge: back to the stone's own inches (the panel is centred on the stone)
+      const onStone = f => f.items[0].sh.poly.map(p => ({ x: p.x + (36 - f.w) / 2, y: p.y }));
+      // the type says what it does: a band, no repeat; Scalloped a repeat, no band. Both travel with a saved type
+      const tShell = B.decodeType(Object.assign({}, B.encodeType({ kind: 'border', name: 'x', band: { w: 2, finish: 'rock' }, repeat: false, nodes: [{ x: 0, y: 1 }, { x: 1, y: 1 }] }), { id: 'x' }));
+      check(tShell && tShell.band && tShell.band.w === 2 && tShell.band.finish === 'rock' && tShell.repeat === false, 'a border type loses its band or its repeat:false when it is saved and read back');
+      const tSc = B.decodeType(Object.assign({}, B.encodeType({ kind: 'border', name: 'x', def: { w: 4, h: 0.75 }, nodes: [{ x: 0, y: 1 }, { x: 0.5, y: 0 }, { x: 1, y: 1 }] }), { id: 'x' }));
+      check(tSc && tSc.band === null && tSc.repeat === true, 'a repeat border type comes back with a band, or with no repeat');
+      for (const top of ['top:serp', 'top:oval', 'top:flat']) for (const where of ['top', 'all']) {
+        const what = 'shell rock, ' + top + ', ' + where, tags = where === 'all' ? ['top', 'left', 'right'] : ['top'];
+        const plain = sig(mk(T => { T.top = top; }).front), plainFront = face('front'), plainN = facets().length;
+        const pt = mk(T => { T.top = top; T.border = shell(where); }), o = pt.front, fs = facets(), fr = fs.find(f => f.key === 'main.front'), pl = fr.items[0].sh.poly;
+        // the outline is not rewritten
+        check(sig(o) === plain, what + ': the outline of the stone changed');
+        check(o.border && o.border.band && o.border.band.w === 2 && o.border.band.fin === 'rock' && near(o.border.run, runOf(o, tags)), what + ': the band, its width or its run is not on the piece: ' + JSON.stringify(o.border && [o.border.band, o.border.run]));
+        // the face laid flat for engraving is the panel inside the interior contour, at true size: 2" in from every side the
+        // band runs along (a mitre sits a little further in), and still on the outline where it does not
+        const dmin = Math.min(...onStone(fr).map(p => toRun(p, o, tags)));
+        check(fr.items.length === 1 && area(pl) < area(o.poly) - 0.9 * runOf(o, tags) && dmin > 1.9 && dmin < 2.05, what + ': the front face is not the panel 2" inside the band (nearest ' + dmin.toFixed(3) + ')');
+        check(near(fr.w, where === 'all' ? 32 : 36, 0.05) && fr.h < 24 - 1.9 + 1e-6 && fr.h < plainFront.h - 1.9, what + ': the panel is ' + fr.w + ' x ' + fr.h);
+        check(pl.every(p => p.x > -1e-6 && p.x < fr.w + 1e-6 && p.y > -1e-6 && p.y < fr.h + 1e-6) && pl.some(p => near(p.y, 0)), what + ': the panel does not sit on the bottom of the stone, or runs off its page');
+        check(fr.ok === true && fr.finish === 'polished', what + ': the panel is not a polished face that can be engraved');
+        // the band is not a face page and is never engraved; the back is whole
+        check(fs.length === plainN && !fs.some(f => /\.b_/.test(f.key)), what + ': the band is offered as a face page: ' + fs.map(f => f.key).join());
+        const eg = B.engraveForKey(B.LAST.e, B.LAST.parts, 'main.b_front');
+        check(eg && eg.ok === false && /Rock Pitch/.test(eg.why), what + ': the band can be engraved');
+        check(near(face('back').w, 36) && near(face('back').h, 24), what + ': the back lost a band it does not have');
+        // the drawing (2D view and CorelDRAW): the band in rock pitch with the interior contour, under its own key
+        const bands = B.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.b_front');
+        check(bands.length >= 1 && bands.every(b => b.kind === 'band' && b.finish === 'rock' && b.look === 'rock' && b.w === 2 && b.name === 'Shell Rock Border' && b.inner.length >= 2 && b.points.length >= 4), what + ': CorelDRAW is not sent the band and its interior contour');
+        check(near(bands.reduce((t, b) => t + area(b.points.map(q => ({ x: q[0], y: q[1] }))), 0), area(o.poly) - area(pl), 0.05), what + ': the band drawn is not the strip between the outline and the panel');
+        // the quote: one line, by the foot of the run, through the Shell Rock Border group
+        const ln = line();
+        check(ln && ln.label === 'Border: Shell Rock, 2"' && ln.group === 'b_shell' && ln.unit === 'linft' && ln.finish === 'rock' && ln.shape === 'border:shell' && near(ln.qty, ftOf(o.border.run)) && B.LAST.q.lines.filter(l => /Border/.test(l.label)).length === 1, what + ': the quote line is ' + JSON.stringify(ln));
+        check(o.border.run > (where === 'all' ? 70 : 34) && o.border.run < (where === 'all' ? 86 : 42), what + ': the run is ' + o.border.run);
+      }
+      // the width typed, and the front and the back: the back gets its own band and panel, and the run counts both
+      {
+        const pt = mk(T => { T.top = 'top:serp'; T.border = shell('all', { band: 3, faces: 'both' }); }), o = pt.front, ln = line();
+        check(o.border.band.w === 3 && near(face('front').w, 30) && near(face('back').w, 30) && near(face('front').h, face('back').h), 'shell rock 3", front and back: the panels are ' + face('front').w + ' and ' + face('back').w + ' wide');
+        check(near(o.border.run, 2 * runOf(o, ['top', 'left', 'right'])) && ln.label === 'Border: Shell Rock, 3"' && near(ln.qty, ftOf(o.border.run)) && ln.qty > 12, 'shell rock, front and back: the run does not count both faces: ' + o.border.run + ', ' + ln.qty + ' ft');
+        check(B.engraveForKey(B.LAST.e, B.LAST.parts, 'main.b_back').ok === false, 'shell rock, front and back: the back band can be engraved');
+        // a width of nothing is the type's own 2"; one wider than the stone can take is held to three tenths of its height
+        check(mk(T => { T.top = 'top:serp'; T.border = shell('all', { band: 0 }); }).front.border.band.w === 2 && near(mk(T => { T.top = 'top:serp'; T.border = shell('all', { band: 40 }); }).front.border.band.w, 7.2), 'shell rock: a width of 0 or of 40 is not held to a size the stone can take');
+      }
+      // Symmetric: the panel is the same on both halves
+      {
+        mk(T => { T.top = 'top:serp'; T.sym = true; T.leftType = T.rightType = 'side:concave'; T.leftAmt = T.rightAmt = 2; T.border = shell('all'); });
+        const pl = face('front').items[0].sh.poly, w = face('front').w, op = B.LAST.parts[0].front.poly, mir = (pts, ww) => pts.every(p => pts.some(q => near(q.x, ww - p.x, 0.02) && near(q.y, p.y, 0.02)));
+        check(mir(op, 36) && mir(pl, w) && w < 36 - 3.5, 'shell rock with Symmetric: the panel is not the same on both halves');
+      }
+      // an edge on the same front edges and the band do not fight: the band takes its place (the edge stays on the piece and
+      // is back when the border is taken off); an edge on the back, where there is no band, is as it was
+      {
+        const ed = { 'main.front~top': { type: 'edge:margin', size: '2', finish: 'polished' }, 'main.front~left': { type: 'edge:bevel', size: '1', finish: 'polished' }, 'main.back~top': { type: 'edge:bevel', size: '1', finish: 'polished' } };
+        mk(T => { T.top = 'top:oval'; T.edges = JSON.parse(JSON.stringify(ed)); T.border = shell('all'); });
+        const keys = B.LAST.q.lines.map(l => l.key).filter(Boolean), fk = facets().map(f => f.key);
+        check(!keys.includes('main.e_front~top') && !keys.includes('main.e_front~left') && keys.includes('main.e_back~top') && keys.includes('main.border'), 'shell rock over an edge: the edge under the band is still priced: ' + keys.join());
+        check(!fk.includes('main.e_front~top') && !fk.includes('main.e_front~left') && fk.includes('main.e_back~top') && near(face('front').w, 32), 'shell rock over an edge: the edge under the band is still built: ' + fk.join());
+        check(Object.keys(B.P.edges).length === 3, 'shell rock over an edge: the edge was taken off the piece');
+        B.P.border = null; B.refresh(true);
+        const k2 = B.LAST.q.lines.map(l => l.key).filter(Boolean);
+        check(k2.includes('main.e_front~top') && k2.includes('main.e_front~left') && !k2.includes('main.border'), 'shell rock taken off: the edges under it are not back');
+      }
+      // with a ridge or apex top: the band is on the front face, which stops at the shoulder; the top keeps its faces
+      for (const top of ['top:ridge', 'top:apex']) {
+        const pt = mk(T => { T.top = top; T.rise = 4; T.border = shell('all'); }), fs = facets();
+        check(pt.front.crown && near(face('front').w, 32) && near(face('front').h, 18) && ['t_front', 't_back', 't_left', 't_right'].every(k => fs.some(f => f.key === 'main.' + k)) && !fs.some(f => /\.b_/.test(f.key)), top + ' with shell rock: the faces are ' + fs.map(f => f.key + ' ' + f.w + 'x' + f.h).join());
+      }
+      // shaped corners carry the band round; a special shape takes it too
+      {
+        mk(T => { T.top = 'top:flat'; ['tl', 'tr'].forEach(k => { T.corners[k].type = 'corner:round'; T.corners[k].r = 3; }); T.border = shell('all'); });
+        const o = B.LAST.parts[0].front, dm = Math.min(...onStone(face('front')).map(p => toRun(p, o, ['top', 'left', 'right', 'c_tl', 'c_tr'])));
+        check(near(face('front').w, 32, 0.05) && near(face('front').h, 22, 0.05) && dm > 1.9 && dm < 2.05, 'shell rock with round corners: the panel is not 2" in all round (nearest ' + dm.toFixed(3) + ')');
+        const sp = mk(T => { T.outlineMode = 'special'; T.border = shell('all'); });
+        check(sp.front.border && sp.front.border.band && face('front').w < 36 - 3.5 && line(), 'shell rock on a special shape: no band');
+      }
+      // not made on a stone with wings (their faces are set back): no band, no line on the quote, nothing throws
+      {
+        let err = ''; try { mk(T => { T.top = 'top:serp'; T.wings.on = true; T.border = shell('all'); }); } catch (e) { err = e.message; }
+        check(!err && B.LAST.parts[0].front.wings && !B.LAST.parts[0].front.border && !line() && !B.exportDesign().parts[0].front.bands.some(b => /\.b_/.test(b.key)), 'shell rock on a stone with wings: ' + (err || 'a band was made'));
+      }
+      // a stone saved in the drawing and read back: the border and its type travel with it. A stone saved before the band
+      // had a width and faces of its own (only type and where) gets the type's 2" on the front
+      {
+        mk(T => { T.top = 'top:serp'; T.border = shell('all', { band: 2.5, faces: 'both' }); });
+        const was = face('front').items[0].sh.poly.map(p => p.x.toFixed(4) + ',' + p.y.toFixed(4)).join(' '), ut = B.usedTypes().find(t => t.id === 'border:shell');
+        check(ut && ut.band && ut.band.w === 2 && ut.band.finish === 'rock' && ut.repeat === false, 'shell rock: the type sent with the stone has no band: ' + JSON.stringify(ut && [ut.band, ut.repeat]));
+        B.loadAsset({ itemType: 'tablet', piece: JSON.parse(JSON.stringify(B.P)), types: JSON.parse(JSON.stringify(B.usedTypes())) }); B.refresh(true);
+        check(JSON.stringify(B.P.border) === JSON.stringify(shell('all', { band: 2.5, faces: 'both' })) && face('front').items[0].sh.poly.map(p => p.x.toFixed(4) + ',' + p.y.toFixed(4)).join(' ') === was && B.LAST.parts[0].front.border.band.faces.length === 2, 'shell rock: a stone read back is not the stone that was saved');
+        B.loadAsset({ itemType: 'tablet', piece: { top: 'top:serp', dims: { length: 36, width: 8, height: 24 }, border: { type: 'border:shell', where: 'all', pitch: '', depth: '' } }, types: [] }); B.refresh(true);
+        const bd = B.LAST.parts[0].front.border;
+        check(bd && bd.band && bd.band.w === 2 && bd.band.faces.join() === 'front' && near(face('front').w, 32), 'shell rock: a stone saved with only the type and where does not get a 2" band on the front');
+      }
+      // a type may have both: the outline is cut by its repeat AND the band comes onto the face from that outline
+      {
+        const N2 = (x, y, hi, ho) => ({ x, y, s: false, hi: hi ? { dx: hi[0], dy: hi[1] } : null, ho: ho ? { dx: ho[0], dy: ho[1] } : null });
+        const both = { id: 'job:b-both', kind: 'border', name: 'Scallop Rock', group: 'b_scallop', def: { w: 4, h: 0.75 }, band: { w: 2, finish: 'rock' }, nodes: [N2(0, 1, null, [0.1, -0.75]), N2(0.5, 0, [-0.24, 0], [0.24, 0]), N2(1, 1, [-0.1, -0.75], null)] };
+        const plain = mk(T => { T.top = 'top:serp'; }).front, a0 = area(plain.poly);
+        B.loadAsset({ itemType: 'tablet', piece: { top: 'top:serp', dims: { length: 36, width: 8, height: 24 }, border: { type: 'job:b-both', where: 'all', pitch: '', depth: '', band: '', faces: 'front' } }, types: [both] }); B.refresh(true);
+        const o = B.LAST.parts[0].front, pl = face('front').items[0].sh.poly, ln = line();
+        check(o.poly.length > plain.poly.length + 20 && area(o.poly) < a0 - 1 && o.border.band && o.border.band.w === 2 && o.border.pitch === 4, 'a border with a repeat and a band: the outline is not cut, or there is no band');
+        check(area(pl) < area(o.poly) - 100 && face('front').w < 33 && !facets().some(f => /\.b_/.test(f.key)) && ln && ln.label === 'Border: Scallop Rock, 2"' && ln.group === 'b_scallop', 'a border with a repeat and a band: the panel or the quote line is wrong: ' + JSON.stringify(ln && ln.label));
+      }
+      // the 3D view (the real three.js): the band is its own rock pitch surface from the outline in to the interior contour,
+      // level with the face along both lines and chipped back into the stone between them (never in front of the panel);
+      // the panel is flat; band and panel together cover the outline exactly once; the export is one closed mesh
+      {
+        let K = null; try { K = kit.loadBuilder({ real: true, pictures: true }); } catch (e) { check(false, 'shell rock: the builder did not load in node with three.js: ' + e.message); }
+        if (K && K.C && K.C.T3 && K.C.T3.ok) {
+          const { C, THREE: T } = K, X = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-export.js'));
+          const cases = [
+            ['serp, all', P => { P.top = 'top:serp'; P.border = shell('all'); }, 1],
+            ['oval, top, front and back', P => { P.top = 'top:oval'; P.border = shell('top', { faces: 'both', band: 3 }); }, 2],
+            ['flat, all, polished sides', P => { P.top = 'top:flat'; ['top', 'left', 'right'].forEach(f => { P.faces['main.' + f] = { finish: 'polished', billing: 'finishing' }; }); P.border = shell('all', { band: 1 }); }, 1],
+            ['round corners, top', P => { P.top = 'top:flat'; ['tl', 'tr'].forEach(k => { P.corners[k].type = 'corner:round'; P.corners[k].r = 3; }); P.border = shell('top'); }, 1],
+            ['round corners, all', P => { P.top = 'top:flat'; ['tl', 'tr'].forEach(k => { P.corners[k].type = 'corner:round'; P.corners[k].r = 3; }); P.border = shell('all'); }, 1],
+            ['ridge, all', P => { P.top = 'top:ridge'; P.rise = 4; P.border = shell('all'); }, 1]
+          ];
+          for (const [name, set, nb] of cases) {
+            const what = 'shell rock in 3D, ' + name, P = C.newPiece('tablet'); P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; set(P); C.P = P;
+            let err = ''; try { C.refresh(true); } catch (e) { err = e.message; }
+            check(!err, what + ': ' + err); if (err) continue;
+            const ms = []; C.T3.group.traverse(o => { if (o.isMesh && o.userData.key) ms.push(o); });
+            const a2 = m => { const p = m.geometry.attributes.position, ix = m.geometry.index ? m.geometry.index.array : null, n = ix ? ix.length : p.count; let t = 0; for (let i = 0; i < n; i += 3) { const a = ix ? ix[i] : i, b = ix ? ix[i + 1] : i + 1, c = ix ? ix[i + 2] : i + 2; t += Math.abs((p.getX(b) - p.getX(a)) * (p.getY(c) - p.getY(a)) - (p.getY(b) - p.getY(a)) * (p.getX(c) - p.getX(a))) / 2; } return t; };
+            const zs = m => { const p = m.geometry.attributes.position, o = []; for (let i = 0; i < p.count; i++) o.push(p.getZ(i)); return o; };
+            const bandsM = ms.filter(m => /\.b_/.test(m.userData.key)), bf = bandsM.filter(m => m.userData.key === 'main.b_front'), fr = ms.filter(m => m.userData.key === 'main.front');
+            check(bandsM.length === nb && bf.length === 1 && bandsM.every(m => m.userData.look === 'rock' && m.geometry.userData.rock === true), what + ': the band is not one rock pitch surface on each face that carries it: ' + bandsM.map(m => m.userData.key + ' ' + m.userData.look).join());
+            if (bf.length !== 1 || fr.length !== 1) continue;
+            const zb = zs(bf[0]), zf = zs(fr[0]);
+            check(Math.max(...zb) < 4 + 1e-6 && Math.max(...zb) > 4 - 1e-6 && Math.min(...zb) < 4 - 0.05 && Math.min(...zb) > 4 - 0.75, what + ': the band is not level with the face at its lines and chipped a little back between them (z ' + Math.min(...zb).toFixed(3) + ' to ' + Math.max(...zb).toFixed(3) + ')');
+            check(zf.every(z => near(z, 4, 1e-5)) && fr[0].userData.look === 'polished' && !fr[0].geometry.userData.rock, what + ': the panel is not a flat polished face');
+            const o = C.LAST.parts[0].front, pl = C.facesSVG(C.LAST.e, C.LAST.parts).facets.find(f => f.key === 'main.front').items[0].sh.poly;
+            check(near(a2(fr[0]), area(pl), 0.5) && near(a2(bf[0]) + a2(fr[0]), area(o.poly), 0.05), what + ': the band and the panel do not cover the front exactly once (band ' + a2(bf[0]).toFixed(2) + ', panel ' + a2(fr[0]).toFixed(2) + ', outline ' + area(o.poly).toFixed(2) + ')');
+            // the same stone twice is chipped the same way
+            const first = Array.from(bf[0].geometry.attributes.position.array.slice(0, 300)).join(); C.refresh(true);
+            let again = ''; C.T3.group.traverse(m => { if (m.isMesh && m.userData.key === 'main.b_front') again = Array.from(m.geometry.attributes.position.array.slice(0, 300)).join(); });
+            check(first === again, what + ': the same stone is chipped differently the second time');
+            const root = new T.Group(); root.add(C.T3.group);
+            const c = X.collect(root, T), sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))), s = sc.report.stones[0];
+            check(X.problems(sc.report) === null && s && s.closed === true && s.open === 0 && s.inward === 0 && s.zero === 0 && s.nonManifold === 0 && s.tJunctions === 0, what + ': the stone does not export as one closed mesh (a gap or an overlap at the band): ' + JSON.stringify(s));
+          }
+        }
+      }
     }
     // the profiles are data now: the same sections as the code they replaced
     const sec = (it, set) => { const Q = B.newPiece(it); Object.assign(Q.prof, set || {}); B.P = Q; B.refresh(true); const pr = B.LAST.parts[0].prof; return pr.pieces.map(p => p.tag + ':' + p.p.map(q => q.x + ',' + q.y).join(' ')).join('|') + ' ' + pr.frontTop + ' ' + pr.frontFace; };

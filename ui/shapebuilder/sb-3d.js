@@ -202,22 +202,29 @@ function delaunay(P){
   /* every triangle counter-clockwise on the drawing (owner, 2026-12-09: the faces were wound at random) */
   return tris.filter(t=>t.a<n&&t.b<n&&t.c<n).map(t=>ccw2(P[t.a],P[t.b],P[t.c])<0?[t.a,t.c,t.b]:[t.a,t.b,t.c]);
 }
-/* a flat end or face in rock pitch: tight to its outline, broken in the middle */
-function rockCap(poly,holes,map3,nrm,seed){
-  holes=holes||[]; const loops=[poly].concat(holes), rnd=rng(seed*7919+13), nz=rockNoise(seed*131+7);
+/* a flat end or face in rock pitch: tight to its outline, broken in the middle.
+   o (a border's band, owner 2026-12-10): {sink, step, reach}. sink: the chips go back INTO the stone by this share of their
+   size, so the band is level with the face along both its lines and never stands in front of the panel beside it; step: the
+   size of a chip; reach: how far from a line the chips are full size.
+   {flat:true} (the panel inside a band): no chips at all, a level face of any finish cut into the same small triangles,
+   so it has the band's own points along the interior contour and the two meet point for point. */
+function rockCap(poly,holes,map3,nrm,seed,o){
+  holes=holes||[]; const loops=[poly].concat(holes), rnd=rng(seed*7919+13), nz=rockNoise(seed*131+7), reach=(o&&o.reach)||2.2, out=o&&o.sink?-o.sink:1;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9, area=0; poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length];area+=p.x*q.y-q.x*p.y;x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
-  const hstep=Math.max(1.05,Math.sqrt(Math.abs(area)/2/620)), pts=[], edge=[];
+  const hstep=(o&&o.step)||Math.max(1.05,Math.sqrt(Math.abs(area)/2/620)), pts=[], edge=[];
   loops.forEach(lp=>densify(lp,hstep*0.9,true).forEach(p=>{pts.push(p);edge.push(0);}));
   for(let r=0,y=y0+hstep*0.5;y<y1;y+=hstep*0.87,r++) for(let x=x0+(r%2?hstep*0.5:0);x<x1;x+=hstep){
     const p=V(x+(rnd()-0.5)*hstep*0.55,y+(rnd()-0.5)*hstep*0.55);
     if(!pip(p,poly)||holes.some(hh=>pip(p,hh))) continue;
     const dB=loopDist(p,loops); if(dB<hstep*0.55) continue;
-    pts.push(p); edge.push(Math.min(1,dB/2.2));
+    pts.push(p); edge.push(Math.min(1,dB/reach));
   }
   const pos=[],uv=[],idx=[];
-  pts.forEach((p,i)=>{const b=map3(p),dsp=edge[i]?rockDisp(nz,p.x,p.y,edge[i]):0;pos.push(b[0]+nrm[0]*dsp,b[1]+nrm[1]*dsp,b[2]+nrm[2]*dsp);uv.push(p.x,p.y);});
+  const level=!!(o&&o.flat);
+  pts.forEach((p,i)=>{const b=map3(p),dsp=edge[i]&&!level?out*rockDisp(nz,p.x,p.y,edge[i]):0;pos.push(b[0]+nrm[0]*dsp,b[1]+nrm[1]*dsp,b[2]+nrm[2]*dsp);uv.push(p.x,p.y);});
   const sg=mapSign(map3,nrm);
   delaunay(pts).forEach(t=>{const c=V((pts[t[0]].x+pts[t[1]].x+pts[t[2]].x)/3,(pts[t[0]].y+pts[t[1]].y+pts[t[2]].y)/3);if(pip(c,poly)&&!holes.some(hh=>pip(c,hh)))idx.push(t[0],sg>0?t[1]:t[2],sg>0?t[2]:t[1]);});
+  if(level){const g=geoFrom(pos,uv,idx);g.userData.cap=true;return g;}
   return rockGeo(pos,uv,idx,rnd);
 }
 const faceGeo=(look,poly,holes,map3,nrm,seed)=>look==='rock'&&poly.length>2?rockCap(poly,holes,map3,nrm,seed):capGeo(poly,holes,map3,nrm);
@@ -332,6 +339,38 @@ function capRing(e,pt,cap,pieces,maxDep,noInsert){
     r.has=r.D.some(v=>v>1e-6)||r.p.some((q,i)=>dist(q,r.inner[i])>1e-6);
   });
   return rows;
+}
+/* A border's band on a flat end (Shell Rock; owner, 2026-12-10: "where the rock pitch comes onto the face of the granite by
+   x amount"). rows: that end's capRing. Each run of band pieces is one surface from the outline in to the interior contour,
+   so nothing shows where the top turns into a side. In rock pitch it is chipped back into the stone, tight to the outline
+   (where the sides start) and to the interior contour (where the panel starts), so there is no gap and nothing overlaps.
+   Any other finish, or a run that a neighbouring edge cuts into, is the plain strip of an edge (ringLoft).
+   add(key, geo, look) takes each surface. -> the rows it made (so the caller does not make them again), each with the size
+   of its chips, or 0 for a plain strip: the panel is given the same points along the interior contour (bandInner), so the
+   two surfaces meet point for point. */
+const bandInner=(rows,done)=>joinPts(...rows.map((r,i)=>done.get(i)?densify(r.inner,done.get(i)*0.9,false):r.inner));
+const bandPanel=(look,rows,done,holes,map3,nrm,seed)=>{const poly=bandInner(rows,done), chip=[...done.values()].some(v=>v>0);
+  return chip&&look!=='rock'&&poly.length>2?rockCap(poly,holes,map3,nrm,seed,{flat:true}):faceGeo(look,poly,holes,map3,nrm,seed);};
+function bandRuns(rows,cap,map3,nrm,place,seed,add){
+  const n=rows.length, is=r=>!!(r.ed&&r.ed.band&&r.has), done=new Map();
+  if(!rows.some(is)) return done;
+  /* where a band runs out to nothing against a plain side (a top-only band, round a shaped corner), its two lines are
+     brought together at the end, and the side's with them, so no sliver a hundredth of an inch wide is left there */
+  rows.forEach((r,i)=>{
+    if(!is(r)) return; const pv=rows[(i-1+n)%n], nx=rows[(i+1)%n], e=r.p.length-1, pe=pv.p.length-1;
+    if(!is(pv)&&r.D[0]<1e-6&&dist(r.inner[0],r.p[0])<0.05){if(dist(pv.p[pe],r.p[0])<1e-4&&dist(pv.inner[pe],r.inner[0])<1e-6)pv.inner[pe]=pv.p[pe];r.inner[0]=r.p[0];}
+    if(!is(nx)&&r.D[e]<1e-6&&dist(r.inner[e],r.p[e])<0.05){if(dist(nx.p[0],r.p[e])<1e-4&&dist(nx.inner[0],r.inner[e])<1e-6)nx.inner[0]=nx.p[0];r.inner[e]=r.p[e];}
+  });
+  let s=0; while(s<n&&is(rows[s])) s++; if(s===n) s=0;
+  for(let k=0;k<n;k++){
+    const i=(s+k)%n; if(!is(rows[i])||done.has(i)) continue;
+    const run=[], at=[]; for(let j=i;is(rows[j])&&!done.has(j);j=(j+1)%n){run.push(rows[j]);at.push(j);done.set(j,0);}
+    const ed=run[0].ed, w=Math.max(0.25,+ed.on[cap]||0), level=run.every(r=>r.D.every(v=>v<1e-6)), step=Math.max(0.35,Math.min(1.05,w/3));
+    const poly=joinPts(joinPts(...run.map(r=>r.o)),joinPts(...run.map(r=>r.inner)).reverse());
+    if(ed.look==='rock'&&level&&poly.length>2){add(ed.key,rockCap(poly,[],map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.5,0.5*w)}),ed.look);at.forEach(j=>done.set(j,step));}
+    else run.forEach(r=>add(ed.key,ringLoft(r,cap,place),ed.look));
+  }
+  return done;
 }
 /* the cross-section an edge is cut to, from the flat end (inner) out to the side (outer): pairs of [how far across, how deep] */
 function ringSection(r,cap){
@@ -521,17 +560,21 @@ function rebuild3DMesh(e,parts,name){
       if(wg){const flat=()=>insetRing(ringWidths(pt.front.pieces,pc=>capEdge(e,pt,'front',pc.tag),false).map(r=>Object.assign(r,{w:0})));rF=flat();rB=flat();}
       else{const pass1=capRing(e,pt,'front',pt.front.pieces,0.4*W);rB=capRing(e,pt,'back',pass1.map(r=>({tag:r.tag,p:r.p})),0.4*W);rF=capRing(e,pt,'front',rB.map(r=>({tag:r.tag,p:r.p})),0.4*W);}
       const pF=(q,dp)=>[q.x-L/2+px,q.y+py,W/2-dp+pz], pB=(q,dp)=>[q.x-L/2+px,q.y+py,-W/2+dp+pz];
+      /* a border's band (Shell Rock) on the front, and on the back when it is on both; the face inside it is the panel */
+      const bF=wg?new Map():bandRuns(rF,'front',F,[0,0,1],pF,pi*11+3,addMesh), bB=wg?new Map():bandRuns(rB,'back',B,[0,0,-1],pB,pi*11+4,addMesh);
       if(wg&&fr){addMesh(pt.id+'.front',faceGeo(lookForKey(e,pt.id+'.front'),wg.main,pt.holes,F,[0,0,1],pi*11+1),lookForKey(e,pt.id+'.front'));wg.polys.forEach((w,wi)=>addMesh(pt.id+'.'+w.key,faceGeo(lookForKey(e,pt.id+'.'+w.key),w.poly,[],p=>[p.x-L/2+px,p.y+py,W/2-w.rd+pz],[0,0,1],pi*11+5+wi),lookForKey(e,pt.id+'.'+w.key)));}
-      else addMesh(pt.id+'.front',faceGeo(lookForKey(e,pt.id+'.front'),wg?pt.front.poly:joinPts(...rF.map(x=>x.inner)),pt.holes,F,[0,0,1],pi*11+1),lookForKey(e,pt.id+'.front'));
+      else addMesh(pt.id+'.front',wg?faceGeo(lookForKey(e,pt.id+'.front'),pt.front.poly,pt.holes,F,[0,0,1],pi*11+1):bandPanel(lookForKey(e,pt.id+'.front'),rF,bF,pt.holes,F,[0,0,1],pi*11+1),lookForKey(e,pt.id+'.front'));
       if(wg&&bkR){addMesh(pt.id+'.back',faceGeo(lookForKey(e,pt.id+'.back'),wg.main,pt.holes,B,[0,0,-1],pi*11+2),lookForKey(e,pt.id+'.back'));wg.polys.forEach((w,wi)=>addMesh(pt.id+'.back',faceGeo(lookForKey(e,pt.id+'.back'),w.poly,[],p=>[p.x-L/2+px,p.y+py,-W/2+w.rd+pz],[0,0,-1],pi*11+7+wi),lookForKey(e,pt.id+'.back')));}
-      else addMesh(pt.id+'.back',faceGeo(lookForKey(e,pt.id+'.back'),wg?pt.front.poly:joinPts(...rB.map(x=>x.inner)),pt.holes,B,[0,0,-1],pi*11+2),lookForKey(e,pt.id+'.back'));
+      else addMesh(pt.id+'.back',wg?faceGeo(lookForKey(e,pt.id+'.back'),pt.front.poly,pt.holes,B,[0,0,-1],pi*11+2):bandPanel(lookForKey(e,pt.id+'.back'),rB,bB,pt.holes,B,[0,0,-1],pi*11+2),lookForKey(e,pt.id+'.back'));
       const across=(p,t)=>[p.x-L/2+px,p.y+py,W/2-t*W+pz], outv=n=>[n.x,n.y,0];
       if(!wg){
         const cF=rF, cB=rB, np=cF.length;
+        /* a plain side beside a band is trimmed to nothing on the face (the band has no depth): no surface with no size */
+        const thin=r=>!r.ed&&r.D.every(v=>v<1e-6)&&Math.abs(joinPts(r.p,r.inner.slice().reverse()).reduce((t,q,k,a)=>{const z=a[(k+1)%a.length];return t+q.x*z.y-z.x*q.y;},0))<1e-6;
         cF.forEach((r,i)=>{
           const key=pt.id+'.'+r.tag, look=lookForKey(e,key), rb=cB[i], nx=(i+1)%np;
-          if(r.has) addMesh(r.ed?r.ed.key:key,ringLoft(r,'front',pF),r.ed?r.ed.look:look);
-          if(rb.has) addMesh(rb.ed?rb.ed.key:key,ringLoft(rb,'back',pB),rb.ed?rb.ed.look:look);
+          if(r.has&&!bF.has(i)&&!thin(r)) addMesh(r.ed?r.ed.key:key,ringLoft(r,'front',pF),r.ed?r.ed.look:look);
+          if(rb.has&&!bB.has(i)&&!thin(rb)) addMesh(rb.ed?rb.ed.key:key,ringLoft(rb,'back',pB),rb.ed?rb.ed.look:look);
           if(np>1&&(r.has||cF[nx].has)){const g=cornerPatch(r,cF[nx],'front',pF), own=r.ed||cF[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
           if(np>1&&(rb.has||cB[nx].has)){const g=cornerPatch(rb,cB[nx],'back',pB), own=rb.ed||cB[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
           const crn=r.tag==='top'?pt.front.crown:null;

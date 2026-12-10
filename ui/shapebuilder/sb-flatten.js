@@ -109,11 +109,13 @@ function flatStrip(A,B,centre,widen){
   return {poly,meta:{straight,flat},quads,C:centre};
 }
 const mirrorX=(poly,w)=>poly.map(p=>V(w-p.x,p.y)).reverse();
-/* runs of one edge round a flat end: its outer line (at its depth) and its inner line (on the flat end) */
+/* runs of one edge round a flat end: its outer line (at its depth) and its inner line (on the flat end).
+   A border's band (Shell Rock; owner, 2026-12-10) is not an edge to lay flat: it is never engraved and has no face page;
+   the face laid flat is the panel inside it. */
 function edgeRuns(rows,cap,place){
   const out=[]; let cur=null;
   rows.forEach(r=>{
-    if(!(r.has&&r.ed)){cur=null;return;}
+    if(!(r.has&&r.ed)||r.ed.band){cur=null;return;}
     const A=r.p.map((_,k)=>place(r.o[k],r.D[k])), B=r.inner.map(q=>place(q,0));
     if(cur&&cur.ed.key===r.ed.key&&d3(cur.A[cur.A.length-1],A[0])<1e-3){cur.A.push(...A.slice(1));cur.B.push(...B.slice(1));cur.rows.push(r);}
     else{cur={ed:r.ed,A,B,rows:[r]};out.push(cur);}

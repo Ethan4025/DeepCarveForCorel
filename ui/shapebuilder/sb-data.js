@@ -65,12 +65,19 @@ const BUILTIN=[
   {id:'edge:cove',kind:'edge',name:'Cove',group:'e_cove',def:{w:1,h:1},nodes:[N(1,0,null,[0,0.552]),N(0,1,[0.552,0],null)]},
   {id:'edge:ogee',kind:'edge',name:'Ogee',group:'e_og',def:{w:2,h:2},nodes:[N(1,0,null,[-0.3,0]),N(0.5,0.5,[0.2,-0.22],[-0.2,0.22]),N(0,1,[0,-0.3],null)]},
   {id:'edge:round',kind:'edge',name:'Round-Over',group:'e_round',def:{w:1,h:1},nodes:[N(1,0,null,[-0.552,0]),N(0,1,[0,-0.552],null)]},
-  /* A border (owner, 2026-12-10): one repeat of a line that is run along the outline of the stone. x is along one repeat
-     (0 to 1), y is how far in from the stone's line it is (0 on the line, 1 the full depth). def: w the size of each
-     repeat, h the depth. jitter: 0 is even; more makes each repeat a different size and depth (always the same for the
-     same stone), as on a shell rock edge. */
+  /* A border (owner, 2026-12-10). A border type says what it does, in two parts that do not depend on each other:
+     a repeat (left out with repeat:false): one repeat of a line that is run along the outline of the stone. x is along
+       one repeat (0 to 1), y is how far in from the stone's line it is (0 on the line, 1 the full depth). def: w the size
+       of each repeat, h the depth. jitter: 0 is even; more makes each repeat a different size and depth (always the same
+       for the same stone).
+     a band {w, finish}: a strip on the face, from the outline in to an interior contour w inches in (w is what the size
+       the user types starts at), in its own finish. The panel inside it keeps the face's finish and is the part that is
+       engraved. It goes on the front, or the front and the back; never along the bottom.
+     Shell Rock (owner, 2026-12-10: "where the rock pitch comes onto the face of the granite by x amount, it would be an
+     interior contour of the shape that would be rock pitch") is a band in rock pitch with no repeat: the outline stays as
+     it is. Its points are not used. */
   {id:'border:scallop',kind:'border',name:'Scalloped',group:'b_scallop',def:{w:4,h:0.75},nodes:[N(0,1,null,[0.1,-0.75]),N(0.5,0,[-0.24,0],[0.24,0],1),N(1,1,[-0.1,-0.75],null)]},
-  {id:'border:shell',kind:'border',name:'Shell Rock',group:'b_shell',def:{w:3,h:0.9},jitter:0.7,nodes:[N(0,1,null,[0.12,-0.6]),N(0.45,0,[-0.2,0.02],[0.2,0.02],1),N(1,1,[-0.14,-0.65],null)]},
+  {id:'border:shell',kind:'border',name:'Shell Rock',group:'b_shell',repeat:false,band:{w:2,finish:'rock'},nodes:[N(0,1,null,[0.12,-0.6]),N(0.45,0,[-0.2,0.02],[0.2,0.02],1),N(1,1,[-0.14,-0.65],null)]},
   {id:'profile:rect',kind:'profile',name:'Rectangle',gen:'rect',faces:'rect',sect:[['bottom',0,0],['back',{W:1},0],['top',{W:1},{H:1}],['front',0,{H:1}]]},
   {id:'profile:slant',kind:'profile',name:'Slant',gen:'slant',faces:'slant',frontFace:'face',frontTop:['topNosing','face'],
     params:[{id:'topNosing',name:'Top Nosing',room:'W'},{id:'frontNosing',name:'Front Nosing',room:'H'}],paramsTitle:'Nosings',

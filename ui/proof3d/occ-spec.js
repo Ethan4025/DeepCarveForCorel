@@ -75,7 +75,14 @@
       const loop = pieces.map(pc => {
         const tag = pc.tag || '', join = isJoin(tag);
         const ed = {};
-        ['hi', 'lo'].forEach(c => { ed[c] = join ? null : edgeSpec(kit.capEdge(e, pt, caps[c], tag), caps[c], maxDep); if (ed[c]) looks[ed[c].key] = ed[c].look; });
+        ['hi', 'lo'].forEach(c => {
+          const ce = join ? null : kit.capEdge(e, pt, caps[c], tag);
+          ed[c] = edgeSpec(ce, caps[c], maxDep); if (ed[c]) looks[ed[c].key] = ed[c].look;
+          // a border's band on the face (Shell Rock; owner, 2026-12-10) has no depth, so it is not an edge of the solid: its
+          // finish is kept under its own key. In rock pitch the part then stays on the standard mesh (hasRock), where the
+          // band is drawn; in any other finish the page keeps the standard mesh because the band's face does not come out.
+          else if (ce && ce.band) looks[ce.key] = ce.look || null;
+        });
         looks[K(tag)] = look(tag);
         return { tag, p: pts(pc.p), ed };
       }).filter(pc => pc.p.length >= 2);
