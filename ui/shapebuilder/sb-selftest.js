@@ -2250,6 +2250,30 @@ if (B && B.LAST) {
         'models: the columbarium ' + JSON.stringify(g) + ' does not export one sound stone a part: ' + JSON.stringify(sc.kept.filter(s => !solid(s))).slice(0, 400));
     }
     { const P = C.newPiece('tablet'); P.faces['main.front'] = { finish: 'polished', billing: 'finishing' }; C.P = P; C.refresh(true); const sc = exported(); check(sc.report.stones.length === 1 && solid(sc.report.stones[0]), 'models: a plain tablet no longer exports as one closed stone'); }
+    // (merge, 2026-12-10) a model's parts with the borders branch's edges: a finish per segment on a bevelled cap (Bevels
+    // on its ends from the model), on a bench seat with Bevels on its ends, and on a base the same way, export one sound
+    // stone a part (the segments of one edge are one piece round the end edges: sb-3d.js capRing), with no "not quite
+    // closed" note, the segment its own surface; a part run on a serp cap (an upright part) is built where it runs and
+    // exports closed; a segment of a turned wall is asked by the face the add-on knows (the tablet's front is its left)
+    {
+      const og = { type: 'edge:ogee', size: '2', finish: 'polished', segs: { 2: 'steeled' } }, bev = { type: 'edge:bevel', size: '1', finish: 'polished' };
+      for (const [label, set, sk] of [
+        ['a bevelled cap, a 2" Ogee on its front in two finishes', () => { C.P = C.newPiece('columbarium'); C.P.model.params = { nx: 1, ny: 1, cap: 'bevel' }; C.P.edges = { 'cap.front~top': og }; }, 'cap.e_front~top#2'],
+        ['a bench seat, a 2" Ogee on its front in two finishes, Bevels on its ends', () => { C.P = C.newPiece('bench'); C.P.model = { type: 'model:bench', params: {} }; C.P.edges = { 'seat.front~top': og, 'seat.top~left': bev, 'seat.top~right': bev }; }, 'seat.e_front~top#2'],
+        ['a base, a 2" Ogee on its front in two finishes, Bevels on its ends', () => { C.P = C.newPiece('base'); C.P.edges = { 'main.front~top': og, 'main.left~top': bev, 'main.right~top': bev }; }, 'main.e_front~top#2'],
+        ['a serp cap, a 1" Bevel on its front top from 2" to 8"', () => { C.P = C.newPiece('columbarium'); C.P.model.params = { nx: 1, ny: 1, cap: 'serp' }; C.P.edges = { 'cap.front~top': Object.assign({}, bev, { run: { from: 2, to: 8, out: 0 } }) }; }, 'cap.e_front~top']
+      ]) {
+        set(C.P); C.refresh(true); const sc = exported(), ks = new Set(); C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.key) ks.add(m.userData.key); });
+        check(X.problems(sc.report) === null && X.gaps(sc.report) === '' && sc.report.stones.every(s => s.nonManifold === 0 && s.inward === 0 && s.zero === 0) && sc.kept.every(solid) && ks.has(sk),
+          'models and edges: ' + label + ': not one sound stone a part, said to be not quite closed, or no ' + sk + ' surface: ' + X.gaps(sc.report) + ' ' + JSON.stringify(sc.report.stones.filter(s => s.nonManifold || s.inward || s.zero).concat(sc.kept.filter(s => !solid(s)))).slice(0, 400));
+      }
+      check(C.LAST.q.lines.some(l => l.key === 'cap.e_front~top' && / 2" to 8"/.test(l.label)) && C.exportAll().asks.cap.finishing.some(a => a.key === 'cap.e_front~top' && a.run && a.run.from === 2 && a.run.to === 8),
+        'models and edges: the serp cap\'s part run is not quoted or asked where it runs');
+      C.P = C.newPiece('columbarium'); C.P.model.params = { cap: 'serp', nx: 2, ny: 2 }; C.P.edges = { 'lwall.front~top': { type: 'edge:ogee', size: '1', finish: 'polished', segs: { 2: 'steeled' } } }; C.refresh(true);
+      const wq = C.exportAll().asks.lwall.finishing.filter(a => a.kind === 'edge');
+      check(wq.length === 2 && wq.every(a => JSON.stringify(a.faces) === JSON.stringify(['top', 'right'])) && wq.some(a => a.key === 'lwall.e_front~top#2' && a.finish === 'steeled' && a.segment === 2),
+        'models and edges: a turned wall\'s segment is not asked by the faces the add-on knows: ' + JSON.stringify(wq));
+    }
     // the Model Builder open: nothing goes to CorelDRAW, a stone is not opened over it, the Place button is dimmed
     C.P = C.newPiece('tablet'); C.refresh(true); C.openModelEditor({ typeId: 'model:bench', asCopy: true }); C.refresh(true);
     check(/Finish the Model Builder first/.test(C.modelRefusal()) && /async function insert\(\)[\s\S]{0,200}editorRefusal\(\)/.test(corel) && /editorRefusal\(\); if \(no\) \{ window\.SBHost\.note\(no\); return; \} \}\n    EXP\.busy = true/.test(corel)

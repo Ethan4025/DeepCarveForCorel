@@ -160,6 +160,9 @@
     // the top's own edge on the front and on the back: how deep it is down the top (capRing in sb-3d.js: r.own)
     const own = cap => {
       const ce = kit.capEdge(e, pt, cap, 'top'); if (!ce || !ce.on) return 0;
+      // (merge, 2026-12-10) a part run or a scalloped margin is not cut in the solid (partSpec: approx), so the crown
+      // starts at the top's own outline there, as it does with no edge, and the STEP solid has no level strip left uncut
+      if (ce.run || ce.margin) return 0;
       if (ce.taper) throw new Error('a diminishing edge');
       const other = ce.p1 === cap ? ce.p2 : ce.p1;
       return Math.max(0, Math.min(maxDep, +ce.on[other] || 0));

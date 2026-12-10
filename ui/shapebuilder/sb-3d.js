@@ -344,7 +344,34 @@ function addPointAt(p,s){
    D     how deep the edge is at each point. At a corner both pieces use the deeper of the two, so they meet cleanly.
    own   how deep the piece's own edge is along its length
    pre, post, sw   where a border's band ends against a plain side (bandEnds in sb-app.js) */
+/* (merge, 2026-12-10) a profile part's long edge with a finish per segment is one piece per segment (sb-app.js cutProfile:
+   'e_<id>', 'e_<id>#n'). An edge round the end of the part (a Bevel on the Top / Left Edge) takes its width and depth
+   across such a piece from the sides before and after it, so the segments of one edge are one piece here, cut back into
+   the segments' pieces after: as separate pieces each took nothing from its neighbour segment, the end edge pinched to
+   nothing between them and the stone was not sound (a model's bevelled cap, or a base, with a 2" Ogee in two finishes
+   and Bevels on its ends: 2 to 113 edges shared by more than two faces). Pieces of no such edge are as before. */
 function capRing(e,pt,cap,pieces,maxDep,noInsert){
+  const base=t=>t&&t.startsWith('e_')?t.split('#')[0]:null, gs=[];
+  pieces.forEach(pc=>{const b=base(pc.tag||''), g=gs[gs.length-1];
+    if(b&&g&&g.b===b&&pc.p.length&&dist(g.p[g.p.length-1],pc.p[0])<1e-6){g.parts.push(pc);g.p=g.p.concat(pc.p.slice(1));}
+    else gs.push({b,tag:pc.tag,p:pc.p.slice(),parts:[pc]});});
+  if(gs.every(g=>g.parts.length<2)) return capRingOne(e,pt,cap,pieces,maxDep,noInsert);
+  const rows=capRingOne(e,pt,cap,gs.map(g=>({tag:g.tag,p:g.p})),maxDep,noInsert), out=[];
+  rows.forEach((r,k)=>{
+    const g=gs[k]; if(g.parts.length<2){out.push(r);return;}
+    const n=r.p.length; let a=0;
+    g.parts.forEach((pc,j)=>{
+      let b=n-1;
+      if(j<g.parts.length-1){const E=pc.p[pc.p.length-1];let bd=1e9;for(let i=a+1;i<n-1;i++){const d=dist(r.p[i],E);if(d<bd){bd=d;b=i;}}}
+      const s=Object.assign({},r,{tag:pc.tag,ed:capEdge(e,pt,cap,pc.tag)});
+      Object.keys(r).forEach(key=>{const v=r[key];if(!Array.isArray(v))return;if(v.length===n)s[key]=v.slice(a,b+1);else if(v.length===n-1)s[key]=v.slice(a,b);});
+      s.has=s.D.some(v=>v>1e-6)||s.p.some((q,i)=>dist(q,s.inner[i])>1e-6);
+      out.push(s); a=b;
+    });
+  });
+  return out;
+}
+function capRingOne(e,pt,cap,pieces,maxDep,noInsert){
   const isJoin=t=>t.startsWith('c_')||t.startsWith('e_');
   const base=pieces.map(pc=>{const tag=pc.tag||'', ed=capEdge(e,pt,cap,tag), j=isJoin(tag);return {tag,p:pc.p,ed,join:j,w0:ed&&!j?Math.max(ed.on[cap],0.02):0,d0:ed&&!j?Math.min(maxDep,ed.on[ed.p1===cap?ed.p2:ed.p1]):0};});
   const n=base.length, conn=(a,b)=>dist(a.p[a.p.length-1],b.p[0])<1e-4;

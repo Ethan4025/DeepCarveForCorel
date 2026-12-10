@@ -100,6 +100,9 @@ if (core) {
     const sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) })));
     const t = ms(t0);
     sc.report.stones.forEach(s => check(s.inward === 0 && s.zero === 0 && (s.closed === true || openOffBottom(sc, s.name) === 0), label + ': export ' + s.name + ' is not one closed mesh: ' + JSON.stringify(s)));
+    // (merge, 2026-12-10) Export 3D's note for a stone that is not quite closed (P3Export.gaps, borders branch) is not said of
+    // a stone built exactly (crowns, rock pitch, bands: exact3d branch)
+    check(X.gaps(sc.report) === '', label + ': Export 3D says: ' + X.gaps(sc.report));
     check(t < 20000, label + ': the export took ' + t + ' ms');
     return { sc, t };
   };
@@ -114,6 +117,7 @@ if (core) {
     const kept = win.P3Mesh.clean([...by.values()], { keepHidden: true }).map(M => win.P3Mesh.stats(M)), n = C.LAST.parts.length, t = ms(t0);
     check(sc.report.stones.length === n && kept.length === n, label + ': ' + sc.report.stones.length + ' stones exported for its ' + n + ' parts');
     sc.report.stones.forEach(s => check(s.inward === 0 && s.zero === 0 && s.nonManifold === 0, label + ': export ' + s.name + ' is not sound: ' + JSON.stringify(s)));
+    check(X.gaps(sc.report) === '', label + ': Export 3D says: ' + X.gaps(sc.report));
     kept.forEach(s => check(s.closed === true && s.open === 0 && s.nonManifold === 0 && s.inward === 0 && s.zero === 0, label + ': a part is not one closed solid: ' + JSON.stringify(s)));
     check(t < 20000, label + ': the export took ' + t + ' ms');
   };
@@ -202,6 +206,41 @@ if (core) {
     check(S0.log.length >= 1 && !S0.C.T3.occNotes.length, label + ': not built exactly: ' + S0.C.T3.occNotes.join(' | '));
     check(seg.length > 0 && own.length > 0 && seg.every(m => m.userData.look === 'steeled') && own.every(m => m.userData.look === 'polished'), label + ': the segments are not their own exact faces: ' + om.map(m => m.userData.key + '/' + m.userData.look).join());
     exportClosed(label, S0.C, S0.T);
+  }
+  // (merge, 2026-12-10) where the borders branch (scalloped margin, part runs, a finish per segment) meets the exact3d
+  // branch (crowns, rock pitch, bands built exactly) and the model branch (parts of a model built exactly). A margin or a
+  // part run still keeps the standard mesh with its own note (one note, not the rock pitch one, which is gone), and Save
+  // STEP's solid for it builds with the crown, the rock pitch faces or the band in it; a model's parts in rock pitch or
+  // with a segment in another finish are built exactly with no note; none is said to be not quite closed on export.
+  {
+    const run = (k, from, to) => ({ type: 'edge:bevel', size: '1', finish: 'polished', run: { from, to, out: 0 } });
+    for (const [label, set, note, want] of [
+      ['scalloped margin, rock pitch sides', P => { P.top = 'top:serp'; P.border = { type: 'border:scallop', where: 'all', pitch: '', depth: '' }; }, /margin is not built exactly yet/, sp => !!sp.rock],
+      ['scalloped margin under a Ridge top (on the sides)', P => { P.top = 'top:ridge'; P.rise = 4; P.border = { type: 'border:scallop', where: 'all', pitch: '', depth: '' }; POL(P); }, /margin is not built exactly yet/, sp => !!(sp.crowns && sp.crowns.length)],
+      ['Apex top, a part run on the left side', P => { P.top = 'top:apex'; P.rise = 4; P.edges = { 'main.front~left': run('left', 2, 12) }; POL(P); }, /runs part of its side is not built exactly yet/, sp => !!(sp.crowns && sp.crowns.length)],
+      ['Shell Rock along the top, a part run on the left side', P => { P.border = { type: 'border:shell', where: 'top', pitch: '', depth: '', band: '', faces: 'front' }; P.edges = { 'main.front~left': run('left', 2, 12) }; POL(P); }, /runs part of its side is not built exactly yet/, sp => !!(sp.bands && sp.bands.length && sp.rock)]
+    ]) {
+      const S0 = await builder(C => { const P = C.newPiece('tablet'); set(P); C.P = P; C.refresh(true); }, label);
+      const notes = S0.C.T3.occNotes, it = S0.C.T3.occItems[0];
+      check(S0.log.length === 0 && !occMeshes(S0.C).length, label + ': sent to OpenCascade for the view, or shown with exact faces');
+      check(notes.length === 1 && note.test(notes[0]) && !/rock pitch faces/.test(notes[0]), label + ': the notes are: ' + notes.join(' | '));
+      check(!!it && !!it.spec && want(it.spec), label + ': Save STEP\'s spec lacks the crown, rock pitch or band: ' + (it && it.spec && Object.keys(it.spec).join()));
+      if (it && it.spec) { const r = core.build(it.spec, 'merge ' + label); check(r.ok && r.check && r.check.valid && r.check.solids === 1, label + ': the STEP solid does not build: ' + (r.why || JSON.stringify(r.check))); }
+      exportClosed(label, S0.C, S0.T);
+    }
+    for (const [label, type, set, k] of [
+      ['columbarium, rock pitch walls, a flat cap with a 2" Ogee on its front, its second segment steeled', 'columbarium', P => { Object.assign(P.model.params, { nx: 1, ny: 1, cap: 'flat' }); P.faces['lwall.left'] = { finish: 'rock', billing: 'finishing' }; P.faces['rwall.right'] = { finish: 'rock', billing: 'finishing' }; P.edges = { 'cap.front~top': { type: 'edge:ogee', size: '2', finish: 'polished', segs: { 2: 'steeled' } } }; }, 'cap.e_front~top#2'],
+      ['bench on two legs, a 2" Ogee on the seat, its second segment steeled', 'bench', P => { P.model = { type: 'model:bench', params: {} }; P.edges = { 'seat.front~top': { type: 'edge:ogee', size: '2', finish: 'polished', segs: { 2: 'steeled' } } }; }, 'seat.e_front~top#2']
+    ]) {
+      const S0 = await builder(C => { const P = C.newPiece(type); set(P); C.P = P; C.refresh(true); }, label);
+      const n = S0.C.LAST.parts.length;
+      check(S0.log.length === n && !S0.C.T3.occNotes.length, label + ': ' + S0.log.length + ' of its ' + n + ' parts built exactly; notes: ' + S0.C.T3.occNotes.join(' | '));
+      S0.log.forEach(x => check(x.r.ok && x.r.check && x.r.check.valid && x.r.check.solids === 1, label + ': ' + x.id + ' not built: ' + (x.r.why || JSON.stringify(x.r.check))));
+      const om = occMeshes(S0.C);
+      check(om.some(m => m.userData.key === k && m.userData.look === 'steeled'), label + ': the segment is not an exact face in its finish: ' + om.map(m => m.userData.key).filter(x => /e_/.test(x)).join());
+      if (type === 'columbarium') check(S0.log.some(x => x.id === 'lwall' && x.r.meshes && x.r.meshes.some(m => m.key === 'lwall.left' && m.rock)) && om.some(m => m.userData.key === 'lwall.left' && m.userData.look === 'rock'), label + ': the rock pitch wall is not drawn chipped on the exact face');
+      exportParts(label, S0);
+    }
   }
   // owner, 2026-12-10: "Shell rock is where the rock pitch comes onto the face of the granite by x amount, it would be an
   // interior contour of the shape that would be rock pitch". A shell rock tablet is built exactly now: see 2c.
