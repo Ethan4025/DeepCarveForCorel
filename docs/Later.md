@@ -1261,6 +1261,22 @@ standard. Left for later or to check live:
 - The export's sealing step (`splitTJunctions` in ui\proof3d\p3-mesh.js) now stops at 12 splits of one triangle. A
   stone that reaches it has points within 0.0008" of one line but not in it; it is left with those few edges open rather
   than run to the time limit.
+- Second review (2026-12-10), measured after the fixes, still open:
+  - **Apex top, sharp corners, a Margin down both side arrises** (24 x 6 x 18 and 48 x 10 x 30), and **Serpentine, 2" OG
+    corners, the same Margin** (24 x 6 x 18): the export is closed with no open edge, but 2 edges are shared by more
+    than two triangles. The Margin's chamfer is 0.0019" wide and one of its points lies within the sealing tolerance
+    (0.0008", `TOL` in ui\proof3d\p3-mesh.js) of the hip line. 3 of 756 stones with edges and shaped corners; 125 before.
+  - **Shell Rock on a Serpentine or Oval top with OG corners** (and one Serpentine with 4" round corners, band 1", 48 x
+    10 x 30): 3 to 6 open edges on 5 of 4,788 stones (10 before): serp og4 band 2 all round 24x6x18, oval og2 band 2 all
+    round 24x6x18, oval og4 band 1 top 48x10x30, oval og6 band 2 top 48x10x30, serp round4 band 1 top 48x10x30.
+  - A top with four slopes whose side profile has a point 0.0024 of the thickness from the edge under a CURVED front
+    profile, rise 0.5", 24 x 4: 32 open edges (made up for the test, 1 of 192 such tops measured).
+  - Export 3D does not say when a stone has open edges. It cannot tell from the count alone: a face left out on purpose
+    (the bottom of a tablet on a base) leaves open edges too. It would need the list of faces left out.
+  - Owner to confirm: (1) both lines of a four-slope top count as drawn, the Height stays as typed and the shoulder
+    moves (the reviewers expected the shoulder to stay); (2) dragging the peak in the 2D view scales the side profile
+    with it; (3) the Top gets its earlier finish back when a Ridge or Apex top is taken off; (4) on a corner that runs
+    into a plain side, an edge narrower than 0.03" (or a sixth of its width) ends in a point (`insetRing`, `least`).
 
 ## 3D files to the PDM (owner, 2026-12-10; branch save-3d, code only, not yet tried in CorelDRAW)
 Owner: "make a place for the 3D shape/object to be saved for each order, so that when we push the export 3D or Save STEP

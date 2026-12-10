@@ -527,19 +527,21 @@ const ED={inplace:false,open:false,kind:'top',slot:null,typeId:null,stdId:null,s
    "Slopes to the front and back"; switched off, the side profile is kept aside but not used or saved.
    edLoadTop(t): the editor's state from a top type. edSetCrown(on), edSetProfile('front'|'side'): the two controls.
    edFront(), edSide(): the two lines as they are now (the side is null when the switch is off). */
-const SIDE_DEFAULT=()=>[N(0,0),N(0.5,1),N(1,0)];
+/* owner, 2026-12-10: a side profile that is not drawn yet starts as a triangle as high as the front line (both lines count
+   as drawn, so a triangle to the top guide over a lower front line would be cut off level, not come to a point) */
+const SIDE_DEFAULT=front=>{const my=front&&front.length>1?Math.max(0,...sampleNodes(front,p=>p).map(p=>p.y)):0;return [N(0,0),N(0.5,my>0.001?+my.toFixed(4):1),N(1,0)];};
 const edCrownOn=()=>ED.kind==='top'&&!!ED.crown;
 const edFront=()=>ED.prof==='side'?ED.other:ED.nodes;
-const edSide=()=>edCrownOn()?(ED.prof==='side'?ED.nodes:(ED.other||SIDE_DEFAULT())):null;
-function edLoadTop(t){ED.prof='front';ED.crown=ED.kind==='top'&&!!(t&&t.crown);ED.other=ED.crown?clone(t.side&&t.side.length>1?t.side:SIDE_DEFAULT()):null;}
+const edSide=()=>edCrownOn()?(ED.prof==='side'?ED.nodes:(ED.other||SIDE_DEFAULT(ED.nodes))):null;
+function edLoadTop(t){ED.prof='front';ED.crown=ED.kind==='top'&&!!(t&&t.crown);ED.other=ED.crown?clone(t.side&&t.side.length>1?t.side:SIDE_DEFAULT(ED.nodes)):null;}
 function edSetProfile(which){
   which=which==='side'&&edCrownOn()?'side':'front'; if(which===ED.prof) return;
-  const o=ED.nodes; ED.nodes=ED.other&&ED.other.length>1?ED.other:SIDE_DEFAULT(); ED.other=o; ED.prof=which; ED.sel=-1; ED.sym=isSym(ED.nodes,'top');
+  const o=ED.nodes; ED.nodes=ED.other&&ED.other.length>1?ED.other:SIDE_DEFAULT(which==='side'?o:null); ED.other=o; ED.prof=which; ED.sel=-1; ED.sym=isSym(ED.nodes,'top');
 }
 function edSetCrown(on){
   if(ED.kind!=='top') return;
   if(!on&&ED.prof==='side') edSetProfile('front');
-  ED.crown=!!on; if(ED.crown&&!(ED.other&&ED.other.length>1)) ED.other=SIDE_DEFAULT();
+  ED.crown=!!on; if(ED.crown&&!(ED.other&&ED.other.length>1)) ED.other=SIDE_DEFAULT(ED.nodes);
 }
 /* what a type saved from the editor carries of the two profiles */
 const edTopFields=()=>ED.kind==='top'?{nodes:clone(edFront()),crown:edCrownOn(),side:edCrownOn()?clone(edSide()):null}:{nodes:clone(ED.nodes)};
@@ -710,15 +712,19 @@ function corner(inc,out,type,w,d,which){
      (Serpentine, Oval, Gable): run on, it met the top again at the far corner and took the whole top with it on the right,
      and was left out on the left. A corner that does not meet the top and the side near itself is drawn again between the
      point its width along the top and the point its depth down the side, so it ends on both, the same left and right. */
-  const near=4*Math.max(ww,dd)+1;
+  /* (near itself: no further from the corner than one and a half times its own diagonal, and within three quarters of
+     its size of the point its width along the top, or its depth down the side. Four times its size from the corner
+     reached the far corner for a large one, an 8" OG on a 36" Serpentine, and the wrong meeting point was taken again) */
+  const onInc=q=>{const c=cutEnd(inc,q);return c[c.length-1];}, onOut=q=>cutStart(out,q)[0];
+  const nInc=widthFirst?onInc(ww):onInc(dd), nOut=widthFirst?onOut(dd):onOut(ww);
+  const near=1.5*Math.hypot(ww,dd)+0.5, far=(p,nom)=>dist(p,Pt)>near||dist(p,nom)>0.75*Math.max(ww,dd)+0.5;
   const fit=fn=>{
     const path=sampleNodes(type.nodes,fn); if(widthFirst) path.reverse();
-    const je=joinTo(path,out); if(!je||dist(je.p,Pt)>near) return null;
-    const js=joinTo(je.path.slice().reverse(),inc); if(!js||dist(js.p,Pt)>near) return null;
+    const je=joinTo(path,out); if(!je||far(je.p,nOut)) return null;
+    const js=joinTo(je.path.slice().reverse(),inc); if(!js||far(js.p,nInc)) return null;
     return {inc:inc.slice(0,js.j+1).concat([js.p]),out:[je.p].concat(out.slice(je.j+1)),mid:js.path.reverse()};
   };
-  const onInc=q=>{const c=cutEnd(inc,q);return c[c.length-1];}, onOut=q=>cutStart(out,q)[0];
-  const aW=sub(widthFirst?onInc(ww):onOut(ww),Pt), aD=sub(widthFirst?onOut(dd):onInc(dd),Pt);
+  const aW=sub(widthFirst?nInc:nOut,Pt), aD=sub(widthFirst?nOut:nInc,Pt);
   return fit(p=>add(Pt,add(mul(U,ww*p.x),mul(W2,dd*p.y))))||fit(p=>add(Pt,add(mul(aW,p.x),mul(aD,p.y))))||none;
 }
 function closeOutline(pieces){
@@ -935,20 +941,32 @@ function insetRing(pcs){
      width of the side before it and turns it into the width of the side after it, leg by leg, so edges join round the corner */
   const n0=pcs.length;
   pcs.forEach((pc,k)=>{
-    pc.ws=null; pc.mix=null; if(!pc.join||n0<2||pc.p.length<2) return;
+    pc.ws=null; pc.mix=null; pc.none=null; if(!pc.join||n0<2||pc.p.length<2) return;
     const pv=pcs[(k-1+n0)%n0], nx=pcs[(k+1)%n0]; if(pv.p.length<2||nx.p.length<2) return;
     /* a border's band does not run on round a corner that carries nothing (the band ends there: bandEnds) */
     const lend=q=>!(q.join||(q.ed&&q.ed.band&&!pc.ed));
     const wA=lend(pv)?(pv.w||0)*(pv.m?pv.m[pv.p.length-1]:1):0, wB=lend(nx)?(nx.w||0)*(nx.m?nx.m[0]:1):0;
     const dA=norm(sub(pv.p[pv.p.length-1],pv.p[pv.p.length-2])), dB=norm(sub(nx.p[1],nx.p[0]));
     pc.ws=[]; pc.mix=[];
-    for(let i=0;i<pc.p.length-1;i++){const sg=norm(sub(pc.p[i+1],pc.p[i])), ta=Math.pow(sg.x*dA.x+sg.y*dA.y,2), tb=Math.pow(sg.x*dB.x+sg.y*dB.y,2), t=(ta+tb)>1e-9?tb/(ta+tb):0.5;pc.ws.push(wA+(wB-wA)*t);pc.mix.push(t);}
+    /* owner, 2026-12-10: the two sides are square to each other on a level top, and a leg in line with one of them then
+       has all of that side's width. Where they are not (the top of a Serpentine, Oval or Gable comes into the corner at
+       a slant) a leg in line with the side still kept part of the top's edge, so a Round-Over on the top only ended
+       against the plain side 0.16" wide with a step, and the stone was open there (3 to 21 edges). The share is now
+       stretched so a leg in line with a side is all that side's (t0, t1: the share of such a leg; no change when square) */
+    const c2=Math.pow(dA.x*dB.x+dA.y*dB.y,2), t0=c2/(1+c2), t1=1/(1+c2), fix=t=>t1-t0>0.2?Math.max(0,Math.min(1,(t-t0)/(t1-t0))):t;
+    for(let i=0;i<pc.p.length-1;i++){const sg=norm(sub(pc.p[i+1],pc.p[i])), ta=Math.pow(sg.x*dA.x+sg.y*dA.y,2), tb=Math.pow(sg.x*dB.x+sg.y*dB.y,2), t=fix((ta+tb)>1e-9?tb/(ta+tb):0.5);pc.ws.push(wA+(wB-wA)*t);pc.mix.push(t);}
     /* owner, 2026-12-10: where the side next to the corner has no edge, the leg of the corner that runs into it has none
        either. A round corner's last leg is a few degrees off the side, which left it a hundredth of the edge's width, and
        the plain side a strip half that wide all along it (a Bevel on both side arrises of a stone with round corners: a
        face 0.005" wide along the whole top, and the export ran to its time limit and refused the stone) */
-    if(wA<1e-9&&wB>0) for(let i=0;i<pc.ws.length&&pc.ws[i]<0.02*wB;i++) pc.ws[i]=0;
-    if(wB<1e-9&&wA>0) for(let i=pc.ws.length-1;i>=0&&pc.ws[i]<0.02*wA;i--) pc.ws[i]=0;
+    /* owner, 2026-12-10: nor has a leg that would be too narrow to build: under 0.03", or under a sixth of a narrower
+       edge (a Margin is 1/16" on the face). On a 6" round corner a Margin's first leg came out 0.0007" wide and a 1/2"
+       Round-Over's 0.006", its section points closer together than the export can tell apart, and the stone was open
+       there (6 and 38 edges, on a flat, a Ridge and an Apex top). none: the legs left with no edge, which then have no
+       depth either (capRing in sb-3d.js; the depth used to go on round a leg that had no width) */
+    const least=w=>Math.max(0.02*w,Math.min(0.03,w/6)); pc.none=pc.ws.map(()=>false);
+    if(wA<1e-9&&wB>0) for(let i=0;i<pc.ws.length&&pc.ws[i]<least(wB);i++){pc.ws[i]=0;pc.none[i]=true;}
+    if(wB<1e-9&&wA>0) for(let i=pc.ws.length-1;i>=0&&pc.ws[i]<least(wA);i--){pc.ws[i]=0;pc.none[i]=true;}
   });
   const segs=[]; pcs.forEach((pc,pi)=>{pc.inner=pc.p.slice();const w=pc.w||0;for(let i=0;i<pc.p.length-1;i++) if(dist(pc.p[i],pc.p[i+1])>1e-7) segs.push(pc.ws?{a:pc.p[i],b:pc.p[i+1],wa:pc.ws[i],wb:pc.ws[i],pi,i}:{a:pc.p[i],b:pc.p[i+1],wa:w*(pc.m?pc.m[i]:1),wb:w*(pc.m?pc.m[i+1]:1),pi,i});});
   const n=segs.length, nr=q=>{const u=norm(sub(q.b,q.a));return V(-u.y,u.x);};
@@ -956,7 +974,12 @@ function insetRing(pcs){
     const wp=p.wb, wq=q.wa; if(wp<1e-9&&wq<1e-9) return q.a;
     const n1=nr(p),n2=nr(q),a1=add(p.a,mul(n1,wp)),d1=sub(p.b,p.a),a2=add(q.a,mul(n2,wq)),d2=sub(q.b,q.a),den=d1.x*d2.y-d1.y*d2.x,l=Math.hypot(d1.x,d1.y)*Math.hypot(d2.x,d2.y);
     /* two runs that are nearly in line: step from one width to the other. A true mitre here would shoot far off to the side. */
-    if(Math.abs(den)<0.35*l&&(d1.x*d2.x+d1.y*d2.y)>0) return add(q.a,mul(norm(add(n1,n2)),(wp+wq)/2));
+    /* owner, 2026-12-10: a corner's leg that runs straight on into a plain side (no edge, so no depth there) ends in a
+       point on the outline. Half its width was kept at that point with no depth: a flat sliver the export could not close */
+    if(Math.abs(den)<0.35*l&&(d1.x*d2.x+d1.y*d2.y)>0){
+      if((wq<1e-9&&!pcs[q.pi].join&&pcs[p.pi].join)||(wp<1e-9&&!pcs[p.pi].join&&pcs[q.pi].join)) return q.a;
+      return add(q.a,mul(norm(add(n1,n2)),(wp+wq)/2));
+    }
     const t=((a2.x-a1.x)*d2.y-(a2.y-a1.y)*d2.x)/den, x=add(a1,mul(d1,t));
     /* an edge that ends against a plain side stays within that side */
     let lim=Math.max(wp,wq)*1.6+0.01; if(wq<1e-9)lim=Math.min(lim,Math.hypot(d2.x,d2.y)*0.9); if(wp<1e-9)lim=Math.min(lim,Math.hypot(d1.x,d1.y)*0.9);
@@ -1050,7 +1073,7 @@ function bandEnds(pcs){
     const own=q=>{if(!q.own2){q.p=q.p.slice();q.own2=true;}};
     if(best){
       const q=pcs[best.j]; let idx=q.p.findIndex(z=>dist(z,best.at)<1e-6);
-      if(idx<0){own(q);idx=best.m+1;q.p.splice(idx,0,best.at);q.inner.splice(idx,0,best.at);if(q.ws)q.ws.splice(best.m,0,q.ws[best.m]);if(q.mix)q.mix.splice(best.m,0,q.mix[best.m]);}
+      if(idx<0){own(q);idx=best.m+1;q.p.splice(idx,0,best.at);q.inner.splice(idx,0,best.at);if(q.ws)q.ws.splice(best.m,0,q.ws[best.m]);if(q.none)q.none.splice(best.m,0,q.none[best.m]);if(q.mix)q.mix.splice(best.m,0,q.mix[best.m]);}
       end=q.p[idx];
       for(let s=0;s<=best.s;s++){const z=pcs[walk[s]], last=s===best.s, N=z.p.length;
         for(let c=0;c<N;c++){const m=dir>0?c:N-1-c; if(last&&(dir>0?m>=idx:m<=idx)) break; z.inner[m]=end; z.sw=true; take.push(z.p[m]);}}
@@ -1177,12 +1200,24 @@ function crownOf(e,H){
   if(e.outlineMode==='special') return null;
   const t=typeOf(e.top,'top'); if(!t||!t.crown||!t.nodes) return null;
   let tn=t.nodes; if(e.flip&&!isSym(tn,'top')) tn=mirrorPath(tn,'top');
-  const S=sampleNodes(tn,p=>p), maxY=Math.max(...S.map(p=>p.y)), R=Math.max(0,Math.min(+e.rise||0,H-1));
-  if(maxY<0.001||R<=0.001) return null;
+  const S=sampleNodes(tn,p=>p), maxY=Math.max(...S.map(p=>p.y)), R0=Math.max(0,Math.min(+e.rise||0,H-1));
+  if(maxY<0.001||R0<=0.001) return null;
   /* the side profile, the top seen from the end: x 0 at the front edge to 1 at the back edge, s 0 at the shoulder to 1 at
      full rise (owner, 2026-12-10). None (a crown made before it): the straight fall from the middle, SB.crownSide */
   const G=Array.isArray(t.side)&&t.side.length>1?sampleNodes(t.side,p=>p):[], gy=G.length?Math.max(...G.map(p=>p.y)):0;
-  return {R,sil:S.map(p=>({x:Math.max(0,Math.min(1,p.x)),s:Math.max(0,p.y)/maxY})),side:gy>0.001?G.map(p=>({x:Math.max(0,Math.min(1,p.x)),s:Math.max(0,p.y)/gy})):null};
+  /* owner, 2026-12-10: both lines count as they are drawn, y 1 (the top guide) being the full Rise in both drawings, so
+     the top is the lower of the two lines at every point. Each line used to be stretched to the full Rise on its own: a
+     side profile drawn to half the top guide still gave a top of the full Rise, and a lower hump under a full-height
+     front line could not be drawn. The top is as high as the lower of the two lines' high points (M): the part of a
+     line above that is cut off level there, and the crown is R = Rise x M high, the way an ordinary top is Rise x its
+     highest point. The standard tops reach the top guide in both drawings, so they do not change. */
+  const M=gy>0.001?Math.min(maxY,gy):maxY, R=Math.min(R0*M,H-1); if(R<=0.001) return null;
+  const cut=L=>{const o=[], n=L.length, c01=v=>Math.max(0,Math.min(1,v));
+    L.forEach((p,i)=>{const y=Math.max(0,p.y), q=i?L[i-1]:null, qy=q?Math.max(0,q.y):0;
+      if(q&&((qy<M-1e-9&&y>M+1e-9)||(qy>M+1e-9&&y<M-1e-9))) o.push({x:c01(q.x+(p.x-q.x)*(M-qy)/(y-qy)),s:1});
+      if(y<=M+1e-9||i===0||i===n-1) o.push({x:c01(p.x),s:Math.min(y,M)/M});});
+    return o;};
+  return {R,M,sil:cut(S),side:gy>0.001?cut(G):null};
 }
 function rectProf(W,H){return Object.assign(closeOutline([{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,H)]},{tag:'top',p:[V(W,H),V(0,H)]},{tag:'front',p:[V(0,H),V(0,0)]}]),{faces:FD.rect});}
 function profileOf(e,W,H){
@@ -1867,6 +1902,8 @@ function ptLoad(slot){
   ED.sym=canSym(kind)&&isSym(nodes,kind)&&(slot!=='top'||P.sym);
   ED.F=worldFrame(slot);
   if(slot==='top'){ED.base0=f.base0;ED.Rm=f.Rm;P.rise=f.Rm;}
+  /* (the side profile and the front line's high point as they were, for ptLive) */
+  ED.side0=edCrownOn()&&ED.other?clone(ED.other):null; ED.my0=Math.max(0,...sampleNodes(nodes,p=>p).map(p=>p.y));
   if(slot==='leftType'&&!(Math.abs(P.leftAmt)>0)) P.leftAmt=1;
   if(slot==='rightType'&&!(Math.abs(P.rightAmt)>0)) P.rightAmt=1;
   ED.inplace=true;
@@ -1875,8 +1912,16 @@ function ptLive(){
   if(ED.slot!=='top') return;
   const my=Math.max(0,...sampleNodes(ED.nodes,p=>p).map(p=>p.y));
   if(my<=0.001){P.dims.height=snap2(ED.base0);P.rise=ED.Rm;return;}
-  let hs=snap2(ED.base0+ED.Rm*my); if(hs<ED.base0+0.25) hs=Math.min(MAXDIM,Math.ceil((ED.base0+0.25)/2)*2);
-  P.dims.height=hs; P.rise=(hs-ED.base0)/my;
+  /* owner, 2026-12-10: a top that slopes to the front and back (Ridge, Apex) is as high as the lower of its two lines,
+     and only the front line is seen here. So the side profile, which is not seen, is made taller or lower with the
+     front line's high point and keeps its shape (top: how high the top then is). The stone used to be made taller as
+     for an ordinary top while the roof stayed as it was: dragging the peak up 2" moved the shoulder up 2" instead. */
+  let top=my;
+  if(ED.side0&&ED.my0>0.001){const k=my/ED.my0, hk=q=>q?[q[0],q[1]*k]:null;
+    ED.other=ED.side0.map(n=>Object.assign({},n,{y:n.y*k,hi:hk(n.hi),ho:hk(n.ho)}));
+    const g=Math.max(0,...sampleNodes(ED.other,p=>p).map(p=>p.y)); if(g>0.001) top=Math.min(my,g);}
+  let hs=snap2(ED.base0+ED.Rm*top); if(hs<ED.base0+0.25) hs=Math.min(MAXDIM,Math.ceil((ED.base0+0.25)/2)*2);
+  P.dims.height=hs; P.rise=(hs-ED.base0)/top;
 }
 function ptCommit(){
   const slot=ED.slot, id='job:pt'+Date.now().toString(36)+(++jobCount);
@@ -1908,7 +1953,7 @@ function openDimEdit(dim,ev){
     if(done) return; done=true; const v=parseDim(inp.value); inp.remove();
     if(ok&&!isFinite(v)&&window.SBHost) SBHost.note(DCLength.GRANITE_MESSAGE,'error');
     if(!ok||!isFinite(v)||v<=0) return;
-    if(dim==='shoulder'){const f=m.front.frame, H=P.dims.height;if(m.front.crown){if(v<H)P.rise=r100(H-v);}else if(f.maxY>0&&v<H)P.rise=r100((H-v)/f.maxY);}
+    if(dim==='shoulder'){const f=m.front.frame, H=P.dims.height;if(m.front.crown){if(v<H)P.rise=r100((H-v)/(m.front.crown.M||1));}else if(f.maxY>0&&v<H)P.rise=r100((H-v)/f.maxY);}
     else if(dim==='width') P.dims.width=snapQ(v); else setDim(dim,v);
     refresh(true);
   };
@@ -1998,6 +2043,7 @@ function finishOptions(){return finishes().map(f=>[f.id,f.name]);}
 function setFace(key,patch){
   const st=P.faces[key]||(P.faces[key]={finish:'polished',billing:'granite'}), pid=key.split('.')[0], fid=key.split('.')[1];
   Object.assign(st,patch);
+  if(key==='main.top') delete P.topAuto;
   if(patch.finish){const pt=LAST.parts.find(p=>p.id===pid), std=pt&&pt.std&&pt.std[fid];st.billing=patch.finish===std?'granite':'finishing';}
   if(P.sym&&fid==='left') P.faces[pid+'.right']=clone(st);
   if(P.sym&&fid==='wingL') P.faces[pid+'.wingR']=clone(st);
@@ -2562,7 +2608,7 @@ function tabFinish(box){
   });
   ap(sF,list);
   if(parts.length===1) ap(sF,h('div',{style:'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px'},
-    h('button',{type:'button',onclick:()=>{pt.fdefs.forEach(f=>{P.faces['main.'+f.id]={finish:std[f.id]||'polished',billing:'granite'};});refresh(true);}},'Reset to Standard'),
+    h('button',{type:'button',onclick:()=>{pt.fdefs.forEach(f=>{P.faces['main.'+f.id]={finish:std[f.id]||'polished',billing:'granite'};});delete P.topAuto;refresh(true);}},'Reset to Standard'),
     ADMIN?h('button',{type:'button',onclick:saveStd},'Set as Standard'):null),h('div',{class:'sub',id:'stdNote',text:ADMIN?'Set as Standard saves these as the standard for every new '+it.name.toLowerCase()+'.':''}));
   ap(box,sF);
 
@@ -2691,11 +2737,26 @@ function thumb(t,w,hh){
    so every slope of a ridge or apex top picked on it was locked. When the user PICKS a top that slopes to the front and
    back (the tiles, the drop-down, Use in the Library, Use on This Piece in the editor) and the Top still has the item
    type's standard finish and that is rock, the Top is set to Polished, and a note says so. A finish the user chose is
-   never changed, and nothing is changed for any other top. */
+   never changed, and nothing is changed for any other top.
+   owner, 2026-12-10: and when the user then goes back to a top that does not slope that way, the Top gets back the
+   finish it had, with a note. The Polished Top, billed as finishing, used to stay on the quote for a top the user never
+   chose to polish. P.topAuto: this rule set the Top's finish (was: what it had been). It is dropped as soon as the user
+   picks a finish for the Top (setFace, Reset to Standard), so a finish the user chose is still never changed. */
 function topPicked(id){
-  const t=typeOf(id,'top'), it=itemOf(P.itemType); if(!t||t.id!==id||!t.crown||it.family!=='upright') return false;
+  const t=typeOf(id,'top'), it=itemOf(P.itemType); if(!t||t.id!==id) return false;
   const std=(it.std||STD_UP).top, st=P.faces['main.top'];
+  if(!t.crown||it.family!=='upright'){
+    if(P.topAuto){
+      const was=P.topAuto.was; delete P.topAuto;
+      if(st&&st.finish==='polished'&&st.billing==='finishing'){
+        P.faces['main.top']=was?clone(was):{finish:std,billing:'granite'};
+        SBHost.note('The Top has the finish it had before again. It was made Polished only for the top that slopes to the front and back.');
+      }
+    }
+    return false;
+  }
   if(lookOf(std)!=='rock'||(st&&(st.finish!==std||st.billing==='finishing'))) return false;
+  P.topAuto={was:st?clone(st):null};
   P.faces['main.top']={finish:'polished',billing:'finishing'};
   SBHost.note('The Top is now Polished, so the slopes of this top can be engraved (Rock Pitch is never engraved). Change it under Finishing.');
   return true;
@@ -3922,7 +3983,7 @@ const facesSVGStone=(e,parts,o)=>(LAST&&e===LAST.e&&parts===LAST.parts&&!o&&sbMa
 window.SBCore={
   get P(){return P;}, set P(v){P=v;}, get LAST(){return LAST;}, get ADMIN(){return ADMIN;}, set ADMIN(v){ADMIN=!!v;},
   get ROOT(){return ROOT||P;}, get ACTIVE(){return ACTIVE;}, get VIEW(){return VIEW;}, get T3(){return T3;}, render3D:()=>render3D(), setActive, pieceName, eachPiece:fn=>allPieces().forEach(x=>fn(x.piece,x.uid)),
-  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, pickTop, topPicked, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
+  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
   GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,

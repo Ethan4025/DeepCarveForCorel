@@ -332,8 +332,9 @@ function capRing(e,pt,cap,pieces,maxDep,noInsert){
   rows.forEach((r,k)=>{
     const last=r.p.length-1, pk=(k-1+n)%n, nk=(k+1)%n; r.o=r.p;
     if(r.join&&r.mix){
-      /* a corner piece goes from the depth of the side before it to the depth of the side after it */
-      const dA=endD(pk,true), dB=endD(nk,false), sd=r.mix.map(t=>dA+(dB-dA)*t);
+      /* a corner piece goes from the depth of the side before it to the depth of the side after it
+         (none: a leg left with no edge has no depth either; insetRing in sb-app.js, owner 2026-12-10) */
+      const dA=endD(pk,true), dB=endD(nk,false), sd=r.mix.map((t,i)=>r.none&&r.none[i]?0:dA+(dB-dA)*t);
       r.D=r.p.map((_,i)=>i===0?dA:i===last?dB:(sd[i-1]+sd[i])/2);
     } else {
       r.D=r.p.map((_,i)=>base[k].d0*(r.m?r.m[i]:1));

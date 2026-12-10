@@ -597,9 +597,22 @@
       let h = Infinity;
       for (const u of us) { const hh = hOf[R.reg[u]]; if (hh) h = Math.min(h, hh); }
       if (!(h > 0) || !isFinite(h)) continue;
-      const L = len(sub(P[b], P[a])), k = Math.ceil(L / h - 0.25);
+      const L = len(sub(P[b], P[a]));
+      let k = Math.ceil(L / h - 0.25);
+      // owner, 2026-12-10: never so close together that a triangle on this side comes out thinner than sealing can tell
+      // from a line. Each triangle on the side is split from its far corner; on a long narrow face (the first band of a
+      // rounded top, 0.035" x 36") a piece between two points 0.5" apart was 0.0005" thin, was taken for a line and left
+      // out, and the stone was open along that side (55 to 60 edges). Both faces of the side still get the same points
+      for (const u of us) {
+        const c = M.T[u].v.find(v => v !== a && v !== b); if (c == null) continue;
+        const ab = sub(P[b], P[a]), ac = sub(P[c], P[a]), H = L > 0 ? len(cross(ab, ac)) / L : 0, far = Math.max(len(ac), len(sub(P[c], P[b])));
+        k = Math.min(k, H > 0 ? Math.floor(L * H / (4 * TOL * far)) : 0);
+      }
       if (k < 2) continue;
       for (let i = 1; i < k; i++) { ids.push(P.length); P.push(lerp3(P[a], P[b], i / k)); added++; }
+      // (never more new points than a stone can use: a Gable top with round corners and a Margin down both sides came
+      // out of here with 2.8 million triangles and the export never finished)
+      if (added > 60000) break;
     }
     if (added) seal(M, ids);
     return added;
@@ -789,6 +802,9 @@
     let redone = 0;
     for (const r of R.regions) {
       if (!r.flat || r.tris.length < 2) continue;
+      // owner, 2026-12-10: past clean's time limit the faces left keep the triangles they have (each face is drawn again
+      // on its own, between the same points on its sides, so the stone stays sealed). Only sealing looked at the limit
+      if (M.deadline && Date.now() > M.deadline) break;
       let worst = 0; for (const ti of r.tris) { const v = T[ti].v; worst = Math.max(worst, aspectOf(P[v[0]], P[v[1]], P[v[2]])); }
       if (worst <= (o.aspect || 6)) continue;
       const loops = loopsOf(M, r.tris); if (!loops || !loops.length) continue;
