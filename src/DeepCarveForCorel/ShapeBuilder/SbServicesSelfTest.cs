@@ -126,7 +126,7 @@ namespace DeepCarve.Corel.Tools
             {
                 var none = new Dictionary<string, HashSet<string>>();
                 var one = SbServices.Missing(new[] { "main" }, new[] { "Tablet" }, new List<IList<string>> { new List<string> { "Starburst" } }, none);
-                Check(one.Count == 1 && one[0].StartsWith("The Starburst is looked for on the stone's face pages and none was found there") && one[0].Contains("Import All Faces"),
+                Check(one.Count == 1 && one[0].StartsWith("The Starburst is looked for on the stone's face pages and none was found there") && one[0].Contains("press Update, then Request Quote again"),
                       "a Starburst face and no Starburst found (no face pages): said, never left off quietly");
                 var two = SbServices.Missing(new[] { "die", "base" }, new[] { "Die", "Base" },
                     new List<IList<string>> { new List<string> { "Starburst" }, new List<string> { "Starburst" } }, Has("die"));

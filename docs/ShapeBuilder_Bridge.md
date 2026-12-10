@@ -1192,3 +1192,10 @@ kept on this PC also holds the part ids of the lines in order (`ids`), and a rev
 in the same order is refused too (`SbQuote.PieceOrderRefusal`: a piece removed and another added keeps the count but
 would move the lines). The page keeps the highest uid it handed out outside its undo history, so an undo never lets a
 uid be used for a second piece, and SbDraw never matches an old part to a new one of another piece role.
+## 13. Changes of 2026-12-10 (owner's request: tidy)
+
+- **One button.** The page's top button reads *Place in CorelDRAW*, then *Update* (`insert`, section 3.4). The Engraving step's split button and *Import All Faces* are gone: every face is sent with `engrave` (checked) and `make` equal (a checked face of any kind gets its page; `allFaces` is always true and not read by the add-on).
+- **Checks.** A piece made since says `engraveDef: 2`: only its primary face is checked (front of an upright piece, slant face of a slant, top of the other lie-flat pieces); `engraveOn` holds the other faces the user checked, `engraveOff` the primary face unchecked. A piece without `engraveDef` is read as before (every face checked but those in `engraveOff`).
+- **`view3d` { on }** (page to add-on, answer `{}`): whether the page's 3D view shows a stone. While on (and the docker is shown) the add-on looks for link changes CorelDRAW raised no event for about every 0.7 s when idle (`SbLinks.Poll.cs`, `SbLinks.PollGate`), links them and sends the `drawing` event. An older add-on refuses the action; the page then does not ask again.
+- **`faceArt`** answers `sinceEdit` counted from the change that was seen (`Proof3DSteps.SinceChange`), or -1 when nothing changed recently.
+- **`faceArtPicture`** is no longer asked for by either page (the *Make picture the old way* button is gone); the add-on still answers it for an older page.

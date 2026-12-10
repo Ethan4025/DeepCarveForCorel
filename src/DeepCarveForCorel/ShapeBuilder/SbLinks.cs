@@ -524,7 +524,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             {
                 bool any = ToolKit.Look(d => Links(d, null).Count > 0);
                 throw new ToolStop(any ? "The stone of these face pages is not in this drawing, so there is nothing to link them with."
-                    : "This drawing has no linked face pages. Use Import into CorelDRAW in the Shape Builder first.");
+                    : "This drawing has no linked face pages. Use Place in CorelDRAW in the Shape Builder first.");
             }
             Page active = null;
             try { active = doc.ActivePage; } catch { }

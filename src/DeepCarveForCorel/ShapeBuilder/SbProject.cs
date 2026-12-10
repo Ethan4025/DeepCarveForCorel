@@ -29,7 +29,7 @@ namespace DeepCarve.Corel.ShapeBuilder
     /// the JSON is over 16 KB; nothing over 4 MB packed: then each stone keeps only its head, the tags still hold its
     /// design). "DeepCarveSbDoc" is the drawing's own id (a GUID, written with the first project).
     ///
-    /// Written only inside a command that already changes the drawing (Put/Update in CorelDRAW, Remove from the list), and
+    /// Written only inside a command that already changes the drawing (Place / Update, Remove from the list), and
     /// at Save (BeforeSave, only when something changed); never when a drawing is opened or comes to the front. A write
     /// outside a command keeps the drawing's Dirty flag as it was. No name, e-mail, phone or address is ever kept: the
     /// body goes through a whitelist (<see cref="Clean"/>).
@@ -785,7 +785,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         /// <summary>
-        /// Put/Update in CorelDRAW (inside SbDraw.Build's command, after the new parts are drawn with this rev): the drawing's
+        /// Place / Update (inside SbDraw.Build's command, after the new parts are drawn with this rev): the drawing's
         /// project is read again from the file, the tags and this PC's links, and written with this rev. Never throws.
         /// </summary>
         internal static void Noted(Document d, string stone, long rev)

@@ -521,9 +521,45 @@ function newPiece(itemId){
     corners:{tl:newCorner(),tr:newCorner(),bl:newCorner(),br:newCorner()},
     profile:it.profile||'profile:rect',prof:{topNosing:2,frontNosing:3,drop:2},
     asm:{wall:3,baseH:6,capH:6,over:2,shelf:2,door:1.25,back:3,doors:'stacked'},
-    faces:{},partGranite:{},extras:[],edges:{},pt:null,wings:newWings(),margin:{on:false,width:2,finish:'polished'},additions:[],stretch:{rise:'fixed',corners:'fixed',sides:'fixed'},unitPrice:null};
+    faces:{},partGranite:{},extras:[],edges:{},pt:null,wings:newWings(),margin:{on:false,width:2,finish:'polished'},additions:[],stretch:{rise:'fixed',corners:'fixed',sides:'fixed'},unitPrice:null,
+    /* owner, 2026-12-10: a new piece has only its primary face checked for its own page (faceOffBy) */
+    engraveDef:2};
   Object.assign(p,clone(it.preset||{}));
   return p;
+}
+/* ---------- which faces are checked for their own page (owner, 2026-12-10) ----------
+   "we only want to check one box by default for the faces and that is the primary face (the front of tablets and slants and
+   the tops of bevels and flush markers, etc...) the rest can be unchecked and the user can check them if needed".
+   A piece made since then says engraveDef 2: only its primary face is checked until the user checks more (engraveOn, by face
+   key) or unchecks the primary one (engraveOff). A piece saved before has no engraveDef and keeps its saved choices: every
+   face checked but those in engraveOff. All three are pure (sb-selftest.js). */
+/* the face id of an item type's primary face: the slant face of a slant, the top of the other lie-flat pieces (bevel, flush,
+   base, ledger ...), the front of an upright one (tablet, cross, bench legs ...) and of an assembly */
+function primaryFaceId(it,profile){
+  if(!it||it.family!=='profile') return 'front';
+  return (profile||it.profile)==='profile:slant'?'face':'top';
+}
+/* that face's key among a piece's faces ('main.front'); when the piece has no such face, its front, top or slant face */
+function primaryFaceKey(it,profile,facets){
+  const keys=(facets||[]).map(f=>f&&f.key);
+  for(const id of [primaryFaceId(it,profile),'front','top','face']) if(keys.includes('main.'+id)) return 'main.'+id;
+  return null;
+}
+/* whether a face is unchecked: e the piece (engraveDef, engraveOff, engraveOn), prim its primary face's key */
+function faceOffBy(e,key,prim){
+  const off=(e&&e.engraveOff)||{}, on=(e&&e.engraveOn)||{};
+  if(off[key]) return true;
+  if(!e||e.engraveDef!==2) return false;
+  return !(key===prim||on[key]);
+}
+/* a face checked or unchecked on its piece: only what differs from the default is kept */
+function setFaceOff(pc,k,off,primary){
+  const drop=(name)=>{if(pc[name]){delete pc[name][k];if(!Object.keys(pc[name]).length)delete pc[name];}};
+  const keep=(name)=>{pc[name]=pc[name]||{};pc[name][k]=true;};
+  if(pc.engraveDef===2){
+    if(off){drop('engraveOn');if(primary)keep('engraveOff');else drop('engraveOff');}
+    else{drop('engraveOff');if(primary)drop('engraveOn');else keep('engraveOn');}
+  }else if(off) keep('engraveOff'); else drop('engraveOff');
 }
 const getPath=(o,path)=>path.split('.').reduce((a,k)=>a&&a[k],o);
 function setPath(o,path,v){const ks=path.split('.');const last=ks.pop();ks.reduce((a,k)=>a[k],o)[last]=v;}
@@ -1829,7 +1865,7 @@ function setDim(k,v){
 /* In steps 1 and 4 a section folds shut under its own heading, which carries a one-line summary of what is inside.
    Step 3 shows one area at a time, chosen from its tabs. Admin shows one area at a time, chosen from a short menu. */
 const FOLD={};
-const FOLD_CLOSED=['Wings','When the Piece Stretches','How a Curved Face Is Laid Flat','Which Faces Can Be Engraved'];
+const FOLD_CLOSED=['Wings','When the Piece Stretches'];
 const FOLD_NEVER=['Item and Size','Faces for Engraving','Each Face'];
 function foldSummary(title){
   const e=LAST.e, pt=LAST.parts.find(p=>p.id===PART)||LAST.parts[0], n=(k,one,many)=>k?`${k} ${k===1?one:many}`:'None';
@@ -1843,8 +1879,6 @@ function foldSummary(title){
     if(title==='Corners') return n(['tl','tr','bl','br'].filter(k=>(typeOf(e.corners[k].type,'corner')||{}).nodes).length,'corner shaped','corners shaped');
     if(title==='Extras From the Library') return n((P.extras||[]).length,'extra','extras');
     if(title==='Additions') return n(P.additions.length,'addition','additions');
-    if(title==='How a Curved Face Is Laid Flat') return 'Strips, plus 0.5" and 1" margin outlines';
-    if(title==='Which Faces Can Be Engraved') return 'The rules, in order';
   }catch(err){}
   return '';
 }
@@ -2114,12 +2148,17 @@ function loadAsset(a){
     }
     const known=BUILTIN.some(b=>b.id===t.id)||customTypes().some(c=>c.id===t.id);if(!known){const d=decodeType(Object.assign({},t,{id:'x'}));if(d){d.id=t.id;if(t.geo)d.geo=t.geo;if(t.taper)d.taper=true;jobTypes[t.id]=d;}}});
   const base=newPiece(a.itemType||'tablet'); P=Object.assign(base,clone(piece));
+  /* owner, 2026-12-10: a piece saved before the primary-face default keeps its saved choices (every face checked but those
+     it switched off); an empty one is a new piece */
+  const oldChecks=(o)=>!!o&&typeof o==='object'&&Object.keys(o).length>0&&o.engraveDef!==2;
+  if(oldChecks(piece)) delete P.engraveDef;
   P.corners=Object.assign({tl:newCorner(),tr:newCorner(),bl:newCorner(),br:newCorner()},P.corners||{});
   /* an assembly (round 14): every added piece is filled out the same way; the root is the piece shown first */
   ROOT=P; ACTIVE='main'; UIDMAX=Math.max(UIDMAX,+ROOT.nextUid||0);
   if(Array.isArray(ROOT.stack)){
     ROOT.stack=ROOT.stack.filter(s=>s&&s.uid&&s.piece&&typeof s.piece==='object');
     ROOT.stack.forEach(s=>{const b=newPiece(s.piece.itemType||'tablet'), p2=Object.assign(b,clone(s.piece));
+      if(oldChecks(s.piece)) delete p2.engraveDef;
       p2.corners=Object.assign({tl:newCorner(),tr:newCorner(),bl:newCorner(),br:newCorner()},p2.corners||{});
       delete p2.stack; delete p2.place; delete p2.nextUid; s.piece=p2; if(!s.role) s.role='die'; if(!s.place) s.place={on:null,x:null,setback:null};});
     if(!ROOT.stack.length){delete ROOT.stack;delete ROOT.place;delete ROOT.nextUid;}
@@ -2499,8 +2538,9 @@ function facesSVG(e,parts,o){
   /* owner, 2026-12-08: the Engravable switch of each face (piece JSON engraveOff, by the piece's own face key). Off: the face is
      not brought into the artboard as its own page or linked face (engraveOff true), though it still shows on the assembled
      stone and in 3D. engrave: the face can be engraved by the rules (ok) and is switched on. */
-  const offs=(e&&e.engraveOff)||{};
-  facets.forEach(f=>{f.engraveOff=!!offs[f.key];f.engrave=!!f.ok&&!f.engraveOff;});
+  /* owner, 2026-12-10: a new piece has only its primary face checked (primaryFaceKey, faceOffBy); primary marks that face */
+  const prim=primaryFaceKey(itemOf(e&&e.itemType),e&&e.profile,facets);
+  facets.forEach(f=>{f.primary=f.key===prim;f.engraveOff=faceOffBy(e,f.key,prim);f.engrave=!!f.ok&&!f.engraveOff;});
   /* place each face's shapes side by side, then the faces in rows. o.part: the name of the piece of an assembly these faces
      are on ("Die", "Base"; facesSVGAll), so every face's name, id and file say which piece it is on */
   facets.forEach(f=>{
@@ -2547,27 +2587,28 @@ function facesSVG(e,parts,o){
 }
 
 /* Save All as ZIP and the per-face Save and Copy are gone (the owner's request, 2026-12-06): faces go to CorelDRAW pages
-   with Import into CorelDRAW (since 2026-12-09 the one button that draws the stone too), and are linked with the stone. facesSVG above still builds every face for those pages. */
+   with Place in CorelDRAW (since 2026-12-09 the one button that draws the stone too; named so since 2026-12-10), and are linked with the stone. facesSVG above still builds every face for those pages. */
 
 /* ---------- the Engraving step ---------- */
 function tabEngrave(box){
   /* owner, 2026-12-08 ("we should be able to just open the project instead of individual pieces; we also should import all
      of the faces for the project"): an assembly shows, counts and imports every piece's faces in one go (facesSVGAll) */
-  const ex=sbMany()?facesSVGAll():facesSVG(LAST.e,LAST.parts), ok=ex.facets.filter(f=>f.engrave).length, offN=ex.facets.filter(f=>f.engraveOff).length;
+  const ex=sbMany()?facesSVGAll():facesSVG(LAST.e,LAST.parts), onN=ex.facets.filter(f=>!f.engraveOff).length;
   const pv=h('div',{class:'epv'}); pv.innerHTML=ex.svg.replace(/^<\?xml[^>]*>\s*/,'').replace(/width="[^"]*in" height="[^"]*in"/,'width="100%"');
   ap(box,h('section',null,h('h2',{text:sbMany()?'Faces for Engraving: '+ex.name:'Faces for Engraving'}),
     pv,
-    h('div',{class:'ecount'},h('b',{text:`${ex.facets.length} faces, ${ok} engravable`+(offN?`, ${offN} switched off`:'')}),h('span',{text:'Each face is laid flat at its true size, one inch to one unit.'})),
-    h('div',{class:'eacts'},SBX.facePagesButton(ex),SBX.linkFacesButton?SBX.linkFacesButton():null),
-    h('div',{class:'sub',text:'Each face goes on a new CorelDRAW page at true size, linked with the stone: what you draw on a face page shows on the stone, and the other way round, when you switch pages.'})));
-  const ENG_TIP='Off: this face is not brought into the artboard as its own page or linked face. It still shows on the assembled stone.';
+    h('div',{class:'ecount'},h('b',{text:`${ex.facets.length} faces, ${onN} checked`}),h('span',{text:'Each face is laid flat at its true size, one inch to one unit.'})),
+    /* owner, 2026-12-10: the Import Engravable Faces button and its arrow menu are gone; the one button at the top of the
+       docker (Place in CorelDRAW, then Update) draws the stone and a page for every checked face */
+    h('div',{class:'eacts'},SBX.linkFacesButton?SBX.linkFacesButton():null),
+    h('div',{class:'sub',text:'Each checked face gets its own CorelDRAW page at true size, linked with the stone, when you click '+(SBX.corelLabel?SBX.corelLabel(null):'Place in CorelDRAW')+' or '+(SBX.corelLabel?SBX.corelLabel('x'):'Update')+' at the top. What you draw on a face page shows on the stone, and the other way round.'})));
+  const ENG_TIP='Checked: this face gets its own page, linked with the stone. Unchecked: no page for it; it still shows on the assembled stone.';
   const tb=h('table',{class:'tbl'},h('thead',null,h('tr',null,h('th',{text:'Engravable',title:ENG_TIP}),h('th',{'aria-label':'Finish'}),h('th',{text:'Face'}),h('th',{text:'Finish · size'}),h('th',{text:'Status'}))));
   const body=h('tbody');
   /* owner, 2026-12-08: the Engravable switch, kept on the face's own piece by its own key (undoable, saved with the piece) */
   const setOne=(f,off)=>{
     const pc=(f.piece!=null?pieceOf(f.piece):P)||P, k=f.localKey||f.key;
-    if(off){pc.engraveOff=pc.engraveOff||{};pc.engraveOff[k]=true;}
-    else if(pc.engraveOff){delete pc.engraveOff[k];if(!Object.keys(pc.engraveOff).length)delete pc.engraveOff;}
+    setFaceOff(pc,k,off,!!f.primary);
   };
   const setOff=(f,off)=>{setOne(f,off);refresh(true);};
   /* owner, 2026-12-09: Select all / Deselect all for one granite piece: every face of it switched, then ONE rebuild (one
@@ -2592,34 +2633,24 @@ function tabEngrave(box){
         h('span',{class:'epiececount',text:g.faces.filter(x=>!x.engraveOff).length+' of '+g.faces.length+' checked'}),
         h('span',{class:'epiecebtns'},...btns)))));
     }
-    /* review, owner 2026-12-08: a rule-locked face (Rock Pitch) is still brought in by Import All Faces, so it can be switched
-       off too ("if it is off then it should keep it from being brought into the artboard"); its status stays Locked while on */
-    const st=f.engraveOff?'Not imported':!f.ok?'Locked':'Engravable';
+    /* owner, 2026-12-10: a checked face of any kind gets its page (a rule-locked one too, like Rock Pitch: its status stays
+       Locked while checked); an unchecked one gets none */
+    const st=f.engraveOff?'No page':!f.ok?'Locked':'Engravable';
     ap(body,h('tr',{class:f.engrave?'':'off'},
       /* owner, 2026-12-09: a bigger checkbox, the whole first cell clicks it */
-      h('td',{class:'echk'},h('label',{class:'echkbox',title:f.ok?ENG_TIP:((f.why||'This face cannot be engraved')+'. Import All Faces still brings it in unless this is off.')},
+      h('td',{class:'echk'},h('label',{class:'echkbox',title:f.ok?ENG_TIP:((f.why||'This face cannot be engraved')+'. Checked, it still gets its own page.')},
         h('input',{type:'checkbox',checked:!f.engraveOff,'aria-label':'Engravable: '+(f.pieceName?f.pieceName+', ':'')+f.name,
           onchange:ev=>setOff(f,!ev.target.checked)}))),
       h('td',null,h('i',{class:'fdot f-'+(f.look||'polished'),'aria-hidden':'true'})),
       h('td',null,h('b',{text:(f.part?f.part+', ':'')+f.name})),
       h('td',null,`${finOf(f.finish).name}${f.shape==='face'?'':', '+f.shapeName} · ${inch(f.w)}" × ${inch(f.h)}"`,
         curved?h('small',{text:`Curved: ${inch(f.meta.straight)}" straight, ${inch(f.meta.flat)}" laid flat`}):null),
-      /* review 2026-12-09: a checked face that cannot be engraved (Rock Pitch) gets its page only from Import All Faces */
-      h('td',null,h('span',{class:'sbstatus '+(f.engrave?'ok':'off'),text:st}),f.ok||!f.why?null:h('small',{text:f.why}),
-        !f.ok&&!f.engraveOff?h('small',{class:'eallonly',text:'Page only with Import All Faces'}):null)));
+      h('td',null,h('span',{class:'sbstatus '+(f.engrave?'ok':'off'),text:st}),f.ok||!f.why?null:h('small',{text:f.why}))));
   });
   ap(tb,body);
-  ap(box,h('section',null,h('h2',{text:'Each Face'}),tb),
-    h('section',null,h('h2',{text:'How a Curved Face Is Laid Flat'}),
-      h('div',{class:'sub',text:'The surface is cut into narrow strips at the points of its curve. Each strip is flat, so its true edge lengths are measured on the stone: length = √(Δx² + Δy² + Δz²). The strips are then set down side by side keeping every one of those lengths. A curved face therefore comes out as long as the distance along its curve, the sum of √(Δx² + Δy²) from point to point, which is longer than the straight size.'}),
-      h('div',{class:'sub',text:'Each face also carries two unseen outlines, 0.5" and 1" in from its edge, named 0.5" Margin and 1" Margin.'})),
-    h('section',null,h('h2',{text:'Which Faces Can Be Engraved'}),
-      h('ol',{class:'erules'},
-        h('li',{text:'Rock Pitch is never engraved.'}),
-        h('li',{text:'A surface that matches an exemption in Admin can be engraved.'}),
-        h('li',{text:'A finish rule in Admin can turn engraving off for a finish.'}),
-        h('li',{text:'The item type says which of its faces can be engraved (Admin, Item Types, then Edit).'}),
-        h('li',{text:'Everything else can be engraved.'}))));
+  /* owner, 2026-12-10: "How a Curved Face Is Laid Flat" and "Which Faces Can Be Engraved" are no longer shown here (the help
+     page, ui\help\shape-builder.md, still says both) */
+  ap(box,h('section',null,h('h2',{text:'Each Face'}),tb));
 }
 
 /* ---------- Admin: engraving rules and item types: in shapebuilder/sb-admin.js (SB.makeAdminTypes), moved there unchanged on 2026-12-07 ---------- */
@@ -3445,8 +3476,8 @@ function facesSVGAll(){
 }
 /* owner, 2026-12-08: the name of the whole project (every piece of an assembly): a saved projectName, else the stone's own
    name, else the pieces' names joined ("Tablet + Base + Sub-base"). A single stone keeps the name it always had. */
-/* owner, 2026-12-08: the faces Import Faces brings in: Engravable, those that can be engraved and are switched on; All, every
-   face not switched off under Engravable (the counts of sb-corel.js facePagesButton; the add-on gets each face's flags,
+/* owner, 2026-12-08: the faces that get a page: all, every face not switched off under Engravable (since 2026-12-10 the only
+   kind: a checked face of any kind gets its page); else only those that can be engraved too (the add-on gets each face's flags,
    faceSyncFlags) */
 const importable=(facets,all)=>(facets||[]).filter(f=>all?!f.engraveOff:!!f.engrave);
 /* owner, 2026-12-09: the Engraving tab's faces by granite piece, in their order (pure; sb-selftest.js): [{ piece, name, faces }].
@@ -3503,7 +3534,7 @@ window.SBCore={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;},
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
-  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
+  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, faceOffBy, setFaceOff, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
 };

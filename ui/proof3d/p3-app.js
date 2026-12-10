@@ -30,41 +30,11 @@
     m.hidden = !text;
   }
 
-  function notes(list, flat) {
+  function notes(list) {
     const n = $('#p3Notes');
     n.textContent = '';
     (list || []).filter(Boolean).forEach(t => n.append(DCPage.el('p', null, t)));
-    // design 2026-12-09: a face the vectors could not show whole gets its picture made the old way only on a click, after
-    // a warning on the button itself (the first click asks, the second makes it)
-    if (flat && flat.length && window.P3Vec) {
-      const b = DCPage.el('button', '', 'Make picture the old way');
-      b.type = 'button';
-      let armed = false;
-      b.addEventListener('click', () => {
-        if (!armed) { armed = true; b.textContent = window.P3Vec.PICTURE_WARN + ' Click again to make it.'; return; }
-        b.disabled = true;
-        pictureOldWay(flat).finally(() => { if (b.isConnected) b.disabled = false; });
-      });
-      const p = DCPage.el('p'); p.appendChild(b); n.append(p);
-    }
     n.hidden = !n.childNodes.length;
-  }
-
-  // design 2026-12-09: the pictures made the old way ('stone|key' -> { hash, art }), shown while the face's design is unchanged
-  const PICS = new Map();
-  async function pictureOldWay(flat) {
-    if (busy || saving) return;
-    const said1 = [];
-    for (const f of flat) {
-      try {
-        const a = await window.P3Host.call('faceArtPicture', { drawing: last.drawing, stone: f.stone, key: f.key });
-        const face = ((a && a.faces) || []).find(x => x.key === f.key);
-        if (face && face.url) PICS.set(f.stone + '|' + f.key, { hash: f.hash, art: face });
-        else said1.push(...(((a && a.notes) || []).length ? a.notes : ['The ' + f.label + ' picture could not be made.']));
-      } catch (err) { said1.push(err && err.stop && err.message ? err.message : 'The ' + f.label + ' picture could not be made (details in the log).'); break; }
-    }
-    if (said1.length) said(said1.join(' '), 'bad');
-    load({ art: true, auto: true });
   }
 
   function buttons(on) {
@@ -143,7 +113,7 @@
   }
 
   // the face designs (faceArt) read as vectors (design 2026-12-09: Proof3DFaceVector.cs, drawn by p3-vec.js; no picture is
-  // made unless the owner clicks Make picture the old way)
+  // made; owner, 2026-12-10: the button that made one on a click is gone, a design not read whole is shown flat)
   async function faceArt(r, stones, more, fresh) {
     const want = stones.filter(s => (s.faces || []).some(f => f.design)).map(s => s.stone);
     if (!want.length) return {};
@@ -198,11 +168,11 @@
         if (!view) throw Object.assign(new Error('The 3D view is not available on this PC: the graphics card gave no 3D. Restart CorelDRAW and try again.'), { stop: true });
         view.onLost = lost => { if (lost) { status('Stopped', 'bad'); message('The 3D view stopped. It comes back by itself in a moment; if it does not, close and open the 3D Proof.', 'bad'); } else { status('Shown', 'good'); message(''); } };
       }
-      const built = [], more = [].concat((r && r.notes) || [], preNotes), flat = [];
+      const built = [], more = [].concat((r && r.notes) || [], preNotes);
       const many = stones.length > 1;
       for (const s of stones) {
         const vecs = arts[s.stone] || [];
-        const mine = window.P3Vec ? window.P3Vec.withPictures(vecs, PICS, s.stone) : vecs;
+        const mine = vecs;
         const b = await window.P3Engine.build(Object.assign({}, s, { wantFaces: mine.length > 0 }));
         if (b.skip) { more.push(b.skip); continue; }
         more.push(...(b.notes || []));
@@ -211,10 +181,8 @@
           if (!b.faces) more.push((name ? '"' + name + '": ' : '') + 'The face page designs could not be placed on this stone (details in the log).');
           else {
             const d = await window.P3Map.dress(b, mine, { T: window.P3Engine.THREE(), canvas: window.P3Engine.canvas, name });
-            if (window.P3Vec) window.P3Vec.flatFaces(d.dropped, s.stone).forEach(x => {
-              const v = vecs.find(a => a.key === x.key);
-              if (v && v.vec) flat.push(Object.assign(x, { hash: v.vec.hash }));
-            });
+            // owner, 2026-12-10: why a design is shown flat is not said on the page any more (the console keeps it)
+            (d.quiet || []).forEach(t => console.info('3D Proof: ' + t));
             if (d.placed.length) more.push((name ? '"' + name + '": d' : 'D') + 'esigns on ' + d.placed.join(', ') + '.');
             more.push(...d.notes);
           }
@@ -245,7 +213,7 @@
         + ' · ' + inch(size[0]) + ' × ' + inch(size[2]) + ' × ' + inch(size[1]) + ' in';
       status('Shown', 'good');
       message('');
-      notes(more, flat);
+      notes(more);
       buttons(true);
     } catch (err) {
       console.error(err);

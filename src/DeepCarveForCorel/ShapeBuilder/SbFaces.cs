@@ -65,8 +65,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             /// already has is left exactly as it is. A face sent without the field is engravable (older pages).</summary>
             public bool Engrave = true;
             /// <summary>Owner, 2026-12-09 (one Import / Update button): false for a face that may only be brought up to date
-            /// (it has a page already) but gets no new page (a Rock Pitch face on a plain Update; Import All Faces makes
-            /// pages for them). Missing means true.</summary>
+            /// (it has a page already) but gets no new page (an older page: a Rock Pitch face on a plain Update. Since 2026-12-10 the page sends true
+            /// for every checked face). Missing means true.</summary>
             public bool Make = true;
         }
 
@@ -391,7 +391,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             {
                 var marks = pages.Select(kv => { JObject m = null; try { m = SbLinks.Mark(kv.Value); } catch { } return (kv.Key, m?["piece"] != null, SbLinks.JNum(m?["w"], 0), SbLinks.JNum(m?["h"], 0)); }).ToList();
                 if (PiecewisePages(all.Select(f => (f.Key, f.Piece, f.W, f.H)), marks))
-                    notes.Add("These face pages were imported one piece at a time and may have overwritten each other. Click Import Faces again to bring in every piece.");
+                    notes.Add("These face pages were imported one piece at a time and may have overwritten each other. Click Update in the Shape Builder to bring in every piece.");
             }
             catch (Exception ex) { Log.Write("shape builder: face pages not checked for piece-by-piece imports: " + ex.Message); }
             var temp = Path.Combine(Path.GetTempPath(), "DeepCarve-faces-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -468,7 +468,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             var message = fresh == 1 ? "1 face is on a new page." : fresh + " faces are on new pages.";
             if (off > 0) message += off == 1 ? " 1 face is switched off (not engravable) and was left out." : " " + off + " faces are switched off (not engravable) and were left out.";
             if (got.Updated > 0) message += got.Updated == 1 ? " 1 face already had a page; it was brought up to date." : " " + got.Updated + " faces already had pages; they were brought up to date.";
-            if (stone == null) message += " They are not linked with a stone yet: they link with the stone when you press Import into CorelDRAW.";
+            if (stone == null) message += " They are not linked with a stone yet: they link with the stone when you press Place in CorelDRAW.";
             else if (!got.MainFound) message += " The stone is not in this drawing, so the faces are not linked with it yet.";
             else if (got.Linked > 0) message += " Linked with the stone: what you draw on a face page shows on the stone, and the other way round, when you switch pages.";
             var said = notes.Distinct().ToList();

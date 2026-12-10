@@ -185,8 +185,9 @@ if (B && B.LAST) {
     check(f2 && f2.engraveOff && !f2.engrave, 'engravable: the switched-off face is not marked off');
     check(!B.importable(ex.facets, false).some(f => f.key === 'main.front') && !B.importable(ex.facets, true).some(f => f.key === 'main.front'),
       'engravable: a switched-off face is still in an import list');
-    check(B.importable(ex.facets, true).some(f => f.key === 'p2.front'), 'engravable: the base front left the import list');
-    const base = ex.facets.find(f => f.key === 'p2.front');
+    // owner, 2026-12-10: a new piece has only its primary face checked (the base: its top), so the base's top is looked at
+    check(B.importable(ex.facets, true).some(f => f.key === 'p2.top'), 'engravable: the base top left the import list');
+    const base = ex.facets.find(f => f.key === 'p2.top');
     check(base && !base.engraveOff, 'engravable: the switch of one piece reached another');
     const saved = JSON.parse(JSON.stringify(B.ROOT));
     B.loadAsset({ itemType: 'tablet', piece: saved, types: [] });
@@ -278,7 +279,7 @@ if (B && B.LAST) {
   const lines = fnOf('artNoteLines'), logText = fnOf('artLogText');
   check(typeof lines === 'function' && typeof logText === 'function', 'sb-corel.js artNoteLines / artLogText not found');
   // design 2026-12-09 (owner: "It crashed when I tried to put text on the tablet"): the designs come as vectors; an edit or a
-  // link copy asks once 1.5 s after the last one; a face not read whole says why and offers the picture the old way
+  // link copy asks once 1.5 s after the last one; a face not read whole is shown flat (owner, 2026-12-10: with no note and no "old way" button)
   {
     const deb = fnOf('debounce'), drop = fnOf('dropText');
     check(typeof deb === 'function' && typeof drop === 'function', 'sb-corel.js debounce / dropText not found');
@@ -308,29 +309,54 @@ if (B && B.LAST) {
       }
       if (timing) {
         const t = timing({ sinceEdit: 600, readMs: 120, sentAt: 1000, answeredAt: 1200 }, 1300);
-        check(t === '3d: placed 900 ms after the last edit (wait 600, read 120, draw 100)', 'timing: the log line: ' + t);
+        // owner, 2026-12-10: counted from the change that was seen (an edit heard, or found by the add-on's check)
+        check(t === '3d: placed 900 ms after the change was seen (wait 600, read 120, draw 100)', 'timing: the log line: ' + t);
         check(timing(null, 5) === '', 'timing: nothing without an answer');
+        const tu = timing({ sinceEdit: -1, readMs: 120, sentAt: 1000, answeredAt: 1200 }, 1300);
+        check(tu === '3d: placed 300 ms after it was asked for (read 120, draw 100)' && !/after the change|after the last edit/.test(tu), 'timing: no change seen (the user asked): counted from the request: ' + tu);
       }
       check(/artSoon\(0\);/.test(corel) && /artTimingText\(ART\.timing, Date\.now\(\)\)/.test(corel), 'sb-corel.js: a fresh answer is drawn at once and its timing logged');
     }
-    // owner, 2026-12-09: ONE button (Import into CorelDRAW, then Update in CorelDRAW) draws the stone and its face pages together
+    // owner, 2026-12-10: the add-on's check runs only while the 3D view shows a stone
+    {
+      const want = fnOf('view3dWanted');
+      check(typeof want === 'function', 'sb-corel.js view3dWanted not found');
+      if (want) check(want(true, '3d', false, false) === true && want(true, 'front', false, false) === false && want(false, '3d', false, false) === false && want(true, '3d', true, false) === false && want(true, '3d', false, true) === false,
+        'view3d: wanted only with a stone open, the 3D view showing, the page visible and not put away');
+      check(/call\('view3d', \{ on: want \}\)/.test(corel) && /view3dTell\(\);/.test(corel.slice(corel.indexOf('function artNote()'), corel.indexOf('function artLogLine'))) && /view3dTell\(\)/.test(corel.slice(corel.indexOf('function setAway('), corel.indexOf('function setAway(') + 900)),
+        'sb-corel.js: the add-on is told when the 3D view shows or hides (each refresh, and Put away)');
+    }
+    // owner, 2026-12-09: ONE button draws the stone and its face pages together; owner, 2026-12-10: Place in CorelDRAW, then Update
     {
       const label = fnOf('corelLabel'), flags = fnOf('faceSyncFlags');
       check(typeof label === 'function' && typeof flags === 'function', 'sb-corel.js corelLabel / faceSyncFlags not found');
-      if (label) check(label(null) === 'Import into CorelDRAW' && label('') === 'Import into CorelDRAW' && label('ab12') === 'Update in CorelDRAW', 'one button: Import first, then Update');
+      if (label) check(label(null) === 'Place in CorelDRAW' && label('') === 'Place in CorelDRAW' && label('ab12') === 'Update', 'one button: Place in CorelDRAW first, then Update');
       if (flags) {
         const j = o => JSON.stringify(o);
         check(j(flags({ engrave: true, ok: true }, false)) === j({ engrave: true, make: true }), 'one button: a checked engravable face gets a page');
-        check(j(flags({ engrave: false, ok: false }, false)) === j({ engrave: true, make: false }), 'one button: a Rock Pitch face only gets a page with Import All Faces');
-        check(j(flags({ engrave: false, ok: false }, true)) === j({ engrave: true, make: true }), 'one button: Import All Faces makes a page for a Rock Pitch face');
-        check(j(flags({ engrave: false, ok: true, engraveOff: true }, true)) === j({ engrave: false, make: false }), 'one button: an unchecked face never gets a page (its page is removed or unlinked)');
+        // owner, 2026-12-10: with the arrow menu gone, a checked face of any kind gets its page
+        check(j(flags({ engrave: false, ok: false })) === j({ engrave: true, make: true }), 'one button: a checked Rock Pitch face gets its page too');
+        check(j(flags({ engrave: false, ok: true, engraveOff: true })) === j({ engrave: false, make: false }) && j(flags({ engrave: false, ok: false, engraveOff: true })) === j({ engrave: false, make: false }),
+          'one button: an unchecked face never gets a page (its page is removed or unlinked)');
       }
       const ins = (() => { const i = corel.indexOf('async function insert('); return i < 0 ? '' : corel.slice(i, corel.indexOf('\n  }\n', i)); })();
       const has = (t, ...w) => w.every(x => t.includes(x));
-      check(has(ins, 'syncFacesArgs(all)') && corel.includes('syncFaces: true') && !['updateFacesArgs', 'importFaces', 'ST.updateFaces', 'Also update the face pages'].some(w => corel.includes(w)),
+      check(has(ins, 'syncFacesArgs()') && corel.includes('syncFaces: true') && !['updateFacesArgs', 'importFaces', 'ST.updateFaces', 'Also update the face pages'].some(w => corel.includes(w)),
         'sb-corel.js: insert sends the faces with the stone every time, and the old Import / Also update the face pages are gone');
-      check(has(corel, 'onPress(main, () => insert(false))', 'insert(true)', 'corelLabel(ST.stone)'),
-        'sb-corel.js: the Engraving tab button is the same Import / Update, its arrow Import All Faces');
+      // owner, 2026-12-10: the Engraving step's split button and its arrow menu are gone; the one button is at the top
+      {
+        const appT = fs.readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8'), cssT = fs.readFileSync(path.join(__dirname, 'sb-theme.css'), 'utf8'), htmlT = fs.readFileSync(path.join(ui, 'shapebuilder.html'), 'utf8');
+        check(!['function facePagesButton', 'sbsplit', 'Import All Faces (', 'insert(true)', 'insert(all)'].some(w => corel.includes(w) || cssT.includes(w)) && !/SBX\.facePagesButton|Page only with Import All Faces|eallonly/.test(appT + cssT),
+          'the Import Engravable Faces split button and its arrow menu are gone');
+        check(/<div class="stepsright">\s*<button[^>]*id="summary"[^>]*><\/button>\s*<button id="sbInsert"[^>]*>Place in CorelDRAW<\/button>/.test(htmlT) && has(corel, "$('#sbInsert').addEventListener('click', () => insert(false))", 'ins.textContent = corelLabel(ST.stone)'),
+          'the one Place in CorelDRAW / Update button is at the top of the docker, beside the price');
+        check(!/Import into CorelDRAW|Update in CorelDRAW/.test(corel + appT + htmlT), 'the old button names are not shown any more');
+        // owner, 2026-12-10: the two help blocks are off the Engraving step (the help page keeps them)
+        check(!/text:'How a Curved Face Is Laid Flat'|text:'Which Faces Can Be Engraved'|title==='How a Curved|title==='Which Faces|'Rock Pitch is never engraved\.'|erules/.test(appT + cssT) && /h\('h2',\{text:'Each Face'\}\),tb\)\);\n\}/.test(appT), 'the Engraving step ends with Each Face: the two help blocks are gone');
+        const helpT = fs.readFileSync(path.join(ui, 'help', 'shape-builder.md'), 'utf8');
+        check(/Place in CorelDRAW/.test(helpT) && !/Import into CorelDRAW|Update in CorelDRAW|Import All Faces|Import Engravable/.test(helpT) && /Rock Pitch is never engraved/i.test(helpT) && /strips/i.test(helpT),
+          'help: the button is named Place in CorelDRAW / Update, and the help still says how a curved face is laid flat and which faces can be engraved');
+      }
       const host = fs.readFileSync(path.join(src, 'ShapeBuilder', 'SbHost.cs'), 'utf8'), faces = fs.readFileSync(path.join(src, 'ShapeBuilder', 'SbFaces.cs'), 'utf8');
       check(has(host, 'syncFaces', 'SbFaces.Apply(d, id, args, notes)') && has(faces, 'internal static Pruned Prune(', 'mark["unlinked"] = true;'),
         'SbHost.cs / SbFaces.cs: insert with syncFaces makes, updates and prunes the face pages in the same step');
@@ -353,11 +379,59 @@ if (B && B.LAST) {
       const SBP = globalThis.SBPlace;
       const R = B.newPiece('tablet'); B.P = R; B.refresh(true); SBP.addPiece(B.ROOT, 'base', B.newPiece('base')); B.refresh(true);
       const all = B.facesSVGAll(), base = all.facets.filter(f => f.piece === 'p2');
+      // owner, 2026-12-10: only the primary face of each stone is checked by default
+      {
+        const it = id => B.itemOf(id), on = fs => fs.filter(f => !f.engraveOff).map(f => f.localKey || f.key);
+        check(B.primaryFaceId(it('tablet')) === 'front' && B.primaryFaceId(it('cross')) === 'front' && B.primaryFaceId(it('benchLegs')) === 'front' && B.primaryFaceId(it('columbarium')) === 'front',
+          'primary face: the front of an upright piece (tablet, cross, bench legs) and of an assembly');
+        check(B.primaryFaceId(it('slant')) === 'face' && B.primaryFaceId(it('custom'), 'profile:slant') === 'face', 'primary face: the slant face of a slant');
+        check(['bevel', 'flush', 'base', 'ledger', 'benchTop', 'footstone', 'coping'].every(id => B.primaryFaceId(it(id)) === 'top'), 'primary face: the top of a bevel, a flush marker and the other lie-flat pieces');
+        const keys = a => a.map(k => ({ key: k }));
+        check(B.primaryFaceKey(it('tablet'), null, keys(['main.back', 'main.front', 'main.top'])) === 'main.front' && B.primaryFaceKey(it('bevel'), null, keys(['main.front', 'main.top'])) === 'main.top'
+          && B.primaryFaceKey(it('bevel'), null, keys(['main.front', 'main.back'])) === 'main.front' && B.primaryFaceKey(it('tablet'), null, keys(['main.left'])) === null, 'primary face: its key, else the front, top or slant face the piece has');
+        const fo = B.faceOffBy;
+        check(fo({ engraveDef: 2 }, 'main.front', 'main.front') === false && fo({ engraveDef: 2 }, 'main.back', 'main.front') === true, 'default checks: a new piece has only its primary face checked');
+        check(fo({ engraveDef: 2, engraveOn: { 'main.back': true } }, 'main.back', 'main.front') === false && fo({ engraveDef: 2, engraveOff: { 'main.front': true } }, 'main.front', 'main.front') === true, 'default checks: the user checks more, or unchecks the primary face');
+        check(fo({}, 'main.back', 'main.front') === false && fo({ engraveOff: { 'main.top': true } }, 'main.top', 'main.front') === true && fo({ engraveOff: { 'main.top': true } }, 'main.left', 'main.front') === false,
+          'default checks: a piece saved before keeps its choices (every face checked but those it switched off)');
+        const pc = { engraveDef: 2 };
+        B.setFaceOff(pc, 'main.back', false, false); B.setFaceOff(pc, 'main.front', true, true);
+        check(JSON.stringify(pc) === JSON.stringify({ engraveDef: 2, engraveOn: { 'main.back': true }, engraveOff: { 'main.front': true } }), 'default checks: a change is kept on the piece: ' + JSON.stringify(pc));
+        B.setFaceOff(pc, 'main.back', true, false); B.setFaceOff(pc, 'main.front', false, true);
+        check(JSON.stringify(pc) === JSON.stringify({ engraveDef: 2 }), 'default checks: back at the default nothing is kept: ' + JSON.stringify(pc));
+        const old = {}; B.setFaceOff(old, 'main.top', true, false);
+        check(JSON.stringify(old) === JSON.stringify({ engraveOff: { 'main.top': true } }), 'default checks: an older piece keeps the old way of saving');
+        // the real pieces: the tablet + base project built above, then a slant, a bevel and a flush marker
+        const tab = all.facets.filter(f => f.piece !== 'p2');
+        check(JSON.stringify(on(tab)) === JSON.stringify(['main.front']) && JSON.stringify(on(base)) === JSON.stringify(['main.top']) && tab.length > 3 && base.length > 3,
+          'default checks: a new tablet has only its Front checked and its base only its Top: ' + JSON.stringify([on(tab), on(base)]));
+        check(all.facets.filter(f => f.primary).length === 2, 'default checks: one primary face per piece');
+        const only = id => { B.P = B.newPiece(id); B.refresh(true); return on(B.facesSVGAll().facets); };
+        const sl = only('slant'), bv = only('bevel'), fl = only('flush');
+        check(JSON.stringify(sl) === JSON.stringify(['main.face']) && JSON.stringify(bv) === JSON.stringify(['main.top']) && JSON.stringify(fl) === JSON.stringify(['main.top']),
+          'default checks: a slant has its slant face checked, a bevel and a flush marker their top: ' + JSON.stringify([sl, bv, fl]));
+        // an older saved piece (no engraveDef) opened again keeps every face checked but the one it switched off
+        const saved = JSON.parse(JSON.stringify(B.newPiece('tablet'))); delete saved.engraveDef; saved.engraveOff = { 'main.top': true };
+        B.loadAsset({ itemType: 'tablet', piece: saved, types: [] }); B.refresh(true);
+        const kept = B.facesSVGAll().facets;
+        check(!B.P.engraveDef && kept.filter(f => f.engraveOff).map(f => f.key).join() === 'main.top' && kept.length > 3, 'default checks: an existing project keeps its saved choices: ' + JSON.stringify(on(kept)));
+        const fresh = JSON.parse(JSON.stringify(B.newPiece('tablet'))); fresh.engraveOn = { 'main.back': true };
+        B.loadAsset({ itemType: 'tablet', piece: fresh, types: [] }); B.refresh(true);
+        check(B.P.engraveDef === 2 && JSON.stringify(on(B.facesSVGAll().facets).sort()) === JSON.stringify(['main.back', 'main.front']), 'default checks: a piece saved since keeps the new default and what was checked');
+        // the whole assembly is still drawn on the main page whatever is checked: the drawn parts do not depend on the checks
+        B.P = B.newPiece('tablet'); B.refresh(true); SBP.addPiece(B.ROOT, 'base', B.newPiece('base')); B.refresh(true);
+        const x1 = B.exportDesign(), n1 = x1.parts.length;
+        B.facesSVGAll().facets.forEach(f => { const pc2 = f.piece === 'p2' ? B.ROOT.stack[0].piece : B.ROOT; B.setFaceOff(pc2, f.localKey || f.key, true, !!f.primary); });
+        B.refresh(true);
+        const x2 = B.exportDesign();
+        check(n1 >= 2 && x2.parts.length === n1 && B.facesSVGAll().facets.every(f => f.engraveOff), 'default checks: with every face unchecked the whole assembly is still drawn (' + n1 + ' parts)');
+        B.P = B.newPiece('tablet'); B.refresh(true); SBP.addPiece(B.ROOT, 'base', B.newPiece('base')); B.refresh(true);
+      }
       check(base.length > 0, 'select all: the base has faces');
       const css = fs.readFileSync(path.join(__dirname, 'sb-theme.css'), 'utf8');
       check(has(css, 'td.echk input[type=checkbox]{width:20px;height:20px', 'label.echkbox{display:flex;align-items:center;justify-content:center;width:44px'), 'sb-theme.css: the face checkboxes are 20 px with a 44 px click area');
       const app = fs.readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
-      check(has(app, 'setOffMany(g.faces,t.off)', "class:'epiecetoggle','aria-label':", "h('label',{class:'echkbox'", 'groupButtons(g.faces)', 'Page only with Import All Faces'), 'sb-app.js: each piece row has its Select all and Deselect all, each checkbox a label, a locked checked face says it comes only with Import All Faces');
+      check(has(app, 'setOffMany(g.faces,t.off)', "class:'epiecetoggle','aria-label':", "h('label',{class:'echkbox'", 'groupButtons(g.faces)', 'Checked, it still gets its own page.'), 'sb-app.js: each piece row has its Select all and Deselect all, each checkbox a label, a locked face says that checked it still gets its page');
     } else check(false, 'select all: SBCore.engraveGroups / groupToggle not found');
     // the vector notes' words come from P3Vec.flatNote (it sets globalThis.P3Vec, as the page's window.P3Vec)
     require(path.join(ui, 'proof3d', 'p3-vec.js'));
@@ -373,38 +447,36 @@ if (B && B.LAST) {
       check(/paragraph text/.test(tfr) && !/PowerClip/.test(tfr), 'dropText: a paragraph text is named: ' + tfr);
       check(/a text that could not be read/.test(tx) && !/PowerClip/.test(tx), 'dropText: an unread text is named as a text: ' + tx);
       const tfit = said({ textfit: 1 });
-      check(/letters could not be matched to its font/.test(tfit) && /Make picture the old way/.test(tfit) && !/PowerClip|no outline/.test(tfit), 'dropText: letters not matched to the font are named: ' + tfit);
+      check(/letters could not be matched to its font/.test(tfit) && !/old way/.test(tfit) && !/PowerClip|no outline/.test(tfit), 'dropText: letters not matched to the font are named: ' + tfit);
       check(/Back page tab/.test(tp) && !/stone/.test(tp), 'dropText: the page tab named is the face page tab: ' + tp);
       check(/could not be used/.test(tn) && !/is not one of/.test(tn), 'dropText: a font that could not be used is worded for any reason: ' + tn);
       const mix = said({ powerclip: 1, textpath: 1 });
-      check(/a PowerClip and a text fitted to a path/.test(mix) && /Make picture the old way/.test(mix), 'dropText: two reasons are both named: ' + mix);
-      const PV0 = globalThis.P3Vec;
-      check(PV0 && !PV0.oldWayHelps({ skipped: { textpage: 1 } }) && !PV0.oldWayHelps({ skipped: { back: 1 } }) && PV0.oldWayHelps({ skipped: { textpage: 1, bitmap: 1 } }) && PV0.oldWayHelps({ skipped: {}, partial: true }),
-        'oldWayHelps: no old way for a face only unread while its page is behind');
-      const ffl = PV0.flatFaces([{ key: 'p', reason: 'vector', detail: { skipped: { textpage: 1 } } }, { key: 'q', reason: 'vector', detail: { skipped: { texteffect: 1 } } }], 's1');
-      check(ffl.length === 1 && ffl[0].key === 'q', 'flatFaces: no button for a face only unread while its page is behind');
+      check(/a PowerClip and a text fitted to a path/.test(mix) && !/old way/.test(mix), 'dropText: two reasons are both named: ' + mix);
       const flat = drop({ key: 'main.front', label: 'Front', reason: 'vector', detail: { skipped: { powerclip: 1 }, partial: false } });
       const back = drop({ key: 'main.back', label: 'Back', reason: 'vector', detail: { skipped: { back: 1 }, partial: false } });
       const big = drop({ key: 'main.top', label: 'Top', reason: 'vector', detail: { skipped: {}, partial: true } });
-      check(/Front design shown flat/.test(flat) && /Make picture the old way/.test(flat), 'dropText: a face with a PowerClip is shown flat and offers the old way: ' + flat);
+      check(/Front design shown flat/.test(flat) && !/old way/.test(flat), 'dropText: a face with a PowerClip is shown flat (the words for the log; no old way): ' + flat);
+      check(!/old way/.test(big), 'dropText: a face past the budget offers no old way: ' + big);
       check(/Back design not shown/.test(back) && /not in front/.test(back), 'dropText: a face not readable from behind: ' + back);
       check(/too detailed/.test(big), 'dropText: a face past the budget: ' + big);
     }
     { const hv = fs.readFileSync(path.join(ui, 'shapebuilder.html'), 'utf8'), av = n => hv.indexOf('<script src="' + n + '"'); check(av('proof3d/p3-vec.js') > 0 && av('proof3d/p3-vec.js') < av('proof3d/p3-map.js'), 'shapebuilder.html loads proof3d/p3-vec.js before p3-map.js'); }
     check(/SBHost\.on\('drawing', \(\) => artLater\(\)\)/.test(corel) && /artLater\(\);\s+\/\/ owner, 2026-12-08: the linked design/.test(corel), 'sb-corel.js: the drawing news and the link copy ask through the debounce');
-    check(/call\('faceArtPicture'/.test(corel) && /C\.askYes\(/.test(corel.slice(corel.indexOf('async function pictureOldWay'), corel.indexOf("call('faceArtPicture'"))),
-      'sb-corel.js: the picture the old way is made only after the owner says yes');
-    check(!/call\('faceArtPicture'/.test(corel.slice(corel.indexOf('async function fetchArt'), corel.indexOf('function art3D'))), 'sb-corel.js: the automatic refresh never makes a picture');
-    const PV = require(path.join(ui, 'proof3d', 'p3-vec.js'));
-    const pics = new Map([['s1|main.front', { hash: 'h1', art: { key: 'main.front', url: 'https://dcart.local/p3art/ab/1.png', rect: [0, 0, 1, 1] } }]]);
-    const arts = [{ stone: 's1', key: 'main.front', label: 'Front', vec: { hash: 'h1' } }, { stone: 's1', key: 'main.back', vec: { hash: 'h9' } }];
-    const w1 = PV.withPictures(arts, pics, 's1');
-    check(w1[0].url && !w1[0].vec && w1[1].vec, 'withPictures: an unchanged face is shown from its picture, the others from vectors');
-    arts[0].vec.hash = 'h2';
-    const w2 = PV.withPictures(arts, pics, 's1');
-    check(w2[0].vec && !pics.size, 'withPictures: a changed design drops its picture');
-    const ff = PV.flatFaces([{ key: 'a', label: 'A', reason: 'vector' }, { key: 'a', reason: 'vector' }, { key: 'b', reason: 'size' }], 's1');
-    check(ff.length === 1 && ff[0].key === 'a' && ff[0].stone === 's1', 'flatFaces: each flat face once');
+    // owner, 2026-12-10 ("we also can remove the button and yellow text for make picture the old way")
+    check(!/faceArtPicture|pictureOldWay|Make picture the old way|ART\.pics|ART\.flat/.test(corel), 'sb-corel.js: the picture the old way and its button are gone');
+    {
+      const PV = require(path.join(ui, 'proof3d', 'p3-vec.js')), quiet = fnOf('flatQuiet');
+      check(!PV.withPictures && !PV.flatFaces && !PV.oldWayHelps && !PV.PICTURE_WARN && typeof PV.flatQuiet === 'function' && typeof quiet === 'function', 'p3-vec.js: the old way helpers are gone, flatQuiet says what is only logged');
+      check(PV.flatQuiet({ skipped: { powerclip: 1 } }) && PV.flatQuiet({ skipped: {}, partial: true }) && PV.flatQuiet({ skipped: { textfit: 1, bitmap: 2 } }), 'flatQuiet: a design shown flat says nothing on the page');
+      check(!PV.flatQuiet({ skipped: { back: 1 } }) && !PV.flatQuiet({ skipped: { textpage: 1, powerclip: 1 } }) && !PV.flatQuiet(null), 'flatQuiet: a design not shown, or lettering missing until its page is in front, still says to click the page tab');
+      if (quiet) {
+        check(quiet({ reason: 'vector', detail: { skipped: { powerclip: 1 } } }) === true && quiet({ reason: 'vector', detail: { skipped: {}, partial: true } }) === true, 'no yellow text for a face shown flat');
+        check(quiet({ reason: 'vector', detail: { skipped: { back: 1 } } }) === false && quiet({ reason: 'size' }) === false && quiet({ reason: 'picture' }) === false && quiet(null) === false, 'the other reasons (a design not shown) are still said');
+      }
+      check(/ART\.drawNotes = \[\.\.\.new Set\(dropped\.filter\(d => !flatQuiet\(d\)\)\.map\(dropText\)\)\];/.test(corel) && /artLog\(placedKeys, dropped, \(r && r\.quiet\) \|\| \[\]\)/.test(corel), 'sb-corel.js: a face shown flat is left out of the note and kept in the log line');
+      const p3app = fs.readFileSync(path.join(ui, 'proof3d', 'p3-app.js'), 'utf8');
+      check(!/faceArtPicture|pictureOldWay|Make picture the old way|PICTURE_WARN|withPictures/.test(p3app), 'p3-app.js: the 3D Proof has no Make picture the old way button');
+    }
   }
   if (lines && logText) {
     const pic = 'Front design not shown: its picture could not be read (not loaded: dcart.local).';

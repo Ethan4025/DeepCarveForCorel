@@ -627,7 +627,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 foreach (var name in (wants[i] ?? new List<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     if (Has(have, part, name) || Has(clipped, part, name)) continue;
-                    said.Add("The " + name + on + " is looked for on the stone's face pages and none was found there, so it is not on the quote: press Import All Faces, then Request Quote again, or add it on the quote in DeepCarve.");
+                    said.Add("The " + name + on + " is looked for on the stone's face pages and none was found there, so it is not on the quote: check that face on the Engraving step and press Update, then Request Quote again, or add it on the quote in DeepCarve.");
                 }
             }
             return said;

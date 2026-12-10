@@ -11,12 +11,12 @@ It opens on the drawing in front and shows its stones straight away. Click **Loa
 
 ## Which stones it shows
 
-Every stone that **Import into CorelDRAW** (in the [Shape Builder](#shape-builder)) drew in the drawing, all together:
+Every stone that **Place in CorelDRAW** (in the [Shape Builder](#shape-builder)) drew in the drawing, all together:
 
 - A base is at the bottom. Dies, slants, bevels and other upright pieces stand on it (on the ground when there is no base). Your shop's own item types count as a base when their name has the word Base in it. A sub-base (its item type or name says Sub-base) goes under the base: sub-base, then base, then die.
 - A stone built with its own base, a ledger, a flush marker or a bench stands on the ground beside them.
 - A stone copied on the page shows once. Face pages are not stones.
-- A stone made with the old Shapes tab is left out, with a note. Open it in the Shape Builder and press **Update in CorelDRAW** to show it.
+- A stone made with the old Shapes tab is left out, with a note. Open it in the Shape Builder and press **Update** to show it.
 - Up to 8 stones show at once.
 
 The top line says what is shown and the size of the whole set, length × width × height.
@@ -96,7 +96,7 @@ The granite colors and the designs are close to the drawing, not exact. The desi
 ## When it does not work
 
 - **Open the order's drawing first.** No drawing is open.
-- **This drawing has no stone from the Shape Builder yet.** Build one in the Shape Builder and press **Import into CorelDRAW**.
+- **This drawing has no stone from the Shape Builder yet.** Build one in the Shape Builder and press **Place in CorelDRAW**.
 - **The 3D view is not available on this PC.** The graphics card gave no 3D. Restart CorelDRAW; if it keeps happening, update the graphics driver.
 - **The 3D Proof does not match this Shape Builder.** Tell DeepCarve support.
 - **The drawing in front changed.** Another drawing was brought to the front, or the stones changed, after they were shown. Click **Load Again**, then save.

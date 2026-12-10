@@ -18,8 +18,7 @@ namespace DeepCarve.Corel.Proof3D
     /// it is: its path (Curve.GetCurveInfo; DisplayCurve for text and the other shapes, never converted), its fill, outline
     /// and transparency, and its cut class from its tags (Proof3DCarve.FactsOf, Classify). The page draws the picture and the
     /// carving mask itself (ui\proof3d\p3-vec.js). What cannot be read (pictures, PowerClips, effect groups, untagged texture
-    /// fills) is counted in "skipped": the page shows that face flat with a note and a "Make picture the old way" button
-    /// (faceArtPicture: Proof3DArt.Export for that one face, only on a click).
+    /// fills) is counted in "skipped": the page shows that face flat (owner, 2026-12-10: with no note and no button; the log says why)
     /// Each kind of CorelDRAW call runs under a crash marker (Proof3DSteps, method vec-auto or vec-user): vec-box, vec-design,
     /// vec-text (before the first text's DisplayCurve of a face), vec-classes, vec-done. A crash in one turns the vector
     /// reading off on this PC (Proof3DSteps.SafeVector) with a note.

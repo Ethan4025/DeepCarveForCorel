@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DeepCarve.Corel.Proof3D;
 using DeepCarve.Corel.ShapeBuilder;
 using Newtonsoft.Json.Linq;
 
@@ -180,6 +181,30 @@ namespace DeepCarve.Corel.Tools
                 Check(SbLinks.WaitCounts(false, false, true, false, true, false), "typing and another drawing in front: counted");
                 Check(SbLinks.WaitCounts(true, false, true, true, true, false), "typing and a Shape Builder action: counted");
                 Check(SbLinks.WaitCounts(false, true, true, true, false, false), "mouse down only: counted");
+
+                // owner, 2026-12-10: the check for changes CorelDRAW raises no event for (a text's font, fill or size)
+                const int never = int.MaxValue;
+                string PG(bool view = true, bool busy = false, bool events = true, bool front = true, bool linked = true, bool typing = false, bool mouse = false,
+                    bool looks = true, int edit = never, int copy = never, int undo = never, bool stuck = false, int look = never, int lookMs = 50)
+                    => SbLinks.PollGate(view, busy, events, front, linked, typing, mouse, looks, edit, copy, undo, stuck, look, lookMs);
+                Check(PG() == null, "check: looks when the 3D view shows and CorelDRAW is idle");
+                Check(PG(view: false) == "view", "check: never when the 3D view does not show");
+                Check(PG(busy: true) == "busy" && PG(events: false) == "busy", "check: never while an action, a link or another tool is at work");
+                Check(PG(front: false) == "away", "check: never while another program is in front");
+                Check(PG(linked: false) == "unlinked", "check: never in a drawing with no linked faces");
+                Check(PG(typing: true) == "typing" && PG(mouse: true) == "mouse" && PG(looks: false) == "tool", "check: never while text is typed, a mouse button is down or a drawing tool is in hand");
+                Check(PG(edit: Proof3DSteps.QuietMs - 1) == "edit" && PG(edit: Proof3DSteps.QuietMs) == null, "check: an edit just heard is left to the events' own link");
+                Check(PG(copy: Proof3DSteps.LinkQuietMs - 1) == "link" && PG(copy: Proof3DSteps.LinkQuietMs) == null, "check: the 1 s wait after a link copy is kept");
+                Check(PG(undo: SbLinks.PollUndoHoldMs - 1) == "undo" && PG(undo: SbLinks.PollUndoHoldMs) == null, "check: held off after Undo / Redo keys (a link would lose Redo)");
+                Check(PG(stuck: true) == "stuck", "check: stops when its links leave something to link");
+                Check(PG(look: SbLinks.PollMs - 1) == "pace" && PG(look: SbLinks.PollMs) == null, "check: at most every " + SbLinks.PollMs + " ms");
+                Check(PG(look: 1500, lookMs: 200) == "pace" && PG(look: 1600, lookMs: 200) == null, "check: a slow look is spaced out (an eighth of CorelDRAW's time at most)");
+                Check(SbLinks.PollMs >= 500 && SbLinks.PollMs <= 800, "check: about every 0.7 s");
+                Check(SbLinks.PollSpacing(0) == SbLinks.PollMs && SbLinks.PollSpacing(50) == SbLinks.PollMs && SbLinks.PollSpacing(200) == 1600 && SbLinks.PollSpacing(99999) == 10000 && SbLinks.PollSpacing(-5) == SbLinks.PollMs,
+                    "check: the spacing follows the look's own time, between 0.7 s and 10 s");
+                Check(!SbLinks.PollGivesUp(0) && !SbLinks.PollGivesUp(1) && SbLinks.PollGivesUp(2), "check: gives up after two links in a row that left something to link");
+                // the worst wait from a change to the 3D view asking for the designs: one check interval, then the wait after the copy
+                Check(SbLinks.PollMs + Proof3DSteps.LinkQuietMs <= 1800, "check: found and linked, the designs are asked for within 1.8 s");
             });
 
             Try("page scan", () =>

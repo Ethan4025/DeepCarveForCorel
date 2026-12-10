@@ -42,7 +42,7 @@ button#sbInsert:disabled{opacity:.5}
 /* The stone being edited vs the drawing: "Up to date", "Changed" or "Not updated". The bar is there the whole time a
    stone is being edited and is always exactly one line (40 px) high, so the work area never moves when the design
    changes; a long sentence is cut short (the whole of it is in its tooltip). While "Changed" shows, its Update button is
-   the one navy button: Update in CorelDRAW in the top bar is outlined. */
+   the one navy button: Update in the top bar is outlined. */
 .sbchanged{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;height:40px;padding:0 16px;background:#fff;border-bottom:1px solid var(--hairline);font:400 13px/1.4 var(--font);color:var(--ink);overflow:hidden}
 .sbchanged.changed{background:#fff8e6;border-bottom-color:#f1d58c}
 .sbchanged[hidden]{display:none!important}
@@ -68,7 +68,7 @@ body.sb-changed button#sbInsert:hover:not(:disabled){background:var(--mb-50);col
 /* one navy button per view: inside the panels the builder's own "primary" buttons become outlined */
 .winbody button.primary,.page button.primary{background:var(--field);color:var(--primary);border-color:var(--primary)}
 .winbody button.primary:hover:not(:disabled),.page button.primary:hover:not(:disabled){background:var(--mb-50);color:var(--primary);border-color:var(--primary)}
-/* a dialog and the point editor are views of their own (Update in CorelDRAW is dimmed or covered): their primary button stays navy */
+/* a dialog and the point editor are views of their own (Update is dimmed or covered): their primary button stays navy */
 /* the page's own yes/no question (replaces the browser's confirm box) */
 dialog.sbask p{margin:0;color:var(--ink);font:400 14px/1.45 var(--font)}
 /* Request Quote's Keep them / Replace them question: the rows added in DeepCarve (round 6, batch q2) */
@@ -128,16 +128,6 @@ dialog button.danger:hover:not(:disabled){background:#fdecec;color:#c62828;borde
 /* owner, 2026-12-08: why a design is not shown on the 3D view, above the hint */
 .stage>.art3dnote{position:absolute;left:12px;bottom:40px;max-width:calc(100% - 24px);padding:6px 10px;border-radius:6px;background:#fff7e6;border:1px solid #f0c36d;color:#7a4b00;font:400 12px/1.4 var(--font);z-index:3;max-height:30%;overflow:auto}
 .stage>.hint3d{position:absolute;left:12px;bottom:10px;max-width:calc(100% - 24px);padding:4px 8px;border-radius:6px;background:rgba(255,255,255,.88);color:var(--muted);font:400 12px/1.33 var(--font);pointer-events:none;z-index:2}
-/* the Engraving tab's split button: Import into CorelDRAW / Update in CorelDRAW | arrow, which opens Import All Faces */
-.sbsplit{position:relative;display:inline-flex;flex:none}
-.sbsplit>button.sbsplit-main{border-top-right-radius:0;border-bottom-right-radius:0}
-.sbsplit>button.sbsplit-arrow{border-top-left-radius:0;border-bottom-left-radius:0;border-left-width:0;width:36px;padding:0;display:inline-flex;align-items:center;justify-content:center}
-.sbsplit>button.sbsplit-arrow svg{transition:transform .15s var(--ease)}
-.sbsplit>button.sbsplit-arrow[aria-expanded="true"] svg{transform:rotate(180deg)}
-.sbsplit-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:40;min-width:100%;padding:4px;background:#fff;border:1px solid var(--hairline);border-radius:6px;box-shadow:var(--shadow-md)}
-.sbsplit-menu[hidden]{display:none}
-.sbsplit-menu button.sbsplit-item{display:block;width:100%;height:32px;padding:0 10px;border:0;border-radius:4px;background:none;color:var(--ink);font:400 14px/1 var(--font);text-align:left;white-space:nowrap}
-.sbsplit-menu button.sbsplit-item:hover:not(:disabled),.sbsplit-menu button.sbsplit-item:focus-visible{background:var(--mb-50);color:var(--mb-800);transform:none;box-shadow:none}
 /* the Changed bar's "Also update the face pages" */
 .sbchanged .sbchfaces{flex:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--ink);font:400 13px/1.3 var(--font);cursor:pointer}
 .sbchanged .sbchfaces input{margin:0;accent-color:var(--primary)}
@@ -351,10 +341,8 @@ label.swl{display:inline-flex;align-items:center;gap:8px;font:400 13px/1 var(--f
 .tbl .epiecehead .epiecebtns{margin-left:auto;display:flex;gap:6px}
 .tbl .epiecehead button.epiecetoggle{height:30px;padding:0 12px;font:500 13px/1 var(--font)}
 .tbl .epiecehead button.epiecetoggle:disabled{opacity:.45;cursor:default}
-.tbl small.eallonly{display:block;color:var(--muted)}
 .tbl td input[type=checkbox]{margin:0;cursor:pointer}
 .tbl td input[type=checkbox]:disabled{cursor:not-allowed}
-ol.erules{margin:4px 0 0;padding-left:20px;font:400 13px/1.5 var(--font);color:var(--body)}
 
 /* the price lines, from the total */
 .pricepop{position:fixed;right:16px;z-index:40;width:400px;max-width:calc(100vw - 32px);max-height:calc(100vh - 140px);overflow:auto;background:#fff;border:1px solid #c9d0db;border-radius:8px;box-shadow:0 12px 28px rgba(16,24,40,.18);padding:12px 14px;font:400 13px/1.4 var(--font);color:var(--ink)}
