@@ -439,11 +439,15 @@ window.DCStageTabs = (function () {
         l.appendChild(c); l.appendChild(el("span", null, x.name)); box.appendChild(l);
       });
     });
+    // owner, 2026-12-10: "add another document type should give a list of document types from DeepCarve": the checkboxes
+    // above ARE DeepCarve's list; a name is typed only while that list could not be read
+    if (E.types) return box;
     var addRow = el("div", "st-set-line");
-    var inp = el("input", "ts-input wide"); inp.type = "text"; inp.maxLength = 80; inp.placeholder = "Another document type"; inp.setAttribute("data-st", "bucketName");
+    var inp = el("input", "ts-input wide"); inp.type = "text"; inp.maxLength = 80; inp.placeholder = "Document type name"; inp.setAttribute("data-st", "bucketName");
     inp.setAttribute("data-st-focus", "bn" + i);
     addRow.appendChild(inp);
     var ab = el("button", "btn-sec small", "Add"); ab.type = "button"; ab.setAttribute("data-st", "bucketAdd"); addRow.appendChild(ab);
+    var rb = el("button", "link", "Read the list again"); rb.type = "button"; rb.setAttribute("data-st", "typesAgain"); addRow.appendChild(rb);
     box.appendChild(addRow);
     return box;
   }
@@ -489,6 +493,7 @@ window.DCStageTabs = (function () {
     }
     else if (w === "buckets") { E.open[i] = !E.open[i]; drawSettings(); }
     else if (w === "bucketAdd" && t) { var inp = tr.querySelector('[data-st="bucketName"]'); addBucket(t, inp ? inp.value : ""); }
+    else if (w === "typesAgain") { readServer(); }
     else if (w === "signin") signIn(E.server, function () { readServer(); });
     else if (w === "signout") {
       C.send("stageSignOut", { server: E.server }).then(function (res) { if (res && res.error) { E.saved = res.error; } readServer(); });

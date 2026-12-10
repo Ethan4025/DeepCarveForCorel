@@ -220,7 +220,7 @@ namespace DeepCarve.Corel.Production
             if (step == null)
                 return Failed("no-step", "The step \"" + (tab.StepName ?? "(none chosen)") + "\" is not on " + session.Profile.Label + " (" + session.Site + "). Choose its step in Settings > Stage tabs.", session);
             if (idChanged) StageTabsSettings.KeepStepId(tab.Id, tab.StepName, s.Server, step.Id);
-            var stage = await ProductionApi.GetStageAsync(session, step.Id).ConfigureAwait(false);
+            var stage = await ProductionApi.GetStageAsync(session, step.Id, default, ProductionApi.MaxPages, step.Kind).ConfigureAwait(false);
             if (!stage.Ok) return Failed(stage.Code, stage.Error, session);
             var rows = stage.Data;
             lock (Gate)
@@ -293,19 +293,26 @@ namespace DeepCarve.Corel.Production
                 // the documents list of one order at any step: every order has the same types
                 var steps = await ProductionApi.GetStepsAsync(session).ConfigureAwait(false);
                 if (!steps.Ok) return Failed(steps.Code, steps.Error, session);
+                // owner test 2026-12-10: one step that could not be read (Ready to Start answered 404) must not hide the
+                // list: the next step is tried, and the next order when one order's documents cannot be read
+                object failed = null;
                 foreach (var step in steps.Data)
                 {
-                    var stage = await ProductionApi.GetStageAsync(session, step.Id, default, 1).ConfigureAwait(false);
-                    if (!stage.Ok) return Failed(stage.Code, stage.Error, session);
-                    var first = stage.Data.FirstOrDefault();
-                    if (first == null) continue;
-                    var docs = await DocumentsAsync(session, first.Order, false).ConfigureAwait(false);
-                    if (!docs.Ok) return Failed(docs.Code, docs.Error, session);
-                    lock (Gate) TypesSeen.TryGetValue(session.Site, out types);
-                    break;
+                    var stage = await ProductionApi.GetStageAsync(session, step.Id, default, 1, step.Kind).ConfigureAwait(false);
+                    if (!stage.Ok) { failed = failed ?? Failed(stage.Code, stage.Error, session); continue; }
+                    foreach (var order in stage.Data.Select(r => r.Order).Where(o => !string.IsNullOrWhiteSpace(o)).Distinct().Take(3))
+                    {
+                        var docs = await DocumentsAsync(session, order, false).ConfigureAwait(false);
+                        if (!docs.Ok) { failed = failed ?? Failed(docs.Code, docs.Error, session); continue; }
+                        lock (Gate) TypesSeen.TryGetValue(session.Site, out types);
+                        if (types != null && types.Count > 0) break;
+                        types = null;
+                    }
+                    if (types != null) break;
                 }
+                if (types == null && failed != null) return failed;
             }
-            if (types == null) return Failed("no-orders", "No line item is at any step yet, so the document types cannot be read. Type a bucket name instead.", session);
+            if (types == null) return Failed("no-orders", "No line item is at any step yet, so DeepCarve's document types cannot be read. They are listed here once an order is in production.", session);
             var groups = types.GroupBy(t => t.Category ?? "Other")
                 .Select(g => new { category = g.Key, types = g.Select(t => new { name = t.Name, key = t.Key }).ToList() }).ToList();
             return new { ok = true, server = session.Profile.Key, groups };

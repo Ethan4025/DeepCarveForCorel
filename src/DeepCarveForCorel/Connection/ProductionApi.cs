@@ -60,8 +60,11 @@ namespace DeepCarve.Corel.Connection
         /// site that gives fewer than 50 a page (beta's own page asks for 20) is still read to the end. At most
         /// <see cref="MaxPages"/> pages; when there may be more, <see cref="ProductionResult{T}.Note"/> says so.
         /// </summary>
-        public static async Task<ProductionResult<List<StageRow>>> GetStageAsync(DeepCarveSession session, string stepId, CancellationToken ct = default, int maxPages = MaxPages)
+        public static async Task<ProductionResult<List<StageRow>>> GetStageAsync(DeepCarveSession session, string stepId, CancellationToken ct = default, int maxPages = MaxPages, string kind = null)
         {
+            // owner test 2026-12-10: /api/production/stages/17 (Ready to Start) answered 404 on beta; the site's own page
+            // of that step is /stage/ready-to-start, so the anchor step (kind "rts") is asked for by that name
+            stepId = StagePathId(stepId, kind);
             var rows = new List<StageRow>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             bool more = true;
@@ -78,6 +81,10 @@ namespace DeepCarve.Corel.Connection
             if (more) done.Note = "Only the first " + rows.Count + " line items at this step are shown.";
             return done;
         }
+
+        /// <summary>The step's name in /api/production/stages/{...} (pure): its id, but "ready-to-start" for the anchor step.</summary>
+        public static string StagePathId(string stepId, string kind)
+            => string.Equals((kind ?? "").Trim(), "rts", StringComparison.OrdinalIgnoreCase) ? "ready-to-start" : stepId;
 
         /// <summary>Whether to read the page after <paramref name="page"/>: by the answer's pagination when it has one; else
         /// while the page brought line items not seen before.</summary>
