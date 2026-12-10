@@ -265,6 +265,99 @@ namespace DeepCarve.Corel.Proofs
             public bool Downloaded { get; set; }
         }
 
+        // ---- the stage tabs' files (owner, 2026-12-09) ---------------------------------------------------------
+
+        /// <summary>The largest file a stage tab downloads (to open it or drag it out).</summary>
+        public const long StageMaxBytes = 200L * 1024 * 1024;
+
+        /// <summary>Where a stage tab keeps a downloaded file: the order's folder, "Stage files", the bucket.</summary>
+        public static string StageFile(string orderId, string bucket, string fileName)
+            => Path.Combine(PieceFolder(orderId, "Stage files"), SafeFileName(bucket, "Files"), SafeFileName(fileName, "file"));
+
+        /// <summary>A name Windows takes for a file or folder: no path characters, no dots or spaces at the end, at most
+        /// 120 characters (the extension kept).</summary>
+        public static string SafeFileName(string name, string fallback)
+        {
+            var bad = Path.GetInvalidFileNameChars();
+            var s = new string((name ?? "").Select(c => bad.Contains(c) || c < ' ' ? '_' : c).ToArray()).Trim().TrimEnd('.', ' ');
+            if (s.Length == 0 || s.Trim('_', '.').Length == 0) s = fallback;
+            if (s.Length > 120)
+            {
+                var ext = Path.GetExtension(s);
+                if (ext.Length > 10) ext = "";
+                s = s.Substring(0, 120 - ext.Length).TrimEnd('.', ' ') + ext;
+            }
+            return s;
+        }
+
+        /// <summary>
+        /// Downloads a file of the order's documents into <paramref name="dest"/> (GET only). A copy already there is used
+        /// again when its size is the size DeepCarve gives (or, with no size given, when it is newer than the file's date).
+        /// A plain download first; when the site refuses it (401 or 403), again with the session's sign-in, only for an
+        /// address of the session's own site (<see cref="Connection.DeepCarveSession.GetFileWithTokenAsync"/>). True when
+        /// it was downloaded now, false when the copy was used. Throws with plain words.
+        /// </summary>
+        public static async Task<bool> DownloadAuthedAsync(Connection.DeepCarveSession session, string url, string dest, long? size, DateTime? changedUtc)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidOperationException("DeepCarve gave no address to download this file from.");
+            var folder = Path.GetDirectoryName(dest);
+            var bad = CheckWritable(folder);
+            if (bad != null) throw new InvalidOperationException(bad);
+            try
+            {
+                if (File.Exists(dest))
+                {
+                    var fi = new FileInfo(dest);
+                    if (fi.Length > 0 && (size != null ? fi.Length == size.Value : changedUtc == null || fi.LastWriteTimeUtc >= changedUtc.Value)) return false;
+                }
+            }
+            catch { /* download it again */ }
+            byte[] bytes = null;
+            try
+            {
+                int status;
+                using (var res = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+                {
+                    status = (int)res.StatusCode;
+                    if (res.IsSuccessStatusCode)
+                    {
+                        if (res.Content.Headers.ContentLength > StageMaxBytes) throw new InvalidOperationException("The file is too large to download here (over 200 MB).");
+                        bytes = await res.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    }
+                }
+                if (bytes == null && (status == 401 || status == 403) && session != null)
+                {
+                    var authed = await session.GetFileWithTokenAsync(uri.ToString(), StageMaxBytes).ConfigureAwait(false);
+                    status = authed.Item1;
+                    bytes = authed.Item2;
+                    if (bytes == null && authed.Item3 != null && Uri.TryCreate(authed.Item3, UriKind.Absolute, out var moved) && moved.Scheme == Uri.UriSchemeHttps)
+                        using (var res = await Http.GetAsync(moved, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+                        {
+                            status = (int)res.StatusCode;
+                            if (res.IsSuccessStatusCode) bytes = await res.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                        }
+                }
+                if (bytes == null) throw new InvalidOperationException("DeepCarve did not give the file (" + status + ").");
+            }
+            catch (Connection.NotSignedInException) { throw new InvalidOperationException("Sign in to " + session.Site + " to download this file."); }
+            catch (HttpRequestException) { throw new InvalidOperationException("DeepCarve could not be reached to download the file. Check the internet connection."); }
+            catch (TaskCanceledException) { throw new InvalidOperationException("The download from DeepCarve took too long and was stopped."); }
+            if (bytes.LongLength == 0) throw new InvalidOperationException("DeepCarve sent an empty file.");
+            if (bytes.LongLength > StageMaxBytes) throw new InvalidOperationException("The file is too large to download here (over 200 MB).");
+            Directory.CreateDirectory(folder);
+            var tmp = dest + ".tmp-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            try
+            {
+                File.WriteAllBytes(tmp, bytes);
+                if (File.Exists(dest)) File.Replace(tmp, dest, null); else File.Move(tmp, dest);
+            }
+            catch (IOException ex) { throw new InvalidOperationException("The file could not be saved on this PC (" + ex.Message.TrimEnd('.') + "). Is it open in another program?"); }
+            finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* best effort */ } }
+            Log.Write("stage tabs: downloaded a file of an order's documents into the local folder");
+            return true;
+        }
+
         /// <summary>Downloads a picture DeepCarve keeps (a GET only) into the folder, under the given name.</summary>
         private static async Task<string> DownloadAsync(string url, string folder, string stem)
         {

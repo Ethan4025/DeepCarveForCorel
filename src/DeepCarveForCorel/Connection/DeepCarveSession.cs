@@ -106,6 +106,21 @@ namespace DeepCarve.Corel.Connection
         private TaskCompletionSource<bool> _signIn;    // the sign-in window that is open (UI thread only)
         private Window _signInWindow;
 
+        // ---- which site this session signs in to (owner, 2026-12-09: the stage tabs may read DeepCarve beta) ----------
+        /// <summary>The site of this session: production for every part of the add-on; DeepCarve beta only for the stage
+        /// tabs' own session (AddonRuntime.BetaSession). The consts above stay production's.</summary>
+        public SiteProfile Profile { get; }
+        /// <summary>This session's web app (https://deepcarve.online for production).</summary>
+        public string Web => Profile.Web;
+        /// <summary>This session's API host without a version path (https://api.deepcarve.online for production).</summary>
+        public string ApiHost => Profile.ApiHost;
+        /// <summary>This session's site name for messages (deepcarve.online).</summary>
+        public string Site => Profile.Site;
+
+        public DeepCarveSession() : this(SiteProfile.Production) { }
+
+        public DeepCarveSession(SiteProfile profile) { Profile = profile ?? SiteProfile.Production; }
+
         /// <summary>Raised when someone signs in or out (on any thread).</summary>
         public event EventHandler Changed;
 
@@ -173,6 +188,25 @@ namespace DeepCarve.Corel.Connection
             }
         }
 
+        /// <summary>
+        /// Uses the browser another session holds (the stage tabs' beta session uses the production session's: one cookie
+        /// store, cookies are per site). Called before each use, so a browser that was given back is followed; the first
+        /// call starts this session's first sign-in check.
+        /// </summary>
+        internal void FollowBrowserOf(DeepCarveSession source)
+        {
+            if (source == null || ReferenceEquals(source, this)) return;
+            CoreWebView2 core; CoreWebView2Environment env; Dispatcher ui; Func<IntPtr> owner;
+            lock (source._gate) { core = source._core; env = source._env; ui = source._ui; owner = source._ownerWindow; }
+            lock (_gate)
+            {
+                if (ReferenceEquals(_core, core) && ReferenceEquals(_env, env)) return;
+                bool first = _core == null && _ui == null;
+                _core = core; _env = env; _ui = ui; _ownerWindow = owner;
+                if (first && core != null) _ready = FirstCheckAsync();
+            }
+        }
+
         private async Task FirstCheckAsync()
         {
             try { await RefreshAsync().ConfigureAwait(false); }
@@ -205,7 +239,7 @@ namespace DeepCarve.Corel.Connection
 
             try
             {
-                using (var req = new HttpRequestMessage(HttpMethod.Get, WebBase + "/api/auth/session"))
+                using (var req = new HttpRequestMessage(HttpMethod.Get, Web + "/api/auth/session"))
                 {
                     req.Headers.TryAddWithoutValidation("Cookie", cookie);
                     req.Headers.Accept.ParseAdd("application/json");
@@ -227,7 +261,8 @@ namespace DeepCarve.Corel.Connection
                         // A new sign-in is a real one: the user pressed Sign in, or signed in (or as someone else) while
                         // this program runs. A kept sign-in found when the program starts is not: then a fresh signed
                         // answer is asked for only when the kept one is missing or old (NeedsRefresh).
-                        if (token != null && Subscription.IsOn)
+                        // (production only: the stage tabs' beta session never checks a subscription or applies a setup)
+                        if (token != null && Subscription.IsOn && Profile.IsProduction)
                         {
                             bool pending = _signInPending;
                             _signInPending = false;
@@ -316,7 +351,7 @@ namespace DeepCarve.Corel.Connection
                 _token = token; _expiresUtc = expiresUtc; _account = account; LastProblem = problem;
             }
             if (!changed) return;
-            Log.Write(token == null ? "session: signed out of DeepCarve (" + SiteName + ")" : "session: signed in to DeepCarve (" + SiteName + ")");
+            Log.Write(token == null ? "session: signed out of DeepCarve (" + Site + ")" : "session: signed in to DeepCarve (" + Site + ")");
             try { Changed?.Invoke(this, EventArgs.Empty); }
             catch (Exception ex) { Log.Write("session: a listener failed: " + ex.Message); }
         }
@@ -334,8 +369,9 @@ namespace DeepCarve.Corel.Connection
         {
             CoreWebView2 core; lock (_gate) core = _core;
             if (core == null) throw new InvalidOperationException("no browser");   // given back: the token is kept while valid
-            var cookies = await OnUi(() => core.CookieManager.GetCookiesAsync(WebBase)).ConfigureAwait(false);
-            return string.Join("; ", cookies.Select(c => c.Name + "=" + c.Value));
+            var cookies = await OnUi(() => core.CookieManager.GetCookiesAsync(Web)).ConfigureAwait(false);
+            // beta: only beta's own cookies, never the ones set for the whole of deepcarve.online (SiteProfile.OwnsCookie)
+            return string.Join("; ", cookies.Where(c => Profile.OwnsCookie(c.Domain)).Select(c => c.Name + "=" + c.Value));
         }
 
         // ---- sign in / sign out ------------------------------------------------------------------------
@@ -365,7 +401,7 @@ namespace DeepCarve.Corel.Connection
             var web = new WebView2();
             var status = new TextBlock
             {
-                Text = "Sign in with your DeepCarve account (" + SiteName + "). Your password goes to DeepCarve only. This window closes by itself when you are signed in.",
+                Text = "Sign in with your DeepCarve account (" + Site + "). Your password goes to DeepCarve only. This window closes by itself when you are signed in.",
                 Margin = new Thickness(12, 8, 12, 8),
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 12,
@@ -377,7 +413,7 @@ namespace DeepCarve.Corel.Connection
             panel.Children.Add(web);
             var win = new Window
             {
-                Title = "Sign in to DeepCarve",
+                Title = Profile.IsProduction ? "Sign in to DeepCarve" : "Sign in to " + Profile.Label + " (" + Site + ")",
                 Width = 520,
                 // as high as CorelDRAW's window area allows (its own monitor and scale); without CorelDRAW (DeepCarve Files)
                 // the main screen's usable height
@@ -450,7 +486,7 @@ namespace DeepCarve.Corel.Connection
                         status.Text = "Only DeepCarve pages open in this window.";
                     };
                     core.NavigationCompleted += (s2, e2) => check();
-                    core.Navigate(WebBase + "/login");       // the sign-in form itself, not the home page
+                    core.Navigate(Web + "/login");       // the sign-in form itself, not the home page
                     timer.Start();
                 }
                 catch (Exception ex)
@@ -493,10 +529,11 @@ namespace DeepCarve.Corel.Connection
                 {
                     CoreWebView2 core; lock (_gate) core = _core;
                     if (core == null) throw new InvalidOperationException("no browser");
-                    var cookies = await OnUi(() => core.CookieManager.GetCookiesAsync(WebBase)).ConfigureAwait(false);
+                    var cookies = await OnUi(() => core.CookieManager.GetCookiesAsync(Web)).ConfigureAwait(false);
                     await OnUi(() =>
                     {
-                        foreach (var c in cookies) core.CookieManager.DeleteCookie(c);
+                        // beta: only beta's own cookies; production's (also given for beta's address) are kept
+                        foreach (var c in cookies) if (Profile.OwnsCookie(c.Domain)) core.CookieManager.DeleteCookie(c);
                         return Task.FromResult(true);
                     }).ConfigureAwait(false);
                 }
@@ -504,7 +541,7 @@ namespace DeepCarve.Corel.Connection
                 finally
                 {
                     Set(null, DateTime.MinValue, null, null);
-                    Subscription.Forget();                 // the kept signed answer goes too (does nothing while switched off)
+                    if (Profile.IsProduction) Subscription.Forget();   // the kept signed answer goes too (does nothing while switched off)
                 }
             }
             finally { _refreshLock.Release(); }
@@ -655,6 +692,40 @@ namespace DeepCarve.Corel.Connection
                             Status = (int)res.StatusCode,
                             Body = await res.Content.ReadAsStringAsync().ConfigureAwait(false)
                         };
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// A file of this site with the bearer token (the stage tabs' files, when a plain download is refused): only to
+        /// this site's own API or web host (never the token to another host). Redirects are not followed: the address
+        /// is given back (Location) for a plain download. A run-out token is read again once. Returns the status, the
+        /// bytes (2xx, up to <paramref name="maxBytes"/>) or the address of a redirect.
+        /// </summary>
+        internal async Task<Tuple<int, byte[], string>> GetFileWithTokenAsync(string url, long maxBytes, CancellationToken ct = default)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps
+                || !(u.Host.Equals(new Uri(ApiHost).Host, StringComparison.OrdinalIgnoreCase) || u.Host.Equals(new Uri(Web).Host, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("The sign-in is only sent to " + Site + ".");
+            for (int attempt = 0; ; attempt++)
+            {
+                var token = await TokenAsync(attempt > 0).ConfigureAwait(false);
+                if (token == null) throw new NotSignedInException();
+                using (var req = new HttpRequestMessage(HttpMethod.Get, u))
+                {
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    using (var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                    {
+                        int status = (int)res.StatusCode;
+                        if (status == 401 && attempt == 0) continue;
+                        if (status >= 300 && status < 400)
+                            return Tuple.Create(status, (byte[])null, res.Headers.Location == null ? null : new Uri(u, res.Headers.Location).ToString());
+                        if (!res.IsSuccessStatusCode) return Tuple.Create(status, (byte[])null, (string)null);
+                        if (res.Content.Headers.ContentLength > maxBytes) throw new InvalidOperationException("The file is too large to download here.");
+                        var bytes = await res.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                        if (bytes.LongLength > maxBytes) throw new InvalidOperationException("The file is too large to download here.");
+                        return Tuple.Create(status, bytes, (string)null);
                     }
                 }
             }

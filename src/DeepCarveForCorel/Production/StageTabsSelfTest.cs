@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DeepCarve.Corel.Connection;
+using DeepCarve.Corel.Production;
+using Newtonsoft.Json.Linq;
+
+namespace DeepCarve.Corel.Tools
+{
+    /// <summary>
+    /// The self-test of the stage tabs (owner, 2026-12-09): the settings rules (StageTabsSettings), the answers of the
+    /// production calls (ProductionParse, on samples shaped like beta's answers of 2026-12-09), the next step, the Next
+    /// body and the cookie rule of the beta sign-out. Text only: no network, no CorelDRAW; the settings file is written
+    /// only in a temporary folder (the real stage-tabs.json is never touched). Run by tools\check-build.ps1.
+    /// </summary>
+    internal static class StageTabsSelfTest
+    {
+        internal static List<string> SelfTest()
+        {
+            var fails = new List<string>();
+            void Check(bool ok, string what) { if (!ok) fails.Add(what); }
+            try
+            {
+                // ---- Migrate and Load: no file gives one Plotting tab with Cut File; a file there is read, not changed
+                var m = StageTabsSettings.Migrate();
+                Check(m.Tabs.Count == 1 && m.Tabs[0].Name == "Plotting" && m.Tabs[0].StepName == "Plotting" && m.Tabs[0].StepId == null, "migrate: one Plotting tab for the step Plotting");
+                Check(m.Tabs[0].Buckets.Count == 1 && m.Tabs[0].Buckets[0].Name == "Cut File", "migrate: the Cut File bucket");
+                Check(m.Server == "deepcarve" && m.RefreshSeconds == 60, "migrate: DeepCarve, every 60 s");
+                var keepPath = StageTabsSettings.FilePath;
+                var dir = Path.Combine(Path.GetTempPath(), "deepcarve-stagetabs-selftest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    StageTabsSettings.FilePath = Path.Combine(dir, "stage-tabs.json");
+                    var first = StageTabsSettings.Load();
+                    Check(first.Tabs.Count == 1 && first.Tabs[0].Name == "Plotting" && File.Exists(StageTabsSettings.FilePath), "load: no file gives the Plotting tab, saved");
+                    var mine = "{\"version\":1,\"server\":\"beta\",\"tabs\":[{\"id\":\"t-a\",\"name\":\"Etching\",\"stepId\":\"25\",\"stepName\":\"Etching\",\"buckets\":[{\"name\":\"Production Etching\"}]}]}";
+                    File.WriteAllText(StageTabsSettings.FilePath, mine);
+                    var read = StageTabsSettings.Load();
+                    Check(read.Server == "beta" && read.Tabs.Count == 1 && read.Tabs[0].Name == "Etching", "load: an existing file is read");
+                    Check(File.ReadAllText(StageTabsSettings.FilePath) == mine, "load: an existing file is not changed");
+                    StageTabsSettings.KeepStepId("t-a", "99");
+                    Check(StageTabsSettings.Load().Tabs[0].StepId == "99", "a step id found by name is kept");
+                    var saved = StageTabsSettings.Save(JObject.Parse("{\"server\":\"nope\",\"tabs\":[{\"name\":\"  Milling \",\"buckets\":[\"Cut File\",\"cut file\",{\"name\":\"Designs Misc\",\"key\":\"designs_misc\"}]}]}"));
+                    Check(saved.Server == "deepcarve" && saved.Tabs[0].Name == "Milling" && saved.Tabs[0].Buckets.Count == 2 && saved.Tabs[0].Buckets[1].Key == "designs_misc", "save: cleaned first");
+                }
+                finally
+                {
+                    StageTabsSettings.FilePath = keepPath;
+                    try { Directory.Delete(dir, true); } catch { /* temp */ }
+                }
+
+                // ---- Normalize
+                var n = StageTabsSettings.Normalize(JObject.Parse(
+                    "{\"server\":\"BETA\",\"refreshSeconds\":3,\"tabs\":[{\"id\":\"t-1\",\"name\":\"A\"},{\"id\":\"t-1\",\"name\":\"B\"},{\"name\":\"\"},{\"id\":\"bad id!\",\"name\":\"C\"}," +
+                    "{\"id\":\"t-4\",\"name\":\"" + new string('x', 60) + "\",\"buckets\":[" + string.Join(",", Enumerable.Range(0, 20).Select(i => "{\"name\":\"T" + i + "\"}")) + "]}]}"));
+                Check(n.Server == "beta", "normalize: beta kept (case ignored)");
+                Check(n.RefreshSeconds == StageTabsSettings.MinRefresh, "normalize: refresh at least 15 s");
+                Check(n.Tabs.Count == 4, "normalize: a tab with no name is left out");
+                Check(n.Tabs.Select(t => t.Id).Distinct().Count() == 4 && n.Tabs[0].Id == "t-1" && n.Tabs[1].Id != "t-1", "normalize: ids made unique");
+                Check(n.Tabs[2].Id != "bad id!" && n.Tabs[2].Id.StartsWith("t-"), "normalize: an unsafe id is replaced");
+                Check(n.Tabs[3].Name.Length == StageTabsSettings.MaxName && n.Tabs[3].Buckets.Count == StageTabsSettings.MaxBuckets, "normalize: name and buckets cut");
+                Check(StageTabsSettings.Normalize(JObject.Parse("{\"server\":\"staging\"}")).Server == "deepcarve", "normalize: an unknown server is DeepCarve");
+                Check(StageTabsSettings.Normalize(null).Tabs.Count == 0 && StageTabsSettings.Normalize(new JArray()).Server == "deepcarve", "normalize: no settings");
+
+                // ---- MatchStep
+                var steps = ProductionParse.ParseSteps(StepsSample);
+                var byId = StageTabsSettings.MatchStep(new StageTab { StepId = "18", StepName = "Old name" }, steps, out bool ch1);
+                Check(byId != null && byId.Name == "Plotting" && !ch1, "match step: by id");
+                var byName = StageTabsSettings.MatchStep(new StageTab { StepId = "7", StepName = "plotting" }, steps, out bool ch2);
+                Check(byName != null && byName.Id == "18" && ch2, "match step: by name when the id changed, case ignored");
+                var noId = StageTabsSettings.MatchStep(new StageTab { StepName = "Plotting" }, steps, out bool ch3);
+                Check(noId != null && noId.Id == "18" && ch3, "match step: the migrated tab finds Plotting");
+                Check(StageTabsSettings.MatchStep(new StageTab { StepId = "7", StepName = "Milling" }, steps, out _) == null, "match step: not found");
+
+                // ---- MatchBuckets
+                var types = new List<StageTabsSettings.DocType>
+                {
+                    new StageTabsSettings.DocType { Id = "4", Name = "Cut File" },
+                    new StageTabsSettings.DocType { Id = "31", Name = "Production Etching", Key = "production_etching" },
+                };
+                var mb = StageTabsSettings.MatchBuckets(new List<StageBucket>
+                {
+                    new StageBucket { Name = "Etch files", Key = "production_etching" },
+                    new StageBucket { Name = "cut file" },
+                    new StageBucket { Name = "Map" },
+                }, types);
+                Check(mb[0].Value?.Id == "31", "match buckets: by key");
+                Check(mb[1].Value?.Id == "4", "match buckets: by name, case ignored");
+                Check(mb[2].Value == null, "match buckets: missing");
+
+                // ---- ParseSteps (with a Kanban batching card)
+                Check(steps.Count == 4 && steps[0].Name == "Ready to Start" && steps[1].Name == "Plotting" && steps[3].Name == "Etching", "steps: in display order, batching left out");
+                Check(steps.First(s => s.Name == "Etching").RequireSignoff, "steps: requireSignoff read");
+                var kanban = ProductionParse.ParseSteps("{\"data\":{\"cards\":[{\"kind\":\"batching\",\"step\":null,\"count\":2},{\"kind\":\"step\",\"step\":{\"id\":\"18\",\"name\":\"Plotting\",\"displayOrder\":2}}]}}");
+                Check(kanban.Count == 1 && kanban[0].Id == "18", "steps: Kanban cards read, batching left out");
+                Check(ProductionParse.ParseSteps("<html>Cannot GET</html>").Count == 0, "steps: not JSON gives none");
+
+                // ---- NextStep
+                Check(ProductionParse.NextStep(steps, "18")?.Name == "Layout", "next step: Plotting to Layout");
+                Check(ProductionParse.NextStep(steps, "25") == null, "next step: none after the last");
+                Check(ProductionParse.NextStep(steps, "x") == null, "next step: unknown step");
+
+                // ---- ParseStageRow
+                var now = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+                var rows = ProductionParse.ParseStage(StageSample, now);
+                Check(rows.Count == 2, "stage: two line items (one without a number left out)");
+                var r = rows[0];
+                Check(r.LineItem == "2189-26-0002-2" && r.Order == "2189-26-0002" && r.Version == "3" && r.Id == "501", "stage: line item, order, version");
+                Check(r.Type == "Upright 24 × 6 × 36.5 in", "stage: type and size (" + r.Type + ")");
+                Check(r.Org == "Smith Memorials" && r.Family == "JONES" && r.Color == "Georgia Gray", "stage: organization, family, colour");
+                Check(!r.Blocked && r.Days == 3 && r.DaysFrom == "at this step", "stage: days at this step (" + r.Days + ")");
+                Check(rows[1].Blocked && rows[1].Order == "2188-26-0009" && rows[1].Days == 1 && rows[1].DaysFrom == "since the last change" && rows[1].Type == "Base", "stage: blocked, order from the line item, days since the change");
+                Check(ProductionParse.SizeText(JObject.Parse("{\"length\":0}")) == null, "size: none");
+
+                // ---- ParseDocTypes
+                var docs = ProductionParse.ParseDocTypes(DocsSample);
+                var cut = docs.FirstOrDefault(d => d.Name == "Cut File");
+                Check(docs.Count == 4 && cut != null && cut.Category == "Designs" && cut.Id == "4", "documents: types read");
+                Check(cut != null && cut.Files.Count == 2 && cut.Files[0].Name == "stone.dxf" && cut.Files[0].Url == "https://files.example.test/a/stone.dxf" && cut.Files[0].Size == 2048, "documents: files[] read");
+                Check(cut != null && cut.Files[1].Name == "panel 2.plt" && cut.Files[1].Id == "f2", "documents: a file name from its address");
+                var proof = docs.FirstOrDefault(d => d.Name == "Design Proof");
+                Check(proof != null && proof.Files.Count == 0, "documents: no files[] gives none");
+                var ack = docs.FirstOrDefault(d => d.Name == "Order Acknowledgement");
+                Check(ack != null && ack.Key == "order_acknowledgement" && ack.Files.Count == 1, "documents: a generated type's versions with an address");
+
+                // ---- the Next body and the answers
+                var body = ProductionParse.BuildAdvanceBody(r, steps[2], true);
+                Check(body["version"] != null && (long)body["version"] == 3 && (string)body["toStepId"] == "19" && (bool)body["signoff"], "next body: version, step and sign-off");
+                Check(ProductionParse.Problem(404, "<!DOCTYPE html><pre>Cannot GET /api/production/steps</pre>").Code == "no-kanban", "404 Cannot GET is no Kanban");
+                var p409 = ProductionParse.Problem(409, "{\"code\":\"VERSION_CONFLICT\",\"error\":\"Changed by someone else\",\"requestId\":\"rq-1\"}");
+                Check(p409.Code == "VERSION_CONFLICT" && p409.RequestId == "rq-1" && p409.Error == "Changed by someone else", "an answer's code, error and request id");
+                Check(!ProductionApi.CanAdvance, "Next stays off until DeepCarve's call is known");
+
+                // ---- the beta sign-out keeps production's cookies
+                Check(!SiteProfile.Beta.OwnsCookie(".deepcarve.online") && !SiteProfile.Beta.OwnsCookie("deepcarve.online"), "beta does not own production's cookies");
+                Check(SiteProfile.Beta.OwnsCookie("beta.deepcarve.online") && SiteProfile.Beta.OwnsCookie(".beta.deepcarve.online"), "beta owns its own cookies");
+                Check(SiteProfile.Production.OwnsCookie(".deepcarve.online") && SiteProfile.Production.OwnsCookie("deepcarve.online"), "production keeps every cookie it is given");
+                Check(SiteProfile.Of("beta") == SiteProfile.Beta && SiteProfile.Of("x") == SiteProfile.Production && SiteProfile.Of(null) == SiteProfile.Production, "site by key");
+                Check(SiteProfile.Production.ApiHost == "https://api.deepcarve.online" && SiteProfile.Beta.ApiHost == "https://api-beta.deepcarve.online", "API hosts");
+
+                // ---- where a stage file is kept
+                Check(Proofs.LocalFiles.SafeFileName("a/b:c.dxf", "f") == "a_b_c.dxf" && Proofs.LocalFiles.SafeFileName("...", "f") == "f" && Proofs.LocalFiles.SafeFileName(new string('n', 200) + ".dxf", "f").EndsWith(".dxf"), "safe file names");
+            }
+            catch (Exception ex) { fails.Add("stopped: " + ex.GetType().Name + ": " + ex.Message); }
+            return fails;
+        }
+
+        private const string StepsSample = @"{""entries"":[
+  {""id"":""25"",""kind"":""step"",""name"":""Etching"",""requireSignoff"":true,""displayOrder"":9},
+  {""id"":""17"",""kind"":""rts"",""isAnchor"":true,""name"":""Ready to Start"",""displayOrder"":0,""defaultTime"":{""v"":1,""u"":""d""}},
+  {""id"":""b"",""kind"":""batching"",""name"":""Batching""},
+  {""id"":""19"",""kind"":""step"",""name"":""Layout"",""displayOrder"":2},
+  {""id"":""18"",""kind"":""step"",""name"":""Plotting"",""displayOrder"":1},
+  {""kind"":""step"",""name"":""No id""}
+], ""pagination"":{""page"":1}}";
+
+        private const string StageSample = @"{""step"":{""id"":""18"",""kind"":""step"",""name"":""Plotting""},""facets"":{},""entries"":[
+  {""id"":""501"",""version"":3,""lineItemNumber"":""2189-26-0002-2"",""orderNumber"":""2189-26-0002"",""orderLineItemId"":""77"",""familyName"":""JONES"",
+   ""organization"":{""id"":""9"",""name"":""Smith Memorials""},""itemType"":{""id"":""2"",""name"":""Upright""},""dimensions"":{""length"":24,""width"":6,""height"":36.5},
+   ""stoneColor"":""Georgia Gray"",""finishings"":[],""services"":[],""state"":""in_production"",""currentStepId"":""18"",""blockers"":[],""enteredStepAt"":""2026-12-06T09:00:00Z""},
+  {""id"":""502"",""version"":1,""lineItemNumber"":""2188-26-0009-1"",""familyName"":""SMITH"",""itemType"":{""name"":""Base""},""dimensions"":{},
+   ""blockers"":[{""reason"":""waiting""}],""updatedAt"":""2026-12-08T06:00:00Z""},
+  {""id"":""503"",""familyName"":""NO NUMBER""}
+]}";
+
+        private const string DocsSample = @"{""documents"":{""groups"":[
+  {""category"":""Order"",""types"":[{""id"":11,""name"":""Order Acknowledgement"",""key"":""order_acknowledgement"",""generated"":true,""files"":[],
+     ""versions"":[{""id"":""v1"",""url"":""https://files.example.test/ack.pdf"",""createdAt"":""2026-12-01T00:00:00Z""},{""id"":""v0""}]}]},
+  {""category"":""Designs"",""types"":[
+     {""id"":20,""name"":""Design Proof"",""key"":null,""multiple"":true},
+     {""id"":4,""name"":""Cut File"",""files"":[{""id"":""f1"",""name"":""stone.dxf"",""url"":""https://files.example.test/a/stone.dxf"",""size"":2048,""createdAt"":""2026-12-08T10:00:00Z""},
+                                          {""id"":""f2"",""url"":""https://files.example.test/b/panel%202.plt""}]},
+     {""name"":""""}]},
+  {""category"":""Production"",""types"":[{""id"":31,""name"":""Production Etching"",""key"":""production_etching"",""files"":[{""id"":""x""}]}]}
+]}}";
+    }
+}

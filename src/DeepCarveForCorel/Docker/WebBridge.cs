@@ -100,6 +100,7 @@ namespace DeepCarve.Corel
                     return true;
                 default:
                     return PictureActions.Locked(action)       // ceramic and etching pictures brought in, saved, uploaded
+                        || Production.StageBridge.Locked(action)   // stage tabs: a file dropped into an order's documents, Next (owner, 2026-12-09)
                         || LibraryBridge.Locked(action);     // the Library tab: save, place, replace emblem, resize, delete (round 3, owner 2026-12-09)
             }
         }
@@ -198,7 +199,8 @@ namespace DeepCarve.Corel
                                action == "orderSeen" ||                // "Changed in DeepCarve": this PC's settings file only
                                action == "changeRequest.draft" || action == "changeRequest.send" || action == "changeRequest.cancel" || action == "changeRequest.open" ||   // DeepCarve and the clipboard only
                                PictureActions.Handles(action) ||        // pictures: files and DeepCarve only, never CorelDRAW
-                               LibraryBridge.FilesOnly(action));       // the Library tab's list, pictures and Delete: the library folder only
+                               LibraryBridge.FilesOnly(action) ||      // the Library tab's list, pictures and Delete: the library folder only
+                               Production.StageBridge.Handles(action)); // stage tabs: DeepCarve and the local folder only
             var hold = usesCorel ? _artboards.Hold() : null;
             // crash review 2026-12-09 (0.1.5): the last action is kept (CrashGuard: one log line, last-action-<pid>.txt)
             var trail = Tools.CrashGuard.Begin("orders", action);
@@ -467,14 +469,38 @@ namespace DeepCarve.Corel
                     }
                     case "dragOut":               // { kind, id }: a saved proof or plot file dragged out of the page, onto the
                     {                             // drawing (CorelDRAW imports it there) or into another program
-                        var found = await LocalFiles.ResolveAsync(_proofs, (string)payload["kind"], (string)payload["id"]);
+                        // a stage tab's file (owner, 2026-12-09): { kind: "stagefile", tabId, order, bucket, fileId }, downloaded first
+                        string dragPath; bool dragDownloaded;
+                        if ((string)payload["kind"] == "stagefile")
+                        {
+                            var sf = await Production.StageBridge.FileAsync(payload);
+                            dragPath = sf.Item1; dragDownloaded = sf.Item2;
+                        }
+                        else
+                        {
+                            var found = await LocalFiles.ResolveAsync(_proofs, (string)payload["kind"], (string)payload["id"]);
+                            dragPath = found.Path; dragDownloaded = found.Downloaded;
+                        }
                         // the Windows drag runs its own message loop: start it after WebView2's message event has
                         // returned (posted to the UI thread), never inside it
                         await Task.Yield();
-                        var drag = FileDrag.Start(DragSource, found.Path);
-                        result = new { started = drag.Started, dropped = drag.Dropped, file = drag.File, downloaded = found.Downloaded, note = drag.Note };
+                        var drag = FileDrag.Start(DragSource, dragPath);
+                        result = new { started = drag.Started, dropped = drag.Dropped, file = drag.File, downloaded = dragDownloaded, note = drag.Note };
                         break;
                     }
+                    // ---- stage tabs (owner, 2026-12-09): the line items at a production step, with their files (Production\StageBridge.cs)
+                    case "getStageTabs":
+                    case "setStageTabs":
+                    case "stageSteps":
+                    case "stageDocTypes":
+                    case "stageList":
+                    case "stageOpen":
+                    case "stageUpload":           // a file dropped on a line item: into the tab's bucket of that order
+                    case "stageAdvance":
+                    case "stageSignIn":
+                    case "stageSignOut":
+                        result = await Production.StageBridge.RunAsync(action, payload, droppedPath);
+                        break;
                     case "takeCommand":           // a toolbar click made while the page was loading
                         result = new { name = Workspace.DeepCarveCommands.PageReady() };
                         break;
