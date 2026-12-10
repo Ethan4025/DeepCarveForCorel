@@ -2233,7 +2233,12 @@
 
     $("tabs").addEventListener("click", function (e) { var t = closest(e.target, "[data-tab]"); if (t) setTab(t.getAttribute("data-tab")); });
     // this PC's stage tabs (Settings > Stage tabs): put in after Orders once read; the tab open last time comes back
-    DCStageTabs.init({ send: send, setTab: setTab, currentTab: function () { return S.tab; }, openSettings: openSettings, files: FILES, hasHost: hasHost });
+    DCStageTabs.init({ openOrder: function (number) {
+        var want = String(number || "").trim().toLowerCase(); if (!want) return false;
+        var o = all.filter(function (x) { return [x.orderId, x.orderNumber, x.number].some(function (v) { return v != null && String(v).trim().toLowerCase() === want; }); })[0];
+        if (!o) return false;
+        setTab("orders"); openDetail(o.orderId, null, true); return true;
+      }, send: send, setTab: setTab, currentTab: function () { return S.tab; }, openSettings: openSettings, files: FILES, hasHost: hasHost });
     DCStageTabs.load().then(function () {
       if (wantStage && DCStageTabs.ids().indexOf(DCStageModel.stageId(wantStage)) >= 0 && S.tab === "orders" && $("detailView").hidden
           && $("setView").hidden && $("devView").hidden) setTab(wantStage);

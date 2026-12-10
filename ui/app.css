@@ -755,3 +755,7 @@ textarea.ts-input { height: auto; min-height: 56px; padding: 4px 6px; text-align
 .st-set-bucket { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
 .st-set-acts { display: flex; gap: 6px; justify-content: flex-end; }
 .st-set-acts .btn-navy, .st-set-acts .btn-sec { width: auto; flex: none; height: 26px; padding: 0 14px; }
+
+/* stage tabs: the line item number opens its order; Next turns into Confirm */
+button.st-li { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+button.st-li:hover { color: var(--blue, #1d4ed8); }

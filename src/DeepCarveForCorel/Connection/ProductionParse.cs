@@ -40,6 +40,9 @@ namespace DeepCarve.Corel.Connection
         public string Id { get; set; }
         public string Name { get; set; }
         public string Url { get; set; }
+        /// <summary>"uploaded" (a file someone added) or "generated" (a version DeepCarve made): the {source} of the
+        /// file's address GET /api/order-detail/{order}/documents/{source}/{id}/content (seen on beta, 2026-12-10).</summary>
+        public string Source { get; set; }
         public long? Size { get; set; }
         public string CreatedAt { get; set; }
     }
@@ -225,13 +228,13 @@ namespace DeepCarve.Corel.Connection
                     foreach (var f in (t["files"] as JArray ?? new JArray()).OfType<JObject>())
                     {
                         var file = File(f);
-                        if (file != null) type.Files.Add(file);
+                        if (file != null) { file.Source = "uploaded"; type.Files.Add(file); }
                     }
                     if (type.Files.Count == 0)
                         foreach (var v in (t["versions"] as JArray ?? new JArray()).OfType<JObject>())
                         {
                             var file = File(v);
-                            if (file != null && file.Url != null) type.Files.Add(file);
+                            if (file != null) { file.Source = "generated"; type.Files.Add(file); }
                         }
                     list.Add(type);
                 }
@@ -260,7 +263,7 @@ namespace DeepCarve.Corel.Connection
             }
             var id = DeepCarveMapper.Str(f["id"] ?? f["fileId"] ?? f["mediaId"] ?? inner?["id"]);
             if (name == null && id == null) return null;
-            var size = DeepCarveMapper.Number(f["size"] ?? f["fileSize"] ?? f["file_size"] ?? f["bytes"] ?? inner?["size"]);
+            var size = DeepCarveMapper.Number(f["sizeBytes"] ?? f["size"] ?? f["fileSize"] ?? f["file_size"] ?? f["bytes"] ?? inner?["size"]);
             return new DocFile
             {
                 Id = id ?? name,
@@ -269,6 +272,16 @@ namespace DeepCarve.Corel.Connection
                 Size = size == null ? (long?)null : (long)size.Value,
                 CreatedAt = DeepCarveMapper.Str(f["createdAt"] ?? f["created_at"] ?? f["uploadedAt"] ?? f["uploaded_at"] ?? inner?["createdAt"])
             };
+        }
+
+        /// <summary>Where a file's bytes are (pure): its own address when DeepCarve gave one, else
+        /// {api}/api/order-detail/{order}/documents/{uploaded|generated}/{id}/content; null when it has neither.</summary>
+        public static string FileAddress(string apiHost, string order, DocFile file)
+        {
+            if (file == null) return null;
+            if (file.Url != null) return file.Url;
+            if (string.IsNullOrWhiteSpace(apiHost) || string.IsNullOrWhiteSpace(order) || string.IsNullOrWhiteSpace(file.Id) || string.IsNullOrWhiteSpace(file.Source)) return null;
+            return apiHost.TrimEnd('/') + OrderDocuments.DocumentsPath(order) + "/" + file.Source + "/" + Uri.EscapeDataString(file.Id.Trim()) + "/content";
         }
 
         // ---- Next: POST {api}/api/production/execution/{entry id}/next with { "version": n } -------------------------

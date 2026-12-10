@@ -40,6 +40,8 @@ window.DCStageTabs = (function () {
     list.addEventListener("click", function (e) {
       var nb = closest(e.target, "[data-next]");
       if (nb) { e.preventDefault(); advance(nb.getAttribute("data-next")); return; }
+      var ob = closest(e.target, "[data-open-order]");
+      if (ob) { e.preventDefault(); openOrder(ob.getAttribute("data-open-order")); return; }
       var pb = closest(e.target, "[data-pick]");
       if (pb) { e.preventDefault(); pickDone(pb.getAttribute("data-pick")); }
     });
@@ -145,7 +147,7 @@ window.DCStageTabs = (function () {
   // every second: the "updated ... ago" words; the list again every refreshSeconds while the tab is on screen
   function tick() {
     if (!T.cur) return;
-    if (T.at) $("stAgo").textContent = M.ago((Date.now() - T.at) / 1000);
+    // owner, 2026-12-10: no "updated ... ago" counter; the list is read again in the background
     var every = Math.max(15, (T.settings && T.settings.refreshSeconds) || 60) * 1000;
     if (visible() && !T.busy && !T.pick && T.at && Date.now() - T.at >= every
         && !document.documentElement.classList.contains("dragging-out")) refresh(false);
@@ -198,15 +200,17 @@ window.DCStageTabs = (function () {
     var r = el("div", "st-row" + (m.blocked ? " blocked" : ""));
     r.setAttribute("data-row", m.id); r.setAttribute("data-order", m.order);
     var l1 = el("div", "l1");
-    l1.appendChild(el("span", "st-li", m.lineItem));
+    var li = el("button", "link st-li", m.lineItem); li.type = "button"; li.setAttribute("data-open-order", m.order);
+    li.title = "Open order " + m.order; l1.appendChild(li);
     if (m.family) l1.appendChild(el("span", "st-fam", m.family));
     if (m.blocked) { var bl = el("span", "st-blocked", "Blocked"); bl.title = "DeepCarve shows this line item as blocked"; l1.appendChild(bl); }
     l1.appendChild(el("span", "spacer"));
     if (m.days.short) { var d = el("span", "st-days", m.days.short); d.title = m.days.long; l1.appendChild(d); }
-    var nb = el("button", "btn-sec small st-next", "Next"); nb.type = "button";
+    var arm = T.armed === m.id;
+    var nb = el("button", (arm ? "btn-navy" : "btn-sec") + " small st-next", arm ? "Confirm" : "Next"); nb.type = "button";
     nb.setAttribute("data-next", m.id);
     if (!res.canAdvance) { nb.disabled = true; nb.title = res.advanceNote || "Moving to the next step is not available yet."; }
-    else nb.title = "Move to its next step (DeepCarve knows which: each line item follows its own workflow)";
+    else nb.title = arm ? "Click again to move it to its next step" + (res.site ? " on " + res.site : "") : "Move to its next step (DeepCarve knows which: each line item follows its own workflow)";
     l1.appendChild(nb);
     r.appendChild(l1);
     if (m.line2) { var l2 = el("div", "l2", m.line2); l2.title = m.line2; r.appendChild(l2); }
@@ -291,7 +295,15 @@ window.DCStageTabs = (function () {
     if (!args) { note(res.advanceNote || "Moving to the next step is not available here. Move it on the Kanban in DeepCarve.", true); return; }
     if (!C.hasHost) { note("Next works in the DeepCarve Orders docker and in DeepCarve Files, not in the browser preview."); return; }
     if (moving[id]) return;                                            // one call per line item at a time
-    if (!window.confirm(M.nextQuestion(row, res.step, res.site))) return;
+    // owner, 2026-12-10: no question box; the button turns into Confirm and a second click moves the item
+    if (T.armed !== id) {
+      T.armed = id; clearTimeout(armTimer);
+      armTimer = setTimeout(function () { if (T.armed === id) { T.armed = null; if (T.res) { T.key = ""; draw(T.res); } } }, 6000);
+      T.key = ""; draw(res);
+      if (res.step && res.step.requireSignoff) note("This step needs a sign-off: if DeepCarve refuses, move it on the Kanban in DeepCarve.");
+      return;
+    }
+    T.armed = null; clearTimeout(armTimer);
     moving[id] = 1;
     note("Moving " + row.lineItem + " ...");
     C.send("stageAdvance", args).then(function (a) {
@@ -306,7 +318,12 @@ window.DCStageTabs = (function () {
       if (o.refresh) refresh(true);
     }, function () { delete moving[id]; note("No answer for " + row.lineItem + ". The list was refreshed: look before pressing Next again.", true); refresh(true); });
   }
-  var moving = {};
+  var moving = {}, armTimer = 0;
+  // the order's own screen (Orders tab), when the order is in this app's list
+  function openOrder(order) {
+    if (!order) return;
+    if (!C.openOrder || !C.openOrder(order)) note("Order " + order + " is not in this app's Orders list" + (T.res && T.res.site ? " (this tab reads " + T.res.site + ")" : "") + ", so its order screen cannot be opened here.");
+  }
 
   function reloadSoon() { lastReload = 0; reloadTabs(); }
   function note(text, warn) {

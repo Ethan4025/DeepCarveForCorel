@@ -150,7 +150,11 @@ namespace DeepCarve.Corel.Tools
                 var proof = docs.FirstOrDefault(d => d.Name == "Design Proof");
                 Check(proof != null && proof.Files.Count == 0, "documents: no files[] gives none");
                 var ack = docs.FirstOrDefault(d => d.Name == "Order Acknowledgement");
-                Check(ack != null && ack.Key == "order_acknowledgement" && ack.Files.Count == 1, "documents: a generated type's versions with an address");
+                Check(ack != null && ack.Key == "order_acknowledgement" && ack.Files.Count == 2 && ack.Files.All(x => x.Source == "generated"), "documents: a generated type's versions are its files");
+                // seen on beta 2026-12-10: a file has no address of its own; its bytes are at .../documents/{source}/{id}/content
+                Check(cut != null && cut.Files[0].Source == "uploaded" && ProductionParse.FileAddress("https://api.example.test", "A-1", cut.Files[0]) == "https://files.example.test/a/stone.dxf", "documents: a file's own address is used");
+                Check(ack != null && ProductionParse.FileAddress("https://api.example.test/", "0007-26-0052", ack.Files[1]) == "https://api.example.test/api/order-detail/0007-26-0052/documents/generated/v0/content", "documents: the address of a file without one");
+                Check(ProductionParse.FileAddress("https://api.example.test", "A-1", new DocFile { Id = "7" }) == null && ProductionParse.FileAddress(null, "A-1", new DocFile { Id = "7", Source = "uploaded" }) == null, "documents: no source or no site gives no address");
 
                 // ---- the Next body and the answers
                 var body = ProductionParse.BuildAdvanceBody(r);

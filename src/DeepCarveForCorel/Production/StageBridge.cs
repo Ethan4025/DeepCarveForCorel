@@ -198,11 +198,12 @@ namespace DeepCarve.Corel.Production
                 file = type?.Files.FirstOrDefault(f => f.Id == fileId);
             }
             if (file == null) throw new InvalidOperationException("That file is no longer in the order's " + bucket + ". Press Refresh.");
-            if (file.Url == null) throw new InvalidOperationException("DeepCarve gave no address for " + file.Name + ", so it cannot be downloaded here. Open the order in DeepCarve.");
+            var address = ProductionParse.FileAddress(session.ApiHost, order, file);
+            if (address == null) throw new InvalidOperationException("DeepCarve gave no address for " + file.Name + ", so it cannot be downloaded here. Open the order in DeepCarve.");
             var dest = LocalFiles.StageFile(order, type.Name, file.Name);
             DateTime? changed = null;
             if (DateTimeOffset.TryParse(file.CreatedAt ?? "", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at)) changed = at.UtcDateTime;
-            var got = await LocalFiles.DownloadAuthedAsync(session, file.Url, dest, file.Size, changed).ConfigureAwait(false);
+            var got = await LocalFiles.DownloadAuthedAsync(session, address, dest, file.Size, changed).ConfigureAwait(false);
             return Tuple.Create(got.Item1, got.Item2, !string.Equals(got.Item1, dest, StringComparison.OrdinalIgnoreCase));
         }
 
