@@ -322,17 +322,21 @@ const edgeRule=t=>t&&t.def?(sizeRule(t.def.h)?t.def.h:sizeRule(t.def.w)?t.def.w:
 const edgeDefSize=t=>{const d=(t&&t.def)||{}, w=sizeRule(d.w)?0:+d.w||0, hh=sizeRule(d.h)?0:+d.h||0;return Math.max(w,hh)||1;};
 function decodeType(r){
   if(!r||!KIND_NAME[r.kind]||!Array.isArray(r.nodes)||r.nodes.length<2) return null;
-  const num=v=>typeof v==='number'&&isFinite(v)?v:0, str=v=>typeof v==='string'?v.slice(0,60):'', hh=v=>v&&typeof v==='object'?[num(v.dx),num(v.dy)]:null;
+  const num=v=>typeof v==='number'&&isFinite(v)?v:0, str=v=>typeof v==='string'?v.slice(0,60):'', hh=v=>v&&typeof v==='object'?[num(v.dx),num(v.dy)]:null, nd=n=>({x:num(n&&n.x),y:num(n&&n.y),smooth:!!(n&&n.s),hi:hh(n&&n.hi),ho:hh(n&&n.ho)});
   const def={}; if(r.def&&typeof r.def==='object') Object.keys(r.def).slice(0,8).forEach(k=>{const v=r.def[k];def[k]=sizeRule(v)?{from:v.from,minus:num(v.minus),label:str(v.label)}:num(v);});
   return {id:'c:'+r.id,kind:r.kind,name:str(r.name)||'Untitled',sizing:r.sizing==='radius'?'radius':(r.kind==='corner'?'wd':null),group:str(r.group),add:num(r.add),
     set:str(r.set),tags:Array.isArray(r.tags)?r.tags.map(str).filter(Boolean).slice(0,12):[],drawnFor:str(r.drawnFor),appl:Array.isArray(r.appl)&&r.appl.length?r.appl.map(str):null,items:Array.isArray(r.items)&&r.items.length?r.items.map(str).slice(0,80):null,flip:r.flip!==false,
     def,crown:!!r.crown,jitter:Math.max(0,Math.min(1,num(r.jitter))),band:r.band&&typeof r.band==='object'&&num(r.band.w)>0?{w:num(r.band.w),finish:str(r.band.finish)||'rock'}:null,repeat:r.repeat!==false,noAmount:!!r.noAmount,status:'approved',lineage:str(r.lineage)||r.id,ver:num(r.ver)||1,
     place:str(r.place)||'any',inset:num(r.inset),depth:str(r.depth)||'through',recess:num(r.recess),
-    nodes:r.nodes.slice(0,400).map(n=>({x:num(n&&n.x),y:num(n&&n.y),smooth:!!(n&&n.s),hi:hh(n&&n.hi),ho:hh(n&&n.ho)}))};
+    /* owner, 2026-12-10: a crown top's side profile (the top seen from the end), points as nodes; none: the straight fall */
+    side:r.kind==='top'&&Array.isArray(r.side)&&r.side.length>=2?r.side.slice(0,400).map(nd):null,
+    nodes:r.nodes.slice(0,400).map(nd)};
 }
+const encNode=n=>({x:n.x,y:n.y,s:!!n.smooth,hi:n.hi?{dx:n.hi[0],dy:n.hi[1]}:null,ho:n.ho?{dx:n.ho[0],dy:n.ho[1]}:null});
 function encodeType(t){return {kind:t.kind,name:t.name,sizing:t.sizing||null,group:t.group||'',add:t.add||0,set:t.set||'',tags:t.tags||[],drawnFor:t.drawnFor||'',appl:t.appl||[],items:t.items||[],flip:t.flip!==false,
   def:t.def||{},crown:!!t.crown,jitter:t.jitter||0,band:t.band&&+t.band.w>0?{w:+t.band.w,finish:t.band.finish||'rock'}:null,repeat:t.repeat!==false,noAmount:!!t.noAmount,status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1,place:t.place||'any',inset:t.inset||0,depth:t.depth||'through',recess:t.recess||0,
-  nodes:(t.nodes||[]).map(n=>({x:n.x,y:n.y,s:!!n.smooth,hi:n.hi?{dx:n.hi[0],dy:n.hi[1]}:null,ho:n.ho?{dx:n.ho[0],dy:n.ho[1]}:null}))};}
+  side:t.kind==='top'&&Array.isArray(t.side)&&t.side.length>=2?t.side.map(encNode):null,
+  nodes:(t.nodes||[]).map(encNode)};}
 const jobTypes={}; let jobCount=0;
 const customTypes=()=>S.types.map(decodeType).filter(Boolean);
 /* ---------- the shop's changes to the standard library (Admin), kept in the defs collection so every PC has them ----------
@@ -344,7 +348,7 @@ const customTypes=()=>S.types.map(decodeType).filter(Boolean);
    colors by a color record {cat:'color', rid, name, code, family, origin, note} (file color-<id>.json; the pattern size
    stays in its own granite record). Each change record keeps only the fields that differ from the shipped item, so a
    later release's corrections to the other fields still come through. Back to standard deletes the record. */
-const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','crown','jitter','band','repeat','noAmount','place','inset','depth','recess'];
+const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','crown','side','jitter','band','repeat','noAmount','place','inset','depth','recess'];
 function stdMerge(b,r){
   const pts=!!r.points&&Array.isArray(r.nodes)&&r.nodes.length>=2;
   const d=decodeType(Object.assign({},r,{id:'x',kind:b.kind,nodes:pts?r.nodes:[{x:0,y:0},{x:1,y:0}]}));
@@ -388,7 +392,7 @@ async function backToStd(cat,id,name){
 /* a status: a word with a colored dot */
 const stat=(word,color,tip)=>h('span',{class:'sbstatus '+(color||''),title:tip||null},h('i',{class:'sbdot'}),word);
 function typeOf(id,kind){
-  if(id==='__edit'&&(ED.open||ED.inplace)) return {id:'__edit',kind:ED.kind,name:ED.name||'Custom',nodes:ED.nodes,sizing:ED.sizing,group:ED.group,custom:true};
+  if(id==='__edit'&&(ED.open||ED.inplace)) return {id:'__edit',kind:ED.kind,name:ED.name||'Custom',nodes:edFront(),crown:edCrownOn(),side:edSide(),sizing:ED.sizing,group:ED.group,custom:true};
   const std=stdTypes();
   return std.find(t=>t.id===id)||customTypes().find(t=>t.id===id)||jobTypes[id]||std.find(t=>t.kind===kind)||null;
 }
@@ -516,7 +520,29 @@ async function removePieceAsk(uid){
 const MAXDIM=120;
 const newWing=()=>({width:8,height:16,rise:0,top:'top:flat',recess:1});
 const newWings=()=>({on:false,sides:'both',match:true,faces:'front',L:newWing(),R:newWing()});
-const ED={inplace:false,open:false,kind:'top',slot:null,typeId:null,stdId:null,srcId:null,back:null,nodes:[],sym:false,sel:-1,name:'',sizing:null,group:''};
+const ED={inplace:false,open:false,kind:'top',slot:null,typeId:null,stdId:null,srcId:null,back:null,nodes:[],sym:false,sel:-1,name:'',sizing:null,group:'',crown:false,prof:'front',other:null};
+/* owner, 2026-12-10 ("wouldn't it need a front and side profile?"): a top that slopes to the front and back (a crown top)
+   has two drawn lines, the front profile and the side profile. The editor draws one at a time with the same tools:
+   ED.nodes is the one being drawn (ED.prof: 'front' or 'side'), ED.other the one put aside. ED.crown is the switch
+   "Slopes to the front and back"; switched off, the side profile is kept aside but not used or saved.
+   edLoadTop(t): the editor's state from a top type. edSetCrown(on), edSetProfile('front'|'side'): the two controls.
+   edFront(), edSide(): the two lines as they are now (the side is null when the switch is off). */
+const SIDE_DEFAULT=()=>[N(0,0),N(0.5,1),N(1,0)];
+const edCrownOn=()=>ED.kind==='top'&&!!ED.crown;
+const edFront=()=>ED.prof==='side'?ED.other:ED.nodes;
+const edSide=()=>edCrownOn()?(ED.prof==='side'?ED.nodes:(ED.other||SIDE_DEFAULT())):null;
+function edLoadTop(t){ED.prof='front';ED.crown=ED.kind==='top'&&!!(t&&t.crown);ED.other=ED.crown?clone(t.side&&t.side.length>1?t.side:SIDE_DEFAULT()):null;}
+function edSetProfile(which){
+  which=which==='side'&&edCrownOn()?'side':'front'; if(which===ED.prof) return;
+  const o=ED.nodes; ED.nodes=ED.other&&ED.other.length>1?ED.other:SIDE_DEFAULT(); ED.other=o; ED.prof=which; ED.sel=-1; ED.sym=isSym(ED.nodes,'top');
+}
+function edSetCrown(on){
+  if(ED.kind!=='top') return;
+  if(!on&&ED.prof==='side') edSetProfile('front');
+  ED.crown=!!on; if(ED.crown&&!(ED.other&&ED.other.length>1)) ED.other=SIDE_DEFAULT();
+}
+/* what a type saved from the editor carries of the two profiles */
+const edTopFields=()=>ED.kind==='top'?{nodes:clone(edFront()),crown:edCrownOn(),side:edCrownOn()?clone(edSide()):null}:{nodes:clone(ED.nodes)};
 const newCorner=()=>({type:'corner:sharp',w:2,d:2,r:1,finish:finOpts('')[0]});
 function newPiece(itemId){
   const it=itemOf(itemId);
@@ -601,6 +627,11 @@ function eff(p){
     if(e.sym&&ED.slot==='corners.tl.type') e.corners.tr.type='__edit';
     if(e.sym&&ED.slot==='corners.bl.type') e.corners.br.type='__edit';
     if(ED.slot==='outline') e.outlineMode='special';
+  }
+  /* owner, 2026-12-10: a top drawn from the Library (Draw New, Edit, Copy and edit: no slot) shows on the stone in the
+     view while it is drawn, so a ridge or apex top's two profiles can be seen as they are made. The piece is not changed */
+  else if(mine&&ED.open&&!ED.slot&&ED.kind==='top'&&itemOf(e.itemType).family==='upright'&&e.outlineMode!=='special'&&(!ROOT||P===pieceOf(ACTIVE)||!allPieces().some(x=>x.piece===P))){
+    e.top='__edit'; e.flip=false; if(!(e.rise>0)) e.rise=4;
   }
   ['length','width','height'].forEach(k=>{e.dims[k]=Math.min(MAXDIM,Math.max(1,+e.dims[k]||1))});
   return e;
@@ -1126,7 +1157,10 @@ function crownOf(e,H){
   let tn=t.nodes; if(e.flip&&!isSym(tn,'top')) tn=mirrorPath(tn,'top');
   const S=sampleNodes(tn,p=>p), maxY=Math.max(...S.map(p=>p.y)), R=Math.max(0,Math.min(+e.rise||0,H-1));
   if(maxY<0.001||R<=0.001) return null;
-  return {R,sil:S.map(p=>({x:Math.max(0,Math.min(1,p.x)),s:Math.max(0,p.y)/maxY}))};
+  /* the side profile, the top seen from the end: x 0 at the front edge to 1 at the back edge, s 0 at the shoulder to 1 at
+     full rise (owner, 2026-12-10). None (a crown made before it): the straight fall from the middle, SB.crownSide */
+  const G=Array.isArray(t.side)&&t.side.length>1?sampleNodes(t.side,p=>p):[], gy=G.length?Math.max(...G.map(p=>p.y)):0;
+  return {R,sil:S.map(p=>({x:Math.max(0,Math.min(1,p.x)),s:Math.max(0,p.y)/maxY})),side:gy>0.001?G.map(p=>({x:Math.max(0,Math.min(1,p.x)),s:Math.max(0,p.y)/gy})):null};
 }
 function rectProf(W,H){return Object.assign(closeOutline([{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,H)]},{tag:'top',p:[V(W,H),V(0,H)]},{tag:'front',p:[V(0,H),V(0,0)]}]),{faces:FD.rect});}
 function profileOf(e,W,H){
@@ -1681,10 +1715,19 @@ function drawFront(e,parts,target){
   draw2D(target||$('#drawing'),e,shapes,{id:plain?'u':'f',extra:plain?[]:extra,caption:plain?'':FACE_NAME[back?'back':'front'],hotR:Math.max(m.dims.length,m.dims.height)*0.014,ox:-m.dims.length/2,
     handles:plain?[]:paramHandles('front'),points:plain?[]:ptOverlay('front'),dimKeys:one&&!ED.open&&edit?{bottom:'length',right:'height',left:e.outlineMode!=='special'?'shoulder':null}:null});
 }
+/* owner, 2026-12-10: a stone with a ridge or apex top seen from the end: upright to the shoulder, then the top's side
+   profile from the front edge (x 0) over the top to the back edge. It was drawn as a full rectangle to the Height */
+function crownEnd(pt){
+  const cr=pt&&pt.kind==='upright'&&pt.front?pt.front.crown:null; if(!cr||!(cr.R>0)) return null;
+  try{
+    const W=pt.dims.width, g=window.SB.crownSide(cr,W/2,-W/2).pts.map(q=>V(W/2-q.z,cr.y0+cr.R*q.t));
+    return closeOutline([{tag:'bottom',p:[V(0,0),V(W,0)]},{tag:'back',p:[V(W,0),V(W,cr.y0)]},{tag:'top',p:g.slice().reverse()},{tag:'front',p:[V(0,cr.y0),V(0,0)]}]);
+  }catch(err){return null;}
+}
 function drawEnd(e,parts){
   const one=parts.length===1, m=parts[0], left=FACE==='left', edit=canEdit('end');
   const mk=(e,parts)=>parts.map(pt=>{
-    const sec=pt.lift?pt.lift.section(left?pt.lift.hL:pt.lift.hR):pt.prof, tagged=sec.pieces.map(pc=>({key:pt.id+'.'+pc.tag,tag:pc.tag,p:pc.p}));
+    const sec=pt.lift?pt.lift.section(left?pt.lift.hL:pt.lift.hR):(crownEnd(pt)||pt.prof), tagged=sec.pieces.map(pc=>({key:pt.id+'.'+pc.tag,tag:pc.tag,p:pc.p}));
     const sh={poly:sec.poly,ox:-pt.pos[2]-pt.dims.width/2,oy:pt.pos[1],g:gOf(e,pt.id),pieces:tagged,faceKey:pt.id+'.'+(left?'left':'right'),ghost:pt.lift?[pt.prof.poly]:[]};
     if(left){flipShape(sh,pt.dims.width);sh.ox=pt.pos[2]-pt.dims.width/2;}
     sh.bands=bandsFor(e,pt,left?'left':'right',sh.pieces);
@@ -1797,6 +1840,8 @@ function applyHandle(d,w){
 function ptLoad(slot){
   const kind=SLOT_KIND[slot], nodes=clone(slotNodes(slot)), f=LAST.parts[0].front.frame;
   ED.kind=kind;ED.slot=slot;ED.nodes=nodes;ED.sizing=null;ED.group='';ED.name='';ED.sel=-1;
+  /* a top that slopes to the front and back keeps doing so, with its side profile, while its front line is edited */
+  edLoadTop(slot==='top'?typeOf(P.top,'top'):null);
   ED.sym=canSym(kind)&&isSym(nodes,kind)&&(slot!=='top'||P.sym);
   ED.F=worldFrame(slot);
   if(slot==='top'){ED.base0=f.base0;ED.Rm=f.Rm;P.rise=f.Rm;}
@@ -1813,7 +1858,7 @@ function ptLive(){
 }
 function ptCommit(){
   const slot=ED.slot, id='job:pt'+Date.now().toString(36)+(++jobCount);
-  jobTypes[id]={id,kind:ED.kind,name:'Custom '+KIND_ONE[ED.kind],nodes:clone(ED.nodes),sizing:null,group:'',add:0};
+  jobTypes[id]=Object.assign({id,kind:ED.kind,name:'Custom '+KIND_ONE[ED.kind],sizing:null,group:'',add:0},edTopFields());
   if(slot==='top') P.flip=false;
   ED.inplace=false;ED.slot=null;setSlot(slot,id);
 }
@@ -1966,7 +2011,7 @@ function renderPop(){
   /* 2. shape of this side, where it has one */
   if(built&&fid==='top'){
     const tT=typeOf(P.top,'top'), flat=!sampleNodes(tT.nodes,p=>p).some(p=>Math.abs(p.y)>1e-6);
-    ap(pop,h('h3',{text:'Shape'}),row('Profile',typeSel('top',()=>P.top,v=>P.top=v,'Top profile'),editBtn('top','top')),flat?null:row('Rise',numI(()=>P.rise,v=>P.rise=v,{label:'Top rise'})));
+    ap(pop,h('h3',{text:'Shape'}),row('Profile',typeSel('top',()=>P.top,pickTop,'Top profile'),editBtn('top','top')),flat?null:row('Rise',numI(()=>P.rise,v=>P.rise=v,{label:'Top rise'})));
   }
   if(built&&(fid==='left'||fid==='right')){
     const lk=(P.sym||fid==='left')?'leftType':'rightType', ak=lk==='leftType'?'leftAmt':'rightAmt', t=typeOf(P[lk],'side');
@@ -2204,7 +2249,7 @@ function stepShape(box){
         h('div',{class:'sub',text:'The whole outline stretches with length and height. The bottom is always flat at the joint.'}));
     } else {
       const tT=typeOf(P.top,'top'), flat=!sampleNodes(tT.nodes,p=>p).some(p=>Math.abs(p.y)>1e-6);
-      ap(s,tileHead('Top','top','top'),typeTiles('top',()=>P.top,v=>P.top=v,'Top profile'),
+      ap(s,tileHead('Top','top','top'),typeTiles('top',()=>P.top,pickTop,'Top profile'),
         flat?h('div',{class:'sub',text:'Flat tops have no rise.'}):row('Rise',numI(()=>P.rise,v=>P.rise=v,{label:'Top rise'})),
         (isSym(tT.nodes,'top')||tT.flip===false)?null:chkI('Flip the top left to right',()=>P.flip,v=>P.flip=v),
         tileHead(P.sym?'Sides':'Left Side','side','leftType'),typeTiles('side',()=>P.leftType,v=>{P.leftType=v;const d=typeOf(v,'side').def;if(d&&d.amt)P.leftAmt=d.amt;},P.sym?'Sides':'Left side','left'),
@@ -2418,7 +2463,9 @@ function loadAsset(a){
     const s=t.std?stdTypes().find(b=>b.id===t.id):null;
     if(s){
       /* a standard shape changed in the library since this stone was built: the stone keeps its own, as a shape of this piece */
-      if(!s.nodes||(nodeSig(encodeType(s).nodes)===nodeSig(t.nodes)&&(s.geo||'')===(t.geo||''))) return;
+      /* (a stone put in CorelDRAW before tops had a side profile carries none: it is not a change) */
+      const sameSide=!('side' in t)||(!!t.crown===!!s.crown&&nodeSig(encodeType(s).side)===nodeSig(t.side));
+      if(!s.nodes||(nodeSig(encodeType(s).nodes)===nodeSig(t.nodes)&&(s.geo||'')===(t.geo||'')&&sameSide)) return;
       const d=decodeType(Object.assign({},t,{id:'x'})); if(!d) return;
       const id='job:std-'+safeId(t.id)+'-'+Date.now().toString(36)+(++jobCount);
       d.id=id; if(s.taper) d.taper=true; if(t.geo) d.geo=t.geo; jobTypes[id]=d;
@@ -2616,10 +2663,24 @@ function thumb(t,w,hh){
   if(t.kind==='edge') guide=`<path d="M${P3(V(-1.3,0))}L${P3(V(0,0))}L${P3(V(0,1.3))}" fill="none" stroke="var(--grid)" stroke-width="2"/>`;
   return `<svg viewBox="0 0 ${w} ${hh}" width="${w}" height="${hh}" aria-hidden="true">${guide}<path d="M${pts.map(P3).join('L')}${closed?'Z':''}" fill="${closed?'var(--mb-100)':'none'}" stroke="var(--pen)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
+/* owner decision, 2026-12-10 ("not then allowing engraving"): a new tablet's Top is Rock Pitch, and rock is never engraved,
+   so every slope of a ridge or apex top picked on it was locked. When the user PICKS a top that slopes to the front and
+   back (the tiles, the drop-down, Use in the Library, Use on This Piece in the editor) and the Top still has the item
+   type's standard finish and that is rock, the Top is set to Polished, and a note says so. A finish the user chose is
+   never changed, and nothing is changed for any other top. */
+function topPicked(id){
+  const t=typeOf(id,'top'), it=itemOf(P.itemType); if(!t||t.id!==id||!t.crown||it.family!=='upright') return false;
+  const std=(it.std||STD_UP).top, st=P.faces['main.top'];
+  if(lookOf(std)!=='rock'||(st&&(st.finish!==std||st.billing==='finishing'))) return false;
+  P.faces['main.top']={finish:'polished',billing:'finishing'};
+  SBHost.note('The Top is now Polished, so the slopes of this top can be engraved (Rock Pitch is never engraved). Change it under Finishing.');
+  return true;
+}
+function pickTop(id){P.top=id;topPicked(id);}
 function applyShape(t){
   const it=itemOf(P.itemType), up=it.family==='upright'; let ok=true;
   if(!forItem(t,P.itemType)){LIB.msg=`${t.name} is not set up for a ${it.name.toLowerCase()}. An admin can change that under Details, in Applicable To.`;refresh(true);return;}
-  if(t.kind==='top'&&up){P.outlineMode='built';P.top=t.id;if(t.def&&t.def.rise)P.rise=t.def.rise;else if(!(P.rise>0))P.rise=4;}
+  if(t.kind==='top'&&up){P.outlineMode='built';pickTop(t.id);if(t.def&&t.def.rise)P.rise=t.def.rise;else if(!(P.rise>0))P.rise=4;}
   else if(t.kind==='top'&&it.family==='profile'&&['slant','bevel'].includes(typeOf(P.profile,'profile').gen)){P.top=t.id;P.rise=t.def&&t.def.rise?Math.min(t.def.rise,P.dims.height/2):(P.rise>0?P.rise:3);}
   else if(t.kind==='side'&&up){const tk=fits(t,'left')?'leftType':'rightType';P.outlineMode='built';if(tk==='rightType')P.sym=false;P[tk]=t.id;if(t.def&&t.def.amt)P[tk==='leftType'?'leftAmt':'rightAmt']=t.def.amt;}
   else if(t.kind==='corner'&&up){const ck=['tl','tr','bl','br'].find(c=>fits(t,c))||'tl';P.outlineMode='built';if(ck==='tr'||ck==='br')P.sym=false;pickCorner(P.corners[ck],t.id);}
@@ -2670,7 +2731,7 @@ function shapeLibrary(box,manage){
       h('small',{text:`${t.kind==='profile'?'End profile':KIND_ONE[t.kind]} · ${setOf(t)}`}),
       h('small',{text:mem?mem.name:(t.kind==='side'||t.gen?'Included':'Priced in DeepCarve')}),
       t.builtIn?null:h('small',{text:'For: '+applText(t)}),
-      h('div',{class:'ltags'},t.builtIn?(t.changed&&manage?stat('Changed','amber','The shop changed this standard shape'):h('span',{class:'pill inc',text:'Standard'})):h('span',{class:'pill inc',text:'v'+t.ver+(older?` · ${older} older`:'')}),hid?stat('Hidden','','Not offered in the Library or the builder'):null,(t.tags||[]).map(g=>h('span',{class:'pill inc',text:g}))),
+      h('div',{class:'ltags'},t.kind==='top'&&t.crown?h('span',{class:'pill inc',title:'This top also slopes to the front and back. It has a front profile and a side profile.',text:'Four slopes'}):null,t.builtIn?(t.changed&&manage?stat('Changed','amber','The shop changed this standard shape'):h('span',{class:'pill inc',text:'Standard'})):h('span',{class:'pill inc',text:'v'+t.ver+(older?` · ${older} older`:'')}),hid?stat('Hidden','','Not offered in the Library or the builder'):null,(t.tags||[]).map(g=>h('span',{class:'pill inc',text:g}))),
       h('div',{class:'lacts'},
         h('button',{class:'link',type:'button',onclick:()=>applyShape(t)},'Use'),
         manage?h('button',{class:'link',type:'button',onclick:()=>pts?edit(false):openDetails(t)},'Edit'):null,
@@ -2694,6 +2755,8 @@ function openDetails(t){
   if(APPL[t.kind]) f.push({k:'appl',label:'Fits On',multi:APPL[t.kind]});
   if(t.kind!=='extra'&&t.kind!=='edge'&&t.kind!=='profile') f.push({k:'flipText',label:'Can Be Flipped',opts:[['yes','Yes'],['no','No']]});
   if(t.kind==='top') f.push({k:'d_rise',label:'Drawn Rise',num:true});
+  /* a top that slopes to the front and back says so (its two profiles are drawn under Edit) */
+  if(t.kind==='top'&&t.crown) f.push({k:'crownNote',label:'Slopes',note:'Four slopes: this top also slopes to the front and back. Its front profile and its side profile are drawn under Edit.'});
   if(t.kind==='side') f.push({k:'d_amt',label:'Drawn Amount',num:true});
   if(['corner','extra','edge'].includes(t.kind)) f.push({k:'d_w',label:'Drawn Width',num:true},{k:'d_h',label:t.kind==='corner'?'Drawn Depth':'Drawn Height',num:true});
   if(t.kind==='extra') f.push({k:'place',label:'Placement',opts:[['any','Anywhere on the face'],['inset','A set distance in from the edge'],['edge','On an edge only'],['corner','On a corner only']]},{k:'inset',label:'Distance From Edge',num:true},
@@ -3551,7 +3614,7 @@ new MutationObserver(()=>{const d=$('#dlg');if(!d||!d.firstChild||d.querySelecto
 /* ---------- pen tool editor: in shapebuilder/sb-pen.js (SB.makePen), moved there unchanged on 2026-12-07 ---------- */
 const {canSym,isLeftHalf,isCenter,partnerOf,openEditor,setSlot,insertCore,dragCore,smoothCore,deleteCore}=window.SB.makePen({
   $,h,V,lerp,dist,norm,clone,N,DEFAULTS,KIND_ONE,mirrorVec,mirrorNode,isSym,sampleNodes,sayErr,storeSet,encodeType,jobTypes,customTypes,stdTypes,
-  typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE});
+  typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked});
 
 /* ================= DeepCarve for CorelDRAW: what the add-on side (shapebuilder/sb-corel.js) may use =================
    New code, written for the port. It only reads the builder's results; it does not change how a piece is built. */
@@ -3835,7 +3898,7 @@ const facesSVGStone=(e,parts,o)=>(LAST&&e===LAST.e&&parts===LAST.parts&&!o&&sbMa
 window.SBCore={
   get P(){return P;}, set P(v){P=v;}, get LAST(){return LAST;}, get ADMIN(){return ADMIN;}, set ADMIN(v){ADMIN=!!v;},
   get ROOT(){return ROOT||P;}, get ACTIVE(){return ACTIVE;}, get VIEW(){return VIEW;}, get T3(){return T3;}, render3D:()=>render3D(), setActive, pieceName, eachPiece:fn=>allPieces().forEach(x=>fn(x.piece,x.uid)),
-  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;},
+  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, pickTop, topPicked, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
   GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, openWin, goStep, settleStage, renderPrice, togglePrice,

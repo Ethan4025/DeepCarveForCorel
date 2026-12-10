@@ -60,9 +60,10 @@ function formValues(init){
   const v=clone(init||{}); if(typeof v.byFinish==='boolean') v.byFinish=v.byFinish?'yes':'no'; if(typeof v.cut==='boolean') v.cut=v.cut?'yes':'no'; if('pricing' in v&&v.draw==null) v.draw=''; if(Array.isArray(v.sizes)) v.sizeText=v.sizes.join(', ');
   return v;
 }
-/* one field of an openForm dialog, shown from v[f.k] and written back to it: pick, a dropdown that takes several choices;
+/* one field of an openForm dialog, shown from v[f.k] and written back to it: note, words only; pick, a dropdown that takes several choices;
    multi, a row of check boxes; opts, a dropdown; else a number box (num) or a text box */
 function formField(f,v){
+  if(f.note) return h('span',{class:'sub',text:f.note});   // words only (owner, 2026-12-10: a top with four slopes says so)
   if(f.pick) return multiPick(f.pick,()=>v[f.k]||[],a=>{v[f.k]=a;},{all:f.all,label:f.label});
   if(f.multi) return h('div',{style:'display:flex;flex-wrap:wrap;gap:4px 12px'},f.multi.map(o=>h('label',{class:'check',style:'margin:0'},h('input',{type:'checkbox',checked:(v[f.k]||[]).includes(o[0]),onchange:ev=>{const a=new Set(v[f.k]||[]);if(ev.target.checked)a.add(o[0]);else a.delete(o[0]);v[f.k]=[...a];}}),o[1])));
   if(f.opts) return h('select',{value:v[f.k]==null?f.opts[0][0]:v[f.k],onchange:ev=>{v[f.k]=ev.target.value;}},f.opts.map(o=>h('option',{value:o[0]},o[1])));

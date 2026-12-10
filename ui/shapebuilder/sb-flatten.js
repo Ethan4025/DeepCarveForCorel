@@ -8,43 +8,135 @@ const SB=window.SB=window.SB||{};
 
 /* owner, 2026-12-10 ("the new tops are not exporting their faces and is not then allowing engraving"): the faces of a crown
    top (ridge, apex; sb-app.js crownOf), one list for the 3D view (sb-3d.js crownGeo) and for laying them flat (facetsOf
-   below), so a face page and its slope on the stone are the same face under the same key:
-     t_front, t_back   the slope down to the front edge and to the back edge. Each is one flat face, whatever the front line:
-                       every point of it lies on the plane from that edge up to the ridge.
-     t_left, t_right   what is left between the two slopes on each side of the ridge: the hip of an apex or a ridge top, a
-                       curved strip under a curved front line, and the upright end of a top that does not come down to the
-                       shoulder at that end.
-   All four carry the finish of the Top (one finish, priced once). cr: {R, sil:[{x,s}], xa, xb}; zF, zB: the front and the
-   back edge. Points are [x along the length, height over the shoulder, z].
-   -> [{tag, name, quads:[{p:[4 points], up}], flat:{A,B} | null, strips:[{A,B}], caps:[{pts, side}]}]
-      quads: the face for the 3D view. flat: a slope, its edge line A and its upper line B. strips: a hip, between its front
-      line A and its back line B. caps: an upright end, side -1 the left, 1 the right. */
-SB.CROWN_FACES=[['t_front','Top Front Slope'],['t_back','Top Back Slope'],['t_left','Top Left Slope'],['t_right','Top Right Slope']];
+   below), so a face page and its slope on the stone are the same face under the same key.
+   owner, 2026-12-10 ("wouldn't it need a front and side profile?"): a crown top has two drawn lines. The front profile
+   (cr.sil) is the top seen from the front; the side profile (cr.side) is the top seen from the end, from the front edge
+   over the top to the back edge. The top is the LOWER of the two at every point: height(x, z) = R * min(front(x), side(z)).
+   A crown with no side profile falls straight from the middle of the thickness to both edges, as it always did.
+     t_front, t_back   where the side profile is the lower one: the slope from the front edge up to the highest line of the
+                       side profile, and the one from the back edge up to it. One flat face under a straight side line; under
+                       a bent or curved one it is unrolled (its page is as tall as the line is long).
+     t_left, t_right   where the front profile is the lower one, on each side of its highest point: the hip of an apex or
+                       a ridge top, a curved strip under a curved front line, and the upright end of a top that does not
+                       come down to the shoulder at that end.
+     t_flat            the level strip on top, where both profiles are at full rise (a ridge front line with a side
+                       profile that is flat in the middle). Only then; it has its own page.
+   All of them carry the finish of the Top (one finish, priced once). cr: {R, sil:[{x,s}], side:[{x,s}] | null, xa, xb};
+   zF, zB: the front and the back edge. Points are [x along the length, height over the shoulder, z].
+   -> [{tag, name, quads:[{p:[points], up}], flat:{A,B,zT} | null, dev:{A,B,len,zT,cells} | null, strips:[{A,B}], caps:[{pts, side}]}]
+      quads: the face for the 3D view, flat pieces cut exactly along the lines where the two profiles meet. flat: a slope
+      under a straight side line, its edge line A and its upper line B. dev: a slope under a bent side line, unrolled (B and
+      cells carry the length along the line). strips: a hip, between its front line A and its back line B. caps: an upright
+      end, side -1 the left, 1 the right. */
+SB.CROWN_FACES=[['t_front','Top Front Slope'],['t_back','Top Back Slope'],['t_left','Top Left Slope'],['t_right','Top Right Slope'],['t_flat','Top Flat']];
 SB.crownTag=tag=>SB.CROWN_FACES.some(f=>f[0]===tag);
+/* the side profile across the thickness: [{z, t}] from the front edge (zF) to the back edge (zB), t 0 at both edges, rising
+   to 1 and falling again; m1, m2: the first and the last point at full rise. The middle of the drawing (x 0.5) is the
+   middle of the stone's thickness, so an edge on the front only does not move the ridge. A side that does not come down to
+   the shoulder at an edge stands upright there; a dip in it is filled level (the top is cut from above). */
+SB.crownSide=function(cr,zF,zB){
+  const c01=v=>Math.max(0,Math.min(1,+v||0)), tri=()=>[{u:0,t:0},{u:0.5,t:1},{u:1,t:0}];
+  let g=Array.isArray(cr.side)&&cr.side.length>1?cr.side.map(q=>({u:c01(q.x),t:c01(q.s)})):tri();
+  let top=Math.max(...g.map(q=>q.t)); if(!(top>1e-6)){g=tri();top=1;}
+  g.forEach((q,i)=>{q.t=q.t/top>1-1e-9?1:q.t/top;if(i)q.u=Math.max(q.u,g[i-1].u);});
+  g[0].u=0; g[g.length-1].u=1;
+  let m1=g.findIndex(q=>q.t===1), m2=g.length-1; while(g[m2].t!==1) m2--;
+  for(let i=1;i<m1;i++) g[i].t=Math.max(g[i].t,g[i-1].t);
+  for(let i=g.length-2;i>m2;i--) g[i].t=Math.max(g[i].t,g[i+1].t);
+  for(let i=m1;i<=m2;i++) g[i].t=1;
+  let pts=g.map(q=>({z:q.u<=0.5?zF*(1-2*q.u):zB*(2*q.u-1),t:q.t}));
+  if(pts[0].t>1e-9) pts.unshift({z:zF,t:0});
+  if(pts[pts.length-1].t>1e-9) pts.push({z:zB,t:0});
+  pts=pts.filter((p,i)=>!i||Math.abs(p.z-pts[i-1].z)>1e-9||Math.abs(p.t-pts[i-1].t)>1e-9);
+  m1=pts.findIndex(p=>p.t===1); m2=pts.length-1; while(pts[m2].t!==1) m2--;
+  return {pts,m1,m2};
+};
 SB.crownFaces=function(cr,zF,zB){
-  const S=cr.sil||[], R=cr.R, n=S.length, X=q=>cr.xa+(cr.xb-cr.xa)*q.x, out=SB.CROWN_FACES.map(f=>({tag:f[0],name:f[1],quads:[],flat:null,strips:[],caps:[]})), F=tag=>out.find(o=>o.tag===tag);
-  if(n<2||!(R>0)) return [];
-  [['t_front',zF],['t_back',zB]].forEach(([tag,zE])=>{
-    const f=F(tag); if(Math.abs(zE)<1e-6) return;
-    f.flat={A:S.map(q=>[X(q),0,zE]),B:S.map(q=>[X(q),q.s*R,zE*(1-q.s)])};
-    for(let k=0;k<n-1;k++) f.quads.push({p:[f.flat.A[k],f.flat.A[k+1],f.flat.B[k+1],f.flat.B[k]],up:[0,1,zE>0?0.001:-0.001]});
+  const S=cr.sil||[], R=cr.R, n=S.length, E=1e-9, X=x=>cr.xa+(cr.xb-cr.xa)*x, out=SB.CROWN_FACES.map(f=>({tag:f[0],name:f[1],quads:[],flat:null,dev:null,strips:[],caps:[]})), F=tag=>out.find(o=>o.tag===tag);
+  if(n<2||!(R>0)||Math.abs(zF-zB)<1e-6) return [];
+  const G=SB.crownSide(cr,zF,zB), P=G.pts, d3=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
+  /* each flank of the side profile from its edge up to the top, with the length along it (a) */
+  const flank=a=>{let d=0;return a.map((p,i)=>{if(i)d+=Math.hypot(p.z-a[i-1].z,(p.t-a[i-1].t)*R);return {z:p.z,t:p.t,a:d};});};
+  const FF=flank(P.slice(0,G.m1+1)), FB=flank(P.slice(G.m2).reverse());
+  /* where a flank reaches the level s. On a level step of the flank: its outer end, or (above) its inner end, which is
+     where the front line is when it goes on up from there */
+  const at=(fl,s,above)=>{
+    const m=fl.length-1, mix=(p,q,k)=>({z:p.z+(q.z-p.z)*k,a:p.a+(q.a-p.a)*k}); let j;
+    if(above){j=m;while(j>0&&fl[j].t>s+E)j--;return j===m?fl[m]:mix(fl[j],fl[j+1],Math.max(0,Math.min(1,(s-fl[j].t)/(fl[j+1].t-fl[j].t))));}
+    j=0;while(j<m&&fl[j].t<s-E)j++;return j===0?fl[0]:mix(fl[j-1],fl[j],Math.max(0,Math.min(1,(s-fl[j-1].t)/(fl[j].t-fl[j-1].t))));
+  };
+  /* the front line in pieces: each of its segments, cut where it crosses the level of a point of the side profile, so the
+     line where the two profiles meet is straight over every piece. An end that does not come down to the shoulder is an
+     upright piece from the shoulder up to it (tag: its face) */
+  const lv=[...new Set(FF.concat(FB).map(p=>p.t))].filter(t=>t>E&&t<1-E), pieces=[];
+  const seg=(a,b,tag)=>{
+    const ds=b.s-a.s, lo=Math.min(a.s,b.s), hi=Math.max(a.s,b.s), cuts=[0].concat(lv.filter(t=>t>lo+E&&t<hi-E).map(t=>(t-a.s)/ds).sort((x,y)=>x-y),[1]);
+    for(let i=0;i<cuts.length-1;i++){
+      const s0=a.s+ds*cuts[i], s1=a.s+ds*cuts[i+1], x0=a.x+(b.x-a.x)*cuts[i], x1=a.x+(b.x-a.x)*cuts[i+1], u0=s1>s0+E, u1=s0>s1+E;
+      pieces.push({x0,x1,s0,s1,F0:at(FF,s0,u0),B0:at(FB,s0,u0),F1:at(FF,s1,u1),B1:at(FB,s1,u1),tag:tag||null,face:null});
+    }
+  };
+  const Sc=S.map(q=>({x:q.x,s:Math.max(0,Math.min(1,q.s))}));
+  if(Sc[0].s>1e-6) seg({x:Sc[0].x,s:0},Sc[0],'t_left');
+  for(let k=0;k<n-1;k++) seg(Sc[k],Sc[k+1]);
+  if(Sc[n-1].s>1e-6) seg(Sc[n-1],{x:Sc[n-1].x,s:0},'t_right');
+  const real=pieces.filter(pc=>!pc.tag);
+  /* the slopes: from the edge (A) up to the line where the side profile meets the front profile (B: x, height, z, length
+     along the side line) */
+  [['t_front',zF,FF,'F'],['t_back',zB,FB,'B']].forEach(([tag,zE,fl,key])=>{
+    if(Math.abs(zE)<1e-6) return;
+    const B=[]; real.forEach(pc=>[[pc.x0,pc.s0,pc[key+'0']],[pc.x1,pc.s1,pc[key+'1']]].forEach(([x,s,w])=>{const q=[X(x),s*R,w.z,w.a], l=B[B.length-1];if(!l||d3(l,q)>E||Math.abs(l[3]-q[3])>E)B.push(q);}));
+    const A=S.map(q=>[X(q.x),0,zE]), zT=fl[fl.length-1].z;
+    if(fl.length===2) F(tag).flat={A,B,zT}; else F(tag).dev={A,B,zT,len:fl[fl.length-1].a,cells:[]};
   });
-  /* between the slopes: runs of the front line, cut where the two slopes meet (the ridge, s = 1). A run that climbs to the
-     right is on the left of the ridge, one that falls is on the right; a level one goes by where it is */
-  const mid=(cr.xa+cr.xb)/2, wide=q=>(1-q.s)*Math.abs(zF-zB)>1e-6, line=(q,zE)=>[X(q),q.s*R,zE*(1-q.s)];
-  let run=null; const close=()=>{if(run&&run.length>1){if(!wide(run[0]))run.reverse();/* its wide end first */const xs=run.map(X), up=(run[0].x<=run[run.length-1].x?1:-1)*(run[run.length-1].s-run[0].s), f=F(up>1e-6?'t_left':up<-1e-6?'t_right':(Math.min(...xs)+Math.max(...xs))/2<=mid?'t_left':'t_right');
-    f.strips.push({A:run.map(q=>line(q,zF)),B:run.map(q=>line(q,zB))});
-    for(let k=0;k<run.length-1;k++) f.quads.push({p:[line(run[k],zF),line(run[k+1],zF),line(run[k+1],zB),line(run[k],zB)],up:[0,1,0]});}run=null;};
-  for(let k=0;k<n-1;k++){
-    const a=S[k], b=S[k+1]; if(!wide(a)&&!wide(b)){close();continue;}
-    if(!run) run=[a]; run.push(b); if(!wide(b)) close();
-  }
+  /* between the slopes: runs of the front line, cut where the two slopes meet (the ridge, s = 1), where the level strip on
+     top begins and ends, and at a level step of the side profile. A run that climbs to the right is on the left of the
+     ridge, one that falls is on the right; a level one goes by where it is, and the one at full rise is the Top Flat */
+  const mid=(cr.xa+cr.xb)/2, top=s=>s>1-E, st=(x,s,f,b)=>({x,s,A:[X(x),s*R,f.z],B:[X(x),s*R,b.z],w:Math.abs(f.z-b.z)>1e-6});
+  let run=null, runFlat=false, runP=[];
+  const close=()=>{if(run&&run.length>1){if(!run[0].w)run.reverse();/* its wide end first */const xs=run.map(q=>q.A[0]), up=(run[0].x<=run[run.length-1].x?1:-1)*(run[run.length-1].s-run[0].s), tag=runFlat?'t_flat':up>1e-6?'t_left':up<-1e-6?'t_right':(Math.min(...xs)+Math.max(...xs))/2<=mid?'t_left':'t_right';
+    F(tag).strips.push({A:run.map(q=>q.A),B:run.map(q=>q.B)}); runP.forEach(pc=>{pc.face=tag;});}run=null;runP=[];};
+  real.forEach(pc=>{
+    const a=st(pc.x0,pc.s0,pc.F0,pc.B0), b=st(pc.x1,pc.s1,pc.F1,pc.B1), lvl=top(pc.s0)&&top(pc.s1);
+    if(!a.w&&!b.w){close();return;}
+    if(run){const l=run[run.length-1];if(d3(l.A,a.A)>E||d3(l.B,a.B)>E||(top(pc.s0)&&!(runFlat&&lvl))||(runFlat&&!lvl))close();}
+    if(!run){run=[a];runFlat=lvl;} run.push(b); runP.push(pc); if(!b.w) close();
+  });
   close();
-  /* an end that does not come down to the shoulder is closed with an upright end */
-  [[S[0],-1,'t_left'],[S[n-1],1,'t_right']].forEach(([q,side,tag])=>{
-    if(q.s<1e-6||Math.abs(zF-zB)<1e-6) return; const x=X(q), pts=[[x,0,zF],[x,q.s*R,zF*(1-q.s)],[x,q.s*R,zB*(1-q.s)],[x,0,zB]];
-    F(tag).caps.push({pts,side}); F(tag).quads.push({p:pts,up:[side,0,0]});
+  /* an end that does not come down to the shoulder is closed with an upright end: the side profile up to that height */
+  [[Sc[0],-1,'t_left'],[Sc[n-1],1,'t_right']].forEach(([q,side,tag])=>{
+    if(q.s<1e-6) return; const x=X(q.x), pts=[];
+    P.forEach((p,i)=>{if(p.t<=q.s+E)pts.push([x,p.t*R,p.z]);const nx=P[i+1];if(nx&&((p.t<q.s-E&&nx.t>q.s+E)||(p.t>q.s+E&&nx.t<q.s-E)))pts.push([x,q.s*R,p.z+(nx.z-p.z)*(q.s-p.t)/(nx.t-p.t)]);});
+    F(tag).caps.push({pts,side});
   });
+  /* the 3D faces, every one flat, cut exactly along the lines where the two profiles meet; together they close the top.
+     Under the front profile (a hip, an upright end, the level strip): over each piece of the front line, what lies between
+     the front and the back meeting line */
+  const flatArea=p=>{let x=0,y=0,z=0;p.forEach((a,i)=>{const b=p[(i+1)%p.length];x+=(a[1]-b[1])*(a[2]+b[2]);y+=(a[2]-b[2])*(a[0]+b[0]);z+=(a[0]-b[0])*(a[1]+b[1]);});return Math.hypot(x,y,z)/2;};
+  pieces.forEach(pc=>{
+    const x0=X(pc.x0), x1=X(pc.x1), p3=[[x0,pc.s0*R,pc.F0.z],[x1,pc.s1*R,pc.F1.z],[x1,pc.s1*R,pc.B1.z],[x0,pc.s0*R,pc.B0.z]];
+    if(flatArea(p3)>1e-10) F(pc.tag||pc.face||'t_left').quads.push({p:p3,up:[pc.s1>pc.s0?-0.001:0.001,1,0]});
+  });
+  /* under the side profile (a slope): each straight segment of the side line runs along the length as one flat band. Over a
+     piece of the front line that is higher than the segment the band is whole (whole pieces in a row are one rectangle);
+     over a piece that crosses its heights it is cut along the meeting line, which is straight there */
+  const C4=[[0,0],[1,0],[1,1],[0,1]];
+  for(let j=0;j<P.length-1;j++){
+    if(j>=G.m1&&j<G.m2) continue;
+    const a=P[j], b=P[j+1], front=j<G.m1, f=F(front?'t_front':'t_back'), z=q=>a.z+(b.z-a.z)*q, arc=k=>front?FF[k].a:FB[P.length-1-k].a, ar=q=>arc(j)+(arc(j+1)-arc(j))*q; let band=null;
+    const emit=(uv,xa,xb)=>{const x=p=>X(xa+(xb-xa)*p), p3=uv.map(c=>[x(c[0]),R*(a.t+(b.t-a.t)*c[1]),z(c[1])]);
+      if(uv.length>2&&flatArea(p3)>1e-10){f.quads.push({p:p3,up:[0,1,front?0.001:-0.001]});if(f.dev)f.dev.cells.push({p2:uv.map(c=>[x(c[0]),ar(c[1])]),p3});}};
+    const flush=()=>{if(band)emit(C4,band[0],band[1]);band=null;};
+    real.forEach(pc=>{
+      if(Math.abs(pc.x1-pc.x0)<1e-12) return;
+      const d=[pc.s0-a.t,pc.s1-a.t,pc.s1-b.t,pc.s0-b.t]; if(!d.some(v=>v>E)){flush();return;}
+      if(d.every(v=>v>=-E)){if(band&&Math.abs(band[1]-pc.x0)<1e-12)band[1]=pc.x1;else{flush();band=[pc.x0,pc.x1];}return;}
+      flush();
+      const uv=[]; for(let i=0;i<4;i++){const c=C4[i],e=C4[(i+1)%4],dc=d[i],de=d[(i+1)%4];if(dc>=-E)uv.push(c);if((dc>E&&de<-E)||(dc<-E&&de>E)){const k=dc/(dc-de);uv.push([c[0]+(e[0]-c[0])*k,c[1]+(e[1]-c[1])*k]);}}
+      emit(uv,pc.x0,pc.x1);
+    });
+    flush();
+  }
   return out.filter(f=>f.quads.length);
 };
 
@@ -54,7 +146,7 @@ SB.crownFaces=function(cr,zF,zB){
    crownCut: the crown cr between a and b along the length -> {R, y0, xa, xb, sil}, the same line with its ends at a and b.
    crownPart: the piece of the crown that sits on the outline points p (a piece of the top), or null. */
 SB.crownCut=function(cr,a,b){
-  const S=cr.sil||[], span=(cr.xb-cr.xa)||1, u0=Math.max(0,(a-cr.xa)/span), u1=Math.min(1,(b-cr.xa)/span), out={R:cr.R,y0:cr.y0,xa:a,xb:b,sil:S};
+  const S=cr.sil||[], span=(cr.xb-cr.xa)||1, u0=Math.max(0,(a-cr.xa)/span), u1=Math.min(1,(b-cr.xa)/span), out={R:cr.R,y0:cr.y0,xa:a,xb:b,sil:S,side:cr.side||null};
   if(u0<1e-9&&u1>1-1e-9||!(u1-u0>1e-9)||S.length<2) return out;
   const at=u=>{for(let k=1;k<S.length;k++){if(u<=S[k].x+1e-12||k===S.length-1){const p=S[k-1],q=S[k],t=q.x-p.x>1e-12?Math.max(0,Math.min(1,(u-p.x)/(q.x-p.x))):0;return p.s+(q.s-p.s)*t;}}return 0;};
   out.sil=[{x:0,s:at(u0)}].concat(S.filter(q=>q.x>u0+1e-9&&q.x<u1-1e-9).map(q=>({x:(q.x-u0)/(u1-u0),s:q.s})),[{x:1,s:at(u1)}]);
@@ -172,11 +264,21 @@ function facetsOf(e,parts){
         const info=Object.assign(surfaceInfo(e,pt,cf.tag),{name:cf.name});
         if(cf.flat){
           /* the slope is flat: across the page is along the length, up the page is up the slope. Seen from outside, so the
-             back slope is turned left to right, as the back face is */
-          const zE=cf.flat.A[0][2], SL=Math.hypot(cr.R,zE), back=zE<0, U=x=>back?L-x:x, A=cf.flat.A, B=cf.flat.B, V2=p=>V(U(p[0]),p[1]/cr.R*SL);
+             back slope is turned left to right, as the back face is. zT: where the side profile's highest line is */
+          const zE=cf.flat.A[0][2], zT=cf.flat.zT||0, SL=Math.hypot(cr.R,zE-zT), back=zE<0, U=x=>back?L-x:x, A=cf.flat.A, B=cf.flat.B, V2=p=>V(U(p[0]),p[1]/cr.R*SL);
           const poly=tidy(A.map(V2).concat(B.map(V2).reverse()));
-          const cap=q=>[U(q.x)-L/2,cr.y0+q.y/SL*cr.R,zE*(1-q.y/SL)], nl=Math.hypot(zE,cr.R)||1;
-          put(info,{poly:back?poly.slice().reverse():poly,holes:[],cap,n:[0,Math.abs(zE)/nl,(back?-1:1)*cr.R/nl]});
+          const cap=q=>[U(q.x)-L/2,cr.y0+q.y/SL*cr.R,zE+(zT-zE)*(q.y/SL)], nl=SL||1;
+          put(info,{poly:back?poly.slice().reverse():poly,holes:[],cap,n:[0,Math.abs(zE-zT)/nl,(back?-1:1)*cr.R/nl]});
+        }
+        if(cf.dev){
+          /* the slope under a bent or curved side profile, unrolled: across the page is along the length, up the page is
+             the length along the side profile from the edge (owner, 2026-12-10). Each flat piece of it keeps its true size */
+          const dv=cf.dev, zE=dv.A[0][2], back=zE<0, U=x=>back?L-x:x, quads=[];
+          const poly=tidy(dv.A.map(p=>V(U(p[0]),0)).concat(dv.B.map(p=>V(U(p[0]),p[3])).reverse()));
+          dv.cells.forEach(c=>{const p2=c.p2.map(q=>V(U(q[0]),q[1])), p3=c.p3.map(P3);
+            for(let i=1;i<p2.length-1;i+=2){const k=Math.min(i+2,p2.length-1);quads.push({p2:[p2[0],p2[i],p2[i+1],p2[k]],p3:[p3[0],p3[i],p3[i+1],p3[k]]});}});
+          const straight=Math.hypot(cr.R,zE-dv.zT);
+          if(quads.length) put(info,{poly:back?poly.slice().reverse():poly,holes:[],quads,C},dv.len>straight+1e-6?{straight,flat:dv.len}:null);
         }
         /* an end of the top, laid flat and then turned as it is seen from outside that end: its low edge along the bottom,
            the front of the stone at the left of a right end and at the right of a left end */
@@ -184,6 +286,8 @@ function facetsOf(e,parts){
           const fs=flatStrip(s.A.map(P3),s.B.map(P3),C); if(!fs||!fs.quads.length) return;
           let k=0, wide=-1; s.A.forEach((p,i)=>{const dd=d3(p,s.B[i]);if(dd>wide){wide=dd;k=i;}});
           const nq=fs.quads.length, a2=k<nq?fs.quads[k].p2[0]:fs.quads[nq-1].p2[3], b2=k<nq?fs.quads[k].p2[1]:fs.quads[nq-1].p2[2];
+          /* the level strip on top is laid as a level top is: the length across the page, the back of the stone at the top */
+          if(cf.tag==='t_flat'){put(info,{poly:tidy(fs.poly),holes:[],quads:fs.quads,C:fs.C},fs.meta);return;}
           const g=norm(sub(b2,a2)), dir=cf.tag==='t_left'?-1:1, c=g.x*dir, sn=-g.y*dir, rot=q=>V(q.x*c-q.y*sn,q.x*sn+q.y*c);
           put(info,{poly:tidy(fs.poly.map(rot)),holes:[],quads:fs.quads.map(q=>({p2:q.p2.map(rot),p3:q.p3})),C:fs.C},fs.meta);
         });

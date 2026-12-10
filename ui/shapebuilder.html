@@ -86,6 +86,8 @@
         <button id="edDelete" type="button" class="link red" disabled>Delete Point</button>
         <span class="vsep" aria-hidden="true"></span>
         <label class="check" id="edSymWrap" style="margin:0"><input type="checkbox" id="edSym">Symmetric</label>
+        <label class="check gone" id="edCrownWrap" style="margin:0" title="A ridge or apex top: the top also slopes down to the front edge and the back edge. It is drawn as two lines, the front profile and the side profile, and the top is the lower of the two everywhere."><input type="checkbox" id="edCrown">Slopes to the front and back</label>
+        <span class="seg sm gone" id="edProfWrap" role="group" aria-label="Profile being drawn"><button type="button" id="edProfFront" title="The top seen from the front, from the left shoulder to the right shoulder">Front profile</button><button type="button" id="edProfSide" title="The top seen from the end of the stone, from the front edge over the top to the back edge">Side profile</button></span>
         <label class="inl" id="edSizingWrap">Sized by <select id="edSizing"><option value="wd">width and depth</option><option value="radius">radius</option></select></label>
         <label class="inl" id="edGroupWrap" title="The DeepCarve price group this shape is priced under">Price group <select id="edGroup"></select></label>
         <span class="qm" tabindex="0" role="img" aria-label="Help: click the line to add a point. Drag points and their handles to shape it. The view below updates as you edit." title="Click the line to add a point. Drag points and their handles to shape it. The view below updates as you edit.">?</span>

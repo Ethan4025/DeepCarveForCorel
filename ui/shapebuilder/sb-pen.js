@@ -9,7 +9,7 @@
 const SB=window.SB=window.SB||{};
 
 SB.makePen=function({$,h,V,lerp,dist,norm,clone,N,DEFAULTS,KIND_ONE,mirrorVec,mirrorNode,isSym,sampleNodes,sayErr,storeSet,encodeType,jobTypes,
-  customTypes,stdTypes,typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE}){
+  customTypes,stdTypes,typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked}){
 /* ---------- pen tool editor ---------- */
 const edSvg=$('#edsvg');
 const fr=(x0,x1,y0,y1,VH,flipX,yDown)=>({VH,
@@ -48,12 +48,15 @@ function openEditor({kind,slot=null,typeId=null,asCopy=false,back=null}){
   ED.srcId=t&&t.id!=='__edit'?t.id:null;
   ED.jobId=(t&&t.id.startsWith('job:'))?t.id:null;
   ED.nodes=clone(t&&t.nodes?t.nodes:DEFAULTS[kind]);
+  /* a top: whether it slopes to the front and back, and its side profile (owner, 2026-12-10). The front profile is drawn first */
+  edLoadTop(t&&t.nodes?t:null);
   ED.name=(ED.typeId||ED.stdId)?t.name:(asCopy&&t?`${t.name} Copy`:(ED.jobId?t.name:''));
   ED.sizing=kind==='corner'?((t&&t.sizing)||'wd'):null;
   ED.group=(t&&t.nodes&&t.group)||'';
   ED.sym=canSym(kind)&&isSym(ED.nodes,kind);
   $('#edTitle').textContent=slot?`Editing: ${SLOT_NAME[slot]}`:((ED.typeId||ED.stdId)?`Editing: ${t.name}`:`New ${KIND_ONE[kind]}`);
   $('#edName').value=ED.name; $('#edSym').checked=ED.sym;
+  crownUI();
   $('#edSymWrap').classList.toggle('gone',!canSym(kind)); $('#edSizingWrap').classList.toggle('gone',kind!=='corner'); $('#edSizing').value=ED.sizing||'wd';
   const gs=kind==='side'?null:groupsFor(kind,ED.group); $('#edGroupWrap').classList.toggle('gone',!gs);
   if(gs){const sel=$('#edGroup');sel.innerHTML='';gs.forEach(g=>sel.append(h('option',{value:g[0]},g[1])));sel.value=ED.group;}
@@ -66,6 +69,14 @@ function openEditor({kind,slot=null,typeId=null,asCopy=false,back=null}){
   $('#editor').hidden=false; $('#stage').classList.add('editing');
   if(window.matchMedia('(max-width:900px)').matches) window.scrollTo({top:0,behavior:'smooth'});
   edRender(); refresh(true);
+}
+/* the switch "Slopes to the front and back" (tops only) and, with it on, which of the two profiles is being drawn */
+function crownUI(){
+  const on=edCrownOn(), side=on&&ED.prof==='side';
+  $('#edCrownWrap').classList.toggle('gone',ED.kind!=='top'); $('#edCrown').checked=on;
+  $('#edProfWrap').classList.toggle('gone',!on);
+  [['#edProfFront',!side],['#edProfSide',side]].forEach(([id,act])=>{$(id).classList.toggle('on',act);$(id).setAttribute('aria-pressed',act?'true':'false');});
+  $('#edSym').checked=ED.sym;
 }
 function closeEditor(){ED.open=false;$('#editor').hidden=true;$('#stage').classList.remove('editing');if(ED.back){LIVE.PAGE=ED.back;ED.back=null;}refresh(true);}
 function setSlot(slot,id){
@@ -83,7 +94,9 @@ function guides(k,F){
     for(let i=0;i<=10;i++)s+=Ln(V(i/10,-0.2),V(i/10,1.4),'ed-grid');
     for(let j=-2;j<=14;j++)s+=Ln(V(-0.05,j/10),V(1.05,j/10),'ed-grid');
     s+=Ln(V(0,0),V(1,0),'ed-guide')+Ln(V(0,1),V(1,1),'ed-guide')+Ln(V(0.5,-0.2),V(0.5,1.4),'ed-guide')+Ln(V(0,-0.25),V(0,0),'ed-edge')+Ln(V(1,-0.25),V(1,0),'ed-edge');
-    s+=T(V(0.01,0),'Shoulder','start',-1)+T(V(0.01,1),'Full rise','start',-1)+T(V(0.51,1.38),'Center');
+    /* the side profile of a top that slopes to the front and back: the top seen from the end of the stone */
+    if(ED.prof==='side'&&edCrownOn()) s+=T(V(0.01,0),'Shoulder','start',-1)+T(V(0.01,1),'Full rise','start',-1)+T(V(0.51,1.38),'Middle of the thickness')+T(V(0,-0.12),'Front edge','middle')+T(V(1,-0.12),'Back edge','middle');
+    else s+=T(V(0.01,0),'Shoulder','start',-1)+T(V(0.01,1),'Full rise','start',-1)+T(V(0.51,1.38),'Center');
   }else if(k==='side'){
     for(let i=-17;i<=17;i++)s+=Ln(V(i/10,-0.05),V(i/10,1.05),'ed-grid');
     for(let j=0;j<=10;j++)s+=Ln(V(-1.75,j/10),V(1.75,j/10),'ed-grid');
@@ -186,14 +199,16 @@ document.addEventListener('keydown',ev=>{
   if(ev.key==='Escape'&&!$('#dlg').open)closeEditor();
 });
 $('#edSym').addEventListener('change',ev=>{ED.sym=ev.target.checked;if(ED.sym)ED.nodes=symmetrize(ED.nodes,ED.kind);ED.sel=-1;edRender();refresh();});
+$('#edCrown').addEventListener('change',ev=>{edSetCrown(ev.target.checked);crownUI();edRender();refresh(true);});
+[['#edProfFront','front'],['#edProfSide','side']].forEach(([id,which])=>$(id).addEventListener('click',()=>{edSetProfile(which);crownUI();edRender();refresh();}));
 $('#edSizing').addEventListener('change',ev=>{ED.sizing=ev.target.value;refresh(true);});
 $('#edGroup').addEventListener('change',ev=>{ED.group=ev.target.value;refresh();});
 $('#edName').addEventListener('input',ev=>{ED.name=ev.target.value;});
 $('#edCancel').addEventListener('click',closeEditor);
 $('#edUse').addEventListener('click',()=>{
   const id=ED.jobId||('job:'+(++LIVE.jobCount));
-  jobTypes[id]={id,kind:ED.kind,name:(ED.name||'').trim()||`Custom ${KIND_ONE[ED.kind]}`,nodes:clone(ED.nodes),sizing:ED.sizing,group:ED.group,add:0};
-  setSlot(ED.slot,id); closeEditor();
+  jobTypes[id]=Object.assign({id,kind:ED.kind,name:(ED.name||'').trim()||`Custom ${KIND_ONE[ED.kind]}`,sizing:ED.sizing,group:ED.group,add:0},edTopFields());
+  setSlot(ED.slot,id); if(ED.slot==='top') topPicked(id); closeEditor();
 });
 async function saveFromEditor(asNew){
   const f=$('#edName'),name=f.value.trim();
@@ -201,7 +216,7 @@ async function saveFromEditor(asNew){
   if(!asNew&&ED.stdId){
     /* a standard shape changed in place, for the whole shop */
     const cur=stdTypes().find(x=>x.id===ED.stdId); if(!cur) return;
-    try{await saveStdShape(ED.stdId,Object.assign({},cur,{name,nodes:clone(ED.nodes),sizing:ED.kind==='corner'?(ED.sizing||cur.sizing):cur.sizing,group:ED.group}),true);}
+    try{await saveStdShape(ED.stdId,Object.assign({},cur,{name,sizing:ED.kind==='corner'?(ED.sizing||cur.sizing):cur.sizing,group:ED.group},edTopFields()),true);}
     catch(err){sayErr(err,'The shape could not be updated.');return;}
     LIB.msg=`“${name}” was updated for every PC. Stones already in CorelDRAW keep their shape.`;
     closeEditor(); return;
@@ -210,9 +225,9 @@ async function saveFromEditor(asNew){
   const src=asNew&&ED.srcId?typeOf(ED.srcId,ED.kind):null, from=src&&src.kind===ED.kind&&src.id!=='__edit'?Object.assign({},src,{tags:(src.tags||[]).slice()}):{};
   const base=(!asNew&&ED.typeId&&customTypes().find(x=>x.id===ED.typeId))||(asNew?from:{});
   /* a changed shape is saved as a new version, so pieces built with the old one keep it */
-  const t=Object.assign({},base,{kind:ED.kind,name,nodes:clone(ED.nodes),sizing:ED.sizing,group:ED.group,status:'approved',ver:asNew?1:(base.ver||1)+1,lineage:asNew?'':(base.lineage||'')}); let id;
+  const t=Object.assign({},base,{kind:ED.kind,name,sizing:ED.sizing,group:ED.group,status:'approved',ver:asNew?1:(base.ver||1)+1,lineage:asNew?'':(base.lineage||'')},edTopFields()); let id;
   try{id=await storeSet('types',null,encodeType(t));}catch(err){sayErr(err,'The shape could not be saved.');return;}
-  if(ED.slot)setSlot(ED.slot,'c:'+id);
+  if(ED.slot){setSlot(ED.slot,'c:'+id);if(ED.slot==='top')topPicked('c:'+id);}
   LIB.msg=`“${name}” was saved${asNew?'':' as version '+t.ver}`;
   closeEditor();
 }

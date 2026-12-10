@@ -97,7 +97,7 @@ function libFace(g,fin,geo){
 }
 /* a mesh's face key with a hole wall's '~hole' taken off (review, owner 2026-12-08). A slope of a ridge or apex top
    ('<part>.t_front' ...; owner, 2026-12-10) is picked and lit as the Top: the whole top has one finish */
-function faceKey3(k){return k?String(k).replace(/~hole$/,'').replace(/\.t_(front|back|left|right)$/,'.top'):k;}
+function faceKey3(k){return k?String(k).replace(/~hole$/,'').replace(/\.t_(front|back|left|right)$/,'.top').replace(/\.t_flat$/,'.top'):k;}
 function setMat(mesh){
   /* review, owner 2026-12-08: a hole's walls ('<part>.front~hole') light up with their face, as they did before they had their own key */
   const m=mesh.material, look=mesh.userData.look, key=faceKey3(mesh.userData.key);
@@ -237,13 +237,13 @@ const tv=(t,i)=>Array.isArray(t)?t[i]:t;
 function crownGeo(cr,zF,zB,map){
   return SB.crownFaces(cr,zF,zB).map(cf=>{
   const pos=[],uv=[],idx=[];
+  /* one flat piece of the face (three points or more, SB.crownFaces), wound to point the way up does */
   const quad=(P,up)=>{
-    const a=P[0],b=P[1],c=P[2],d=P[3], u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], v=[d[0]-a[0],d[1]-a[1],d[2]-a[2]], w=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
-    const n1=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]], n2=[w[1]*v[2]-w[2]*v[1],w[2]*v[0]-w[0]*v[2],w[0]*v[1]-w[1]*v[0]];
-    const n=[n1[0]+n2[0],n1[1]+n2[1],n1[2]+n2[2]]; if(Math.hypot(n[0],n[1],n[2])<1e-7) return;
+    const n=[0,0,0]; P.forEach((a,k)=>{const b=P[(k+1)%P.length];n[0]+=(a[1]-b[1])*(a[2]+b[2]);n[1]+=(a[2]-b[2])*(a[0]+b[0]);n[2]+=(a[0]-b[0])*(a[1]+b[1]);});
+    if(Math.hypot(n[0],n[1],n[2])<1e-7) return;
     const i=pos.length/3, flip=n[0]*up[0]+n[1]*up[1]+n[2]*up[2]<0;
     P.forEach(p=>{const m=map(p[0],p[1],p[2]);pos.push(m[0],m[1],m[2]);uv.push(p[0],p[2]);});
-    if(flip) idx.push(i,i+2,i+1,i,i+3,i+2); else idx.push(i,i+1,i+2,i,i+2,i+3);
+    for(let k=1;k<P.length-1;k++){if(flip) idx.push(i,i+k+1,i+k); else idx.push(i,i+k,i+k+1);}
   };
   cf.quads.forEach(q=>quad(q.p,q.up));
   if(!idx.length) return null;
