@@ -263,6 +263,17 @@ namespace DeepCarve.Corel.Tools
                 var f = FaceText.PitchScale(3, 2, 4);
                 Check(f != null && Near(f.Value, 1.5), "fit: the line pitch scale: " + f);
                 Check(FaceText.PitchScale(3, 2, 10) == null && FaceText.PitchScale(3, 0, 4) == null, "fit: a pitch far off is not fitted");
+                // owner 2026-12-10 (every installed font): letters near CorelDRAW's box are set onto it; far off they are not
+                var sq = new List<FaceVectorPure.El> { new FaceVectorPure.El(0, 0, FaceVectorPure.Start, true), new FaceVectorPure.El(2.5, 1, FaceVectorPure.Line, true) };
+                var on = FaceText.Stretch(sq, new double[] { 0, 0, 2.5, 1 }, new double[] { 10, 20, 2, 1.1 }, out var sx, out var sy);
+                Check(on != null && Near(sx, 0.8) && Near(sy, 1.1) && Near(on[0].X, 10) && Near(on[0].Y, 20) && Near(on[1].X, 12) && Near(on[1].Y, 21.1), "stretch: set onto CorelDRAW's box");
+                Check(FaceText.Stretch(sq, new double[] { 0, 0, 2.5, 1 }, new double[] { 0, 0, 1, 1 }, out _, out _) == null, "stretch: far off is refused");
+                // a character the font lacks: its symbol place (U+F000 + c), then the spare font, asked once
+                var gA = new FaceText.Glyph { Advance = 1 }; var gS = new FaceText.Glyph { Advance = 2 }; var gX = new FaceText.Glyph { Advance = 3 };
+                int asks = 0;
+                var of = FaceText.WithSpares(c => c == 'A' ? gA : c == (char)(0xF000 + 'B') ? gS : null, () => { asks++; return c => c == 'C' ? gX : null; });
+                Check(of('A') == gA && of('B') == gS && asks == 0, "spares: the font's own glyph and its symbol place first");
+                Check(of('C') == gX && of('D') == null && of('C') == gX && asks == 1, "spares: the spare font, asked for once");
             });
 
             // the glyphs of a real font file (Arial, in Windows' own fonts): "HH" at 72 pt is 1.284 x 0.716 in (Arial's H:

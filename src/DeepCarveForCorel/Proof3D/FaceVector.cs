@@ -626,10 +626,10 @@ namespace DeepCarve.Corel.Proof3D
             {
                 string tried = elsewhere ? "its file is only outside Windows' own font folders" : "no font file in Windows' own font folders has this name"
                     + (LetteringFonts.MaybeCut(font) ? " or starts with it" : "");
-                // the last way: Windows' own outlines by the font's name, only for a font installed in Windows
-                bool installed = false;
-                try { installed = !elsewhere && LetteringFonts.InstalledInWindows(font); } catch { }
-                if (installed)
+                // the last way: Windows' own outlines by the font's name. Owner, 2026-12-10: "Make all computer installed fonts
+                // work in the 3D view": every font Windows itself gives under this name is used (one registered from another
+                // folder, a collection, a font CorelDRAW turned on for itself: this code runs inside CorelDRAW). DeepCarve opens
+                // no font file here; Windows gives the outlines, and only when the font it gives is the one asked (SameFont).
                 {
                     try
                     {
@@ -641,16 +641,38 @@ namespace DeepCarve.Corel.Proof3D
                         }
                     }
                     catch (Exception ex) { tried += "; Windows did not give its outlines (" + ex.Message + ")"; found = null; }
+                    if (found == null && !tried.Contains("Windows ")) tried += "; Windows has no outline font of this name";
                 }
-                else if (!elsewhere) tried += "; it is not an installed Windows font";
                 how = found != null ? "-> its outlines from Windows by name (" + tried + ")" : "not used: " + tried;
-                if (found == null)
-                    why = elsewhere ? "its font (" + font + ") is not installed in Windows' own font folders" : "its font (" + font + ") could not be matched to an installed Windows font";
+                if (found == null) why = "its font (" + font + ") could not be matched to a font installed on this computer";
             }
+            if (found != null) found.GlyphOf = FaceText.WithSpares(found.GlyphOf, () => SpareFont(bold, italic)?.GlyphOf);
             Log.Write("3d vectors: font \"" + font + "\"" + (bold ? " bold" : "") + (italic ? " italic" : "") + " " + how);
             int now = Environment.TickCount;
             lock (FontsSeen) { FontsSeen[key] = (found, why, now == 0 ? 1 : now); }
             return found;
+        }
+
+        // a character the text's font does not have (CorelDRAW then draws it from another font): Arial's, then Segoe UI
+        // Symbol's, both Windows' own. The box check (Built) still decides whether the letters are the text.
+        private static FaceText.Font SpareFont(bool bold, bool italic)
+        {
+            lock (FontsSeen)
+            {
+                var key = "\u0001spare|" + bold + "|" + italic;
+                if (FontsSeen.TryGetValue(key, out var seen)) return seen.Font;
+                FaceText.Font f = null;
+                try
+                {
+                    var a = FaceText.OfFace(LetteringFonts.WindowsFace("Arial", bold, italic, out _));
+                    var b = FaceText.OfFace(LetteringFonts.WindowsFace("Segoe UI Symbol", false, false, out _));
+                    if (a != null && b != null) { var ga = a.GlyphOf; var gb = b.GlyphOf; a.GlyphOf = ch => ga(ch) ?? gb(ch); }
+                    f = a ?? b;
+                }
+                catch { f = null; }
+                FontsSeen[key] = (f, null, 1);
+                return f;
+            }
         }
 
         /// <summary>How long a font that could not be used is not looked up again (ms).</summary>
@@ -695,6 +717,19 @@ namespace DeepCarve.Corel.Proof3D
                             return FaceText.Shift(again, dx, dy);
                         }
                     }
+                }
+            }
+            // owner, 2026-12-10 (every installed font shows): letters that are near CorelDRAW's box but not within the check
+            // (kerning, ligatures, a font's own spacing rules) are set onto that box rather than the text shown flat
+            foreach (var mm in FaceText.Variants(m))
+            {
+                var pts = FaceText.Transform(local, mm);
+                var on = FaceText.Stretch(pts, FaceText.Box(pts), measured, out var sx, out var sy);
+                if (on != null)
+                {
+                    note = "set onto CorelDRAW's box (x " + Math.Round(sx, 3) + ", y " + Math.Round(sy, 3) + ")";
+                    why = null;
+                    return on;
                 }
             }
             return null;

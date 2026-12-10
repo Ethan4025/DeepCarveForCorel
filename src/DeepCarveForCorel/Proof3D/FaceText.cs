@@ -168,6 +168,47 @@ namespace DeepCarve.Corel.Proof3D
             return null;
         }
 
+        /// <summary>How far the built letters may be from CorelDRAW's box and still be set onto it (<see cref="Stretch"/>).</summary>
+        internal const double StretchMin = 0.75, StretchMax = 1.34;
+
+        /// <summary>
+        /// The built letters set onto CorelDRAW's box of the text (pure): scaled about their middle to its width and height
+        /// and moved onto its middle, when each scale is within <see cref="StretchMin"/>..<see cref="StretchMax"/>; else null.
+        /// For letters that are the text's but for their spacing (kerning, ligatures), after <see cref="Fit"/> said no.
+        /// </summary>
+        public static List<El> Stretch(IList<El> els, double[] built, double[] measured, out double sx, out double sy)
+        {
+            sx = sy = 1;
+            if (els == null || built == null || measured == null || measured.Length < 4) return null;
+            double bw = built[2] - built[0], bh = built[3] - built[1], mw = measured[2], mh = measured[3];
+            if (!(bw > 1e-9) || !(bh > 1e-9) || !(mw > 1e-9) || !(mh > 1e-9)) return null;
+            sx = mw / bw; sy = mh / bh;
+            if (sx < StretchMin || sx > StretchMax || sy < StretchMin || sy > StretchMax) return null;
+            double bx = (built[0] + built[2]) / 2, by = (built[1] + built[3]) / 2, cx = measured[0] + mw / 2, cy = measured[1] + mh / 2;
+            var o = new List<El>(els.Count);
+            foreach (var e in els) o.Add(new El(cx + (e.X - bx) * sx, cy + (e.Y - by) * sy, e.Kind, e.Closed));
+            return o;
+        }
+
+        /// <summary>
+        /// A font's glyph lookup with its spares (pure): a character it does not have is looked for at its symbol place
+        /// (U+F000 + the character, where symbol fonts such as Wingdings keep theirs), then in the spare font (asked for
+        /// only when first needed; may give null).
+        /// </summary>
+        public static Func<char, Glyph> WithSpares(Func<char, Glyph> own, Func<Func<char, Glyph>> spare)
+        {
+            if (own == null) return null;
+            Func<char, Glyph> sp = null; bool asked = false;
+            return ch =>
+            {
+                var g = own(ch);
+                if (g != null) return g;
+                if (ch >= 0x20 && ch <= 0xFF) { g = own((char)(0xF000 + ch)); if (g != null) return g; }
+                if (!asked) { asked = true; try { sp = spare?.Invoke(); } catch { sp = null; } }
+                return sp?.Invoke(ch);
+            };
+        }
+
         /// <summary>
         /// The line pitch scale that makes a text of several lines as tall as CorelDRAW measures it (pure): the built
         /// height <paramref name="builtH"/> has <paramref name="sumPitch"/> of pitch in it; null when it is not between half
