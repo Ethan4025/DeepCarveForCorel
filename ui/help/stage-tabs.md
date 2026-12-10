@@ -1,0 +1,43 @@
+# Stage tabs
+
+A stage tab lists the line items that are at one step of DeepCarve's production Kanban (for example Plotting, Etching or Milling), with the files of that step's buckets. It shows nothing else: a line item leaves the tab when it moves on in DeepCarve.
+
+Stage tabs are set up per PC in **Settings > Stage tabs**. The DeepCarve Orders docker and DeepCarve Files on the same PC show the same stage tabs. They sit right after **Orders**. They replace the old Proofs and Plot tabs (proofs are still made from the order screen and **DeepCarve > Make proof**).
+
+## Setting up a tab
+
+1. Open **Settings > Stage tabs**.
+2. **Production stages from**: **DeepCarve** or **DeepCarve beta**. DeepCarve (deepcarve.online) does not have the production Kanban yet, so for now choose **DeepCarve beta**. Beta has its own sign-in: **Sign in** opens beta's sign-in page. Only the stage tabs use beta; orders, proofs and everything else stay on DeepCarve.
+3. **Add tab**, type its name (this is what the tab says), and pick its **Step** from the Kanban steps. Choosing a step first fills in the name.
+4. **Buckets > Choose**: tick the document types whose files the tab should show, for example **Cut File** for plotting or **Production Etching** for etching. The list comes from DeepCarve's document types, grouped as DeepCarve groups them. A type that is not listed can be typed in.
+5. **Save**. The tabs are built again at once.
+
+Use the arrows to change the order of the tabs, and **Remove** to take one away (it goes when you press Save). **Refresh every** sets how often an open tab reads the list again (60 seconds unless changed).
+
+On the first start after this update there is one tab, **Plotting**, linked to the step named Plotting with the **Cut File** bucket.
+
+If a step is renamed on the Kanban, the tab keeps working as long as the step is the same one; if a step is gone, the tab says **Step not found** with a link to Settings.
+
+## Using a stage tab
+
+- Each row is one line item: its number, family name, days (hover for "days at this step" or "days since the last change"), a **Blocked** tag when DeepCarve shows one, then the colour, type and size, and the customer.
+- Under it, each bucket lists its files. **Drag a file out** onto the CorelDRAW drawing, the desktop, a folder or another program (such as a CAM program). **Double-click** (or Enter) opens it in its program; kinds that Windows should not run are shown in their folder instead. Files are downloaded from DeepCarve first into the order's folder under *Stage files*; if the mouse button was let go meanwhile, the message says "The file is ready. Drag it again."
+- The bucket buttons at the top hide or show a bucket's files on this PC.
+- **Drop a file on a line item** (from a Windows folder or the desktop) to add it to that order's documents in DeepCarve: you are asked first, and when the tab has more than one bucket you pick which one. Files over 25 MB are refused.
+- **Refresh** reads the list now; the tab also reads it again by itself while it is on screen.
+- **Next** will move a line item on to the next step, after asking "Move ... from ... to ...?". It is turned off for now (*Moving to the next step is not available yet*): move it on the Kanban in DeepCarve.
+
+## Messages
+
+- **Sign in to beta.deepcarve.online**: beta's sign-in is needed (it is separate from DeepCarve's).
+- **No production Kanban here yet**: the tab is set to DeepCarve, which has no Kanban yet. Choose DeepCarve beta in Settings > Stage tabs.
+- **Nothing at Plotting right now**: no line item is at that step.
+- **Could not reach ...**: no connection; press Retry.
+
+Stage tabs need a DeepCarve subscription for uploading and moving line items, as the other DeepCarve actions do.
+
+## See also
+
+- [Plot files](#plot-files)
+- [Proofs](#proofs)
+- [Settings](#settings)

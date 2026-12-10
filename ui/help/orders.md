@@ -95,8 +95,13 @@ DeepCarve Files has DeepCarve's own top bar in place of the Windows title bar, a
 - At the right of the top bar: **More** (⋯), **Pin**, **Minimize** and **Exit**. Pin pressed (filled, navy) keeps the window above other programs; this PC remembers it. Exit closes DeepCarve Files, as does Alt+F4.
 - **More** holds the sign-in state (**Signed in** with a green dot, **Signed out** with a gray dot; click it for Settings > DeepCarve account) and **Settings**, then Refresh orders and the rest.
 
+## Stage tabs
+
+The tabs after **Orders** (Plotting, and any others set up in Settings > Stage tabs) list the line items at one step of the production Kanban, with their files: see [Stage tabs](#stage-tabs). They take the place of the old Proofs and Plot tabs.
+
 ## See also
 
+- [Stage tabs](#stage-tabs)
 - [Proofs](#proofs)
 - [Time tracker](#time-tracker)
 - [Plot files](#plot-files)

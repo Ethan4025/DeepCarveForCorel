@@ -27,9 +27,9 @@ An SVG from CorelDRAW can hold pictures and links that DeepCarve does not take. 
 
 Drag a plot file's row out onto the CorelDRAW drawing (it is imported where you drop it), a folder or an email to use the file itself.
 
-## The Plot tab
+## Plot files in the shop
 
-Lists every saved plot file, with its state in DeepCarve.
+The Plot tab was removed (2026-12-09). In its place, a [stage tab](#stage-tabs) linked to the Kanban's Plotting step (the **Plotting** tab, made on the first start) lists the line items at plotting with their Cut File files, to drag onto the cutter's program or open. A piece's own saved plot files are still on its order screen.
 
 ## Making the artwork ready
 

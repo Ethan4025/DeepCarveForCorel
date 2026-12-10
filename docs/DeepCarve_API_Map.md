@@ -184,3 +184,26 @@ Production read path seen earlier was `GET /api/orders/{orderId}/notes`; beta's 
 - Not sent when signed out (sample orders), when DeepCarve does not find the order, refuses it, or cannot be reached: the card then shows the text with a Copy button so it can be pasted into the order's notes by hand.
   A time-out says to check the order's notes before sending again (the note may have arrived). The log records only that a note was or was not added, never the text, the token or the account.
 - Every press sends a new note; DeepCarve keeps them all.
+
+## Production (beta only, 2026-12-09)
+
+Used by the stage tabs (Production\StageBridge.cs, Connection\ProductionApi.cs, ProductionParse.cs). Only
+beta.deepcarve.online has the production Kanban; deepcarve.online answers these paths with a 404 page ("Cannot GET"),
+which the add-on shows as "DeepCarve (deepcarve.online) does not have the production Kanban yet". The calls go to the
+API host of the site chosen in Settings > Stage tabs (api-beta.deepcarve.online for beta) with that site's own sign-in
+(a separate DeepCarveSession, SiteProfile.Beta, sharing the docker's browser; beta's sign-out deletes only cookies of
+beta.deepcarve.online). Read from beta's public bundles; not yet called signed in from the add-on.
+
+- **Steps**: `GET /api/production/steps` -> `{ entries: [{ id, kind ("rts" | "step" | "batching" ...), name, displayOrder, requireSignoff, defaultTime, isAnchor }] }`
+  (a Kanban answer with `cards: [{ kind, step: {...} }]` is read too). Batching cards are left out. Kept 5 minutes.
+- **Line items at a step**: `GET /api/production/stages/{stepId}?page=N&limit=50` -> `{ step, facets, entries: [{ id, version, lineItemNumber,
+  orderNumber, orderLineItemId, familyName, organization: { name }, itemType: { name }, dimensions: { length, width, height }, stoneColor,
+  blockers: [], currentStepId, ... }], pagination }`. Read page after page (at most 20). *Guessed*: the date the line item reached
+  the step (enteredStepAt, stepEnteredAt, atStepSince ...); without one the days count from updatedAt and say so.
+- **An order's documents**: `GET /api/order-detail/{order}/documents` -> `documents.groups[{ category, types[{ id, name, key, files[...] }] }]`.
+  *Guessed*: the file fields (id, name or fileName, url or downloadUrl or mediaUrl, size, createdAt); a generated type's `versions` are used when `files` is empty.
+- **Upload**: `POST /api/order-detail/{order}/documents/files`, multipart `typeId` + `file` (the same call as the proofs and plot files, see Order documents above), 25 MB at most.
+- **Advance (Next)**: *unknown*. The body would carry the line item's `version` (an optimistic lock), the next step and a sign-off when the
+  step needs one (ProductionParse.BuildAdvanceBody), but the path and method were not in the public bundles. Until it is known,
+  ProductionApi.CanAdvance is false and Next is off with "Moving to the next step is not available yet."
+- **File downloads**: tried plain first; a 401/403 is tried once more with the site's token, only for the site's own web or API host, over https, no redirects followed with the token.
