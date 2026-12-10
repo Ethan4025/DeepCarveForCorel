@@ -1755,6 +1755,7 @@ function doRefresh(panel){
   {const x=$('#exp3d');if(x)x.classList.toggle('gone',VIEW!=='3d'||!T3.ok);if(SBX.artNote)SBX.artNote();}
   /* branch opencascade: Save STEP when the exact solids can be made; the exact 3D note only on the 3D view */
   {const x=$('#expStep'),O=window.OccClient;if(x)x.classList.toggle('gone',VIEW!=='3d'||!T3.ok||!O||!O.enabled()||!(T3.occItems&&T3.occItems.length));
+   {const w=$('#stepOnlyWrap');if(w&&x)w.classList.toggle('gone',x.classList.contains('gone'));}
    const n=$('#occNote');if(n)n.classList.toggle('gone',VIEW!=='3d'||!(T3.occNotes&&T3.occNotes.length));}
   {const vh=$('#viewHint'), tip=VIEW==='3d'?(T3.ok?'Click a face to set its finish. Drag to turn, scroll to zoom.':'The 3D view is not available right now. Click 2D to see the drawing.'):!(FACE==='front'||FACE==='right')?'Click a face or an edge to set its finish. Reshape on the Front or Right End.':POINTS?'Drag a point to reshape. Click an edge to add one. Turning this off puts the standard shape back.':'Click an edge, a corner or a size to edit it. Drag the blue squares to reshape.';
    vh.title=tip; vh.textContent=tip;}
@@ -1779,8 +1780,9 @@ function doRefresh(panel){
   SBX.afterRefresh(); /* the add-on: "Changed" when the stone being edited no longer matches the drawing (sb-corel.js) */
 }
 document.querySelectorAll('#viewSeg button').forEach(b=>b.addEventListener('click',()=>{/* with no WebGL the 3D view shows its note instead of the model */VIEW=b.dataset.view==='3d'?'3d':((FACE==='right'||FACE==='left')?'end':'front');PSEL=null;refresh();}));
-{const x=$('#exp3d');if(x)x.addEventListener('click',()=>{if(SBX.export3D)SBX.export3D();});}
-{const x=$('#expStep');if(x)x.addEventListener('click',()=>{if(SBX.exportStep)SBX.exportStep();});}
+/* owner, 2026-12-10: Shift+click picks another place than the order's 3D folder ("Save somewhere else") */
+{const x=$('#exp3d');if(x)x.addEventListener('click',ev=>{if(SBX.export3D)SBX.export3D({elsewhere:!!(ev&&ev.shiftKey)});});}
+{const x=$('#expStep');if(x)x.addEventListener('click',ev=>{if(SBX.exportStep)SBX.exportStep({elsewhere:!!(ev&&ev.shiftKey)});});}
 $('#faceSel').addEventListener('change',ev=>{FACE=ev.target.value;VIEW=(FACE==='right'||FACE==='left')?'end':'front';PSEL=null;refresh();});
 $('#adminSw').addEventListener('change',ev=>{ADMIN=ev.target.checked;if(!ADMIN&&PAGE==='admin')PAGE='builder';refresh(true);});
 

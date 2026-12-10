@@ -84,7 +84,7 @@ A design is left off, with a note, when:
 - **.usdz** for an iPhone or iPad.
 - **.glb** for an Android phone.
 
-Both go in the order's **proofs\3D** folder, which then opens so you can attach them to an e-mail or text. A file there is never replaced: the next files get (2), (3) and so on. Nothing goes to DeepCarve.
+Both go in the order's **proofs\3D** folder, which then opens so you can attach them to an e-mail or text. A file there is never replaced: the next files get (2), (3) and so on. Nothing goes to DeepCarve. (The Shape Builder's own **Export 3D** and **Save STEP** save in the order's **3D** folder instead: see [Shape Builder](#shape-builder).)
 
 How the customer opens them:
 

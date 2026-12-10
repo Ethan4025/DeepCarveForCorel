@@ -209,6 +209,26 @@ if (B && B.LAST) {
   const corel = fs.readFileSync(path.join(__dirname, 'sb-corel.js'), 'utf8');
   check(/'export3d'/.test(corel) && /'chunk'/.test(corel) && /call\('log'/.test(corel) && /engrave: !f\.engraveOff/.test(corel),
     "sb-corel.js sends chunk, export3d and log, and each face's engrave flag");
+  // owner, 2026-12-10: the order's 3D folder (Open folder, Save somewhere else) and Save STEP's "Shape only (no lettering)"
+  check(/id="stepOnly"/.test(html) && /Shape only \(no lettering\)/.test(html) && html.indexOf('id="stepOnlyWrap"') > html.indexOf('id="expStep"'),
+    'shapebuilder.html has the Shape only (no lettering) choice after Save STEP');
+  check(/call\('saveStep', \{[^}]*shapeOnly: only, elsewhere \}/.test(corel) && /call\('export3d', \{[^}]*elsewhere \}/.test(corel) && /call\('open3d'/.test(corel) && /S\.stepItems\(T3\.occItems, only\)/.test(corel),
+    'sb-corel.js sends shapeOnly and elsewhere, filters the STEP parts with OccSpec.stepItems and opens the folder with open3d');
+  // the note's buttons (pure): the function is cut out of sb-corel.js and run
+  const m = /function savedActions\(r, open, again\) \{[\s\S]*?\n  \}/.exec(corel);
+  check(!!m, 'sb-corel.js has savedActions');
+  if (m) {
+    const savedActions = new Function('return ' + m[0])(), said = [];
+    const inOrder = savedActions({ path: 'C:\\o\\3D\\a.step', inOrder: true }, p => said.push('open ' + p), () => said.push('again'));
+    check(inOrder.length === 2 && inOrder[0].label === 'Open folder' && /^Save somewhere else/.test(inOrder[1].label), 'a save in the order\'s 3D folder offers Open folder and Save somewhere else');
+    inOrder.forEach(a => a.onclick());
+    check(said.join('|') === 'open C:\\o\\3D\\a.step|again', 'the note\'s buttons open the saved file\'s folder and save again somewhere else');
+    const picked = savedActions({ path: 'C:\\x\\a.step', inOrder: false }, () => {}, () => {});
+    check(picked.length === 1 && picked[0].label === 'Open folder', 'a save where the user picked offers only Open folder');
+    check(savedActions({ message: 'cancelled' }, () => {}, () => {}).length === 0 && savedActions(null, () => {}, () => {}).length === 0, 'a cancelled save has no buttons');
+  }
+  const host = fs.readFileSync(path.join(__dirname, 'sb-host.js'), 'utf8');
+  check(/Array\.isArray\(action\) \? action : \[action\]/.test(host), 'sb-host.js note takes one button or a list of them');
 }
 
 // owner, 2026-12-09 ("the engraving does not show on the 3D tablet ... NO yellow note"): (A) the face design and granite

@@ -19,9 +19,10 @@ namespace DeepCarve.Corel.ShapeBuilder
     ///   glb  - the chunk id of the .glb (Android, the web; the AR standard there)
     ///   usdz - the chunk id of the .usdz (iPhone and iPad AR Quick Look; iOS cannot open a .glb in AR). May be missing:
     ///          then only the .glb is saved and the message says so.
-    /// With the drawing saved from an order the files go to the order's proofs\3D folder under a free numbered name (never
-    /// replacing a file) and the folder opens; with no order Windows' Save window asks where (the .usdz goes beside the
-    /// .glb with the same name). Nothing goes to DeepCarve.
+    /// With the drawing saved from an order the files go to the order's 3D folder (owner, 2026-12-10; Order3D.cs:
+    /// &lt;order's folder&gt;\3D, "&lt;order&gt; &lt;stone&gt; &lt;date&gt;[ v2]", never replacing a file); with no order, or with
+    /// elsewhere (the note's "Save somewhere else"), Windows' Save window asks where (the .usdz goes beside the .glb with
+    /// the same name). The answer carries the file's path for the note's "Open folder". Nothing goes to DeepCarve.
     /// </summary>
     internal static class SbExport3D
     {
@@ -46,26 +47,25 @@ namespace DeepCarve.Corel.ShapeBuilder
                 throw new ToolStop("The 3D file did not pass its check and was not saved.");
             }
 
-            // the order of the drawing in front (read only); none: Windows' Save window
-            string order = null;
-            try { if (ToolKit.App != null && ToolKit.App.Documents.Count > 0) order = ToolKit.Look(d => SbFaces.OrderOf(d).Order); }
-            catch (Exception ex) { Log.Write("shape builder: the drawing's order was not read for Export 3D: " + ex.Message); }
-
-            string dir, stem;
-            if (!string.IsNullOrWhiteSpace(order))
+            // the order of the drawing in front (read only): its 3D folder; none, or "Save somewhere else": Windows' Save window
+            bool elsewhere = (bool?)args?["elsewhere"] ?? false;
+            var (order, orderFolder) = Order3D.FrontOrder();
+            var dir = Order3D.Target(order, orderFolder, elsewhere);
+            bool inOrder = dir != null;
+            var exts = new[] { ".usdz", ".glb" };
+            string stem;
+            if (inOrder)
             {
-                var root = ArtboardService.Root;
-                dir = Proof3DFiles.ArFolder(root, order);
-                if (!Proof3DFiles.Inside(root, dir)) throw new ToolStop("The order's folder is not usable for the 3D files.");
-                stem = Proof3DFiles.FreeStem(dir, ProofService.SafeName(order) + " 3D", new[] { ".usdz", ".glb" });
+                if (!Proof3DFiles.Inside(orderFolder, dir)) throw new ToolStop("The order's folder is not usable for the 3D files.");
+                stem = Order3D.FreeStem(dir, order, name, DateTime.Now, false, exts);
             }
             else
             {
-                var path = PickFile(DialogName(name));
+                var path = PickFile(string.IsNullOrWhiteSpace(order) ? DialogName(name) : Order3D.Stem(order, name, DateTime.Now, 1, false) + ".glb");
                 if (path == null) return new { message = "Export 3D was cancelled; nothing was saved.", folder = (string)null, files = new string[0] };
                 dir = Path.GetDirectoryName(path);
-                // never overwriting: a name already taken (either file) gets a number
-                stem = Proof3DFiles.FreeStem(dir, Path.GetFileNameWithoutExtension(path), new[] { ".usdz", ".glb" });
+                // never overwriting: a name already taken (either file) gets the next version
+                stem = Order3D.FreeTyped(dir, Path.GetFileNameWithoutExtension(path), exts);
             }
 
             var files = new List<string>();
@@ -80,27 +80,31 @@ namespace DeepCarve.Corel.ShapeBuilder
             }
             catch (IOException ex)
             {
-                Log.Write("shape builder: 3D file not written: " + ex.Message);
+                Log.Write("shape builder: 3D file not written: " + ex.GetType().Name);
                 throw new ToolStop("The 3D files could not be saved (" + ex.Message.TrimEnd('.') + "). Try again.");
             }
             catch (UnauthorizedAccessException)
             {
                 throw new ToolStop("Windows does not allow saving in this folder: " + dir);
             }
-            Log.Write("shape builder: 3D files saved: " + string.Join(", ", files.Select(Path.GetFileName)) + " (" + Math.Max(1, pieces) + (pieces == 1 ? " piece)" : " pieces)"));
-            try { Process.Start("explorer.exe", "/select,\"" + files[0] + "\""); }
-            catch (Exception ex) { Log.Write("shape builder: folder not opened: " + ex.Message); }
-            return new { message = SavedWords(files), folder = dir, files = files.Select(Path.GetFileName).ToArray() };
+            Log.Write("shape builder: 3D files saved: " + files.Count + (files.Count == 1 ? " file (" : " files (") + Math.Max(1, pieces) + (pieces == 1 ? " piece)" : " pieces)"));
+            // the record of the save (local only today; the later PDM upload hooks in at Order3D.OnSaved)
+            var rec = Order3D.Record(files, order, inOrder, false);
+            return new
+            {
+                message = SavedWords(files, Order3D.WhereWords(order, inOrder)), folder = dir, files = files.Select(Path.GetFileName).ToArray(),
+                path = rec.Path, inOrder, order = inOrder ? order : null
+            };
         }
 
         /// <summary>The message after saving (pure): both files, or the .glb alone.</summary>
-        internal static string SavedWords(IList<string> files)
+        internal static string SavedWords(IList<string> files, string where = "")
         {
             var names = (files ?? new string[0]).Select(Path.GetFileName).ToList();
             var usdz = names.FirstOrDefault(n => n.EndsWith(".usdz", StringComparison.OrdinalIgnoreCase));
             var glb = names.FirstOrDefault(n => n.EndsWith(".glb", StringComparison.OrdinalIgnoreCase));
-            if (usdz != null && glb != null) return "3D files saved: " + usdz + " (iPhone, iPad) and " + glb + " (Android, web).";
-            if (glb != null) return "3D file saved: " + glb + " (Android, web). The iPhone file (.usdz) could not be made this time.";
+            if (usdz != null && glb != null) return "3D files saved" + where + ": " + usdz + " (iPhone, iPad) and " + glb + " (Android, web).";
+            if (glb != null) return "3D file saved" + where + ": " + glb + " (Android, web). The iPhone file (.usdz) could not be made this time.";
             return "Nothing was saved.";
         }
 
@@ -120,7 +124,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         private static string PickFile(string fileName)
         {
             var start = _folder;
-            if (string.IsNullOrEmpty(start) || !Directory.Exists(start)) start = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            start = Order3D.DialogStart(start, ToolDialogs.Scripted == null);     // last folder, else <DeepCarve folder>\3D
             string path;
             if (ToolDialogs.Scripted != null)
                 path = ToolDialogs.Scripted("save", "Export 3D", Path.Combine(start ?? "", fileName)) as string;
@@ -149,6 +153,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (DialogName("  ") != "Stone 3D.glb") bad.Add("export 3d: empty name");
             if (!SavedWords(new[] { @"C:\x\A 3D.usdz", @"C:\x\A 3D.glb" }).StartsWith("3D files saved: A 3D.usdz (iPhone, iPad) and A 3D.glb (Android, web)")) bad.Add("export 3d: message of the pair");
             if (!SavedWords(new[] { @"C:\x\A 3D.glb" }).StartsWith("3D file saved: A 3D.glb")) bad.Add("export 3d: message of the .glb alone");
+            if (!SavedWords(new[] { @"C:\x\3D\7 A.usdz", @"C:\x\3D\7 A.glb" }, Order3D.WhereWords("7", true)).StartsWith("3D files saved in order 7's 3D folder: 7 A.usdz")) bad.Add("export 3d: message of a save in the order's 3D folder");
             if (SbHost.LogText("a\r\nb") != "a  b" || SbHost.LogText(new string('x', 500)).Length != 400 || SbHost.LogText(null) != "") bad.Add("log: one line, at most 400 characters");
             return bad;
         }

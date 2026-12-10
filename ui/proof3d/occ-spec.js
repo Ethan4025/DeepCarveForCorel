@@ -3,6 +3,9 @@
  *   OccSpec.partSpec(e, pt, kit)  -> { spec } or { why }   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key) }
  *   OccSpec.sig(spec)             -> FNV-1a hash of the spec's shape (not its finishes) and the module version (the caches' key)
  *   OccSpec.hasRock(spec)         -> true when a face or edge of the part is rock pitch (the part keeps the standard mesh)
+ *   OccSpec.hasLettering(spec)    -> true when the solid has lettering or carving cut into it (spec.pockets, spec.lettering)
+ *   OccSpec.shapeOnly(spec)       -> the spec without those cuts: the stone's shape alone (the same spec when it has none)
+ *   OccSpec.stepItems(items, only)-> the parts of a STEP file; only: "Shape only (no lettering)" (each part through shapeOnly)
  *   OccSpec.PROFILES              -> the edge profiles as data (op and section nodes; see occ\occ-edges.js)
  *   OccSpec.profileOf(typeId)     -> the profile entry a Shape Builder edge type is built with
  * A part is a prism: its outline (the upright's front, the profile's end section) in its own x, y, pushed along t from 0
@@ -99,6 +102,26 @@
      standard mesh as a whole (review 2026-12-09: an exact front next to a chipped side left the export open at the seam) */
   const hasRock = spec => !!spec && Object.keys(spec.looks || {}).some(k => spec.looks[k] === 'rock');
 
-  root.OccSpec = { VERSION, PROFILES, SB_EDGE, profileOf, partSpec, sig, hasRock, isJoin };
+  /* Save STEP "Shape only (no lettering)" (owner, 2026-12-10). The stone's SHAPE is its outline, edge profiles and
+     cut-outs (holes). What is carved INTO a face is not shape: the recessed cuts the worker makes from spec.pockets
+     (occ-stone.js: "a recessed panel; phase 2: the lettering's real cuts"), and spec.lettering, kept for the lettering
+     and artwork cuts to come. Today partSpec puts neither in a spec, so a STEP file holds the shape only either way;
+     these are the one place that knows the fields, so a spec that carries cuts later is filtered here. */
+  const CARVED = ['pockets', 'lettering'];
+  const hasLettering = spec => !!spec && CARVED.some(k => (Array.isArray(spec[k]) ? spec[k].length > 0 : !!spec[k]));
+  function shapeOnly(spec) {
+    if (!hasLettering(spec)) return spec;
+    const o = Object.assign({}, spec); CARVED.forEach(k => { delete o[k]; });
+    return o;
+  }
+  /* the parts as OccClient.step takes them; a part whose cuts were taken out is a different solid, so it gets its own signature */
+  function stepItems(items, only) {
+    return (items || []).map(it => {
+      const sp = only ? shapeOnly(it.spec) : it.spec;
+      return { sig: sp === it.spec ? it.sig : sig(sp), spec: sp, off: it.off, name: it.name };
+    });
+  }
+
+  root.OccSpec = { VERSION, PROFILES, SB_EDGE, profileOf, partSpec, sig, hasRock, isJoin, hasLettering, shapeOnly, stepItems };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.OccSpec;
 })(typeof window !== 'undefined' ? window : globalThis);

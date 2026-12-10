@@ -67,6 +67,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 case "chunk": return Proof3DSave.Chunk(args);
                 case "export3d": return SbExport3D.Export(args);
                 case "saveStep": return DeepCarve.Corel.Proof3D.Exact3D.Save(args);   // exact 3D (OpenCascade): the STEP file
+                // owner, 2026-12-10: "Open folder" of a 3D file saved in this session (the order's 3D folder, Order3D.cs)
+                case "open3d": return DeepCarve.Corel.Proof3D.Order3D.Reveal(args);
                 default:
                     throw new ToolStop("The Shape Builder asked for something this add-on does not know (" + action + "). Install the latest DeepCarve add-on.");
             }

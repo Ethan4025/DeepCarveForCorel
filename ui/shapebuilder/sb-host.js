@@ -5,7 +5,7 @@
  *   SBHost.onSelection(() => ...);                  // the CorelDRAW selection changed
  *   SBHost.openSettings('shapes'); SBHost.help('shape-builder');
  *   SBHost.signIn();                                // the DeepCarve sign-in (the "locked" note: no active subscription)
- *   SBHost.note('Saved.'); SBHost.note('Not saved.', 'error'); SBHost.note(text, '', {label, onclick});
+ *   SBHost.note('Saved.'); SBHost.note('Not saved.', 'error'); SBHost.note(text, '', {label, onclick});   // or a list of {label, onclick}
  *   SBHost.dockMode('large' | 'small');              // open large while building, small after Put in CorelDRAW
  * Outside CorelDRAW (the page opened in a browser) every call rejects with a plain message and the builder still works.
  */
@@ -58,17 +58,19 @@
   }
 
   // a short note at the bottom of the page: status shown as a word and a color (green Saved, red error).
-  // action (optional): {label, onclick} adds one button to the note, such as Keep it open after Put in CorelDRAW
+  // action (optional): {label, onclick} adds one button to the note, such as Keep it open after Put in CorelDRAW; a list
+  // of them adds several (owner, 2026-12-10: Open folder and Save somewhere else after a 3D file is saved; shown longer)
   function note(text, kind, action) {
     const n = document.getElementById('sbnote'); if (!n || !text) return;
     n.textContent = text; n.className = 'sbnote' + (kind ? ' ' + kind : ''); n.hidden = false;
-    if (action && action.label && typeof action.onclick === 'function') {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.textContent = action.label;
-      b.addEventListener('click', () => { n.hidden = true; action.onclick(); });
+    const acts = (Array.isArray(action) ? action : [action]).filter(a => a && a.label && typeof a.onclick === 'function');
+    acts.forEach(a => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.textContent = a.label;
+      b.addEventListener('click', () => { n.hidden = true; a.onclick(); });
       n.append(' ', b);
-    }
+    });
     clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => { n.hidden = true; }, kind === 'error' ? 9000 : action ? 8000 : 4500);
+    noteTimer = setTimeout(() => { n.hidden = true; }, Array.isArray(action) && acts.length ? 15000 : kind === 'error' ? 9000 : acts.length ? 8000 : 4500);
   }
 
   // open large while a stone is built, small between stones (docs/ShapeBuilder_Bridge.md 3.13). The add-on can only

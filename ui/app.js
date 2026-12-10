@@ -973,11 +973,13 @@
   function filesSection(o, frag) {
     var of = filesBy[o.orderId]; if (!of) return;
     var hs = el("div", "sec"); hs.appendChild(el("span", null, "Order folder (" + of.files.length + (of.more ? "+" : "") + ")")); frag.appendChild(hs);
-    if (!of.files.length) { frag.appendChild(el("div", "drop-hint", of.exists ? "The order's folder is empty." : "No files yet. The folder is made when the first proof or plot file is saved.")); return; }
+    if (!of.files.length) { frag.appendChild(el("div", "drop-hint", of.exists ? "The order's folder is empty." : "No files yet. The folder is made when the first proof, plot file or 3D file is saved.")); return; }
     of.files.forEach(function (f) {
       var r = el("div", "file-row in-list"), a = el("div", "fr1"), b = el("div", "fr2");
       dragFrom(r, { path: f.path });
       a.appendChild(fmtEl(f.path, f.format)); a.appendChild(fnEl("fn", f.path));
+      // owner, 2026-12-10: the order's 3D files (its 3D folder: Export 3D, Save STEP) are marked like proofs and plot files
+      if (f.kind === "3d") { var k3 = el("span", "ps", "3D file"); k3.title = "A 3D file of this order (kept on this PC; not uploaded to DeepCarve yet)"; a.appendChild(k3); }
       b.appendChild(el("span", "fm", (f.rel ? f.rel + " \u00b7 " : "") + fmtSize(f.size) + " \u00b7 " + fmtStamp(f.modified)));
       pathLinks(b, f.path, f.name, false);
       r.appendChild(a); r.appendChild(b); frag.appendChild(r);

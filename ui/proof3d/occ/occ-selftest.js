@@ -239,6 +239,24 @@ if (core) {
     let zmin = 1e9; if (m) for (let i = 2; i < m.pos.length; i += 3) zmin = Math.min(zmin, m.pos[i]);
     check(m && Math.abs((3 - zmin) - 0.25) < 1e-4, 'pocket: the floor is ' + (3 - zmin) + ' in deep, expected 0.25');
     check(r.check && Math.abs((24 * 30 * 6 - r.check.volume) - 12 * 10 * 0.25) < 1e-3, 'pocket: the volume cut is ' + (r.check && (24 * 30 * 6 - r.check.volume)) + ', expected 30');
+    // owner, 2026-12-10, Save STEP "Shape only (no lettering)": the pocket (the lettering's cut) is left out, the cut-out
+    // (shape) stays; a spec with no cuts is passed on as it is, with its signature
+    {
+      const both = rect(null, false, { pockets: spec.pockets, holes: [[[8, 2], [16, 2], [16, 6], [8, 6]]] });
+      const only = OccSpec.shapeOnly(both), plain = rect(null, false);
+      check(OccSpec.hasLettering(both) && !OccSpec.hasLettering(only) && !only.pockets && only.holes.length === 1 && both.pockets.length === 1,
+        'shape only: the pocket is taken out of a copy, the cut-out stays');
+      check(OccSpec.shapeOnly(plain) === plain && !OccSpec.hasLettering(plain) && !OccSpec.hasLettering(Object.assign({}, plain, { pockets: [] })),
+        'shape only: a spec with no lettering is not changed');
+      const its = [{ sig: 'a', spec: both, off: [1, 2, 3], name: 'Tablet' }, { sig: 'b', spec: plain, off: [0, 0, 0], name: 'Base' }];
+      const all = OccSpec.stepItems(its, false), so = OccSpec.stepItems(its, true);
+      check(all[0].spec === both && all[0].sig === 'a' && all[1].sig === 'b', 'step items: as they are without shape only');
+      check(so[0].spec !== both && !so[0].spec.pockets && so[0].sig === OccSpec.sig(only) && so[0].sig !== 'a' && so[0].name === 'Tablet' && so[0].off[2] === 3 && so[1].spec === plain && so[1].sig === 'b',
+        'step items: shape only takes the cuts out and signs the part again');
+      const b = core.build(both, 'so-both'), o = core.build(so[0].spec, so[0].sig);
+      check(b.ok && o.ok && Math.abs((b.check.volume - (24 * 30 * 6 - 8 * 4 * 6 - 30))) < 1e-3 && Math.abs(o.check.volume - (24 * 30 * 6 - 8 * 4 * 6)) < 1e-3 && !o.meshes.some(x => x.key === 'main.front~pocket'),
+        'shape only: the solid is the stone with its cut-out and no pocket (' + (b.check && b.check.volume) + ', ' + (o.check && o.check.volume) + ')');
+    }
     // and a cut-out through the stone
     const h = core.build(rect(null, false, { holes: [[[8, 8], [16, 8], [16, 16], [8, 16]]] }), 'hole');
     check(h.ok && h.meshes.some(x => x.key === 'main.front~hole') && Math.abs(h.check.volume - (24 * 30 - 64) * 6) < 1e-3, 'cut-out: ' + (h.why || JSON.stringify(h.check)));

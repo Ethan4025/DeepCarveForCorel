@@ -1215,8 +1215,25 @@
      "be able to export the 3D artwork so we can use it for AR with all of the engraving and artwork": the whole project as it
      stands in the 3D view (every piece, its granite and finishes, and the face designs as pictures on their faces) is written
      as a GLB (Android, the web) and a USDZ (iPhone and iPad AR Quick Look) by the 3D Proof's own writers (P3Export.arFiles),
-     sent in pieces ('chunk') and saved by the add-on ('export3d', contract C4): in the order's folder, else where the user picks. */
+     sent in pieces ('chunk') and saved by the add-on ('export3d', contract C4): in the order's folder, else where the user picks.
+     Owner, 2026-12-10 ("make a place for the 3D shape/object to be saved for each order"): in an order's drawing Export 3D and
+     Save STEP save in the order's 3D folder (the add-on's Order3D.cs: "<order> <stone> <date>[ v2]", never over an older
+     file) and the note says where, with Open folder and Save somewhere else (opts.elsewhere, or Shift+click: Windows' Save
+     window). With no order Windows' Save window asks, as before. Local only: nothing is uploaded. */
   const EXP = { busy: false };
+  /* the buttons of the note after a 3D save (pure): Open folder when the add-on gave the file's path, Save somewhere else
+     when it went to the order's 3D folder. open(path) and again() are what the buttons do. */
+  function savedActions(r, open, again) {
+    const acts = [];
+    if (r && r.path && open) acts.push({ label: 'Open folder', onclick: () => open(r.path) });
+    if (r && r.inOrder && again) acts.push({ label: 'Save somewhere else\u2026', onclick: again });
+    return acts;
+  }
+  function savedNote(r, text, kind, again) {
+    const open = p => { window.SBHost.call('open3d', { path: p }).catch(err => window.SBHost.note((err && err.message) || 'The folder could not be opened.', 'error')); };
+    const acts = savedActions(r, open, again);
+    window.SBHost.note(text, kind, acts.length ? acts : undefined);
+  }
   async function sendBytes(bytes) {
     const id = (Math.random().toString(36).slice(2, 12) + Date.now().toString(36)).replace(/[^a-z0-9]/g, '').slice(0, 32);
     const step = 768 * 1024, of = Math.max(1, Math.ceil(bytes.length / step));
@@ -1231,8 +1248,9 @@
     const lines = (ART.error ? ['The face designs could not be read from the drawing (' + ART.error + ').'] : []).concat(ART.hostNotes, ART.drawNotes);
     return lines.length ? 'Some face designs were left out: ' + lines.join(' ') : '';
   }
-  async function export3D() {
+  async function export3D(opts) {
     if (EXP.busy || !C || !C.LAST) return;
+    const elsewhere = !!(opts && opts.elsewhere);
     const T = window.THREE, T3 = C.T3, btn = $('#exp3d');
     if (!window.SBHost.inHost) { window.SBHost.note('Export 3D works inside CorelDRAW.'); return; }
     if (!T || !T3 || !T3.ok || C.VIEW !== '3d') { window.SBHost.note('Open the 3D view first, then click Export 3D.'); return; }
@@ -1258,8 +1276,8 @@
       const missing = artMissing();
       const glb = await sendBytes(files.glb), usdz = await sendBytes(files.usdz);
       const all = (C.LAST.all && C.LAST.all.length) || 1;
-      const r = await window.SBHost.call('export3d', { glb, usdz, name: C.projectName ? C.projectName() : 'Stone', pieces: all });
-      window.SBHost.note(((r && r.message) || '3D files saved.') + (missing ? ' ' + missing : '') + (files.note ? ' ' + files.note : ''), missing ? 'error' : '');
+      const r = await window.SBHost.call('export3d', { glb, usdz, name: C.projectName ? C.projectName() : 'Stone', pieces: all, elsewhere });
+      savedNote(r, ((r && r.message) || '3D files saved.') + (missing ? ' ' + missing : '') + (files.note ? ' ' + files.note : ''), missing ? 'error' : '', () => export3D({ elsewhere: true }));
     } catch (err) {
       console.error('Shape Builder: Export 3D', err);
       window.SBHost.note(err && err.stop ? err.message : 'The 3D file could not be made: ' + ((err && err.message) || 'unknown error') + '.', err && err.stop ? '' : 'error');
@@ -1268,9 +1286,14 @@
 
   /* ---------------------------------------------------------------- Save STEP (branch opencascade, owner 2026-12-09)
      The stones of the 3D view as exact OpenCascade solids (T3.occItems: each part's spec, built again in the worker) in one
-     STEP file, in inches with Z up, saved by the add-on ('saveStep': Windows' Save window, no CorelDRAW call). */
-  async function exportStep() {
+     STEP file, in inches with Z up, saved by the add-on ('saveStep': the order's 3D folder, else Windows' Save window).
+     Owner, 2026-12-10: "Shape only (no lettering)" (the checkbox beside the button, remembered on this PC by the add-on):
+     every part goes through OccSpec.shapeOnly, which takes out what is carved into the solid. Today no part's spec has
+     such cuts, so the solids are the same; the file name says "shape only". */
+  const stepOnly = () => { const cb = $('#stepOnly'); return !!(cb && cb.checked); };
+  async function exportStep(opts) {
     if (EXP.busy || !C || !C.LAST) return;
+    const elsewhere = !!(opts && opts.elsewhere), only = stepOnly(), S = window.OccSpec;
     const T3 = C.T3, O = window.OccClient, btn = $('#expStep');
     if (!window.SBHost.inHost) { window.SBHost.note('Save STEP works inside CorelDRAW.'); return; }
     if (!O || !O.enabled()) { window.SBHost.note('Exact 3D is off' + (O && O.note ? ' (' + O.note + ')' : '') + ', so there is no STEP file to save. It is turned on in Settings > Proofs.'); return; }
@@ -1278,14 +1301,14 @@
     EXP.busy = true; if (btn) btn.disabled = true;
     window.SBHost.note('Making the STEP file…');
     try {
-      const st = await O.step(T3.occItems.map(it => ({ sig: it.sig, spec: it.spec, off: it.off, name: it.name })));
+      const st = await O.step(S && S.stepItems ? S.stepItems(T3.occItems, only) : T3.occItems.map(it => ({ sig: it.sig, spec: it.spec, off: it.off, name: it.name })));
       // (review 2026-12-09) a part that is not exact is left out of the file and named; rock pitch is only a finish, so a
       // rock pitch stone is in the file as its exact solid
       const notExact = (T3.occNotes || []).filter(n => !/rock pitch/.test(n));
       const left = (st.skipped.length ? ' Left out (not exact): ' + st.skipped.join(', ') + '.' : '') + (notExact.length ? ' Some parts are not exact: ' + notExact.join(' ') : '');
       const id = await sendBytes(st.bytes);
-      const r = await window.SBHost.call('saveStep', { step: id, name: C.projectName ? C.projectName() : 'Stone' });
-      window.SBHost.note(((r && r.message) || 'STEP file saved.') + left, left ? 'error' : '');
+      const r = await window.SBHost.call('saveStep', { step: id, name: C.projectName ? C.projectName() : 'Stone', shapeOnly: only, elsewhere });
+      savedNote(r, ((r && r.message) || 'STEP file saved.') + left, left ? 'error' : '', () => exportStep({ elsewhere: true }));
     } catch (err) {
       console.error('Shape Builder: Save STEP', err);
       window.SBHost.note(err && err.stop ? err.message : 'The STEP file could not be made: ' + ((err && err.message) || 'unknown error') + '.', err && err.stop ? '' : 'error');
@@ -1759,6 +1782,8 @@
       const was = O.enabled(); O.setEnabled(ST.settings.exact3d); if (ST.settings.exact3d) O.warm();
       occ = was !== O.enabled();
     }
+    // owner, 2026-12-10: Save STEP's "Shape only" as chosen last on this PC, set once (later the checkbox is the user's)
+    if (typeof ST.settings.stepShapeOnly === 'boolean' && !ST.stepOnlySet) { ST.stepOnlySet = true; const cb = $('#stepOnly'); if (cb) cb.checked = ST.settings.stepShapeOnly; }
     if (C && C.P && (u === 'ft' || u === 'in') && u !== ST.unitSet) { ST.unitSet = u; C.P.unit = u; if (C.eachPiece) C.eachPiece(p => { p.unit = u; }); return true; }
     return occ;
   }
@@ -1830,6 +1855,6 @@
     const p = pricedNow(), t = p ? Number(p.total) : NaN;
     return p && p.total != null && isFinite(t) ? t : null;
   }
-  window.SBX = { corelLabel, faceSyncFlags, start, art3D, artNote, export3D, exportStep, rateFor, detail, priceStart, priceWord, siteTotal, quoteButton, afterRefresh, sizesRow, paintDock, setAway, quoteBlock,
+  window.SBX = { corelLabel, faceSyncFlags, start, art3D, artNote, export3D, exportStep, savedActions, rateFor, detail, priceStart, priceWord, siteTotal, quoteButton, afterRefresh, sizesRow, paintDock, setAway, quoteBlock,
     facePagesButton, linkFacesButton, libraryKey, confirmReplace, libInfo, libFill, shadeHex, itemInfo };
 })();

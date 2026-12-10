@@ -421,10 +421,13 @@ namespace DeepCarve.Files
             format = ProofService.FormatOf(f.Name),
             proof = ProofService.IsProofFormat(ProofService.FormatOf(f.Name)),
             plot = ProofService.IsPlotFormat(ProofService.FormatOf(f.Name)),
+            // owner, 2026-12-10: "3d" for the order's 3D files (its 3D folder, or a .glb, .usdz, .step ... anywhere), else null
+            kind = DeepCarve.Corel.Proof3D.Order3D.KindOf(rel, f.Name),
             picture = PictureSlots.IsPicture(f.Name)          // Use for order asks Ceramic or Etching first
         };
 
-        /// <summary>Everything kept in the order's folders: the artboard, proofs, plot files and anything added by hand.
+        /// <summary>Everything kept in the order's folders: the artboard, proofs, plot files, the 3D files (the order's 3D
+        /// folder, where the Shape Builder's Export 3D and Save STEP save; each entry's kind is "3d") and anything added by hand.
         /// After the DeepCarve folder is changed, an order can have files in the folder set now and in one used before:
         /// both are listed (a file from another folder shows that folder).</summary>
         private static object OrderFiles(string orderId)

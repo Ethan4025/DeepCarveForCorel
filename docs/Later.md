@@ -1242,3 +1242,28 @@ standard. Left for later or to check live:
 - The depths in Settings > Proofs > 3D carving are guesses for the owner to confirm (the table in docs\Proof3D.md).
 - Not tried in CorelDRAW yet: the mask's recolour on real designs (PowerClips, text with several colours, bitmaps,
   symbols) and the 0 x 0 fix (temporary copy, page put in front for a moment, DisplayCurve).
+
+## 3D files to the PDM (owner, 2026-12-10; branch save-3d, code only, not yet tried in CorelDRAW)
+Owner: "make a place for the 3D shape/object to be saved for each order, so that when we push the export 3D or Save STEP
+it can go into the PDM (It will only be able to save local for now). Also add the option in the Save STEP to only include
+the shape and no lettering."
+- Built (local only): every order's folder has a **3D** folder (`<order's folder>\3D`, `Proof3D\Order3D.cs`). The Shape
+  Builder's Export 3D (.glb, .usdz) and Save STEP (.step) save there when the drawing in front is an order's drawing,
+  as `<order> <stone> <date>[ v2][ shape only]`, never over an older file. The note has Open folder and Save somewhere
+  else; Shift+click asks where from the start. No order: Windows' Save window, starting in `<DeepCarve folder>\3D`.
+  DeepCarve Files lists the folder in the order's Order folder list (each file's `kind` is "3d", shown as "3D file").
+- **The PDM upload hooks in at `Order3D.OnSaved`.** Every save makes one `Order3D.Saved` record: `Path` (the .step, or
+  the .glb of the pair), `Files`, `Kind` ("3d"), `Format`, `Order` (null outside an order), `InOrderFolder`,
+  `ShapeOnly`, `When`. Nothing listens today and nothing is uploaded. Later: a listener that uploads the record's files
+  to the order's PDM documents (needs the platform's endpoint and document type for 3D files; ask the owner), with
+  "Saved here only" / "Uploaded" shown in DeepCarve Files as for proofs and plot files, and an Upload button for files
+  saved before the upload existed (no index file is kept today: the 3D folder itself is the list).
+- **Shape only (no lettering)** on Save STEP: `OccSpec.shapeOnly` takes `spec.pockets` and `spec.lettering` out of each
+  part. The Shape Builder puts neither in a spec yet (the engraving is carved by maps, see the section above), so today a
+  STEP file is the shape only either way and only the name differs. When the lettering is cut into the solid, put the
+  cuts in `spec.pockets` (or `spec.lettering`) and the option works with no other change.
+- The 3D Proof's **Make AR file** still saves in `proofs\3D` under its old name `<order> 3D (2)`. Ask the owner whether it
+  should move to the 3D folder too. Files in `proofs\3D` are already marked "3D file" in the Order folder list.
+- To try live: Export 3D and Save STEP in an order's drawing (files land in `3D`, v2 on the second save, Open folder,
+  Save somewhere else, Shift+click), with no order (Save window starts in `Documents\DeepCarve\3D`), the checkbox
+  remembered after CorelDRAW restarts, and the "3D file" mark in DeepCarve Files.
