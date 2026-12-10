@@ -201,7 +201,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             // round 11 review: only the stone's face pages are read at Request Quote, so a mark anywhere else would be lost
             Page page = null;
             try { page = shapes[0].Page; } catch { page = null; }
-            if (!IsFacePage(page)) throw new ToolStop("Mark it on the stone's face page (Import All Faces makes them). Marks on this page are not read for the quote.");
+            if (!IsFacePage(page)) throw new ToolStop("Mark it on the stone's face page (Place in CorelDRAW or Update makes one for each checked face). Marks on this page are not read for the quote.");
             var now = ToolKit.GetTag(shapes[0], Tag);
             int at = Array.IndexOf(Kinds, now);
             var options = KindWords.Concat(new[] { "Not on the quote (take the mark off)" }).ToArray();

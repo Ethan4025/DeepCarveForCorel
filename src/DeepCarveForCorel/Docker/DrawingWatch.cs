@@ -47,6 +47,29 @@ namespace DeepCarve.Corel
         /// Proof3DSteps.RunGate).</summary>
         internal static int LastEditTick;
 
+        /// <summary>Owner, 2026-12-10: a change CorelDRAW raised no event for was found just now (SbLinks' check, a text's
+        /// font, fill or size): it counts as the last edit from here on, so the 3D view's "ms after the change was seen"
+        /// starts at the moment it was found.</summary>
+        internal static void ChangeSeen()
+        {
+            var t = Environment.TickCount;
+            LastEditTick = t == 0 ? 1 : t;
+        }
+
+        /// <summary>Owner, 2026-12-10: every listening DrawingWatch is told this drawing changed without an event of
+        /// CorelDRAW's (after the check's own link); each tells its docker ChangeMs later, as after an edit.</summary>
+        internal static event Action<CDoc> Poked;
+        internal static void Poke(CDoc d)
+        {
+            var ev = Poked;
+            if (ev == null || d == null) return;
+            foreach (var h in ev.GetInvocationList())
+            {
+                try { ((Action<CDoc>)h)(d); }
+                catch (Exception ex) { Log.Write("drawing watch: a change was not passed on: " + ex.Message); }
+            }
+        }
+
         /// <param name="dispatcher">the docker's own dispatcher (the timer runs there)</param>
         /// <param name="ready">whether the docker's page can be told now (else the wait ends quietly)</param>
         /// <param name="changed">called on the docker's thread when the drawing changed and nothing is at work</param>
@@ -92,6 +115,7 @@ namespace DeepCarve.Corel
                     DocumentEvents.ToolFinished += OnDoc;
                     DocumentEvents.Activated += OnDoc;
                     DocumentEvents.PageActivated += OnPage;
+                    Poked += Arm;
                 }
                 else
                 {
@@ -103,6 +127,7 @@ namespace DeepCarve.Corel
                     DocumentEvents.ToolFinished -= OnDoc;
                     DocumentEvents.Activated -= OnDoc;
                     DocumentEvents.PageActivated -= OnPage;
+                    Poked -= Arm;
                     try { _timer?.Stop(); } catch { }
                     _doc = null;
                 }
@@ -131,6 +156,13 @@ namespace DeepCarve.Corel
                 LastEditTick = Environment.TickCount;
                 if (LastEditTick == 0) LastEditTick = 1;
             }
+            Arm(d);
+        }
+
+        // the docker is told ChangeMs after the last news of this drawing (an edit, or the check's Poke)
+        private void Arm(CDoc d)
+        {
+            if (!_listening || d == null) return;
             try
             {
                 _dispatcher.BeginInvoke(new Action(() =>

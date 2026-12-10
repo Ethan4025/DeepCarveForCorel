@@ -259,6 +259,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (Busy || d == null || (!retry && Proof3D.Proof3DArt.Exporting)) return;
             try
             {
+                // owner, 2026-12-10: a real edit was heard (not our own copy's late echo): the check may look again
+                if (!retry && !DrawingWatch.CopyEcho(Proof3D.Proof3DSteps.Since(LastCopyTick))) PollHeard();
                 bool undoKeys = UndoKeysDown();
                 if (_liveDoc != null && !DocumentEvents.Same(_liveDoc, d)) _liveUndo = false;
                 if (undoKeys) _liveUndo = true;
@@ -321,6 +323,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var left = _lastDoc != null && DocumentEvents.Same(_lastDoc, d) ? _lastPage : null;
                 _lastDoc = d; _lastPage = now;
                 if (Busy || d == null || ToolKit.GetDocTag(d, DocTag) != "1") return;
+                PollHeard();
                 // the page switch links what was edited before it, with the page left as the winner: an edit link waiting
                 // for its timer is not needed any more
                 if (_liveDoc != null && DocumentEvents.Same(_liveDoc, d) && !_liveUndo) { _liveDoc = null; _liveWaits = 0; try { _liveTimer?.Stop(); } catch { } }
@@ -386,7 +389,8 @@ namespace DeepCarve.Corel.ShapeBuilder
         // tried again a second later (a failure up to 3 times in a row); what it could not copy is logged
         private const int SlowMs = 250;
 
-        private static void Auto(Document d, Page prefer, string when)
+        // known: the caller has just looked (Needed) and something is to be linked (the check, SbLinks.Poll.cs)
+        private static void Auto(Document d, Page prefer, string when, bool known = false)
         {
             if (Busy) { Again(d, false); return; }
             try
@@ -400,7 +404,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 if (!ok) { Again(d, false); return; }
                 // how long the look and the link take is logged (2026-12-07): the look only when slow, the link always
                 var watch = Stopwatch.StartNew();
-                if (!ToolKit.Look(x => Needed(x, null, prefer)))
+                if (!known && !ToolKit.Look(x => Needed(x, null, prefer)))
                 {
                     _retries = 0;
                     if (watch.ElapsedMilliseconds >= SlowMs) Log.Write("shape builder: face links looked at " + when + " (nothing to link) in " + watch.ElapsedMilliseconds + " ms");

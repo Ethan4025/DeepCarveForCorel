@@ -11,7 +11,8 @@
  *   P3Vec.drawColour(cx, vec, r, fills, opts)   the picture on a 2D context (r: P3Map.composeRect of vec.box)
  *   P3Vec.ids(vec, w, h, m)              { gray, alpha } of w x h pixels (m: { ppi, ox, oy }: pixel = ox + x * ppi, oy - y * ppi)
  *   P3Vec.flatWhy(vec)                   null, or why the face is shown flat ({ skipped, partial })
- *   P3Vec.flatNote(label, why)           that reason in words (the note under the 3D views)
+ *   P3Vec.flatNote(label, why)           that reason in words (the log; the page shows it only for a design not shown at all)
+ *   P3Vec.flatQuiet(why)                 whether that reason is only logged (the design is shown flat, with no note)
  * Checked by p3-selftest.js.
  */
 (function (root) {
@@ -219,20 +220,6 @@
     return { gray, alpha, ids: out };
   }
 
-  /* the button under the 3D view (design 2026-12-09): a face the vectors could not show whole can have its picture made the
-     old way (faceArtPicture, only on a click). pics: Map 'stone|key' -> { hash, art } (the vec hash when it was clicked, the
-     picture's art). An art whose design did not change since (the same hash) is shown from its picture; one that changed
-     drops its picture (the vectors again). -> the arts to dress (pics is pruned in place) */
-  const PICTURE_WARN = 'CorelDRAW has closed while doing this before. Save your drawing first.';
-  function withPictures(arts, pics, stone) {
-    if (!pics || !pics.size) return arts || [];
-    return (arts || []).map(a => {
-      const k = (a.stone || stone || '') + '|' + a.key, p = pics.get(k);
-      if (!p || !a.vec) return a;
-      if (p.hash !== a.vec.hash) { pics.delete(k); return a; }
-      return Object.assign({}, p.art, { stone: a.stone || p.art.stone, key: a.key, label: a.label || p.art.label });
-    });
-  }
   /* why a face is flat, in words (owner test 2026-12-09: a plain Family name was said to have "a picture, a PowerClip or an
      effect"). The add-on's skipped kinds (Proof3D\FaceVector.cs, FaceVectorPure.SkipKinds): what the 3D view could not read.
      The text kinds name their own reason; textpage is a text read only while its face page is in front (or, with the stone's
@@ -242,44 +229,27 @@
     text: 'a text that could not be read', textfit: 'a text whose letters could not be matched to its font', textpath: 'a text fitted to a path', texteffect: 'a text with an envelope, a perspective or another text effect',
     textframe: 'a paragraph text (in a frame; Convert to Artistic Text in CorelDRAW reads it)', textfont: 'a text whose font could not be used (the live 3D view reads only fonts installed in Windows)'
   };
-  /* the kinds the picture the old way can show (it copies the design while its face page is in front) */
-  const OLD_WAY = ['bitmap', 'powerclip', 'effect', 'texture', 'shape', 'text', 'textfit', 'textpath', 'texteffect', 'textframe', 'textfont'];
   const kindsOf = sk => Object.keys(sk || {}).filter(k => +sk[k] > 0);
-  /* whether Make picture the old way is offered for a face shown flat (pure): not for a face only unread because its page
-     is not in front (the old way needs that page in front too, so the note says to click its tab instead) */
-  function oldWayHelps(why) {
-    if (!why) return false;
-    const ks = kindsOf(why.skipped);
-    if (!ks.length) return !!why.partial;
-    return ks.some(k => OLD_WAY.indexOf(k) >= 0);
-  }
   /* the note of a face drawn from vectors that could not all be read (pure; sb-corel.js dropText and p3-map.js vecNote) */
   function flatNote(label, why) {
     const lab = label || 'Face', sk = (why && why.skipped) || {}, ks = kindsOf(sk);
     if (+sk.back > 0) return lab + ' design not shown: CorelDRAW could not read it while its face page is not in front. Click the ' + lab + ' page tab in CorelDRAW to see it.';
-    if (!ks.length) return lab + ' design shown flat: it is too detailed for the live 3D view.' + (why && why.partial ? ' Click Make picture the old way to see all of it.' : '');
+    if (!ks.length) return lab + ' design shown flat: it is too detailed for the live 3D view.';
     const says = ks.filter(k => SKIP_SAYS[k]).map(k => SKIP_SAYS[k]);
     let t = lab + ' design shown flat:';
     if (says.length) t += ' it has ' + (says.length === 1 ? says[0] : says.slice(0, -1).join(', ') + ' and ' + says[says.length - 1]) + ', which the live 3D view cannot read.';
     if (+sk.textpage > 0) t += ' ' + (says.length ? 'Its' : 'its') + ' lettering can only be read while the ' + lab + ' page is in front in CorelDRAW: click the ' + lab + ' page tab to see it.';
-    if (oldWayHelps(why)) t += ' Click Make picture the old way to see it.';
     return t;
   }
 
-  /* the faces dress showed flat or left off for the vectors (reason 'vector'), each once: [{ stone, key, label }]. A face the
-     old way cannot help (only unread while its page is not in front) is left out, so no button is offered for it */
-  function flatFaces(dropped, stone) {
-    const seen = new Set(), out = [];
-    for (const d of dropped || []) {
-      if (!d || d.reason !== 'vector' || !d.key) continue;
-      if (d.detail && d.detail.skipped && !oldWayHelps(d.detail)) continue;
-      const k = (stone || '') + '|' + d.key;
-      if (seen.has(k)) continue;
-      seen.add(k); out.push({ stone: stone || '', key: d.key, label: d.label || d.key });
-    }
-    return out;
+  /* owner, 2026-12-10 ("we also can remove the button and yellow text for make picture the old way"): whether a design the
+     vectors could not all show says nothing on the page (pure): it is shown flat and only the log says why. One that is not
+     shown at all (its face page behind: skipped.back), or whose lettering is missing until its page is in front
+     (skipped.textpage), still says to click its page tab. */
+  function flatQuiet(why) {
+    return !!why && !(why.skipped && (+why.skipped.back > 0 || +why.skipped.textpage > 0));
   }
 
-  root.P3Vec = { STEP, parse, flatten, fillable, drawColour, ids, flatWhy, scanFill, withPictures, flatFaces, flatNote, oldWayHelps, PICTURE_WARN };
+  root.P3Vec = { STEP, parse, flatten, fillable, drawColour, ids, flatWhy, scanFill, flatNote, flatQuiet };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Vec;
 })(typeof window !== 'undefined' ? window : globalThis);

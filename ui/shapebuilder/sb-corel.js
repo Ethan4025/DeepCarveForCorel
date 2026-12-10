@@ -10,7 +10,7 @@
  *   SBX.confirmReplace         before another stone is opened while changes are not in the drawing yet (asks first)
  *   SBX.paintDock              the small dock view (put away), after each rebuild
  *   SBX.sizesRow(it)           DeepCarve's slab sizes beside the size boxes (Bridge 3.6)
- *   SBX.facePagesButton / linkFacesButton   engraving faces on new CorelDRAW pages, linked with the stone (Bridge 3.9, 3.9a, 3.9b)
+ *   SBX.linkFacesButton        Link Drawing Now (the face pages themselves come with Place in CorelDRAW / Update; Bridge 3.9, 3.9a, 3.9b)
  *   SBX.libraryKey(id)         the DeepCarve granite library key of a builder granite (Bridge 3.3)
  *   SBX.libInfo / SBX.libFill  the granite library picture CorelDRAW fills a face of a finish with (Bridge 3.12)
  *   SBX.shadeHex(k)            the flat shade CorelDRAW gives a finish with no picture ("hex" of each finish; blue grays since 2026-12-06)
@@ -198,7 +198,7 @@
   /* ---------------------------------------------------------------- "Changed": the stone being edited vs the drawing
      The design is the builder's stone (C.ROOT, what insert sends as piece: the one piece, or an assembly's first die with its stack) plus the shapes drawn only for this piece (job:
      types). Its signature is taken when a stone is opened for editing (at the first rebuild after it is loaded, see
-     settleBase) and after each Put/Update in CorelDRAW. Anything that changes the piece shows "Changed"; the view
+     settleBase) and after each Place / Update. Anything that changes the piece shows "Changed"; the view
      (2D/3D, turning, zoom, the face looked at, the panels) is not part of the piece, so it never does. The display unit
      and the Edit Points backup are left out.
      The bar under the strip is there the whole time a stone is being edited ("Up to date", "Changed" or "Not updated"),
@@ -250,7 +250,7 @@
     if (state === 'clean') bar.append(status('Up to date', 'green'),
       el('span', { class: 'sbchtext', title: 'The stone in the drawing matches this design.' }, 'The stone in the drawing matches this design.'));
     else if (state === 'later') bar.append(status('Not updated', 'gray'),
-      el('span', { class: 'sbchtext', title: 'The drawing still has the old design. Use Update in CorelDRAW when you are ready.' }, 'The drawing still has the old design. Use Update in CorelDRAW when you are ready.'));
+      el('span', { class: 'sbchtext', title: 'The drawing still has the old design. Use Update when you are ready.' }, 'The drawing still has the old design. Use Update when you are ready.'));
     else if (state === 'changed') bar.append(status('Changed', 'amber'),
       el('span', { class: 'sbchtext', title: 'This stone has changed. Update it in the drawing? The drawing still has the old design of ' + name + '.' }, 'This stone has changed. Update it in the drawing?'),
       // owner, 2026-12-09: Update always brings the face pages along (one button; the old checkbox for the face pages is gone)
@@ -338,31 +338,34 @@
         // owner, 2026-12-08: the page name keeps the face readable; only an added piece ("Base") says its piece
         piece: f.piece || '', pieceName: f.pieceName || '',
         // owner, 2026-12-08 (contract C1): false when the face is switched off under Engravable: no new page, link or box view
-        // for it; a page it already has is left as it is. Rule-locked faces brought in with Import All Faces stay true.
+        // for it; a page it already has is left as it is. A checked face that cannot be engraved (Rock Pitch) stays true.
         engrave: !f.engraveOff };
     });
   }
 
   /* owner, 2026-12-09 ("combine the functions of the Import engravable faces and update in corelDRAW, and instead have the
-     import button first then after change it to a update button"): ONE button. Before the stone is in the drawing it reads
-     Import into CorelDRAW; one click draws the stone on the main page AND makes the face pages of the checked faces. After
-     that it reads Update in CorelDRAW and updates the stone and every face page together (one undo step, SbFaces.Apply).
+     import button first then after change it to a update button"): ONE button, at the top of the docker beside the price.
+     Owner, 2026-12-10 ("just keep the Place in CorelDRAW and update button at the top of the docker next to the quote"):
+     before the stone is in the drawing it reads Place in CorelDRAW; one click draws the stone on the main page AND makes the
+     face pages of the checked faces. After that it reads Update and updates the stone and every face page together (one
+     undo step, SbFaces.Apply). The Engraving step's own "Import Engravable Faces" button and its arrow menu are gone.
      The label (pure; sb-selftest.js): */
-  function corelLabel(stone) { return stone ? 'Update in CorelDRAW' : 'Import into CorelDRAW'; }
+  function corelLabel(stone) { return stone ? 'Update' : 'Place in CorelDRAW'; }
   /* what one face asks of the add-on (pure; sb-selftest.js): engrave: it is checked (unchecked: its page is removed when
-     nothing is drawn on it, else kept and unlinked); make: a page is made for it when it has none (a face that cannot be
-     engraved, like Rock Pitch, only with Import All Faces; a page it already has is always brought up to date) */
-  function faceSyncFlags(f, all) {
+     nothing is drawn on it, else kept and unlinked); make: a page is made for it when it has none. Owner, 2026-12-10: with
+     the arrow menu gone a checked face of any kind gets its page (also one that cannot be engraved, like Rock Pitch); an
+     unchecked face gets none. */
+  function faceSyncFlags(f) {
     const on = !!f && !f.engraveOff;
-    return { engrave: on, make: on && (!!all || !!f.engrave) };
+    return { engrave: on, make: on };
   }
   /* the faces for "insert" (Bridge 3.4, syncFaces): every face of the stone (an assembly: every piece's), each with its flags */
-  function syncFacesArgs(all) {
+  function syncFacesArgs() {
     try {
       const ex = C.facesSVG(C.LAST.e, C.LAST.parts);
       if (!ex || !ex.facets || !ex.facets.length) return {};
-      const faces = facePayload(ex.facets).map((p, i) => Object.assign(p, faceSyncFlags(ex.facets[i], all)));
-      return { syncFaces: true, allFaces: !!all, stem: ex.stem, faces };
+      const faces = facePayload(ex.facets).map((p, i) => Object.assign(p, faceSyncFlags(ex.facets[i])));
+      return { syncFaces: true, allFaces: true, stem: ex.stem, faces };
     } catch (err) { console.warn('Shape Builder: the faces were not read for CorelDRAW', err); return {}; }
   }
 
@@ -387,49 +390,6 @@
     btn.addEventListener('click', ev => { if (ev.isTrusted && ev.detail > 0 && !btn.disabled) fire(ev); });
   }
 
-  /* The split button of the Engraving tab (owner, 2026-12-09: one button): "Import into CorelDRAW" before the stone is in the
-     drawing (the stone, and a page for each checked face that can be engraved), then "Update in CorelDRAW" (the stone and
-     every face page together); an arrow opens "Import All Faces" (the checked faces that cannot be engraved too, like Rock
-     Pitch). Keyboard: Enter or Space on either part; Down arrow on the arrow opens the menu too; Esc or Tab closes it. */
-  function facePagesButton(ex) {
-    // owner, 2026-12-08: the counts leave out the faces switched off under Engravable
-    const okN = ex.facets.filter(f => f.engrave).length, allN = ex.facets.filter(f => !f.engraveOff).length, can = window.SBHost.inHost;
-    const main = el('button', { type: 'button', class: 'sbsplit-main', disabled: !can || ST.updating,
-      title: ST.stone ? 'Replace the stone in the drawing and bring every face page up to date (one undo step). A face you unchecked loses its page when nothing is drawn on it; a page with a design on it is kept and unlinked.'
-        : 'Draw the stone on the page in front, and put each checked face that can be engraved on its own page at true size, as a granite piece linked with the stone (one undo step).' },
-      corelLabel(ST.stone) + (okN ? ` (${okN} ${okN === 1 ? 'face' : 'faces'})` : ''));
-    const arrow = el('button', { type: 'button', class: 'sbsplit-arrow', disabled: !can || !allN || ST.updating, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
-      'aria-label': 'More ways to import faces', title: 'More ways to import faces' });
-    arrow.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    const item = el('button', { type: 'button', role: 'menuitem', class: 'sbsplit-item', tabindex: '-1',
-      title: 'The stone, and every checked face on its own page, also the faces that cannot be engraved (Rock Pitch and the like), each linked with the stone (one undo step).' },
-      `Import All Faces (${allN})`);
-    const menu = el('div', { class: 'sbsplit-menu', role: 'menu', 'aria-label': 'Import faces', hidden: true }, item);
-    const wrap = el('div', { class: 'sbsplit', role: 'group', 'aria-label': 'Import faces' }, main, arrow, menu);
-    const outside = ev => { if (!wrap.contains(ev.target)) close(false); };
-    function open() {
-      if (arrow.disabled) return;
-      menu.hidden = false; arrow.setAttribute('aria-expanded', 'true');
-      document.addEventListener('pointerdown', outside, true);
-      item.focus();
-    }
-    function close(back) {
-      if (menu.hidden) return;
-      menu.hidden = true; arrow.setAttribute('aria-expanded', 'false');
-      document.removeEventListener('pointerdown', outside, true);
-      if (back && arrow.isConnected) arrow.focus();
-    }
-    onPress(main, () => insert(false));
-    onPress(arrow, () => (menu.hidden ? open() : close(true)));
-    arrow.addEventListener('keydown', ev => { if (ev.key === 'ArrowDown' && document.hasFocus()) { ev.preventDefault(); open(); } });
-    onPress(item, () => { close(true); insert(true); });
-    wrap.addEventListener('keydown', ev => {
-      if (menu.hidden) return;
-      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(true); }
-      else if (ev.key === 'Tab') close(false);
-    });
-    return wrap;
-  }
 
   /* how many face pages the stone being edited has (Bridge 3.9b "facePages"): the Changed bar offers to update them */
   async function askFacePages() {
@@ -590,6 +550,7 @@
     const d = $('#dock'); if (d) d.hidden = !on;
     if (on) { const pp = $('#pricePop'); if (pp && !pp.hidden && C) C.togglePrice(false); paintDock(); }
     if (was !== on) window.SBHost.dockMode(on ? 'small' : 'large');
+    view3dTell();   // owner, 2026-12-10: put away, the 3D view does not show: the add-on's check for changes rests
     if (!on && was && C) { C.refresh(true); C.settleStage(); }
   }
 
@@ -620,7 +581,7 @@
       d.append(el('div', { class: 'dk-card amber' },
         status('Changed', 'amber'),
         el('div', { class: 'sub' }, name + ' has changed here. The drawing still has the old design.'),
-        el('button', { type: 'button', class: other ? '' : 'primary', disabled: ST.updating, title: 'Replace the stone in the drawing and bring its face pages up to date (one undo step).', onclick: () => insert(false) }, 'Update in CorelDRAW'),
+        el('button', { type: 'button', class: other ? '' : 'primary', disabled: ST.updating, title: 'Replace the stone in the drawing and bring its face pages up to date (one undo step).', onclick: () => insert(false) }, 'Update'),
         el('div', { class: 'dk-acts' },
           el('button', { type: 'button', onclick: () => setAway(false) }, 'Open large'),
           el('button', { type: 'button', class: 'link', onclick: () => { ST.notNow = designSig(); paintChanged(); paintDock(); } }, 'Not now'))));
@@ -642,13 +603,11 @@
       // Request Quote from the small view too (an outline button: the card's navy one is Open large)
       ST.stone && q.state === 'ask' ? el('button', { type: 'button', title: QUOTE_HELP, onclick: requestQuote }, 'Request Quote') : null,
       el('button', { type: 'button', class: other ? '' : 'primary', onclick: () => setAway(false) }, ST.stone ? 'Open large to edit' : 'Open large'),
-      el('button', { type: 'button', title: 'Stop editing: Import into CorelDRAW then draws a new stone from this design.', onclick: () => { newStone(); setAway(false); } }, 'New stone')));
+      el('button', { type: 'button', title: 'Stop editing: Place in CorelDRAW then draws a new stone from this design.', onclick: () => { newStone(); setAway(false); } }, 'New stone')));
   }
 
   /* ---------------------------------------------------------------- CorelDRAW: insert, edit the selected stone */
-  /* all: Import All Faces (the arrow menu): pages for the faces that cannot be engraved too (Rock Pitch) */
-  async function insert(all) {
-    all = all === true;
+  async function insert() {
     if (!C || !C.LAST || ST.updating) return;
     if (C.ED && C.ED.open) { window.SBHost.note('Finish the point editor first: Save or Cancel.'); return; }
     // the stone open here belongs to another drawing than the one in front: never built into this one without asking
@@ -658,9 +617,6 @@
       asNew = true;
     }
     const btn = $('#sbInsert'); if (btn) btn.disabled = true;
-    // the Engraving tab's split button too (no second click while it runs)
-    const split = Array.from(document.querySelectorAll('.sbsplit button')).filter(b => !b.disabled);
-    split.forEach(b => { b.disabled = true; });
     ST.updating = true; paintChanged();
     const sentSig = designSig();
     try {
@@ -668,7 +624,7 @@
       const x = C.exportDesign(), e = rootLast().e, it = C.itemOf(e.itemType);
       // owner, 2026-12-08: an assembly goes in under its project name ("Tablet + Base + Sub-base")
       const name = isProject() ? projectName() : ((rootP().name || '').trim() || `${it.name} ${e.dims.length} x ${e.dims.width} x ${e.dims.height}`);
-      const q = stoneQ(), withFaces = syncFacesArgs(all);
+      const q = stoneQ(), withFaces = syncFacesArgs();
       const r = await window.SBHost.call('insert', {
         stone: asNew ? null : ST.stone, name, piece: C.clone(rootP()), types: C.usedTypes(), itemType: itemInfo(it),
         parts: x.parts, endView: ST.settings.endView === false ? null : x.endView, finishGrid: C.finishGrid(), ...withFaces,
@@ -683,7 +639,7 @@
       const said = r && Array.isArray(r.notes) && r.notes.length ? ' ' + r.notes.join(' ') : '';
       // the work is done: back to the small view, with a way to keep building (mockup B)
       setAway(true);
-      window.SBHost.note((r && r.replaced ? 'Updated in CorelDRAW.' : 'Imported into CorelDRAW.') + said, '', { label: 'Keep it open', onclick: () => setAway(false) });
+      window.SBHost.note((r && r.replaced ? 'Updated in CorelDRAW.' : 'Placed in CorelDRAW.') + said, '', { label: 'Keep it open', onclick: () => setAway(false) });
       askFacePages(); fetchArt(false, true);   // owner, 2026-12-09: the user's own click, never put off
       ST.updating = false;
       markClean(sentSig);                // the drawing now holds what was sent; a change made while it was sent shows again
@@ -693,8 +649,7 @@
       window.SBHost.note(err.message, err.stop ? '' : 'error');
     } finally {
       ST.updating = false; paintChanged(); if (btn) btn.disabled = false;
-      split.forEach(b => { if (b.isConnected) b.disabled = false; });
-      // the Engraving tab's button now reads Update (or Import again after a failure)
+      // the top button now reads Update (or Place in CorelDRAW again after a failure)
       if (C.quietRefresh) C.quietRefresh();
     }
   }
@@ -714,7 +669,7 @@
       paintTop();
       // owner, 2026-12-09: a stone selected on the artboard (or a shape of its face page) opens here by itself while
       // nothing here is unsaved; otherwise "Edit selected" shows as before
-      if (autoOpenSel(projState(), ST.selection)) open(ST.selection, { auto: true, say: 'Editing ' + (selName(ST.selection) || 'the stone') + ' (selected in CorelDRAW). Update in CorelDRAW replaces it.' });
+      if (autoOpenSel(projState(), ST.selection)) open(ST.selection, { auto: true, say: 'Editing ' + (selName(ST.selection) || 'the stone') + ' (selected in CorelDRAW). Update replaces it.' });
     }, 250);
   }
 
@@ -760,7 +715,7 @@
       // crash review 2026-12-09: a stone opened by itself (from what is selected in CorelDRAW) is not the user's own
       // request, so its designs wait for the Pick tool and the quiet time after an edit like any automatic refresh
       settleBase(); askFacePages(); fetchArt(true, !opts.auto);
-      window.SBHost.note(opts.say || ('Editing ' + (selName(r) || 'the stone') + '. Update in CorelDRAW replaces it.'));
+      window.SBHost.note(opts.say || ('Editing ' + (selName(r) || 'the stone') + '. Update replaces it.'));
       paintProject();
     } else if (r.legacy && typeof r.legacy === 'object') {
       C.loadAsset({ itemType: 'tablet', piece: fromLegacy(r.legacy), types: [] });
@@ -768,7 +723,7 @@
       ST.stone = null; ST.stoneName = ''; ST.stoneOrder = null; ST.legacyOpen = r.stone || null;
       ST.baseSig = null; artClear(); paintChanged();
       const roofOff = String(r.legacy.top || '').toLowerCase() === 'roof' && Math.abs(+r.legacy.topOffset || 0) > 1e-6;
-      window.SBHost.note('This stone was made with the old Shapes tab. Its die is open here; Import into CorelDRAW draws a new die and leaves the old stone, base and vases as they are.'
+      window.SBHost.note('This stone was made with the old Shapes tab. Its die is open here; Place in CorelDRAW draws a new die and leaves the old stone, base and vases as they are.'
         + (roofOff ? ' The roof peak is centered here: the old off-center peak is not carried over.' : ''));
     } else { window.SBHost.note('Select a stone made with the Shape Builder first.'); return; }
     paintTop();
@@ -851,10 +806,10 @@
     open(s, { say: 'Loaded ' + (s.name || 'the stone') + ' from this drawing.' });
   }
 
-  // a stone no longer drawn: opened as a new design (Import into CorelDRAW draws it again)
+  // a stone no longer drawn: opened as a new design (Place in CorelDRAW draws it again)
   function redraw(id) {
     const s = projStone(id); if (!s || !s.piece) return;
-    open(Object.assign({}, s, { stone: null }), { say: (s.name || 'The stone') + ' is open as a new design. Import into CorelDRAW draws it again.' });
+    open(Object.assign({}, s, { stone: null }), { say: (s.name || 'The stone') + ' is open as a new design. Place in CorelDRAW draws it again.' });
   }
 
   async function forget(id) {
@@ -934,9 +889,8 @@
     // (artNoteLines): the last answer (answered, faces found, faces asked, faces skipped), busy, an error; was3d: the
     // last refresh showed the 3D view (a switch from 2D asks again, as the user's own request)
     answered: false, asked: [], skipped: [], busy: false, error: '', was3d: false,
-    // design 2026-12-09: the faces shown flat for the vectors ([{ stone, key, label, hash }]) and the pictures made the old
-    // way on a click ('stone|key' -> { hash, art }, P3Vec.withPictures)
-    flat: [], pics: new Map(),
+    // owner, 2026-12-10: whether the add-on was last told the 3D view shows (view3d; null: not told yet)
+    view3d: null,
     // owner, 2026-12-09: the last answer's timing ({ sinceEdit, readMs, sentAt, answeredAt }), logged when its designs are placed
     timing: null };
   const artOn = () => !!(C && window.SBHost.inHost && !window.__p3 && ST.stone);
@@ -960,8 +914,8 @@
   function dropText(d) {
     const lab = d.label || d.key, x = d.detail || {};
     if (d.reason === 'size' && x.page && x.face)
-      return `${lab} design not shown: the ${lab} page is ${n1(x.page[0])} × ${n1(x.page[1])} but the face is ${n1(x.face[0])} × ${n1(x.face[1])}. Click Update in CorelDRAW to bring the face pages up to date.`;
-    if (d.reason === 'gone') return `${lab} design not shown: that page is not a face of this stone any more. Click Update in CorelDRAW to bring in every piece.`;
+      return `${lab} design not shown: the ${lab} page is ${n1(x.page[0])} × ${n1(x.page[1])} but the face is ${n1(x.face[0])} × ${n1(x.face[1])}. Click Update to bring the face pages up to date.`;
+    if (d.reason === 'gone') return `${lab} design not shown: that page is not a face of this stone any more. Click Update to bring in every piece.`;
     if (d.reason === 'rock') return `${lab} design not shown: that face is Rock Pitch, which is never engraved.`;
     if (d.reason === 'edge') return `${lab} design not shown: it is on a rounded edge, which the 3D view does not show yet.`;
     if (d.reason === 'align') return `${lab} design not shown: it could not be lined up with the face exactly.`;
@@ -1003,31 +957,10 @@
     const lines = artOn() ? artNoteLines(artState()) : [];
     box.textContent = lines.join(' ');
     box.title = lines.join('\n');
-    // design 2026-12-09: a face shown flat can have its picture made the old way, only on this click (it asks first)
-    if (lines.length && ART.flat.length && !ART.picBusy) box.append(' ', el('button', { type: 'button', class: 'link', onclick: () => pictureOldWay() }, 'Make picture the old way'));
+    // owner, 2026-12-10: the 3D view is watched for changes only while it shows (the add-on's check, SbLinks.Poll)
+    view3dTell();
     box.classList.toggle('gone', !lines.length || !C || C.VIEW !== '3d');
   }
-  /* design 2026-12-09: the faces shown flat get their picture made the old way (faceArtPicture: a temporary document and an
-     export in CorelDRAW, which has closed CorelDRAW before), only after the owner says yes */
-  async function pictureOldWay() {
-    const list = ART.flat.slice(), stone = ST.stone;
-    if (!list.length || ART.picBusy || !C) return;
-    const P = window.P3Vec;
-    if (!(await C.askYes((P ? P.PICTURE_WARN : 'CorelDRAW has closed while doing this before. Save your drawing first.') + ' Make the picture of ' + list.map(f => f.label).join(', ') + ' the old way?', 'Make picture'))) return;
-    ART.picBusy = true; artNote();
-    try {
-      for (const f of list) {
-        const r = await window.SBHost.call('faceArtPicture', { stone: f.stone || stone, key: f.key });
-        if (ST.stone !== stone) return;
-        if (r && r.busy) { window.SBHost.note('CorelDRAW is busy. Finish what you are doing there, then click Make picture the old way again.'); break; }
-        const face = ((r && r.faces) || []).find(x => x.key === f.key);
-        if (face && face.url) ART.pics.set((f.stone || stone) + '|' + f.key, { hash: f.hash, art: face });
-        else { window.SBHost.note(((r && r.notes) || []).join(' ') || 'The ' + f.label + ' picture could not be made.'); break; }
-      }
-    } catch (err) { window.SBHost.note(err.message, err.stop ? '' : 'error'); }
-    finally { ART.picBusy = false; artNote(); artSoon(); }
-  }
-
   // one line in the add-on's log ('log', contract C3), not twice in a row
   function artLogLine(text) {
     if (text === ART.logged) return;
@@ -1042,8 +975,29 @@
       + (dropped && dropped.length ? '; left off ' + dropped.map(d => (d.label || d.key) + ': ' + d.reason + (d.detail && d.detail.error ? ' (' + d.detail.error + ')' : '')).join(', ') : '')
       + (notes && notes.length ? '; notes: ' + notes.join(' ') : '');
   }
-  function artLog(placedKeys, dropped) {
-    artLogLine(artLogText(ART.asked, ART.arts.map(a => a.key), placedKeys, dropped, artNoteLines(artState())));
+  function artLog(placedKeys, dropped, quiet) {
+    artLogLine(artLogText(ART.asked, ART.arts.map(a => a.key), placedKeys, dropped, artNoteLines(artState()).concat(quiet || [])));
+  }
+  /* owner, 2026-12-10: whether a design left off or shown flat says nothing under the 3D view (pure; sb-selftest.js): one
+     the live view could not read whole (reason 'vector') that is still shown, flat. P3Vec.flatQuiet: a design not shown at
+     all, or whose lettering is missing until its face page is in front, still says to click its page tab. */
+  function flatQuiet(d) {
+    if (!d || d.reason !== 'vector') return false;
+    const V = (typeof globalThis !== 'undefined' && globalThis.P3Vec) || null, x = d.detail || {};
+    return V && V.flatQuiet ? V.flatQuiet({ skipped: x.skipped || {}, partial: !!x.partial }) : !(x.skipped && (+x.skipped.back > 0 || +x.skipped.textpage > 0));
+  }
+  /* owner, 2026-12-10 ("it is taking about 6 seconds right now to update the 3D design"): the add-on looks for changes
+     CorelDRAW raises no event for (a text's font, fill or size) about every 0.7 s, only while this 3D view shows a stone.
+     Told when that changes ('view3d'); an older add-on has no such action (its answer says it "does not know" it: view3dGone,
+     pure) and is not asked again. */
+  function view3dWanted(on, view, hidden, away) { return !!on && view === '3d' && !hidden && !away; }
+  function view3dGone(e) { return /does not know/i.test(String((e && e.message) || '')); }
+  function view3dTell() {
+    const want = view3dWanted(artOn(), C && C.VIEW, typeof document !== 'undefined' && document.visibilityState === 'hidden', !!ST.away);
+    if (ART.view3d === want || ART.view3d === 'off') return;
+    ART.view3d = want;
+    // review 2026-12-10: only an add-on with no such action is not asked again; any other failure is told again next time
+    if (window.SBHost.inHost) window.SBHost.call('view3d', { on: want }).catch(e => { ART.view3d = view3dGone(e) ? 'off' : null; });
   }
 
   // the designs taken off the 3D view (their pictures, textures and shapes freed)
@@ -1060,7 +1014,6 @@
   function artClear() {
     ART.gen++; clearTimeout(ART.timer);
     ART.stone = null; ART.mark = ''; ART.arts = []; ART.stale = true; ART.fresh = false; ART.imgs.clear();
-    ART.flat = []; ART.pics.clear();
     ART.hostNotes = []; ART.drawNotes = []; ART.answered = false; ART.asked = []; ART.skipped = []; ART.busy = false; ART.error = ''; artNote();
     const T3 = C && C.T3;
     if (ART.group) { artFree(ART.group); if (T3 && T3.scene) T3.scene.remove(ART.group); ART.group = null; if (T3 && T3.ok && C.VIEW === '3d') C.render3D(); }
@@ -1127,7 +1080,7 @@
       ((r && r.notes) || []).forEach(n => console.info('Shape Builder 3D: ' + n));
       ART.hostNotes = ((r && r.notes) || []).map(String);
       // owner, 2026-12-09: the time from the last edit to the designs placed is logged when they are (artDraw)
-      ART.timing = r && typeof r.sinceEdit === 'number' && r.sinceEdit >= 0 ? { sinceEdit: r.sinceEdit, readMs: +r.readMs || 0, sentAt, answeredAt: Date.now() } : null;
+      ART.timing = r && typeof r.sinceEdit === 'number' ? { sinceEdit: r.sinceEdit, readMs: +r.readMs || 0, sentAt, answeredAt: Date.now() } : null;
       artNote();
       artSoon(0);
     } catch (err) {
@@ -1159,12 +1112,15 @@
     if (r && typeof r.retryMs === 'number' && r.retryMs >= 0) return Math.max(150, Math.min(3000, r.retryMs + 50));
     return Math.min(30000, 2500 * Math.pow(2, tries || 0));
   }
-  /* the log line once the designs are placed (pure; sb-selftest.js): total from the last edit, the wait before the read, the
-     read, and the answer to placed */
+  /* the log line once the designs are placed (pure; sb-selftest.js): total from the change that was seen (owner, 2026-12-10:
+     the edit CorelDRAW gave an event for, the change the add-on's check found, or the link copy of Link Drawing Now / Update;
+     never an edit minutes old), the wait before the read, the read, and the answer to placed. sinceEdit -1: no change was
+     seen (the user asked: the 3D view opened), so it is counted from the request. */
   function artTimingText(t, placedAt) {
     if (!t) return '';
-    const draw = Math.max(0, placedAt - t.answeredAt), total = t.sinceEdit + Math.max(0, placedAt - t.sentAt);
-    return '3d: placed ' + Math.round(total) + ' ms after the last edit (wait ' + Math.round(t.sinceEdit) + ', read ' + Math.round(t.readMs) + ', draw ' + Math.round(draw) + ')';
+    const draw = Math.max(0, placedAt - t.answeredAt), asked = Math.max(0, placedAt - t.sentAt);
+    if (!(t.sinceEdit >= 0)) return '3d: placed ' + Math.round(asked) + ' ms after it was asked for (read ' + Math.round(t.readMs) + ', draw ' + Math.round(draw) + ')';
+    return '3d: placed ' + Math.round(t.sinceEdit + asked) + ' ms after the change was seen (wait ' + Math.round(t.sinceEdit) + ', read ' + Math.round(t.readMs) + ', draw ' + Math.round(draw) + ')';
   }
   function artSoon(ms) { clearTimeout(ART.timer); ART.timer = setTimeout(() => { artDraw().catch(err => {
     console.warn('Shape Builder 3D: the face designs were not shown', err);
@@ -1192,9 +1148,7 @@
     const keyOf = k => P3.faceKey(k.indexOf('|') >= 0 || act === 'main' ? k : act + '|' + k);
     const built = Object.assign({ group: T3.group, faces }, P3.keyInfo(T, T3.group, keyOf));
     const into = new T.Group();
-    // design 2026-12-09: a face whose picture was made the old way (and is unchanged since) is shown from its picture
-    const V = window.P3Vec, arts = V ? V.withPictures(ART.arts, ART.pics, ST.stone) : ART.arts;
-    const r = await P3.dress(built, arts, { T, canvas: () => document.createElement('canvas'), load: artImage, into });
+    const r = await P3.dress(built, ART.arts, { T, canvas: () => document.createElement('canvas'), load: artImage, into });
     if (gen !== ART.gen || !C.T3 || C.T3.scene !== T3.scene) { artFree(into); return; }   // rebuilt or cleared meanwhile
     if (old) { artFree(old); T3.scene.remove(old); }
     ART.group = into; T3.scene.add(into);
@@ -1202,12 +1156,11 @@
     // owner, 2026-12-08: why a design is left off, shown under the 3D view and logged once
     // (2026-12-09: the reasons of the last draw stay until a draw places a design or has reasons of its own)
     const dropped = (r && Array.isArray(r.dropped)) ? r.dropped : [], placedKeys = (r && r.placedKeys) || [];
-    // owner, 2026-12-09: a design whose carving could not be read is shown flat, and said so under the 3D view
-    const flat = ((r && r.notes) || []).filter(n => /shown flat/.test(n));
-    // the same words can come from dress and from dropText: each line once
-    if (placedKeys.length || dropped.length) ART.drawNotes = [...new Set(dropped.map(dropText).concat(flat))];
-    ART.flat = V ? V.flatFaces(dropped, ST.stone).map(x => { const a = ART.arts.find(z => z.key === x.key); return a && a.vec ? Object.assign(x, { hash: a.vec.hash }) : null; }).filter(Boolean) : [];
-    artNote(); artLog(placedKeys, dropped);
+    // owner, 2026-12-10 ("remove the button and yellow text for make picture the old way"): a design the live view could
+    // not read whole is just shown flat; why is said in the log only (artLog: "left off ...: vector", and the quiet words)
+    ((r && r.quiet) || []).forEach(n => console.info('Shape Builder 3D: ' + n));
+    if (placedKeys.length || dropped.length) ART.drawNotes = [...new Set(dropped.filter(d => !flatQuiet(d)).map(dropText))];
+    artNote(); artLog(placedKeys, dropped, (r && r.quiet) || []);
     C.render3D();
     if (ART.timing && placedKeys.length) { const line = artTimingText(ART.timing, Date.now()); ART.timing = null; artLogLine(line); console.info('Shape Builder ' + line); }
   }
@@ -1768,7 +1721,7 @@
     if (ed) {
       ed.hidden = !ST.stone; ed.innerHTML = '';
       if (ST.stone) ed.append(el('span', {}, 'Editing ' + shownName('a stone')),
-        el('button', { type: 'button', class: 'link', title: 'Stop editing: Import into CorelDRAW then draws a new stone.', onclick: newStone }, 'New stone'));
+        el('button', { type: 'button', class: 'link', title: 'Stop editing: Place in CorelDRAW then draws a new stone.', onclick: newStone }, 'New stone'));
     }
     const sel = $('#sbEditSel'), s = ST.selection;
     if (sel) {
@@ -1866,5 +1819,5 @@
     return p && p.total != null && isFinite(t) ? t : null;
   }
   window.SBX = { corelLabel, faceSyncFlags, start, art3D, artNote, export3D, exportStep, savedActions, order3dOf, rateFor, detail, priceStart, priceWord, siteTotal, quoteButton, afterRefresh, sizesRow, paintDock, setAway, quoteBlock,
-    facePagesButton, linkFacesButton, libraryKey, confirmReplace, libInfo, libFill, shadeHex, itemInfo };
+    linkFacesButton, libraryKey, confirmReplace, libInfo, libFill, shadeHex, itemInfo };
 })();

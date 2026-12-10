@@ -615,7 +615,7 @@ const occHold=()=>{const P=window.__p3;let held=!!P;if(P)P.pending=(P.pending|0)
 const afterFrame=f=>{if(typeof requestAnimationFrame==='function')requestAnimationFrame(()=>f());else setTimeout(f,16);};
 function occNoteShow(){
   const el=typeof document!=='undefined'&&document.getElementById?document.getElementById('occNote'):null; if(!el) return;
-  const t=T3.occNotes.length?'Exact 3D: '+T3.occNotes.join(' '):''; el.textContent=t; el.classList.toggle('gone',!t||LIVE.VIEW!=='3d');
+  const t=T3.occNotes.length?'Exact 3D: '+T3.occNotes.join(' '):''; if(t&&t!==T3.occNoteLogged){T3.occNoteLogged=t; try{console.info(t);}catch(e){}} el.textContent=''; el.classList.add('gone');
 }
 function occMesh(G,e,pt,pre,key,geo,look){
   const gid=gOf(e,pt.id), lib=libFace(gid,libFin(e,key,look),geo);

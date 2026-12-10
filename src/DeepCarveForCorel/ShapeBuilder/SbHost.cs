@@ -59,7 +59,14 @@ namespace DeepCarve.Corel.ShapeBuilder
                 case "linkFaces": return SbLinks.LinkNow(args);
                 case "facePages": return SbLinks.Count(args);
                 case "faceArt": return FaceArt(args);
-                // design 2026-12-09: the old picture of one face (a temporary document and ExportBitmap), only on a click
+                // owner, 2026-12-10: the page says whether its 3D view shows a stone; the check for changes CorelDRAW raises
+                // no event for (a text's font, fill or size) runs only then (SbLinks.Poll.cs)
+                case "view3d":
+                    SbLinks.PollView(args?["on"] != null && args["on"].Type == JTokenType.Boolean && (bool)args["on"]);
+                    return new { };
+                // design 2026-12-09: the old picture of one face (a temporary document and ExportBitmap), only on a click.
+                // Owner, 2026-12-10: the page's "Make picture the old way" button is gone, so this page never asks for it
+                // (kept for an older page still open during an update)
                 case "faceArtPicture": return FaceArtPicture(args);
                 // round 17 (owner, 2026-12-08): a line in the add-on's log from the page (why a face design is not shown on
                 // the 3D view), the pieces of a 3D file the page made, and Export 3D (the whole project with its designs)
@@ -141,7 +148,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             // owner, 2026-12-09 ("it takes a little while for it to update"): a wait that ends by itself (an edit or a link copy
             // just made) says how long is left, so the page asks again right then instead of 2.5 s later
             if (gate != null) return new { busy = true, wait = gate, retryMs = Proof3DSteps.RetryMs(gate, Proof3DSteps.Since(DrawingWatch.LastEditTick), Proof3DSteps.Since(SbLinks.LastCopyTick)) };
-            int sinceEdit = Proof3DSteps.Since(DrawingWatch.LastEditTick);
+            // owner, 2026-12-10: counted from the change this answers (the edit heard, the change the check found, or the link
+            // copy of Link Drawing Now / Update), never from an edit minutes old
+            int sinceEdit = Proof3DSteps.SinceChange(Proof3DSteps.Since(DrawingWatch.LastEditTick), Proof3DSteps.Since(SbLinks.LastCopyTick));
             var readClock = System.Diagnostics.Stopwatch.StartNew();
             // crash review 2026-12-09 (0.1.5): a marker left by the vector reading below (vec-*; older builds: sb-read)
             // or by a picture turns its switch off now, before anything of the drawing is read
@@ -193,7 +202,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                     r["mark"] = now;
                     // owner, 2026-12-09: how long after the last edit this answer is, and how long the read took (the page logs
                     // the time from the edit to the designs placed)
-                    r["sinceEdit"] = sinceEdit == int.MaxValue ? -1 : sinceEdit;
+                    r["sinceEdit"] = sinceEdit;
                     r["readMs"] = (int)readClock.ElapsedMilliseconds;
                     return r;
                 });
@@ -349,7 +358,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                         catch (Exception ex)
                         {
                             Log.Write("shape builder: face pages not updated: " + ex.Message);
-                            notes.Add("The stone is in the drawing, but its face pages could not be brought up to date: click Update in CorelDRAW again.");
+                            notes.Add("The stone is in the drawing, but its face pages could not be brought up to date: click Update again.");
                         }
                     });
             }

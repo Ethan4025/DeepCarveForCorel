@@ -123,7 +123,10 @@ namespace DeepCarve.Corel.Tools
                 Check(Proof3DSteps.Switches.Select(Proof3DSteps.NoteOf).Distinct().Count() == Proof3DSteps.Switches.Length, "notes: each switch has its own note");
                 Check(Proof3DSteps.Switches.All(s => Proof3DSteps.NoteKey(s) != s && Proof3DSteps.NoteKey(s).StartsWith(s)), "notes: each note has its own key");
                 var defs = Proof3DSteps.Settings().ToList();
-                Check(defs.Count == Proof3DSteps.Switches.Length && defs.All(d => Proof3DSteps.Switches.Contains(d.Key) && d.Section == "proofs" && d.Unit == "on/off" && d.Default == 1),
+                // owner, 2026-12-10: the old picture way's switch is no setting and has no note any more (its button is gone)
+                on[Proof3DSteps.SafeShadowPass] = true; on[Proof3DSteps.SafeArt] = false; note[Proof3DSteps.SafeArt] = Proof3DSteps.NoteOf(Proof3DSteps.SafeArt);
+                Check(Now().Count == 0 && defs.All(d => d.Key != Proof3DSteps.SafeArt), "notes: the old picture way's switch says nothing and is not a setting");
+                Check(defs.Count == Proof3DSteps.Switches.Length - 1 && defs.All(d => Proof3DSteps.Switches.Contains(d.Key) && d.Section == "proofs" && d.Unit == "on/off" && d.Default == 1),
                       "settings: every switch is an on/off setting on the Proofs tab, on by default");
                 Check(Proof3DSteps.Switches.All(ToolSettings.PerPcKeys.Contains), "settings: the switches are kept on this PC only");
                 Check(Proof3DSteps.Switches.All(s => !s.StartsWith(Proof3DCarve.KeyPrefix)), "settings: no switch looks like a carving depth");
@@ -149,6 +152,13 @@ namespace DeepCarve.Corel.Tools
                 Check(Proof3DSteps.QuietMs <= 600 && Proof3DSteps.LinkQuietMs >= Proof3DSteps.QuietMs && Proof3DSteps.LinkQuietMs <= 1000, "gate: the quiet times are half a second after an edit, at most a second after a link copy");
                 Check(Proof3DSteps.RetryMs("edit", 200, int.MaxValue) == Proof3DSteps.QuietMs - 200 && Proof3DSteps.RetryMs("link", int.MaxValue, 100) == Proof3DSteps.LinkQuietMs - 100
                       && Proof3DSteps.RetryMs("typing", 0, 0) == null && Proof3DSteps.RetryMs("edit", 9000, 0) == 0, "gate: the time left to wait is given for an edit or a link copy only");
+                // owner, 2026-12-10: "placed N ms after ..." starts at the change that was seen, never at an edit minutes old
+                Check(Proof3DSteps.SinceChange(1700, 1200) == 1700, "since change: an edit and the copy it led to: from the edit");
+                Check(Proof3DSteps.SinceChange(900, int.MaxValue) == 900, "since change: an edit with no copy: from the edit");
+                Check(Proof3DSteps.SinceChange(153469, 1100) == 1100, "since change: an old edit and a new copy (Link Drawing Now, Update): from the copy");
+                Check(Proof3DSteps.SinceChange(int.MaxValue, 400) == 400, "since change: no edit yet: from the copy");
+                Check(Proof3DSteps.SinceChange(int.MaxValue, int.MaxValue) == -1 && Proof3DSteps.SinceChange(206313, 190000) == -1, "since change: nothing recent: no time is given");
+                Check(Proof3DSteps.SinceChange(1200, 0) == 1200 && Proof3DSteps.SinceChange(Proof3DSteps.ChangeSpanMs + 1, 0) == 0, "since change: the edit counts while it is within 5 s of the copy");
                 Check(G(edit: 0, user: true) == null && G(link: 0, user: true) == null && G(edit: 0, link: 0, tool: true, user: true) == null,
                       "gate: the user's own Update or 3D switch is never held back by an edit, a link copy or the Text tool");
                 // design 2026-12-09 (the crash came ~3 s after text was placed with the lettering tool): any tool but Pick, Zoom

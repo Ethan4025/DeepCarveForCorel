@@ -368,20 +368,21 @@
      opts:  { T, canvas: () => HTMLCanvasElement, name: the stone's name when several are shown,
               load: url -> Promise<image> (optional: the Shape Builder keeps the pictures it read; else read each time),
               into: the group the designs go in (optional, default built.group) }
-     -> { notes: [...], placed: ['Front', ...] (labels, as the 3D Proof shows them), placedKeys: [key ...],
+     -> { notes: [...], quiet: [...] (why a design is shown flat: for the log only), placed: ['Front', ...] (labels, as the 3D Proof shows them), placedKeys: [key ...],
           dropped: [{ key, label, reason, detail }], carved: [key ...] (the designs shown carved) }
      arts may carry carve: { mask, classes } (Proof3DCarve.cs); opts.carve false shows every design flat.
      Since 2026-12-09 an art usually comes as vectors instead (vec, no url: Proof3D\FaceVector.cs, drawn by p3-vec.js); one
-     the add-on could not read whole is shown flat with reason 'vector' (detail { skipped, partial }) and the note says to use
-     Make picture the old way (faceArtPicture), whose answer is an art with url as before.
+     the add-on could not read whole is shown flat with reason 'vector' (detail { skipped, partial }); owner, 2026-12-10: that
+     says nothing on the page (no note; "quiet" holds the words for the log). An art with url (a picture) is still drawn.
      owner, 2026-12-08: every design left off says why (reason: 'gone' not a face of this stone, 'size' the page and the face
      differ (detail { page: [w, h], face: [w, h] }), 'rock', 'edge' a rounded edge, 'surface', 'align', 'picture'), so the
      Shape Builder can say it under its 3D view instead of only in the console */
   async function dress(built, arts, opts) {
-    const T = opts.T, notes = [], placed = [], placedKeys = [], dropped = [], carved = [];
+    const T = opts.T, notes = [], quiet = [], placed = [], placedKeys = [], dropped = [], carved = [];
     let cur = null;
-    const say = (t, reason, detail) => {
-      notes.push(opts.name ? '"' + opts.name + '": ' + t : t);
+    // hush: said in the log only (owner, 2026-12-10: a design shown flat has no note on the page)
+    const say = (t, reason, detail, hush) => {
+      (hush ? quiet : notes).push(opts.name ? '"' + opts.name + '": ' + t : t);
       if (cur) dropped.push({ key: cur.key, label: cur.label, reason: reason || 'other', detail: detail || null, text: t });
     };
     /* owner, 2026-12-08 ("I want to see the engraving" on the 3D view): three.js r128's triangulateShape calls .equals on
@@ -427,7 +428,7 @@
         const V = vecLib(), vec = a.vec;
         if (!V) { say('The ' + label + ' design could not be drawn (p3-vec.js is not loaded), so it is left off.', 'picture', { error: 'p3-vec.js' }); continue; }
         const why = V.flatWhy(vec);
-        if (why) say(vecNote(label, why), 'vector', { skipped: why.skipped, partial: why.partial });
+        if (why) say(vecNote(label, why), 'vector', { skipped: why.skipped, partial: why.partial }, !!(V.flatQuiet && V.flatQuiet(why)));
         if (!Array.isArray(vec.shapes) || !vec.shapes.length) continue;
         r = composeRect(fd, Array.isArray(vec.box) && vec.box.length === 4 ? vec.box : [0, 0, fd.w, fd.h]);
         cv = opts.canvas();
@@ -447,7 +448,7 @@
           } catch (e) {
             carve = null;
             console.warn('3D Proof: the ' + label + ' carving was not made', e && e.message);
-            notes.push((opts.name ? '"' + opts.name + '": ' : '') + 'The ' + label + ' design is shown flat (its carving could not be read).');
+            quiet.push((opts.name ? '"' + opts.name + '": ' : '') + 'The ' + label + ' design is shown flat (its carving could not be read).');
           }
         }
       } else {
@@ -470,7 +471,7 @@
         } catch (e) {
           carve = null;
           console.warn('3D Proof: the ' + label + ' carving was not read', e && e.message);
-          notes.push((opts.name ? '"' + opts.name + '": ' : '') + 'The ' + label + ' design is shown flat (its carving could not be read).');
+          quiet.push((opts.name ? '"' + opts.name + '": ' : '') + 'The ' + label + ' design is shown flat (its carving could not be read).');
         }
       }
       }
@@ -502,7 +503,7 @@
       (opts.into || built.group).add(mesh);
       placed.push(label); placedKeys.push(a.key);
     }
-    return { notes, placed, placedKeys, dropped, carved };
+    return { notes, quiet, placed, placedKeys, dropped, carved };
   }
 
   root.P3Map = { carveMaps, carveMapsFrom, vecNote, freeArt, APP_METAL, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };

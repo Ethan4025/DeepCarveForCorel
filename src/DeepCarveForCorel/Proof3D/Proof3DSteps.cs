@@ -39,7 +39,8 @@ namespace DeepCarve.Corel.Proof3D
         /// <summary>The second picture without the sunk panels' drawn shadows (carving only).</summary>
         public const string SafeShadowPass = "proof3d.safe-shadow-pass";
         /// <summary>Face design pictures the old way (a temporary document and ExportBitmap; since 2026-12-09 only on the
-        /// "Make picture the old way" click, faceArtPicture). Off after CorelDRAW closed while making one, so the same click
+        /// "Make picture the old way" click, faceArtPicture; owner, 2026-12-10: that button is gone from both pages, so
+        /// nothing asks for one any more and this switch is neither listed in Settings nor said under the 3D views). Off after CorelDRAW closed while making one, so the same click
         /// cannot close CorelDRAW again and again.</summary>
         public const string SafeArt = "proof3d.safe-art";
 
@@ -126,7 +127,8 @@ namespace DeepCarve.Corel.Proof3D
             var list = new List<string>();
             foreach (var sw in Switches)
             {
-                if (on(sw)) continue;
+                // owner, 2026-12-10: the "Make picture the old way" button is gone, so its switch says nothing any more
+                if (on(sw) || sw == SafeArt) continue;
                 var n = note(sw);
                 if (!string.IsNullOrWhiteSpace(n)) list.Add(n);
             }
@@ -157,8 +159,8 @@ namespace DeepCarve.Corel.Proof3D
                 "Turned off on this PC if CorelDRAW closed while making a carved 3D picture (the designs are then shown flat). Turn it back on to try again.");
             yield return Def(SafeShadowPass, "3D carving: take the drawn shadows off",
                 "Turned off on this PC if CorelDRAW closed while taking the sunk panels' drawn shadows off a 3D picture. Turn it back on to try again.");
-            yield return Def(SafeArt, "3D views: Make picture the old way",
-                "The button under the 3D views for a face design the live view cannot read (pictures, PowerClips, effects). Turned off on this PC if CorelDRAW closed while making such a picture. Turn it back on to try again.");
+            // owner, 2026-12-10: SafeArt (the "Make picture the old way" button) is no longer a setting: the button is gone from
+            // both 3D views. The switch itself stays (a marker left by an older build still trips it, harmlessly).
         }
 
         // ------------------------------------------------------------------ when a picture may be made (pure)
@@ -226,6 +228,24 @@ namespace DeepCarve.Corel.Proof3D
             if (gate == "link") return Math.Max(0, LinkQuietMs - Math.Max(0, msSinceLinkCopy));
             return null;
         }
+
+        /// <summary>
+        /// Owner, 2026-12-10 ("3d: placed 154406 ms after the last edit": the edit was minutes old, the change was a font
+        /// CorelDRAW raised no event for): how long ago the change the 3D view is answering was seen (pure). The last edit
+        /// heard or found by the check, when that is not much older than the last face link copy (the edit led to the copy,
+        /// or there was no copy); else the copy itself (Link Drawing Now, Update: no edit was heard). -1 when neither is
+        /// recent (the user only asked: nothing changed), so the page does not log a time from an old edit.
+        /// </summary>
+        public static int SinceChange(int msSinceLastEdit, int msSinceLinkCopy)
+        {
+            long e = msSinceLastEdit < 0 ? int.MaxValue : msSinceLastEdit, c = msSinceLinkCopy < 0 ? int.MaxValue : msSinceLinkCopy;
+            long s = e <= c + ChangeSpanMs ? e : c;
+            return s > ChangeOldMs ? -1 : (int)s;
+        }
+        /// <summary>An edit at most this much older than the last link copy is the change that copy came from.</summary>
+        public const int ChangeSpanMs = 5000;
+        /// <summary>A change seen longer ago than this is not what a 3D refresh answers.</summary>
+        public const int ChangeOldMs = 60000;
 
         /// <summary>Milliseconds since an Environment.TickCount (0: never -> int.MaxValue).</summary>
         public static int Since(int tick) => tick == 0 ? int.MaxValue : Math.Max(0, unchecked(Environment.TickCount - tick));

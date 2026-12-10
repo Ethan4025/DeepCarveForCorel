@@ -235,7 +235,7 @@
     const notes = [];
     if (settled === 'late') notes.push('Granite pictures are still loading for the ' + label + ' stone: it shows its plain finish colors.');
     // branch opencascade: a part shown with the standard mesh instead of its exact solid (sb-3d.js occBuild)
-    ((P.T3 && P.T3.occNotes) || []).forEach(n => notes.push('Exact 3D, the ' + label + ' stone: ' + n));
+    ((P.T3 && P.T3.occNotes) || []).forEach(n => { try { console.info('Exact 3D, the ' + label + ' stone: ' + n); } catch (e) { /* no console */ } });
     const d = s.piece && s.piece.dims, e = C.LAST.e;
     if (d && e && e.dims && ['length', 'width', 'height'].some(k => typeof d[k] === 'number' && typeof e.dims[k] === 'number' && !close(d[k], e.dims[k]))) {
       console.warn('3D Proof: saved size', JSON.stringify(d), 'built size', JSON.stringify(e.dims));

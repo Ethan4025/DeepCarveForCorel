@@ -723,7 +723,7 @@ const M = require(path.join(here, 'p3-map.js'));
     M.dress(built, [art], { T, canvas: pixCanvas, load: u => u === 'm' ? Promise.reject(new Error('no mask')) : Promise.resolve(col), into: into2 }).then(r => {
       console.warn = warn;
       check(r.placed.length === 1 && !r.carved.length && !r.dropped.length && into2.children.length === 1 && !into2.children[0].material.normalMap
-        && r.notes.some(n => /shown flat \(its carving could not be read\)/.test(n)), 'dress: a mask that is not read leaves the design flat, with a note');
+        && !r.notes.length && r.quiet.some(n => /shown flat \(its carving could not be read\)/.test(n)), 'dress: a mask that is not read leaves the design flat, said in the log words only (no note on the page)');
     }).catch(e => { console.warn = warn; check(false, 'dress (carve flat) threw: ' + e.message); });
   }
 }
@@ -802,8 +802,8 @@ const M = require(path.join(here, 'p3-map.js'));
     const flat = Object.assign({}, art, { vec: Object.assign({}, vec, { hash: 'h2', skipped: { powerclip: 1 } }) });
     return M.dress(built, [flat], { T, canvas, load: () => Promise.resolve(img), into: new T.Group() }).then(r2 => {
       const d = r2.dropped[0] || {};
-      check(r2.placed.length === 1 && !r2.carved.length && d.reason === 'vector' && d.detail.skipped.powerclip === 1 && /Make picture the old way/.test(r2.notes.join(' ')),
-        'dress: a design not read whole is shown flat, said with reason vector and the button: ' + JSON.stringify(r2.dropped));
+      check(r2.placed.length === 1 && !r2.carved.length && d.reason === 'vector' && d.detail.skipped.powerclip === 1 && !r2.notes.length && /shown flat/.test(r2.quiet.join(' ')) && !/old way/.test(r2.quiet.join(' ') + d.text),
+        'dress: a design not read whole is shown flat with reason vector, no note on the page and no old way: ' + JSON.stringify([r2.dropped, r2.notes, r2.quiet]));
     });
   }).catch(e => check(false, 'dress (vec) threw: ' + e.message));
   const back = Object.assign({}, art, { vec: { v: 1, box: [0, 0, 4, 4], hash: 'h3', partial: false, shapes: [], classes: [], skipped: { back: 1 } } });

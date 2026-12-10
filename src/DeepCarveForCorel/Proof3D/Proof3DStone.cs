@@ -24,9 +24,9 @@ namespace DeepCarve.Corel.Proof3D
         public const string TierBase = "base", TierTop = "top", TierBeside = "beside";
 
         public const string NoDrawing = "Open the order's drawing first.";
-        public const string NoStone = "This drawing has no stone from the Shape Builder yet. Build one and press Import into CorelDRAW, then try again.";
-        public const string OnlyLegacy = "This stone was made with the old Shapes tab. Open it in the Shape Builder and press Update in CorelDRAW, then try again.";
-        public const string Unreadable = "The stone in this drawing could not be read back. Open it in the Shape Builder and press Update in CorelDRAW, then try again.";
+        public const string NoStone = "This drawing has no stone from the Shape Builder yet. Build one and press Place in CorelDRAW, then try again.";
+        public const string OnlyLegacy = "This stone was made with the old Shapes tab. Open it in the Shape Builder and press Update, then try again.";
+        public const string Unreadable = "The stone in this drawing could not be read back. Open it in the Shape Builder and press Update, then try again.";
 
         /// <summary>One part found in the drawing: its page (1 = first), whether that page is a face page, its tag, its middle x.</summary>
         internal sealed class PartSeen
@@ -174,7 +174,7 @@ namespace DeepCarve.Corel.Proof3D
             }
             if (r.Legacy > 0)
                 r.Notes.Add((r.Legacy == 1 ? "1 stone made with the old Shapes tab is" : r.Legacy + " stones made with the old Shapes tab are")
-                    + " left out. Open it in the Shape Builder and press Update in CorelDRAW to show it.");
+                    + " left out. Open it in the Shape Builder and press Update to show it.");
             if (r.BadTags > 0)
                 r.Notes.Add((r.BadTags == 1 ? "1 stone" : r.BadTags + " stones") + " could not be read back and " + (r.BadTags == 1 ? "is" : "are") + " left out.");
             return r;
