@@ -675,7 +675,7 @@
         // DeepCarve's total only when this design was quoted; otherwise none (never a number DeepCarve did not give)
         quote: { total: q.state === 'site' ? q.total : null, requestForQuote: q.lines.filter(l => l.state !== 'site').length, priceBook: ST.priceBook, signedIn: ST.signedIn }
       });
-      if (r && r.stone) { ST.stone = r.stone; ST.stoneName = name; }
+      if (r && r.stone) { ST.stone = r.stone; ST.stoneName = name; ST.stoneOrder = ST.order ? ST.order.number : null; }
       // the drawing now keeps this stone in its project (SbProject): its list and id are read again (nothing is opened)
       refreshProject();
       // the add-on's notes say what else was done (face pages updated, and what could not be done);
@@ -753,6 +753,7 @@
       C.loadAsset({ itemType: r.piece.itemType || 'tablet', piece: r.piece, types: Array.isArray(r.types) ? r.types : [] });
       artClear();
       ST.stone = r.stone || null; ST.stoneName = r.name || ''; ST.legacyOpen = null;
+      ST.stoneOrder = ST.stone && ST.order ? ST.order.number : null;   // the order whose drawing this stone was opened from (order3dOf)
       // the drawing in front is the one this stone is in (the selection and the project news are both of it)
       ST.docKey = ST.project ? ST.project.docKey : null;
       if (ST.docKey && ST.stone) ST.docOpen[ST.docKey] = ST.stone;
@@ -764,7 +765,7 @@
     } else if (r.legacy && typeof r.legacy === 'object') {
       C.loadAsset({ itemType: 'tablet', piece: fromLegacy(r.legacy), types: [] });
       // not "editing": the old stone (die, base and vases in one group) stays as it is; Put in CorelDRAW draws a new die
-      ST.stone = null; ST.stoneName = ''; ST.legacyOpen = r.stone || null;
+      ST.stone = null; ST.stoneName = ''; ST.stoneOrder = null; ST.legacyOpen = r.stone || null;
       ST.baseSig = null; artClear(); paintChanged();
       const roofOff = String(r.legacy.top || '').toLowerCase() === 'roof' && Math.abs(+r.legacy.topOffset || 0) > 1e-6;
       window.SBHost.note('This stone was made with the old Shapes tab. Its die is open here; Import into CorelDRAW draws a new die and leaves the old stone, base and vases as they are.'
@@ -917,7 +918,7 @@
     stopEditing();
   }
 
-  function stopEditing() { ST.stone = null; ST.stoneName = ''; ST.baseSig = null; ST.facePages = 0; artClear(); paintChanged(); paintTop(); paintDock(); }
+  function stopEditing() { ST.stone = null; ST.stoneName = ''; ST.stoneOrder = null; ST.baseSig = null; ST.facePages = 0; artClear(); paintChanged(); paintTop(); paintDock(); }
 
   /* ---------------------------------------------------------------- the face designs on the 3D view (owner, 2026-12-08)
      "I did link it and the text is still not showing up on the 3D model": the 3D view here now shows what is drawn on the
@@ -1221,6 +1222,15 @@
      file) and the note says where, with Open folder and Save somewhere else (opts.elsewhere, or Shift+click: Windows' Save
      window). With no order Windows' Save window asks, as before. Local only: nothing is uploaded. */
   const EXP = { busy: false };
+  /* Whose 3D file this is (pure; review 2026-12-10: a stone must never be saved in another order's 3D folder). Read at the
+     click, before the file is built: order = the order of the drawing in front as this page shows it; linked = the stone in
+     the builder is one of that drawing's stones (opened from it or put in it while that order was in front). A stone from
+     the library, a new one not yet in the drawing, or one from another drawing is not linked: the add-on then asks with
+     Windows' Save window. The add-on compares order with the drawing in front when it saves (Order3D.Plan). */
+  function order3dOf(st) {
+    const order = st && st.order && st.order.number ? String(st.order.number) : null;
+    return { order, linked: !!(order && st.stone && st.stoneOrder === order) };
+  }
   /* the buttons of the note after a 3D save (pure): Open folder when the add-on gave the file's path, Save somewhere else
      when it went to the order's 3D folder. open(path) and again() are what the buttons do. */
   function savedActions(r, open, again) {
@@ -1250,7 +1260,7 @@
   }
   async function export3D(opts) {
     if (EXP.busy || !C || !C.LAST) return;
-    const elsewhere = !!(opts && opts.elsewhere);
+    const elsewhere = !!(opts && opts.elsewhere), whose = order3dOf(ST);
     const T = window.THREE, T3 = C.T3, btn = $('#exp3d');
     if (!window.SBHost.inHost) { window.SBHost.note('Export 3D works inside CorelDRAW.'); return; }
     if (!T || !T3 || !T3.ok || C.VIEW !== '3d') { window.SBHost.note('Open the 3D view first, then click Export 3D.'); return; }
@@ -1276,7 +1286,7 @@
       const missing = artMissing();
       const glb = await sendBytes(files.glb), usdz = await sendBytes(files.usdz);
       const all = (C.LAST.all && C.LAST.all.length) || 1;
-      const r = await window.SBHost.call('export3d', { glb, usdz, name: C.projectName ? C.projectName() : 'Stone', pieces: all, elsewhere });
+      const r = await window.SBHost.call('export3d', { glb, usdz, name: C.projectName ? C.projectName() : 'Stone', pieces: all, elsewhere, order: whose.order, linked: whose.linked });
       savedNote(r, ((r && r.message) || '3D files saved.') + (missing ? ' ' + missing : '') + (files.note ? ' ' + files.note : ''), missing ? 'error' : '', () => export3D({ elsewhere: true }));
     } catch (err) {
       console.error('Shape Builder: Export 3D', err);
@@ -1293,7 +1303,7 @@
   const stepOnly = () => { const cb = $('#stepOnly'); return !!(cb && cb.checked); };
   async function exportStep(opts) {
     if (EXP.busy || !C || !C.LAST) return;
-    const elsewhere = !!(opts && opts.elsewhere), only = stepOnly(), S = window.OccSpec;
+    const elsewhere = !!(opts && opts.elsewhere), only = stepOnly(), S = window.OccSpec, whose = order3dOf(ST);
     const T3 = C.T3, O = window.OccClient, btn = $('#expStep');
     if (!window.SBHost.inHost) { window.SBHost.note('Save STEP works inside CorelDRAW.'); return; }
     if (!O || !O.enabled()) { window.SBHost.note('Exact 3D is off' + (O && O.note ? ' (' + O.note + ')' : '') + ', so there is no STEP file to save. It is turned on in Settings > Proofs.'); return; }
@@ -1307,7 +1317,7 @@
       const notExact = (T3.occNotes || []).filter(n => !/rock pitch/.test(n));
       const left = (st.skipped.length ? ' Left out (not exact): ' + st.skipped.join(', ') + '.' : '') + (notExact.length ? ' Some parts are not exact: ' + notExact.join(' ') : '');
       const id = await sendBytes(st.bytes);
-      const r = await window.SBHost.call('saveStep', { step: id, name: C.projectName ? C.projectName() : 'Stone', shapeOnly: only, elsewhere });
+      const r = await window.SBHost.call('saveStep', { step: id, name: C.projectName ? C.projectName() : 'Stone', shapeOnly: only, elsewhere, order: whose.order, linked: whose.linked });
       savedNote(r, ((r && r.message) || 'STEP file saved.') + left, left ? 'error' : '', () => exportStep({ elsewhere: true }));
     } catch (err) {
       console.error('Shape Builder: Save STEP', err);
@@ -1855,6 +1865,6 @@
     const p = pricedNow(), t = p ? Number(p.total) : NaN;
     return p && p.total != null && isFinite(t) ? t : null;
   }
-  window.SBX = { corelLabel, faceSyncFlags, start, art3D, artNote, export3D, exportStep, savedActions, rateFor, detail, priceStart, priceWord, siteTotal, quoteButton, afterRefresh, sizesRow, paintDock, setAway, quoteBlock,
+  window.SBX = { corelLabel, faceSyncFlags, start, art3D, artNote, export3D, exportStep, savedActions, order3dOf, rateFor, detail, priceStart, priceWord, siteTotal, quoteButton, afterRefresh, sizesRow, paintDock, setAway, quoteBlock,
     facePagesButton, linkFacesButton, libraryKey, confirmReplace, libInfo, libFill, shadeHex, itemInfo };
 })();

@@ -230,7 +230,7 @@ namespace DeepCarve.Corel.Proof3D
                 var s = n == 1 ? stem : stem + " (" + n + ")";
                 if (!exts.Any(e => exists(Path.Combine(dir, s + e)))) return s;
             }
-            throw new InvalidOperationException("Too many 3D files with the same name in " + dir + ".");
+            throw new InvalidOperationException("Too many 3D files with the same name in the folder.");     // no folder here: this can reach the log
         }
 
         /// <summary>True when <paramref name="path"/> is inside <paramref name="root"/> (never above or beside it).</summary>
@@ -251,7 +251,7 @@ namespace DeepCarve.Corel.Proof3D
         {
             Directory.CreateDirectory(dir);
             var file = Path.Combine(dir, name);
-            if (!Inside(dir, file)) throw new InvalidOperationException("The file name is not usable: " + name);
+            if (!Inside(dir, file)) throw new InvalidOperationException("The file name is not usable.");     // no name here: this can reach the log
             if (File.Exists(file)) throw new IOException(name + " is already there.");
             var part = file + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".part";
             try
@@ -278,8 +278,9 @@ namespace DeepCarve.Corel.Proof3D
             {
                 if (fu != null)     // only the file this call made: WriteNew never takes a name that is already there
                 {
-                    try { File.Delete(fu); Log.Write("3d proof: the .usdz was taken back, its .glb was not written: " + Path.GetFileName(fu)); }
-                    catch (Exception ex) { Log.Write("3d proof: the lone .usdz could not be taken back: " + ex.Message); }
+                    // no file name in the log: it can carry the order number and the stone's name (review 2026-12-10)
+                    try { File.Delete(fu); Log.Write("3d proof: the .usdz was taken back, its .glb was not written"); }
+                    catch (Exception ex) { Log.Write("3d proof: the lone .usdz could not be taken back: " + ex.GetType().Name); }
                 }
                 throw;
             }

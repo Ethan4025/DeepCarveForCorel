@@ -24,8 +24,8 @@ stone as a real, exact solid, then cuts it into triangles to show it and to expo
 - **Cut-outs** go right through the stone. **Recessed panels** (pockets) are cut to the exact depth asked for.
 - **Save STEP** (new): a button on the Shape Builder's 3D view saves the stone as a STEP file, the file CAD programs and
   CNC software read. The file is in inches, with Z up. Since 2026-12-10 (branch save-3d) it goes to the order's **3D**
-  folder when the drawing in front is an order's drawing (the add-on only reads the drawing's file name to know the
-  order), else Windows' Save window asks. **Shape only (no lettering)** beside it leaves out what is carved into the
+  folder when the stone is one of an order's drawing and that drawing is in front (the add-on only reads the drawing's
+  file name to know the order, and checks it against the order the page showed), else Windows' Save window asks. **Shape only (no lettering)** beside it leaves out what is carved into the
   solid (`OccSpec.shapeOnly`: `spec.pockets`, `spec.lettering`); the Shape Builder puts neither in a spec yet, so
   today the solids are the same and only the file name says "shape only".
 

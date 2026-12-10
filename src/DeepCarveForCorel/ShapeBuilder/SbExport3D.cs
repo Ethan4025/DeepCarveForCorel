@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using DeepCarve.Corel.Artboards;
 using DeepCarve.Corel.Proof3D;
 using DeepCarve.Corel.Proofs;
@@ -19,16 +20,19 @@ namespace DeepCarve.Corel.ShapeBuilder
     ///   glb  - the chunk id of the .glb (Android, the web; the AR standard there)
     ///   usdz - the chunk id of the .usdz (iPhone and iPad AR Quick Look; iOS cannot open a .glb in AR). May be missing:
     ///          then only the .glb is saved and the message says so.
-    /// With the drawing saved from an order the files go to the order's 3D folder (owner, 2026-12-10; Order3D.cs:
-    /// &lt;order's folder&gt;\3D, "&lt;order&gt; &lt;stone&gt; &lt;date&gt;[ v2]", never replacing a file); with no order, or with
-    /// elsewhere (the note's "Save somewhere else"), Windows' Save window asks where (the .usdz goes beside the .glb with
-    /// the same name). The answer carries the file's path for the note's "Open folder". Nothing goes to DeepCarve.
+    /// The files go to the order's 3D folder (owner, 2026-12-10; Order3D.cs: &lt;order's folder&gt;\3D, "&lt;order&gt; &lt;stone&gt;
+    /// &lt;date&gt;[ v2]", never replacing a file) when the stone is the order's: the page showed that order at the click
+    /// (order), the stone is one of its drawing (linked) and that order's drawing is still in front when saving
+    /// (Order3D.Plan; review 2026-12-10: never another order's folder). With no order, with elsewhere (the note's "Save
+    /// somewhere else"), or when the order's folder cannot be reached, Windows' Save window asks where (the .usdz goes
+    /// beside the .glb with the same name) and the message says why. The files are written off the window's thread. The
+    /// answer carries the file's path for the note's "Open folder". Nothing goes to DeepCarve.
     /// </summary>
     internal static class SbExport3D
     {
         public const string Nothing = "There is nothing to export. Build the stone first, then click Export 3D again.";
 
-        public static object Export(JObject args)
+        public static async Task<object> Export(JObject args)
         {
             var glb = Proof3DSave.Pieces.Take((string)args?["glb"]);
             var usdzId = (string)args?["usdz"];
@@ -49,34 +53,41 @@ namespace DeepCarve.Corel.ShapeBuilder
 
             // the order of the drawing in front (read only): its 3D folder; none, or "Save somewhere else": Windows' Save window
             bool elsewhere = (bool?)args?["elsewhere"] ?? false;
-            var (order, orderFolder) = Order3D.FrontOrder();
-            var dir = Order3D.Target(order, orderFolder, elsewhere);
-            bool inOrder = dir != null;
+            var (frontOrder, frontFolder) = Order3D.FrontOrder();
+            var plan = Order3D.Plan(frontOrder, frontFolder, (string)args?["order"], (bool?)args?["linked"] ?? false, elsewhere);
+            var order = plan.Order;
+            string why = plan.Why, dir = plan.Dir;
             var exts = new[] { ".usdz", ".glb" };
-            string stem;
-            if (inOrder)
+            // the two files (or the .glb alone) under one name; never half a pair (WritePair)
+            Func<string, string, IList<string>> write = (d, s) =>
             {
-                if (!Proof3DFiles.Inside(orderFolder, dir)) throw new ToolStop("The order's folder is not usable for the 3D files.");
-                stem = Order3D.FreeStem(dir, order, name, DateTime.Now, false, exts);
-            }
-            else
-            {
-                var path = PickFile(string.IsNullOrWhiteSpace(order) ? DialogName(name) : Order3D.Stem(order, name, DateTime.Now, 1, false) + ".glb");
-                if (path == null) return new { message = "Export 3D was cancelled; nothing was saved.", folder = (string)null, files = new string[0] };
-                dir = Path.GetDirectoryName(path);
-                // never overwriting: a name already taken (either file) gets the next version
-                stem = Order3D.FreeTyped(dir, Path.GetFileNameWithoutExtension(path), exts);
-            }
-
-            var files = new List<string>();
+                if (usdz == null) return new[] { Proof3DFiles.WriteNew(d, s + ".glb", glb) };
+                var (fu, fg) = Proof3DFiles.WritePair(d, s, usdz, glb);
+                return new[] { fu, fg };
+            };
+            IList<string> files = null;
             try
             {
-                if (usdz != null)
+                if (dir != null)
                 {
-                    var (fu, fg) = Proof3DFiles.WritePair(dir, stem, usdz, glb);
-                    files.Add(fu); files.Add(fg);
+                    // the order's 3D folder, off the window's thread; null: not reachable or too long a path, Windows asks
+                    var got = await Task.Run(() => Order3D.SaveInOrder(frontFolder, order, name, false, exts, write));
+                    files = got.Files;
+                    if (files == null) { why = got.Why; dir = null; }
                 }
-                else files.Add(Proof3DFiles.WriteNew(dir, stem + ".glb", glb));
+                if (files == null)
+                {
+                    var path = PickFile(string.IsNullOrWhiteSpace(order) ? DialogName(name) : Order3D.Stem(order, name, DateTime.Now, 1, false) + ".glb");
+                    if (path == null) return new { message = "Export 3D was cancelled; nothing was saved." + Order3D.WhyWords(why), folder = (string)null, files = new string[0] };
+                    string picked = Path.GetDirectoryName(path), typed = Path.GetFileNameWithoutExtension(path);
+                    dir = picked;
+                    // never overwriting: a name already taken (either file) gets the next version
+                    files = await Task.Run(() => write(picked, Order3D.FreeTyped(picked, typed, exts)));
+                }
+            }
+            catch (PathTooLongException)
+            {
+                throw new ToolStop("That folder's path is too long for the 3D files. Pick a folder with a shorter path.");
             }
             catch (IOException ex)
             {
@@ -89,10 +100,11 @@ namespace DeepCarve.Corel.ShapeBuilder
             }
             Log.Write("shape builder: 3D files saved: " + files.Count + (files.Count == 1 ? " file (" : " files (") + Math.Max(1, pieces) + (pieces == 1 ? " piece)" : " pieces)"));
             // the record of the save (local only today; the later PDM upload hooks in at Order3D.OnSaved)
+            bool inOrder = plan.Dir != null && dir == plan.Dir;
             var rec = Order3D.Record(files, order, inOrder, false);
             return new
             {
-                message = SavedWords(files, Order3D.WhereWords(order, inOrder)), folder = dir, files = files.Select(Path.GetFileName).ToArray(),
+                message = SavedWords(files, Order3D.WhereWords(order, inOrder)) + (inOrder ? "" : Order3D.WhyWords(why)), folder = dir, files = files.Select(Path.GetFileName).ToArray(),
                 path = rec.Path, inOrder, order = inOrder ? order : null
             };
         }
@@ -124,7 +136,7 @@ namespace DeepCarve.Corel.ShapeBuilder
         private static string PickFile(string fileName)
         {
             var start = _folder;
-            start = Order3D.DialogStart(start, ToolDialogs.Scripted == null);     // last folder, else <DeepCarve folder>\3D
+            start = Order3D.DialogStart(start);     // last folder, else <DeepCarve folder>\3D when it is there (nothing is made)
             string path;
             if (ToolDialogs.Scripted != null)
                 path = ToolDialogs.Scripted("save", "Export 3D", Path.Combine(start ?? "", fileName)) as string;

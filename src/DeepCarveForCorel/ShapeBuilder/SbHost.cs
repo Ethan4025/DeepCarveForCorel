@@ -65,8 +65,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 // the 3D view), the pieces of a 3D file the page made, and Export 3D (the whole project with its designs)
                 case "log": return LogLine(args);
                 case "chunk": return Proof3DSave.Chunk(args);
-                case "export3d": return SbExport3D.Export(args);
-                case "saveStep": return DeepCarve.Corel.Proof3D.Exact3D.Save(args);   // exact 3D (OpenCascade): the STEP file
+                case "export3d": return await SbExport3D.Export(args);
+                case "saveStep": return await DeepCarve.Corel.Proof3D.Exact3D.Save(args);   // exact 3D (OpenCascade): the STEP file
                 // owner, 2026-12-10: "Open folder" of a 3D file saved in this session (the order's 3D folder, Order3D.cs)
                 case "open3d": return DeepCarve.Corel.Proof3D.Order3D.Reveal(args);
                 default:

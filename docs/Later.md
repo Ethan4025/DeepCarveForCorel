@@ -1250,8 +1250,17 @@ the shape and no lettering."
 - Built (local only): every order's folder has a **3D** folder (`<order's folder>\3D`, `Proof3D\Order3D.cs`). The Shape
   Builder's Export 3D (.glb, .usdz) and Save STEP (.step) save there when the drawing in front is an order's drawing,
   as `<order> <stone> <date>[ v2][ shape only]`, never over an older file. The note has Open folder and Save somewhere
-  else; Shift+click asks where from the start. No order: Windows' Save window, starting in `<DeepCarve folder>\3D`.
+  else; Shift+click asks where from the start. No order: Windows' Save window, starting in the DeepCarve folder.
   DeepCarve Files lists the folder in the order's Order folder list (each file's `kind` is "3d", shown as "3D file").
+- Review fixes (2026-12-10, second commit): **whose file it is.** The page sends the order it showed at the click and
+  whether the stone is one of that order's drawing (`order`, `linked`; sb-corel.js `order3dOf`, `ST.stoneOrder`); the
+  add-on uses the order's folder only when that order's drawing is still in front at the save (`Order3D.Plan`). Anything
+  else (another order came to the front, a library or new stone not yet in the drawing) gets Windows' Save window, a name
+  without an order number, `Order` null in the record, and a sentence saying why. The files are written off the window's
+  thread (`Order3D.SaveInOrder` in `Task.Run`); an order folder that is not reachable, or too long a path, falls back to
+  the Save window. The stone's name is cut so the path fits 259 characters. The Save window's start folder is no longer
+  made (it starts in `<DeepCarve folder>\3D` only when that exists, else the DeepCarve folder). Shape only is remembered
+  after a file is saved. No file name, order number or folder goes to the log.
 - **The PDM upload hooks in at `Order3D.OnSaved`.** Every save makes one `Order3D.Saved` record: `Path` (the .step, or
   the .glb of the pair), `Files`, `Kind` ("3d"), `Format`, `Order` (null outside an order), `InOrderFolder`,
   `ShapeOnly`, `When`. Nothing listens today and nothing is uploaded. Later: a listener that uploads the record's files
@@ -1262,8 +1271,11 @@ the shape and no lettering."
   part. The Shape Builder puts neither in a spec yet (the engraving is carved by maps, see the section above), so today a
   STEP file is the shape only either way and only the name differs. When the lettering is cut into the solid, put the
   cuts in `spec.pockets` (or `spec.lettering`) and the option works with no other change.
+- Not done: proofs and plot files also get a copy in the local documents folder (`LocalFiles.Keep`); 3D files do not.
+  Ask the owner whether they should.
 - The 3D Proof's **Make AR file** still saves in `proofs\3D` under its old name `<order> 3D (2)`. Ask the owner whether it
   should move to the 3D folder too. Files in `proofs\3D` are already marked "3D file" in the Order folder list.
 - To try live: Export 3D and Save STEP in an order's drawing (files land in `3D`, v2 on the second save, Open folder,
-  Save somewhere else, Shift+click), with no order (Save window starts in `Documents\DeepCarve\3D`), the checkbox
+  Save somewhere else, Shift+click), with no order (Save window starts in `Documents\DeepCarve`), switching to another
+  order's drawing with a stone still open (Save window, with the reason), a new stone before Put in CorelDRAW, the checkbox
   remembered after CorelDRAW restarts, and the "3D file" mark in DeepCarve Files.

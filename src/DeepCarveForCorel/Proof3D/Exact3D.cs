@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using DeepCarve.Corel.Tools;
 using Newtonsoft.Json.Linq;
 
@@ -70,15 +71,19 @@ namespace DeepCarve.Corel.Proof3D
                (shapeOnly ? " (the stone's shape only, exact solids in inches, for CAD)." : " (exact solids in inches, for CAD).");
 
         /// <summary>
-        /// saveStep { step: chunk id, name, shapeOnly, elsewhere }: the STEP file the page made (exact solids, inches), checked
-        /// and saved (owner, 2026-12-10) in the order's 3D folder when the drawing in front is an order's drawing
-        /// (<see cref="Order3D"/>: "&lt;order&gt; &lt;stone&gt; &lt;date&gt;[ v2][ shape only].step"), else - or with elsewhere, the
-        /// note's "Save somewhere else" - where the user picks in Windows' Save window. A file is never replaced: a taken
-        /// name gets the next version. shapeOnly: the page left the lettering out (the name says "shape only"; the choice
-        /// is remembered on this PC). The drawing is only read (its file name, to know the order). Local only: nothing is
-        /// uploaded. -> { message, file, path, folder, inOrder, order, shapeOnly }
+        /// saveStep { step: chunk id, name, shapeOnly, elsewhere, order, linked }: the STEP file the page made (exact solids,
+        /// inches), checked and saved (owner, 2026-12-10) in the order's 3D folder (<see cref="Order3D"/>: "&lt;order&gt;
+        /// &lt;stone&gt; &lt;date&gt;[ v2][ shape only].step") when the stone is the order's: the page showed that order when the
+        /// button was pressed (order), the stone is one of its drawing (linked) and that order's drawing is still in front
+        /// now (<see cref="Order3D.Plan"/>; review 2026-12-10: never another order's folder). Else - or with elsewhere, the
+        /// note's "Save somewhere else", or when the order's folder cannot be reached or its path is too long - where the
+        /// user picks in Windows' Save window, and the message says why. A file is never replaced: a taken name gets the
+        /// next version. The file is written off the window's thread (a slow folder does not freeze CorelDRAW). shapeOnly:
+        /// the page left the lettering out (the name says "shape only"; the choice is remembered on this PC once the file
+        /// is saved). The drawing is only read (its file name, to know the order). Local only: nothing is uploaded.
+        /// -> { message, file, path, folder, inOrder, order, shapeOnly }
         /// </summary>
-        public static object Save(JObject args)
+        public static async Task<object> Save(JObject args)
         {
             var bytes = Proof3DSave.Pieces.Take((string)args?["step"]);
             if (bytes == null) throw new ToolStop(Proof3DFiles.NotWhole);
@@ -86,27 +91,36 @@ namespace DeepCarve.Corel.Proof3D
             if (!IsStep(bytes)) { Log.Write("exact 3d: the STEP file did not pass its check"); throw new ToolStop("The STEP file did not pass its check and was not saved."); }
             bool shapeOnly = (bool?)args?["shapeOnly"] ?? false, elsewhere = (bool?)args?["elsewhere"] ?? false;
             var name = (string)args?["name"];
-            if (ToolDialogs.Scripted == null) { try { ToolSettings.RememberFlag(ShapeOnlyKey, shapeOnly); } catch { } }
 
-            var (order, orderFolder) = Order3D.FrontOrder();
-            var dir = Order3D.Target(order, orderFolder, elsewhere);
-            bool inOrder = dir != null;
-            string stem;
-            if (inOrder)
+            var (frontOrder, frontFolder) = Order3D.FrontOrder();
+            var plan = Order3D.Plan(frontOrder, frontFolder, (string)args?["order"], (bool?)args?["linked"] ?? false, elsewhere);
+            var order = plan.Order;
+            string why = plan.Why, dir = plan.Dir, file = null;
+            var exts = new[] { ".step" };
+            try
             {
-                if (!Proof3DFiles.Inside(orderFolder, dir)) throw new ToolStop("The order's folder is not usable for the 3D files.");
-                stem = Order3D.FreeStem(dir, order, name, DateTime.Now, shapeOnly, new[] { ".step" });
+                if (dir != null)
+                {
+                    // the order's 3D folder, off the window's thread; null: not reachable or too long a path, Windows asks
+                    var got = await Task.Run(() => Order3D.SaveInOrder(frontFolder, order, name, shapeOnly, exts,
+                        (d, s) => new[] { Proof3DFiles.WriteNew(d, s + ".step", bytes) }));
+                    file = got.Files?.FirstOrDefault();
+                    if (file == null) { why = got.Why; dir = null; }
+                }
             }
-            else
+            catch (IOException ex) { Log.Write("exact 3d: STEP not written: " + ex.GetType().Name); throw new ToolStop("The STEP file could not be saved (" + ex.Message.TrimEnd('.') + "). Try again, or Shift+click Save STEP to pick another place."); }
+            catch (UnauthorizedAccessException) { throw new ToolStop("Windows does not allow saving in the order's 3D folder. Shift+click Save STEP to pick another place."); }
+            bool inOrder = file != null;
+            if (!inOrder)
             {
                 // no order: "<stone>[ shape only].step"; an order's file saved somewhere else keeps its order name
                 var fileName = string.IsNullOrWhiteSpace(order) ? FileName(name, shapeOnly) : Order3D.Stem(order, name, DateTime.Now, 1, shapeOnly) + ".step";
                 string path;
                 if (ToolDialogs.Scripted != null)
-                    path = ToolDialogs.Scripted("save", "Save STEP", Path.Combine(Order3D.DialogStart(_folder, false) ?? "", fileName)) as string;
+                    path = ToolDialogs.Scripted("save", "Save STEP", Path.Combine(Order3D.DialogStart(_folder) ?? "", fileName)) as string;
                 else
                 {
-                    var start = Order3D.DialogStart(_folder, true);
+                    var start = Order3D.DialogStart(_folder);
                     var dlg = new Microsoft.Win32.SaveFileDialog
                     {
                         Title = "Save STEP (CAD)", FileName = fileName, DefaultExt = ".step", AddExtension = true,
@@ -115,19 +129,21 @@ namespace DeepCarve.Corel.Proof3D
                     if (Directory.Exists(start)) dlg.InitialDirectory = start;
                     path = dlg.ShowDialog() == true ? dlg.FileName : null;
                 }
-                if (string.IsNullOrWhiteSpace(path)) return new { message = "Save STEP was cancelled; nothing was saved.", file = (string)null };
-                dir = Path.GetDirectoryName(path);
+                if (string.IsNullOrWhiteSpace(path)) return new { message = "Save STEP was cancelled; nothing was saved." + Order3D.WhyWords(why), file = (string)null };
+                string picked;
+                try { picked = Path.GetDirectoryName(path); var typed = Path.GetFileNameWithoutExtension(path); dir = picked;
+                      file = await Task.Run(() => Proof3DFiles.WriteNew(picked, Order3D.FreeTyped(picked, typed, exts) + ".step", bytes)); }
+                catch (PathTooLongException) { throw new ToolStop("That folder's path is too long for the file. Pick a folder with a shorter path."); }
+                catch (IOException ex) { Log.Write("exact 3d: STEP not written: " + ex.GetType().Name); throw new ToolStop("The STEP file could not be saved (" + ex.Message.TrimEnd('.') + "). Try again."); }
+                catch (UnauthorizedAccessException) { throw new ToolStop("Windows does not allow saving in this folder: " + dir); }
                 _folder = dir;
-                stem = Order3D.FreeTyped(dir, Path.GetFileNameWithoutExtension(path), new[] { ".step" });
             }
-            string file;
-            try { file = Proof3DFiles.WriteNew(dir, stem + ".step", bytes); }
-            catch (IOException ex) { Log.Write("exact 3d: STEP not written: " + ex.GetType().Name); throw new ToolStop("The STEP file could not be saved (" + ex.Message.TrimEnd('.') + "). Try again."); }
-            catch (UnauthorizedAccessException) { throw new ToolStop("Windows does not allow saving in this folder: " + dir); }
+            // the choice is remembered once a file is saved with it (review 2026-12-10: not by a cancelled or failed save)
+            if (ToolDialogs.Scripted == null) { try { ToolSettings.RememberFlag(ShapeOnlyKey, shapeOnly); } catch { } }
             Order3D.Record(new[] { file }, order, inOrder, shapeOnly);
             return new
             {
-                message = SavedWords(Path.GetFileName(file), order, inOrder, shapeOnly),
+                message = SavedWords(Path.GetFileName(file), order, inOrder, shapeOnly) + (inOrder ? "" : Order3D.WhyWords(why)),
                 file = Path.GetFileName(file), path = file, folder = dir, inOrder, order = inOrder ? order : null, shapeOnly
             };
         }

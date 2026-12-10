@@ -37,13 +37,10 @@ namespace DeepCarve.Corel.Proof3D
             return Array.IndexOf(Formats, ext) >= 0 ? ext : null;
         }
 
-        /// <summary>True for a folder that is an order's 3D place: "3D", or one ending in \3D (the AR files' proofs\3D too). Pure.</summary>
+        /// <summary>True for a folder that is, or is inside, an order's 3D place: "3D", "3D\old", the AR files' proofs\3D
+        /// (any part of the folder's path is "3D"). Pure.</summary>
         public static bool InPlace(string rel)
-        {
-            var r = (rel ?? "").Replace('/', '\\').TrimEnd('\\');
-            int cut = r.LastIndexOf('\\');
-            return string.Equals(cut < 0 ? r : r.Substring(cut + 1), FolderName, StringComparison.OrdinalIgnoreCase);
-        }
+            => (rel ?? "").Split('\\', '/').Any(part => string.Equals(part, FolderName, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>The kind of a file in an order's folder listing: "3d" for a file in a 3D folder or of a 3D format,
         /// else null (rel: the file's folder inside the order's folder). Pure.</summary>
@@ -57,15 +54,84 @@ namespace DeepCarve.Corel.Proof3D
         public static string Target(string order, string orderFolder, bool elsewhere)
             => elsewhere || string.IsNullOrWhiteSpace(order) || string.IsNullOrWhiteSpace(orderFolder) ? null : Folder(orderFolder);
 
+        /// <summary>
+        /// Whose file this is and where it goes (pure; review 2026-12-10: a stone must never land in another order's
+        /// folder). The page says which order it showed when the button was pressed (<paramref name="pageOrder"/>) and
+        /// whether the stone in the builder is one of that order's drawing (<paramref name="linked"/>); the add-on reads the
+        /// order of the drawing in front at the moment of saving. Only when all agree is the file the order's:
+        /// Order is set (the name and the record carry it) and Dir is the order's 3D folder (null with elsewhere).
+        /// Anything else - another drawing came to the front meanwhile, the stone was never put in this drawing, no order -
+        /// is nobody's: Order and Dir are null (Windows' Save window, a name without an order number), and Why says so.
+        /// </summary>
+        public static (string Dir, string Order, string Why) Plan(string frontOrder, string frontFolder, string pageOrder, bool linked, bool elsewhere)
+        {
+            string front = string.IsNullOrWhiteSpace(frontOrder) ? null : frontOrder.Trim(), page = string.IsNullOrWhiteSpace(pageOrder) ? null : pageOrder.Trim();
+            bool same = front != null && page != null && string.Equals(front, page, StringComparison.OrdinalIgnoreCase);
+            if (same && linked && !string.IsNullOrWhiteSpace(frontFolder)) return (Target(front, frontFolder, elsewhere), front, null);
+            if (front == null && page == null) return (null, null, null);
+            string why;
+            if (same) why = "this stone is not in order " + front + "'s drawing yet (Put in CorelDRAW first)";
+            else if (front != null && page != null) why = "order " + front + "'s drawing is in front now, and this stone was shown with order " + page;
+            else if (front != null) why = "order " + front + "'s drawing came to the front after this stone was built";
+            else why = "order " + page + "'s drawing is no longer in front";
+            return (null, null, why);
+        }
+
+        /// <summary>" It was not put in an order's 3D folder: &lt;why&gt;." after the words of a save, "" with no reason (pure).</summary>
+        public static string WhyWords(string why) => string.IsNullOrWhiteSpace(why) ? "" : " It was not put in an order's 3D folder: " + why.Trim().TrimEnd('.') + ".";
+
+        public const string NoFolderWhy = "the order's folder could not be reached";
+        public const string TooLongWhy = "the order's folder has too long a path for the file's name";
+
+        /// <summary>The longest full path Windows takes here (the add-on runs without long path support).</summary>
+        public const int MaxPath = 259;
+
+        /// <summary>How many characters the stone's name may have in a file of this 3D folder so that the whole path -
+        /// with the longest version (" v9999"), " shape only", the longest extension and the ".xxxxxxxx.part" the file is
+        /// written through - still fits (pure). At most 60; under 1: nothing fits, Windows' Save window asks instead.</summary>
+        public static int StoneRoom(string dir, string order, bool shapeOnly, IList<string> exts)
+        {
+            var o = string.IsNullOrWhiteSpace(order) ? "" : ProofService.SafeName(order.Trim());
+            int ext = (exts ?? new string[0]).Select(e => (e ?? "").Length).DefaultIfEmpty(0).Max();
+            int rest = (dir ?? "").Length + 1 + (o.Length > 0 ? o.Length + 1 : 0) + 11 + 6 + (shapeOnly ? ShapeOnlyWords.Length : 0) + ext + 14;
+            if ((dir ?? "").Length >= 247) return 0;
+            return Math.Min(60, MaxPath - rest);
+        }
+
+        /// <summary>
+        /// Saves in the order's 3D folder (run off the window's thread: a slow or unreachable folder must not freeze
+        /// CorelDRAW; review 2026-12-10). The order's folder is looked for first, the stone's name is cut to what the path
+        /// allows, a free version is taken and <paramref name="write"/>(folder, name without extension) writes the files.
+        /// Files null with Why: the folder is not there or its path is too long - nothing was written and the caller asks
+        /// with Windows' Save window instead.
+        /// </summary>
+        public static (IList<string> Files, string Why) SaveInOrder(string orderFolder, string order, string stone, bool shapeOnly, IList<string> exts,
+            Func<string, string, IList<string>> write, DateTime? day = null, Func<string, bool> folderThere = null, Func<string, bool> exists = null)
+        {
+            bool there;
+            try { there = (folderThere ?? Directory.Exists)(orderFolder); } catch { there = false; }
+            if (!there) return (null, NoFolderWhy);
+            var dir = Folder(orderFolder);
+            int room = StoneRoom(dir, order, shapeOnly, exts);
+            if (room < 1) return (null, TooLongWhy);
+            bool inside;
+            try { inside = Proof3DFiles.Inside(orderFolder, dir); } catch (PathTooLongException) { return (null, TooLongWhy); }
+            if (!inside) throw new ToolStop("The order's folder is not usable for the 3D files.");
+            var stem = FreeStem(dir, order, stone, day ?? DateTime.Now, shapeOnly, exts, exists, room);
+            try { return (write(dir, stem), null); }
+            catch (PathTooLongException) { return (null, TooLongWhy); }
+        }
+
         /// <summary>A stone's (project's) name as part of a file name: what Windows does not allow taken out, at most 60
         /// characters, "Stone" when nothing is left. Pure.</summary>
-        public static string SafePart(string name)
+        public static string SafePart(string name, int max = 60)
         {
             var bad = Path.GetInvalidFileNameChars();
             var s = new string((name ?? "").Select(c => bad.Contains(c) || char.IsControl(c) ? ' ' : c).ToArray()).Trim().TrimEnd('.');
             while (s.Contains("  ")) s = s.Replace("  ", " ");
-            if (s.Length > 60) s = s.Substring(0, 60).Trim();
-            return s.Length == 0 ? "Stone" : s;
+            max = Math.Max(1, Math.Min(60, max));
+            if (s.Length > max) s = s.Substring(0, max).Trim().TrimEnd('.');
+            return s.Length == 0 ? "Stone".Substring(0, Math.Min(5, max)) : s;
         }
 
         public const string ShapeOnlyWords = " shape only";
@@ -73,13 +139,15 @@ namespace DeepCarve.Corel.Proof3D
         /// <summary>
         /// The file name without its extension (pure): "&lt;order&gt; &lt;stone&gt; &lt;yyyy-MM-dd&gt;", then " v2", " v3" ... from
         /// the second version on, then " shape only" for a STEP file without lettering. A stone name that already starts
-        /// with the order number does not say it twice. No order: "&lt;stone&gt; &lt;date&gt;...".
+        /// with the order number as a whole word ("24-1187 Tablet"; not "24-11870 Tablet") does not say it twice. No order:
+        /// "&lt;stone&gt; &lt;date&gt;...". maxStone: the most characters of the stone's name (<see cref="StoneRoom"/>).
         /// </summary>
-        public static string Stem(string order, string stone, DateTime day, int version, bool shapeOnly)
+        public static string Stem(string order, string stone, DateTime day, int version, bool shapeOnly, int maxStone = 60)
         {
             var o = string.IsNullOrWhiteSpace(order) ? "" : ProofService.SafeName(order.Trim());
-            var s = SafePart(stone);
-            if (o.Length > 0 && s.StartsWith(o, StringComparison.OrdinalIgnoreCase)) s = s.Substring(o.Length).TrimStart(' ', '-', '_');
+            var s = SafePart(stone, maxStone);
+            if (o.Length > 0 && s.StartsWith(o, StringComparison.OrdinalIgnoreCase) && (s.Length == o.Length || " -_".IndexOf(s[o.Length]) >= 0))
+                s = s.Substring(o.Length).TrimStart(' ', '-', '_');
             var stem = (o + " " + s).Trim() + " " + day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             if (version > 1) stem += " v" + version;
             return stem + (shapeOnly ? ShapeOnlyWords : "");
@@ -87,16 +155,18 @@ namespace DeepCarve.Corel.Proof3D
 
         /// <summary>The first version of <see cref="Stem"/> for which no file with any of the extensions is in the folder:
         /// an older file is never replaced, the new one gets the next version (" v2", " v3" ...).</summary>
-        public static string FreeStem(string dir, string order, string stone, DateTime day, bool shapeOnly, IList<string> exts, Func<string, bool> exists = null)
+        public static string FreeStem(string dir, string order, string stone, DateTime day, bool shapeOnly, IList<string> exts, Func<string, bool> exists = null, int maxStone = 60)
         {
             exists = exists ?? File.Exists;
             for (int v = 1; v < 10000; v++)
             {
-                var s = Stem(order, stone, day, v, shapeOnly);
+                var s = Stem(order, stone, day, v, shapeOnly, maxStone);
                 if (!exts.Any(e => exists(Path.Combine(dir, s + e)))) return s;
             }
-            throw new InvalidOperationException("Too many 3D files with the same name in " + dir + ".");
+            throw new ToolStop(TooMany);      // a ToolStop: shown to the user, never written to the log (no folder or name there)
         }
+
+        public const string TooMany = "There are too many 3D files with this name in the folder. Move the older ones away, or save somewhere else.";
 
         /// <summary>As <see cref="FreeStem"/>, for a name the user typed in Windows' Save window: the name, then " v2" ...</summary>
         public static string FreeTyped(string dir, string stem, IList<string> exts, Func<string, bool> exists = null)
@@ -107,7 +177,7 @@ namespace DeepCarve.Corel.Proof3D
                 var s = v == 1 ? stem : stem + " v" + v;
                 if (!exts.Any(e => exists(Path.Combine(dir, s + e)))) return s;
             }
-            throw new InvalidOperationException("Too many 3D files with the same name in " + dir + ".");
+            throw new ToolStop(TooMany);
         }
 
         // ------------------------------------------------------------------ the record of one save (the PDM hook)
@@ -190,14 +260,18 @@ namespace DeepCarve.Corel.Proof3D
         }
 
         /// <summary>Where Windows' Save window starts with no order: the folder used last in this session, else the
-        /// DeepCarve folder's 3D folder (made when <paramref name="create"/>), else Documents.</summary>
-        public static string DialogStart(string last, bool create)
+        /// DeepCarve folder's 3D folder when it is there, else the DeepCarve folder, else Documents. Nothing is made here
+        /// (review 2026-12-10: no folder is left behind by a cancelled save); a save makes its folder itself.</summary>
+        public static string DialogStart(string last, Func<string, bool> there = null, string own = null)
         {
-            if (!string.IsNullOrEmpty(last) && Directory.Exists(last)) return last;
+            there = there ?? Directory.Exists;
             try
             {
-                var own = create ? ToolPaths.Own(FolderName) : ToolPaths.OwnPath(FolderName);
-                if (Directory.Exists(own)) return own;
+                if (!string.IsNullOrEmpty(last) && there(last)) return last;
+                own = own ?? ToolPaths.OwnPath(FolderName);
+                if (there(own)) return own;
+                var root = Path.GetDirectoryName(own);
+                if (!string.IsNullOrEmpty(root) && there(root)) return root;
             }
             catch (Exception ex) { Log.Write("3d files: the DeepCarve 3D folder is not usable: " + ex.GetType().Name); }
             return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -224,6 +298,38 @@ namespace DeepCarve.Corel.Proof3D
             Check(Stem("A/7", "a/b:c", day, 1, false) == "A_7 a b c 2026-12-10", "unsafe characters kept: " + Stem("A/7", "a/b:c", day, 1, false));
             Check(Stem(null, "  ", day, 1, false) == "Stone 2026-12-10" && Stem("", "Tablet", day, 2, true) == "Tablet 2026-12-10 v2 shape only", "no order, empty name");
             Check(SafePart(new string('x', 200)).Length == 60 && SafePart("Tablet.") == "Tablet", "the stone's name is cut to 60 characters, no dot at the end");
+            // review 2026-12-10: the order number is only taken off the stone's name as a whole word
+            Check(Stem("24-118", "24-1187 Smith", day, 1, false) == "24-118 24-1187 Smith 2026-12-10", "another order's number at the start of the name is kept whole: " + Stem("24-118", "24-1187 Smith", day, 1, false));
+            Check(Stem("24-118", "24-118-Smith", day, 1, false) == "24-118 Smith 2026-12-10" && Stem("24-118", "24-118_Smith", day, 1, false) == "24-118 Smith 2026-12-10" && Stem("24-118", "24-118", day, 1, false) == "24-118 2026-12-10", "the order number before -, _ or the end");
+            Check(Stem("7", "Smith Tablet", day, 1, false, 5) == "7 Smith 2026-12-10" && SafePart("", 3) == "Sto", "the stone's name cut to what the path allows");
+
+            // review 2026-12-10: the path must fit (with the .part the file is written through), else the name is cut or Windows asks
+            var deep = @"C:\" + new string('d', 180) + @"\3D";
+            int room = StoneRoom(deep, "24-1187", true, new[] { ".usdz", ".glb" });
+            Check(room > 0 && room < 60, "a deep folder leaves less room for the stone's name: " + room);
+            Check((deep + "\\" + Stem("24-1187", new string('x', 200), day, 9999, true, room) + ".usdz").Length + 14 <= MaxPath, "the longest name of a deep folder still fits");
+            Check(StoneRoom(@"C:\o\3D", "7", false, new[] { ".step" }) == 60 && StoneRoom(@"C:\" + new string('d', 250), "7", false, new[] { ".step" }) < 1, "room in a short and in a too deep folder");
+
+            // review 2026-12-10: saving in the order's 3D folder, or the reason to ask with Windows' Save window (nothing is written here)
+            {
+                var wrote = new List<string>();
+                Func<string, string, IList<string>> write = (d, s) => { wrote.Add(d + "|" + s); return new[] { Path.Combine(d, s + ".step") }; };
+                var ok = SaveInOrder(@"C:\o\7", "7", "T", false, new[] { ".step" }, write, day, d => true, f => false);
+                Check(ok.Why == null && ok.Files != null && ok.Files.Count == 1 && wrote.Count == 1 && wrote[0] == @"C:\o\7\3D|7 T 2026-12-10", "a save in the order's 3D folder");
+                var gone = SaveInOrder(@"\\down\o\7", "7", "T", false, new[] { ".step" }, write, day, d => false, f => false);
+                Check(gone.Files == null && gone.Why == NoFolderWhy && wrote.Count == 1, "an order's folder that is not reachable is not written to: Windows asks");
+                var far = SaveInOrder(@"C:\" + new string('d', 250), "7", "T", false, new[] { ".step" }, write, day, d => true, f => false);
+                Check(far.Files == null && far.Why == TooLongWhy && wrote.Count == 1, "a too long path is not written to: Windows asks");
+                var late = SaveInOrder(@"C:\o\7", "7", "T", false, new[] { ".step" }, (d, s) => throw new PathTooLongException(), day, d => true, f => false);
+                Check(late.Files == null && late.Why == TooLongWhy, "a path Windows finds too long asks instead of failing");
+                bool stopped = false;
+                try { FreeTyped(@"C:\x", "a", new[] { ".step" }, f => true); } catch (ToolStop ex) { stopped = !ex.Message.Contains(@"C:\x"); }
+                Check(stopped, "too many files with one name stops with plain words (no folder, nothing for the log)");
+            }
+
+            // review 2026-12-10: Windows' Save window starts where a folder is; nothing is made
+            Check(DialogStart(@"C:\last", d => true, @"C:\dc\3D") == @"C:\last" && DialogStart(@"C:\last", d => d == @"C:\dc\3D", @"C:\dc\3D") == @"C:\dc\3D"
+                  && DialogStart(null, d => d == @"C:\dc", @"C:\dc\3D") == @"C:\dc", "the Save window starts in the last folder, the DeepCarve 3D folder, or the DeepCarve folder");
 
             // versions: never over an older file, per kind of file
             var there = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\o\3D\7 T 2026-12-10.step", @"C:\o\3D\7 T 2026-12-10 v2.usdz" };
@@ -241,8 +347,30 @@ namespace DeepCarve.Corel.Proof3D
             Check(Target(null, null, false) == null && Target("", @"C:\x", false) == null && Target("7", " ", false) == null, "no order asks where");
             Check(WhereWords("24-1187", true) == " in order 24-1187's 3D folder" && WhereWords("24-1187", false) == "" && WhereWords(null, true) == "", "the words of where it went");
 
+            // review 2026-12-10: a stone never goes to another order's folder. Only the order the page showed at the click,
+            // with the stone one of that drawing's, and still in front when saving, is the file's order.
+            {
+                var mine = Plan("24-1187", @"C:\Orders\24-1187", "24-1187", true, false);
+                Check(mine.Dir == @"C:\Orders\24-1187\3D" && mine.Order == "24-1187" && mine.Why == null, "the order's own stone saves in its 3D folder");
+                var other = Plan("24-1190", @"C:\Orders\24-1190", "24-1187", true, false);
+                Check(other.Dir == null && other.Order == null && other.Why != null && other.Why.Contains("24-1190") && other.Why.Contains("24-1187"), "another order's drawing in front: Windows asks, the file is no order's");
+                var loose = Plan("24-1190", @"C:\Orders\24-1190", "24-1190", false, false);
+                Check(loose.Dir == null && loose.Order == null && loose.Why != null && loose.Why.Contains("Put in CorelDRAW"), "a stone that is not in the order's drawing is not filed under it");
+                var came = Plan("24-1190", @"C:\Orders\24-1190", null, true, false);
+                Check(came.Dir == null && came.Order == null && came.Why != null, "an order's drawing that came to the front after the click gets nothing");
+                var left = Plan(null, null, "24-1187", true, false);
+                Check(left.Dir == null && left.Order == null && left.Why != null, "the order's drawing no longer in front: Windows asks");
+                var none = Plan(null, null, null, false, false);
+                Check(none.Dir == null && none.Order == null && none.Why == null, "no order: Windows asks, with nothing to explain");
+                var else1 = Plan("24-1187", @"C:\Orders\24-1187", "24-1187", true, true);
+                Check(else1.Dir == null && else1.Order == "24-1187" && else1.Why == null, "Save somewhere else keeps the order in the name");
+                Check(Plan("24-1187", " ", "24-1187", true, false).Dir == null && Plan("a7", @"C:\o\a7", " A7 ", true, false).Dir == @"C:\o\a7\3D", "no folder, and the order compared without case");
+                Check(WhyWords(null) == "" && WhyWords(other.Why).StartsWith(" It was not put in an order's 3D folder: order 24-1190's drawing") && WhyWords(other.Why).EndsWith("."), "the words of why Windows asked");
+            }
+
             // the folder listing's kind
             Check(KindOf("3D", "a.step") == "3d" && KindOf("3D", "notes.txt") == "3d" && KindOf(@"proofs\3D", "a.usdz") == "3d", "files in a 3D folder are kind 3d");
+            Check(KindOf(@"3D\old", "notes.txt") == "3d" && KindOf("3d/old/more", "a.png") == "3d" && KindOf(@"old\3Dx\y", "a.png") == null, "files in a folder inside a 3D folder are kind 3d too");
             Check(KindOf("", "stone.STEP") == "3d" && KindOf("plots", "a.glb") == "3d" && KindOf(@"D:\old\7\3D", "x.obj") == "3d", "a 3D format is kind 3d anywhere");
             Check(KindOf("proofs", "a.pdf") == null && KindOf("", "7.cdr") == null && KindOf("3Dx", "a.png") == null && KindOf(null, null) == null, "other files have no 3d kind");
             Check(FormatOf("a.STP") == "stp" && FormatOf("a.glb") == "glb" && FormatOf("a.pdf") == null && FormatOf("") == null, "the 3D formats");

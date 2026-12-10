@@ -212,7 +212,7 @@ if (B && B.LAST) {
   // owner, 2026-12-10: the order's 3D folder (Open folder, Save somewhere else) and Save STEP's "Shape only (no lettering)"
   check(/id="stepOnly"/.test(html) && /Shape only \(no lettering\)/.test(html) && html.indexOf('id="stepOnlyWrap"') > html.indexOf('id="expStep"'),
     'shapebuilder.html has the Shape only (no lettering) choice after Save STEP');
-  check(/call\('saveStep', \{[^}]*shapeOnly: only, elsewhere \}/.test(corel) && /call\('export3d', \{[^}]*elsewhere \}/.test(corel) && /call\('open3d'/.test(corel) && /S\.stepItems\(T3\.occItems, only\)/.test(corel),
+  check(/call\('saveStep', \{[^}]*shapeOnly: only, elsewhere, order: whose\.order, linked: whose\.linked \}/.test(corel) && /call\('export3d', \{[^}]*elsewhere, order: whose\.order, linked: whose\.linked \}/.test(corel) && /call\('open3d'/.test(corel) && /S\.stepItems\(T3\.occItems, only\)/.test(corel),
     'sb-corel.js sends shapeOnly and elsewhere, filters the STEP parts with OccSpec.stepItems and opens the folder with open3d');
   // the note's buttons (pure): the function is cut out of sb-corel.js and run
   const m = /function savedActions\(r, open, again\) \{[\s\S]*?\n  \}/.exec(corel);
@@ -226,6 +226,35 @@ if (B && B.LAST) {
     const picked = savedActions({ path: 'C:\\x\\a.step', inOrder: false }, () => {}, () => {});
     check(picked.length === 1 && picked[0].label === 'Open folder', 'a save where the user picked offers only Open folder');
     check(savedActions({ message: 'cancelled' }, () => {}, () => {}).length === 0 && savedActions(null, () => {}, () => {}).length === 0, 'a cancelled save has no buttons');
+  }
+  // review 2026-12-10: whose file it is, read at the click (pure): only a stone of the order's own drawing is the order's
+  const w = /function order3dOf\(st\) \{[\s\S]*?\n  \}/.exec(corel);
+  check(!!w, 'sb-corel.js has order3dOf');
+  if (w) {
+    const order3dOf = new Function('return ' + w[0])();
+    const mine = order3dOf({ order: { number: '24-1187' }, stone: 's1', stoneOrder: '24-1187' });
+    check(mine.order === '24-1187' && mine.linked === true, 'a stone of the order\'s drawing is the order\'s');
+    const other = order3dOf({ order: { number: '24-1190' }, stone: 's1', stoneOrder: '24-1187' });
+    check(other.order === '24-1190' && other.linked === false, 'a stone opened from another order\'s drawing is not the order in front\'s');
+    check(order3dOf({ order: { number: '24-1190' }, stone: null, stoneOrder: null }).linked === false, 'a stone that is not in the drawing is not the order\'s');
+    check(order3dOf({ order: { number: '24-1190' }, stone: 's2', stoneOrder: null }).linked === false, 'a stone put in a drawing with no order is not the order\'s');
+    const none = order3dOf({ order: null, stone: 's1', stoneOrder: null });
+    check(none.order === null && none.linked === false && order3dOf(null).linked === false, 'no order: nothing is the order\'s');
+  }
+  check(/const elsewhere = [^;]*whose = order3dOf\(ST\);\s*\n\s*const T = window\.THREE/.test(corel) && /only = stepOnly\(\), S = window\.OccSpec, whose = order3dOf\(ST\);/.test(corel),
+    'Export 3D and Save STEP read whose file it is at the click, before the file is built');
+  check((corel.match(/ST\.stoneOrder = /g) || []).length >= 4 && /function stopEditing\(\) \{[^}]*ST\.stoneOrder = null;/.test(corel), 'the stone\'s order is kept with the stone and dropped when editing stops');
+  {
+    const cs = n => fs.readFileSync(path.join(path.dirname(__dirname), '..', 'src', 'DeepCarveForCorel', n), 'utf8');
+    const ex = cs('Proof3D/Exact3D.cs'), sx = cs('ShapeBuilder/SbExport3D.cs'), o3 = cs('Proof3D/Order3D.cs'), pf = cs('Proof3D/Proof3DFiles.cs');
+    check(/Order3D\.Plan\(frontOrder, frontFolder, \(string\)args\?\["order"\], \(bool\?\)args\?\["linked"\] \?\? false, elsewhere\)/.test(ex) && /Order3D\.Plan\(frontOrder, frontFolder, \(string\)args\?\["order"\], \(bool\?\)args\?\["linked"\] \?\? false, elsewhere\)/.test(sx),
+      'Save STEP and Export 3D only use the order\'s folder when the page\'s order, the stone and the drawing in front agree (Order3D.Plan)');
+    check(!/Order3D\.Target\(/.test(ex) && !/Order3D\.Target\(/.test(sx), 'neither files a stone by the drawing in front alone');
+    check(/await Task\.Run\(\(\) => Order3D\.SaveInOrder\(/.test(ex) && /await Task\.Run\(\(\) => Order3D\.SaveInOrder\(/.test(sx), 'the order\'s folder is written off the window\'s thread');
+    check(ex.indexOf('RememberFlag(ShapeOnlyKey') > ex.indexOf('Proof3DFiles.WriteNew(picked'), 'Shape only is remembered after the file is saved');
+    check(!/ToolPaths\.Own\(/.test(o3), 'the Save window\'s start folder is not made before a save');
+    check(!/Log\.Write\([^;]*GetFileName/.test(pf) && !/Log\.Write\([^;]*GetFileName/.test(ex) && !/Log\.Write\([^;]*GetFileName/.test(sx) && !/Log\.Write\([^;]*GetFileName/.test(o3), 'no 3D file name (order number, stone name) is written to the log');
+    check(!/InvalidOperationException\(/.test(o3.split('internal static List<string> SelfTest')[0]), 'Order3D stops with plain words (ToolStop), never an error whose text is logged');
   }
   const host = fs.readFileSync(path.join(__dirname, 'sb-host.js'), 'utf8');
   check(/Array\.isArray\(action\) \? action : \[action\]/.test(host), 'sb-host.js note takes one button or a list of them');
