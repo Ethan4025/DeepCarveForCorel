@@ -291,13 +291,15 @@
     return M;
   }
 
+  // a triangle with no size: two of its points the same, or all three in one line
+  function noSize(P, v) {
+    if (v[0] === v[1] || v[1] === v[2] || v[0] === v[2]) return true;
+    const A = P[v[0]], B = P[v[1]], C = P[v[2]], a2 = len(cross(sub(B, A), sub(C, A)));
+    const l = Math.max(len(sub(B, A)), len(sub(C, B)), len(sub(A, C)));
+    return !(a2 / 2 >= MIN_AREA && a2 / l >= MIN_HEIGHT);
+  }
   function dropDegenerate(M) {
-    M.T = M.T.filter(t => {
-      const v = t.v; if (v[0] === v[1] || v[1] === v[2] || v[0] === v[2]) return false;
-      const A = M.P[v[0]], B = M.P[v[1]], C = M.P[v[2]], a2 = len(cross(sub(B, A), sub(C, A)));
-      const l = Math.max(len(sub(B, A)), len(sub(C, B)), len(sub(A, C)));
-      return a2 / 2 >= MIN_AREA && a2 / l >= MIN_HEIGHT;
-    });
+    M.T = M.T.filter(t => !noSize(M.P, t.v));
     return M;
   }
 
@@ -461,13 +463,32 @@
       const u = new Map(); out.forEach(x => u.set(x[1], x[0]));
       return [...u.entries()].map(([v, t]) => [t, v]).sort((x, y) => x[0] - y[0]);
     }
+    // thinner than tol, with the point across its longest side lying on that side (as onSide has it)
+    const thin = v => {
+      let k = 0, L = -1; for (let i = 0; i < 3; i++) { const l = len(sub(P[v[(i + 1) % 3]], P[v[i]])); if (l > L) { L = l; k = i; } }
+      const A = P[v[k]], AB = sub(P[v[(k + 1) % 3]], A), r = sub(P[v[(k + 2) % 3]], A), s = dot(r, AB) / (L * L);
+      return s > t0 / L && s < 1 - t0 / L && len(sub(r, [AB[0] * s, AB[1] * s, AB[2] * s])) < t0;
+    };
     // (review 2026-12-09) past M.deadline (clean's time limit) the sides left are not split: a slow stone is never a hang
     let n = 0, guard = 0, late = false;
-    const queue = M.T.slice(), out = [], dl = M.deadline || 0;
+    // owner, 2026-12-10: how many times each triangle in the queue has come out of a split already (deep). Points that
+    // lie within tol of one line, but not in it, could be on each other's sides in a ring: the same triangles then came
+    // round again without end (Shell Rock along the top over OG corners with a Round-Over on the side arrises did not
+    // finish at all). A side of a triangle is split once, so anything past DEEP splits is such a ring and is left as it is.
+    const DEEP = 12;
+    const queue = M.T.slice(), deep = queue.map(() => 0), out = [], dl = M.deadline || 0;
     while (queue.length) {
-      const t = queue.pop();
+      const t = queue.pop(), dp = deep.pop();
       if (dl && !late && (guard & 255) === 0 && Date.now() > dl) late = true;
       if (late || ++guard > 2000000) { out.push(t); continue; }
+      // owner, 2026-12-10: a triangle with no size is not split (seal leaves it out next), and one thinner than tol, its
+      // three points in one line as far as sealing can tell, is left out here: the triangle across its long side is split
+      // at its third point and meets the other two. Such triangles (the points splitLong puts along a side leave them)
+      // were split at every other point of that line again and again: a Bevel on the top with a 2" Bevel on a side arris,
+      // or Shell Rock with round corners, ran to the time limit and left the stone open (63 and 26 edges)
+      if (noSize(P, t.v)) { out.push(t); continue; }
+      if (thin(t.v)) { n++; continue; }
+      if (dp >= DEEP) { out.push(t); continue; }
       let done = false;
       for (let k = 0; k < 3 && !done; k++) {
         const a = t.v[k], b = t.v[(k + 1) % 3], c = t.v[(k + 2) % 3], on = onSide(a, b);
@@ -479,6 +500,7 @@
           const [s0, i0] = seq[i], [s1, i1] = seq[i + 1];
           queue.push({ v: [i0, i1, c], n: [unit(lerp3(nA, nB, s0)), unit(lerp3(nA, nB, s1)), nC.slice()],
             uv: t.uv ? [lerp2(uA, uB, s0), lerp2(uA, uB, s1), uC.slice()] : null, part: t.part, mat: t.mat, rock: t.rock, smooth: t.smooth });
+          deep.push(dp + 1);
         }
         n++; done = true;
       }
@@ -575,9 +597,22 @@
       let h = Infinity;
       for (const u of us) { const hh = hOf[R.reg[u]]; if (hh) h = Math.min(h, hh); }
       if (!(h > 0) || !isFinite(h)) continue;
-      const L = len(sub(P[b], P[a])), k = Math.ceil(L / h - 0.25);
+      const L = len(sub(P[b], P[a]));
+      let k = Math.ceil(L / h - 0.25);
+      // owner, 2026-12-10: never so close together that a triangle on this side comes out thinner than sealing can tell
+      // from a line. Each triangle on the side is split from its far corner; on a long narrow face (the first band of a
+      // rounded top, 0.035" x 36") a piece between two points 0.5" apart was 0.0005" thin, was taken for a line and left
+      // out, and the stone was open along that side (55 to 60 edges). Both faces of the side still get the same points
+      for (const u of us) {
+        const c = M.T[u].v.find(v => v !== a && v !== b); if (c == null) continue;
+        const ab = sub(P[b], P[a]), ac = sub(P[c], P[a]), H = L > 0 ? len(cross(ab, ac)) / L : 0, far = Math.max(len(ac), len(sub(P[c], P[b])));
+        k = Math.min(k, H > 0 ? Math.floor(L * H / (4 * TOL * far)) : 0);
+      }
       if (k < 2) continue;
       for (let i = 1; i < k; i++) { ids.push(P.length); P.push(lerp3(P[a], P[b], i / k)); added++; }
+      // (never more new points than a stone can use: a Gable top with round corners and a Margin down both sides came
+      // out of here with 2.8 million triangles and the export never finished)
+      if (added > 60000) break;
     }
     if (added) seal(M, ids);
     return added;
@@ -767,6 +802,9 @@
     let redone = 0;
     for (const r of R.regions) {
       if (!r.flat || r.tris.length < 2) continue;
+      // owner, 2026-12-10: past clean's time limit the faces left keep the triangles they have (each face is drawn again
+      // on its own, between the same points on its sides, so the stone stays sealed). Only sealing looked at the limit
+      if (M.deadline && Date.now() > M.deadline) break;
       let worst = 0; for (const ti of r.tris) { const v = T[ti].v; worst = Math.max(worst, aspectOf(P[v[0]], P[v[1]], P[v[2]])); }
       if (worst <= (o.aspect || 6)) continue;
       const loops = loopsOf(M, r.tris); if (!loops || !loops.length) continue;

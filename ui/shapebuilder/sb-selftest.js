@@ -297,6 +297,225 @@ if (B && B.LAST) {
         check(fs.find(f => f.key === 'main.left').why === 'Rock Pitch is never engraved', 'a Rock Pitch end face got the slope\'s reason');
       }
     }
+    // owner, 2026-12-10 ("wouldn't it need a front and side profile?"): a top that slopes to the front and back has two
+    // drawn lines, the front profile and the side profile, and is the lower of the two everywhere
+    {
+      const M = require(path.join(path.dirname(__dirname), 'proof3d', 'p3-map.js')), near = (a, b, t) => Math.abs(a - b) < (t || 1e-6);
+      const area = pl => Math.abs(pl.reduce((t, p, i) => { const q = pl[(i + 1) % pl.length]; return t + p.x * q.y - q.x * p.y; }, 0)) / 2;
+      const N2 = (x, y, hi, ho) => ({ x, y, s: false, hi: hi ? { dx: hi[0], dy: hi[1] } : null, ho: ho ? { dx: ho[0], dy: ho[1] } : null });
+      const TRI = [N2(0, 0), N2(0.5, 1), N2(1, 0)], RIDGE = [N2(0, 0), N2(0.2, 1), N2(0.8, 1), N2(1, 0)];
+      const mk = (id, nodes, side) => Object.assign({ id, kind: 'top', name: id, crown: true, nodes }, side ? { side } : {});
+      const facesOf = (t, piece) => { B.loadAsset({ itemType: 'tablet', piece: Object.assign({ top: t.id, rise: 4, dims: { length: 36, width: 8, height: 24 } }, piece || {}), types: [t] }); B.refresh(true); return B.facesSVG(B.LAST.e, B.LAST.parts).facets; };
+      const sig = fs => fs.map(f => [f.key, f.w, f.h, f.items.map(o => o.sh.poly.map(p => p.x.toFixed(6) + ',' + p.y.toFixed(6)).join(' ')).join('|')].join(';')).join('#');
+      const tops = fs => fs.filter(f => /\.t_/.test(f.key)), total = fs => tops(fs).reduce((t, f) => t + f.items.reduce((u, o) => u + area(o.sh.poly), 0), 0);
+      // every face page is at true size: a flat one by its own mapping, an unrolled one piece by piece
+      const trueSize = (fs, what) => tops(fs).forEach(f => f.items.forEach(o => {
+        const sh = o.sh, qs = o.src && o.src.quads;
+        if (qs) { let worst = 0; qs.forEach(q => [[0, 1], [1, 2], [2, 0], [0, 3], [2, 3]].forEach(([i, j]) => { worst = Math.max(worst, Math.abs(Math.hypot(q.p2[i].x - q.p2[j].x, q.p2[i].y - q.p2[j].y) - Math.hypot(q.p3[i][0] - q.p3[j][0], q.p3[i][1] - q.p3[j][1], q.p3[i][2] - q.p3[j][2]))); })); check(worst < 1e-6, what + ': the ' + f.name + ' is not unrolled at true size (off by ' + worst + ')'); }
+        else { const pl = o.src.poly, W3 = typeof o.src.cap === 'function' ? pl.map(p => o.src.cap(p)) : []; let worst = sh.poly.length === pl.length ? 0 : 1; pl.forEach((p, i) => pl.forEach((q, j) => { if (j > i && W3[i] && W3[j]) worst = Math.max(worst, Math.abs(Math.hypot(p.x - q.x, p.y - q.y) - Math.hypot(W3[i][0] - W3[j][0], W3[i][1] - W3[j][1], W3[i][2] - W3[j][2]))); })); check(W3.length === pl.length && W3.every(Boolean) && worst < 1e-6, what + ': the ' + f.name + ' is not laid flat at true size (off by ' + worst + ')'); }
+      }));
+      // the standard Ridge and Apex carry the side profile as data; it goes with the type wherever the type goes
+      for (const id of ['top:ridge', 'top:apex']) {
+        const t = B.typeOf(id, 'top'), en = B.encodeType(t), de = B.decodeType(Object.assign({}, en, { id: 'x' }));
+        check(t.crown === true && Array.isArray(t.side) && t.side.length === 3 && t.side[1].x === 0.5 && t.side[1].y === 1, id + ': no side profile in the data');
+        check(en.crown === true && en.side && en.side.length === 3 && de && de.crown === true && de.side && de.side.length === 3 && de.side[1].x === 0.5 && de.side[1].y === 1, id + ': the side profile is lost when the type is written and read');
+        const T = B.newPiece('tablet'); T.top = id; B.P = T; B.refresh(true);
+        const u = B.usedTypes().find(x => x.id === id), cr = B.LAST.parts[0].front.crown;
+        check(u && u.crown === true && u.side && u.side.length === 3, id + ': the type kept with the stone has no side profile');
+        check(cr && cr.side && cr.side.length === 3 && cr.side[1].x === 0.5 && cr.side[1].s === 1, id + ': the stone does not read the side profile');
+      }
+      check(B.decodeType({ id: 'x', kind: 'side', name: 's', nodes: [N2(0, 0), N2(0, 1)], side: TRI }).side === null && B.decodeType({ id: 'x', kind: 'top', name: 's', nodes: TRI, side: [N2(0, 0)] }).side === null, 'decodeType: a side profile on a shape that is not a top, or one point of it, is kept');
+      // a triangle side is the straight fall a crown had before: the same faces, point for point, as a crown with no side
+      for (const [nm, nodes] of [['apex', TRI], ['ridge', RIDGE]]) {
+        const a = sig(facesOf(mk('job:sd-old-' + nm, nodes))), b = sig(facesOf(mk('job:sd-tri-' + nm, nodes, TRI)));
+        check(a === b && /main\.t_front/.test(a) && !/t_flat/.test(a), nm + ': a triangle side profile does not give the faces the straight fall gave');
+      }
+      // an edge on the front arris only: the ridge stays in the middle of the thickness, with or without the side profile
+      {
+        const fs = facesOf(mk('job:sd-bev', RIDGE, TRI), { edges: { 'main.front~top': { type: 'edge:bevel', size: '1', finish: 'polished' } } }), by = k => fs.find(f => f.key === 'main.' + k);
+        check(near(by('t_front').h, Math.hypot(4, 3)) && near(by('t_back').h, Math.hypot(4, 4)), 'ridge with a side profile and a bevel: the ridge moved off the middle');
+      }
+      // an off-centre side peak (a quarter back from the front edge): an off-centre apex. Each slope is still one flat face
+      {
+        const fs = facesOf(mk('job:sd-off', TRI, [N2(0, 0), N2(0.25, 1), N2(1, 0)])), by = k => fs.find(f => f.key === 'main.' + k), sf = Math.hypot(4, 2), sb = Math.hypot(4, 6), hl = Math.hypot(18, 4);
+        check(tops(fs).map(f => f.key).join() === 'main.t_front,main.t_back,main.t_left,main.t_right', 'off-centre apex: its faces are ' + tops(fs).map(f => f.key).join());
+        check(by('t_front').shapes.length === 1 && !by('t_front').meta && near(by('t_front').w, 36) && near(by('t_front').h, sf) && near(by('t_back').h, sb) && near(area(by('t_front').items[0].sh.poly), 18 * sf) && near(area(by('t_back').items[0].sh.poly), 18 * sb), 'off-centre apex: the slopes are ' + by('t_front').w + ' x ' + by('t_front').h + ' and ' + by('t_back').w + ' x ' + by('t_back').h);
+        check(near(by('t_left').w, 8) && near(by('t_left').h, hl) && near(area(by('t_left').items[0].sh.poly), 4 * hl) && near(area(by('t_right').items[0].sh.poly), 4 * hl), 'off-centre apex: the ends are not 8 wide and ' + hl.toFixed(2) + ' long');
+        const pk = M.pointOnStone(M.facetData(by('t_front')), 18, sf), pb = M.pointOnStone(M.facetData(by('t_back')), 18, sb);
+        check(pk && near(pk[0], 0) && near(pk[1], 24) && near(pk[2], 2) && pb && near(pb[1], 24) && near(pb[2], 2), 'off-centre apex: the peak is not 2" in front of the middle: ' + JSON.stringify(pk));
+        trueSize(fs, 'off-centre apex');
+      }
+      // a side with a flat strip in the middle: a flat-topped ridge. The level strip is its own face (Top Flat)
+      {
+        const FLAT = [N2(0, 0), N2(0.25, 1), N2(0.75, 1), N2(1, 0)], fs = facesOf(mk('job:sd-flat', RIDGE, FLAT)), by = k => fs.find(f => f.key === 'main.' + k), sl = Math.hypot(4, 2), hl = Math.hypot(7.2, 4);
+        check(tops(fs).map(f => f.key).join() === 'main.t_front,main.t_back,main.t_left,main.t_right,main.t_flat', 'flat-topped ridge: its faces are ' + tops(fs).map(f => f.key).join());
+        const fl = by('t_flat');
+        check(fl && fl.name === 'Top Flat' && fl.shapes.length === 1 && near(fl.w, 21.6) && near(fl.h, 4) && near(area(fl.items[0].sh.poly), 86.4) && fl.finish === by('t_front').finish && B.topKeyOf('main.t_flat') === 'main.top', 'flat-topped ridge: the level strip is not a face 21.6 x 4 with the Top\'s finish: ' + (fl && fl.w + ' x ' + fl.h));
+        check(near(by('t_front').h, sl) && near(area(by('t_front').items[0].sh.poly), (36 + 21.6) / 2 * sl) && near(by('t_left').w, 8) && near(by('t_left').h, hl) && near(area(by('t_left').items[0].sh.poly), (8 + 4) / 2 * hl), 'flat-topped ridge: the slopes and ends are not their true shapes');
+        check(near(total(fs), 2 * (36 + 21.6) / 2 * sl + 2 * (8 + 4) / 2 * hl + 86.4), 'flat-topped ridge: the faces do not add up to the top (' + total(fs).toFixed(3) + ')');
+        trueSize(fs, 'flat-topped ridge');
+        // an apex front under the same side: two long slopes to the ends that meet in a ridge running front to back, no level strip
+        const ap = facesOf(mk('job:sd-flat-apex', TRI, FLAT)), ay = k => ap.find(f => f.key === 'main.' + k), al = Math.hypot(18, 4);
+        check(!ay('t_flat') && near(ay('t_left').w, 8) && near(ay('t_left').h, al) && near(area(ay('t_left').items[0].sh.poly), (8 + 4) / 2 * al) && near(area(ay('t_front').items[0].sh.poly), 18 * sl), 'apex front under a flat-topped side: the faces are ' + tops(ap).map(f => f.key + ' ' + f.w + 'x' + f.h).join());
+        trueSize(ap, 'apex front under a flat-topped side');
+      }
+      // a curved side: a rounded top. The slopes are unrolled: as tall on the page as the curve is long, every piece at true size
+      {
+        const ROUND = [N2(0, 0, null, [0, 0.55]), N2(0.5, 1, [-0.28, 0], [0.28, 0]), N2(1, 0, [0, 0.55], null)], fs = facesOf(mk('job:sd-round', RIDGE, ROUND)), by = k => fs.find(f => f.key === 'main.' + k), cr = B.LAST.parts[0].front.crown;
+        const fr = by('t_front');
+        check(cr.side.length > 12 && fr && fr.shapes.length === 1 && fr.meta && fr.meta.flat > fr.meta.straight + 0.05 && near(fr.h, fr.meta.flat) && near(fr.w, 36) && fr.items[0].src.quads && fr.items[0].src.quads.length > 12, 'rounded top: the front slope is not unrolled along the curve: ' + (fr && fr.w + ' x ' + fr.h + ' ' + JSON.stringify(fr.meta)));
+        check(near(by('t_back').h, fr.h) && M.facetData(fr).items.every(o => o.kind === 'quads') && by('t_left') && by('t_right') && !by('t_flat'), 'rounded top: the back slope or the ends are missing');
+        const qa = fr.items[0].src.quads.reduce((t, q) => t + area([q.p2[0], q.p2[1], q.p2[2]]) + area([q.p2[0], q.p2[2], q.p2[3]]), 0);
+        check(near(qa, area(fr.items[0].sh.poly), 1e-4), 'rounded top: the pieces of the front slope do not cover its page (' + qa.toFixed(4) + ' of ' + area(fr.items[0].sh.poly).toFixed(4) + ')');
+        const top3 = M.pointOnStone(M.facetData(fr), 18, fr.h - 1e-7); check(top3 && near(top3[1], 24, 1e-4) && near(top3[2], 0, 1e-3), 'rounded top: the top of the front slope page is not the ridge: ' + JSON.stringify(top3));
+        trueSize(fs, 'rounded top');
+      }
+      // any two lines give faces and never throw: a dip in the side (filled level), a side that stops over the shoulder (it
+      // stands upright there), a level step in it, under a straight, a curved and a gable front line; with a notch too
+      {
+        const sides = [['a dip', [N2(0, 0), N2(0.3, 1), N2(0.5, 0.4), N2(0.7, 1), N2(1, 0)]], ['over the shoulder', [N2(0, 0.5), N2(0.5, 1), N2(1, 0.25)]], ['a level step', [N2(0, 0), N2(0.2, 0.5), N2(0.4, 0.5), N2(0.5, 1), N2(1, 0)]], ['upright', [N2(0, 1), N2(1, 1)]], ['nothing', [N2(0, 0), N2(1, 0)]]];
+        const fronts = [['ridge', RIDGE], ['curve', [N2(0, 0, null, [0.2, 0.6]), N2(0.5, 1, [-0.2, 0], [0.2, 0]), N2(1, 0, [-0.2, 0.6], null)]], ['gable', [N2(0, 0.5), N2(0.3, 1), N2(1, 1)]], ['a step', [N2(0, 0), N2(0.3, 0.5), N2(0.6, 0.5), N2(0.6, 1), N2(1, 1)]]];
+        const notch = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }];
+        let k = 0;
+        for (const [sn, side] of sides) for (const [fn, nodes] of fronts) for (const add of [null, notch]) {
+          const what = 'front ' + fn + ', side ' + sn + (add ? ', a notch' : ''); let fs = null, err = '';
+          try { fs = facesOf(mk('job:sd-any' + (++k), nodes, side), add ? { additions: add } : null); } catch (e) { err = e.message; }
+          check(fs && !err, what + ': the faces could not be made: ' + err); if (!fs) continue;
+          check(tops(fs).length >= 1 && tops(fs).every(f => f.w > 0.01 && f.h > 0.01 && f.items.length && f.items.every(o => o.sh.poly.length >= 3 && o.sh.poly.every(p => isFinite(p.x) && isFinite(p.y)))) && !fs.some(f => f.key === 'main.top'), what + ': a face of the top is empty or the level Top came back: ' + fs.map(f => f.key + ' ' + f.w + 'x' + f.h).join());
+          trueSize(fs, what);
+        }
+        // the dip is filled level: the same faces as the side drawn level across it
+        const a = sig(facesOf(mk('job:sd-dip', RIDGE, sides[0][1]))), b = sig(facesOf(mk('job:sd-dip2', RIDGE, [N2(0, 0), N2(0.3, 1), N2(0.7, 1), N2(1, 0)])));
+        check(a === b, 'a dip in the side profile is not filled level');
+      }
+      // the point editor's two profiles (its state without the page): the switch, which line is drawn, and what is saved.
+      // The stone follows both while they are drawn (the '__edit' type)
+      {
+        const T = B.newPiece('tablet'); T.top = 'top:apex'; T.rise = 4; T.dims.length = 36; T.dims.width = 8; T.dims.height = 24; B.P = T; B.refresh(true);
+        const ED = B.ED, crown = () => { B.refresh(true); return B.LAST.parts[0].front.crown; };
+        ED.kind = 'top'; ED.slot = 'top'; ED.nodes = B.clone(B.typeOf('top:apex', 'top').nodes); ED.sel = -1; ED.name = ''; B.edLoadTop(B.typeOf('top:apex', 'top')); ED.open = true;
+        check(ED.crown === true && ED.prof === 'front' && ED.other && ED.other.length === 3 && crown() && crown().side.length === 3, 'editor: an apex top does not open with the switch on and its side profile');
+        B.edSetProfile('side');
+        check(ED.prof === 'side' && ED.nodes.length === 3 && ED.nodes[1].x === 0.5 && ED.sym === true && B.edFront().length === 3 && B.edSide() === ED.nodes, 'editor: Side profile does not put the side line under the pen');
+        ED.nodes[1].x = 0.25; let cr = crown();
+        check(cr && near(cr.side[1].x, 0.25) && cr.sil.length === 3 && near(cr.sil[1].x, 0.5), 'editor: the stone does not follow the side profile while it is drawn');
+        B.edSetProfile('front'); ED.nodes.splice(1, 1, { x: 0.2, y: 1, hi: null, ho: null, smooth: false }, { x: 0.8, y: 1, hi: null, ho: null, smooth: false }); cr = crown();
+        check(ED.prof === 'front' && cr && cr.sil.length === 4 && near(cr.side[1].x, 0.25) && B.LAST.e.top === '__edit', 'editor: the stone does not follow the front profile, or the side profile was lost on the way back');
+        const sv = B.edTopFields(), rt = B.decodeType(Object.assign(B.encodeType(Object.assign({ kind: 'top', name: 'Made here' }, sv)), { id: 'x' }));
+        check(sv.crown === true && sv.nodes.length === 4 && sv.side.length === 3 && sv.side[1].x === 0.25 && sv.nodes !== ED.nodes && rt && rt.crown && rt.side[1].x === 0.25 && rt.nodes.length === 4, 'editor: a saved type does not keep both profiles');
+        // the switch off: an ordinary top pushed straight through (no slopes), and nothing of the side is saved; on again: the side comes back
+        B.edSetProfile('side'); B.edSetCrown(false);
+        check(ED.prof === 'front' && ED.crown === false && ED.nodes.length === 4 && B.edSide() === null && !crown() && B.edTopFields().crown === false && B.edTopFields().side === null, 'editor: the switch off does not give an ordinary top');
+        B.edSetProfile('side'); check(ED.prof === 'front', 'editor: the side profile can be drawn with the switch off');
+        B.edSetCrown(true); cr = crown();
+        check(ED.crown === true && cr && near(cr.side[1].x, 0.25), 'editor: the switch on again does not bring the side profile back');
+        // a top that never had one starts with the plain triangle; a shape that is not a top has no switch
+        ED.nodes = B.clone(B.typeOf('top:oval', 'top').nodes); B.edLoadTop(B.typeOf('top:oval', 'top'));
+        check(ED.crown === false && ED.other === null && !crown(), 'editor: an oval top opens with the switch on');
+        B.edSetCrown(true); cr = crown();
+        check(cr && cr.side.length === 3 && near(cr.side[1].x, 0.5) && cr.sil.length > 12, 'editor: the switch on an oval top does not start a triangle side profile');
+        ED.kind = 'side'; B.edSetCrown(true); check(B.edTopFields().crown === undefined && B.edTopFields().side === undefined, 'editor: a side shape got the top\'s switch');
+        ED.kind = 'top'; ED.open = false; ED.slot = null; ED.crown = false; ED.other = null; ED.prof = 'front'; B.refresh(true);
+        // drawn from the Library (no slot): the top shows on the stone in the view, the piece itself is not changed
+        ED.nodes = B.clone(B.typeOf('top:ridge', 'top').nodes); B.edLoadTop(B.typeOf('top:ridge', 'top')); ED.open = true; cr = crown();
+        check(cr && cr.sil.length === 4 && B.P.top === 'top:apex', 'editor: a top drawn from the Library does not show on the stone, or the piece was changed');
+        ED.open = false; ED.crown = false; ED.other = null; B.refresh(true);
+        check(B.LAST.e.top === 'top:apex', 'editor: the stone does not go back to its own top when the editor closes');
+      }
+      // the end view: upright to the shoulder, then the side profile (it was a full rectangle to the Height)
+      {
+        facesOf(mk('job:sd-end', RIDGE, [N2(0, 0), N2(0.25, 1), N2(1, 0)]));
+        const en = B.crownEnd(B.LAST.parts[0]), tp = en && en.pieces.find(p => p.tag === 'top'), pk = tp && tp.p.find(p => near(p.y, 24));
+        check(en && near(area(en.poly), 8 * 20 + 8 * 4 / 2) && pk && near(pk.x, 2) && near(tp.p[0].x, 8) && near(tp.p[0].y, 20) && near(tp.p[tp.p.length - 1].x, 0), 'end view: the outline is not the side profile on the stone: ' + JSON.stringify(en && en.poly));
+        const T = B.newPiece('tablet'); B.P = T; B.refresh(true); check(B.crownEnd(B.LAST.parts[0]) === null, 'end view: a serp top got a side profile');
+      }
+      // Update on a standard shape (Admin): only the side profile differs from the shipped Ridge, so only that is kept
+      {
+        const b = B.typeOf('top:ridge', 'top'), side = [{ x: 0, y: 0, hi: null, ho: null, smooth: false }, { x: 0.3, y: 1, hi: null, ho: null, smooth: false }, { x: 1, y: 0, hi: null, ho: null, smooth: false }];
+        const rec = B.stdShapeRec('top:ridge', Object.assign({}, b, { side }), true, null);
+        check(rec && rec.side && rec.side.length === 3 && rec.side[1].x === 0.3 && rec.points === false && !rec.nodes && !('crown' in rec), 'standard Ridge: an edited side profile is not what is kept: ' + JSON.stringify(rec));
+        const m = rec && B.stdMerge(b, rec);
+        check(m && m.crown === true && m.side[1].x === 0.3 && m.nodes.length === 4 && m.changed === true, 'standard Ridge: the kept side profile is not read back');
+        check(B.stdShapeRec('top:ridge', Object.assign({}, b), true, null) === null, 'standard Ridge: saved unchanged, something is kept');
+        const off = B.stdShapeRec('top:ridge', Object.assign({}, b, { crown: false, side: null }), true, null), mo = off && B.stdMerge(b, off);
+        check(off && off.crown === false && off.side === null && mo && mo.crown === false && mo.side === null, 'standard Ridge: the switch off is not kept');
+      }
+      // a stone put in CorelDRAW before tops had a side profile opens with the standard Ridge, not as a changed copy of it
+      {
+        const old = Object.assign(B.encodeType(B.typeOf('top:ridge', 'top')), { id: 'top:ridge', std: true, geo: '' }); delete old.side;
+        B.loadAsset({ itemType: 'tablet', piece: { top: 'top:ridge', rise: 4 }, types: [old] });
+        check(B.P.top === 'top:ridge', 'an older stone with a Ridge top opens with a copy of the top: ' + B.P.top);
+        const ch = Object.assign(B.encodeType(B.typeOf('top:ridge', 'top')), { id: 'top:ridge', std: true, geo: '' }); ch.side[1].x = 0.3;
+        B.loadAsset({ itemType: 'tablet', piece: { top: 'top:ridge', rise: 4 }, types: [ch] }); B.refresh(true);
+        check(/^job:std-/.test(B.P.top) && near(B.LAST.parts[0].front.crown.side[1].x, 0.3), 'a stone built with another side profile does not keep its own');
+      }
+      // review 2026-12-10: both lines count as they are drawn. The top guide (y 1) is the full Rise in both drawings, the
+      // top is the lower of the two lines, and it is as high as the lower of their two high points (each line used to be
+      // stretched to the full Rise on its own). The Height stays what was typed, as with an ordinary top
+      {
+        let n = 0; const front = (nodes, side) => { facesOf(mk('job:ad-' + (++n), nodes, side)); return B.LAST.parts[0].front; };
+        const xs = l => l.map(q => q.x.toFixed(4) + ':' + q.s.toFixed(4)).join(' '), hi = f => Math.max(...f.crown.line.map(p => p.y));
+        let f = front(RIDGE, TRI);
+        check(near(f.crown.R, 4) && near(f.crown.y0, 20) && near(hi(f), 24) && xs(f.crown.sil) === '0.0000:0.0000 0.2000:1.0000 0.8000:1.0000 1.0000:0.0000' && xs(f.crown.side) === '0.0000:0.0000 0.5000:1.0000 1.0000:0.0000', 'as drawn: the standard ridge changed: ' + f.crown.R + ' ' + xs(f.crown.sil));
+        f = front(RIDGE, [N2(0, 0), N2(0.5, 0.5), N2(1, 0)]);
+        check(near(f.crown.R, 2) && near(f.crown.y0, 22) && near(f.shoulder, 22) && near(hi(f), 24), 'as drawn: a side profile drawn to half the top guide does not give a top of half the Rise: ' + f.crown.R + ' on ' + f.crown.y0);
+        check(xs(f.crown.sil) === '0.0000:0.0000 0.1000:1.0000 0.9000:1.0000 1.0000:0.0000', 'as drawn: the front line is not cut off level where the side profile ends: ' + xs(f.crown.sil));
+        f = front(RIDGE, [N2(0, 0.2), N2(0.5, 0.6), N2(1, 0.2)]);
+        check(near(f.crown.R, 2.4) && near(f.crown.y0, 21.6) && xs(f.crown.side) === '0.0000:0.3333 0.5000:1.0000 1.0000:0.3333', 'as drawn: a side profile from 0.2 to 0.6: ' + f.crown.R + ' ' + xs(f.crown.side));
+        f = front([N2(0, 0), N2(0.2, 0.5), N2(0.8, 0.5), N2(1, 0)], TRI);
+        check(near(f.crown.R, 2) && near(f.crown.y0, 22) && xs(f.crown.side) === '0.0000:0.0000 0.2500:1.0000 0.7500:1.0000 1.0000:0.0000', 'as drawn: a front line drawn to half does not cut the side profile off level: ' + xs(f.crown.side));
+        check(B.facesSVG(B.LAST.e, B.LAST.parts).facets.some(o => o.key === 'main.t_flat'), 'as drawn: the level strip where the side profile is cut off is not a Top Flat');
+        // a line drawn above the top guide: the other line still ends it
+        f = front([N2(0, 0), N2(0.5, 1.5), N2(1, 0)], TRI);
+        check(near(f.crown.R, 4) && near(f.crown.y0, 20) && xs(f.crown.sil) === '0.0000:0.0000 0.3333:1.0000 0.6667:1.0000 1.0000:0.0000', 'as drawn: a front line above the top guide: ' + f.crown.R + ' ' + xs(f.crown.sil));
+        // a side profile that is not drawn yet starts as a triangle as high as the front line, so the two come to a point
+        { const ED = B.ED, was = [ED.kind, ED.nodes, ED.crown, ED.other, ED.prof];
+          ED.kind = 'top'; ED.nodes = [0, 0.6, 0].map((y, i) => ({ x: i / 2, y, hi: null, ho: null, smooth: false })); B.edLoadTop(null); B.edSetCrown(true);
+          check(ED.other && ED.other.length === 3 && near(ED.other[1].x, 0.5) && near(ED.other[1].y, 0.6) && near(B.edTopFields().side[1].y, 0.6), 'editor: the switch on a front line drawn to 0.6 starts a side profile to ' + (ED.other && ED.other[1].y));
+          [ED.kind, ED.nodes, ED.crown, ED.other, ED.prof] = was; }
+        // the Shoulder size typed in the view gives that shoulder
+        f = front(RIDGE, [N2(0, 0), N2(0.5, 0.5), N2(1, 0)]); check(near(f.crown.M, 0.5), 'as drawn: the crown does not say how high it is against the Rise');
+      }
+      // review 2026-12-10: dragging a point of a Ridge or Apex top in the view (the Points switch) makes the roof taller, as
+      // it does a Gable top; the side profile follows the front line's high point. The walls were made taller instead:
+      // the peak dragged up 2" moved the shoulder up 2"
+      for (const top of ['top:apex', 'top:ridge', 'top:gable']) {
+        const T = B.newPiece('tablet'); T.top = top; T.rise = 4; T.dims.length = 36; T.dims.height = 24; T.dims.width = 8; T.pt = true; B.P = T; B.refresh(true);
+        B.ptLoad('top'); B.ED.nodes.forEach(q => { if (q.y > 0.99) q.y = 1.5; }); B.ptLive(); B.refresh(true);
+        // (t: what the change is saved as when the point is let go)
+        const f = B.LAST.parts[0].front, t = B.edTopFields();
+        check(near(T.dims.height, 26) && near(f.shoulder, 20) && near(T.rise, 4), top + ', a point dragged up 2" in the view: the stone is ' + T.dims.height + ' tall on a shoulder at ' + f.shoulder + ', rise ' + T.rise);
+        if (top !== 'top:gable') check(!!f.crown && near(f.crown.R, 6) && near(f.crown.y0, 20) && t.crown === true && t.side && near(Math.max(...t.side.map(q => q.y)), 1.5) && near(Math.max(...t.nodes.map(q => q.y)), 1.5), top + ', a point dragged up 2" in the view: the roof is ' + (f.crown && f.crown.R) + ' high, or the side profile did not follow');
+        B.ED.inplace = false; B.ED.slot = null;
+      }
+      // owner decision 2026-12-10: picking a top that slopes to the front and back on a stone whose Top is still the standard
+      // Rock Pitch makes the Top Polished, so its slopes can be engraved; a finish the user chose stays; other tops change nothing
+      {
+        const fresh = () => { const T = B.newPiece('tablet'); B.P = T; B.refresh(true); return T; };
+        let T = fresh(); check(T.faces['main.top'].finish === 'rock', 'a new tablet\'s Top is no longer Rock Pitch');
+        B.pickTop('top:oval'); B.refresh(true); check(T.top === 'top:oval' && T.faces['main.top'].finish === 'rock' && T.faces['main.top'].billing === 'granite', 'picking an oval top changed the Top\'s finish');
+        B.pickTop('top:ridge'); B.refresh(true);
+        check(T.top === 'top:ridge' && T.faces['main.top'].finish === 'polished' && T.faces['main.top'].billing === 'finishing', 'picking a ridge top on a Rock Pitch top did not make the Top Polished: ' + JSON.stringify(T.faces['main.top']));
+        const sl = B.facesSVG(B.LAST.e, B.LAST.parts).facets.filter(f => /\.t_/.test(f.key));
+        check(sl.length === 4 && sl.every(f => f.finish === 'polished' && !/Rock Pitch/.test(f.why || '')), 'ridge top picked: its slopes are still locked as Rock Pitch');
+        B.pickTop('top:apex'); check(T.faces['main.top'].finish === 'polished', 'picking another such top changed the finish again');
+        // review 2026-12-10: back on a top that does not slope that way, the Top has the finish it had (the Polished Top,
+        // billed as finishing, stayed on the quote); a finish the user picked in between stays
+        B.pickTop('top:serp'); B.refresh(true);
+        check(T.faces['main.top'].finish === 'rock' && T.faces['main.top'].billing === 'granite' && !T.topAuto && !B.LAST.q.lines.some(l => l.key === 'main.top'), 'back on a serp top the Top is still ' + JSON.stringify(T.faces['main.top']) + ', or still on the quote');
+        B.pickTop('top:ridge'); B.refresh(true); B.setFace('main.top', { finish: 'polished' }); B.pickTop('top:serp');
+        check(T.faces['main.top'].finish === 'polished' && T.faces['main.top'].billing === 'finishing', 'a Polished top the user picked was taken back: ' + JSON.stringify(T.faces['main.top']));
+        T = fresh(); B.pickTop('top:ridge'); B.refresh(true); B.setFace('main.top', { finish: 'steeled' }); B.pickTop('top:oval');
+        check(T.faces['main.top'].finish === 'steeled', 'a finish the user picked on the sloping top was changed on leaving it');
+        T = fresh(); B.pickTop('top:serp'); check(T.faces['main.top'].finish === 'rock', 'a serp top picked on a new tablet changed the Top');
+        T = fresh(); T.faces['main.top'] = { finish: 'steeled', billing: 'finishing' }; B.pickTop('top:apex'); check(T.faces['main.top'].finish === 'steeled', 'a finish the user chose for the Top was changed');
+        T = fresh(); T.faces['main.top'] = { finish: 'rock', billing: 'finishing' }; B.pickTop('top:apex'); check(T.faces['main.top'].finish === 'rock', 'a Rock Pitch top the user is billed for was changed');
+        // Use in the Library is a pick too; a base (its Top is polished already) is left alone
+        T = fresh(); let err = ''; try { B.applyShape(B.typeOf('top:apex', 'top')); } catch (e) { err = e.message; }
+        check(!err && T.top === 'top:apex' && T.faces['main.top'].finish === 'polished', 'Use in the Library: the Top was not made Polished ' + err);
+        const Q = B.newPiece('base'); B.P = Q; B.refresh(true); const was = JSON.stringify(Q.faces['main.top']); B.topPicked('top:apex'); check(JSON.stringify(Q.faces['main.top']) === was, 'a base\'s Top was changed');
+      }
+    }
     // borders: a repeat run along the outline. The ends of each side stay put, nothing goes outside the stone's own line
     for (const [bt, where] of [['border:scallop', 'top'], ['border:scallop', 'all']]) {
       const T = B.newPiece('tablet'); T.top = 'top:oval'; T.dims.length = 36; T.dims.height = 24; B.P = T; B.refresh(true);
@@ -566,6 +785,198 @@ if (B && B.LAST) {
             const root = new T.Group(); root.add(C.T3.group);
             const c = X.collect(root, T), sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))), s = sc.report.stones[0];
             check(X.problems(sc.report) === null && s && s.closed === true && s.open === 0 && s.inward === 0 && s.zero === 0 && s.nonManifold === 0 && s.tJunctions === 0, what + ': the stone does not export as one closed mesh: ' + JSON.stringify(s));
+          }
+          // owner, 2026-12-10: tops made of a front and a side profile. Each exports as one closed mesh with the walls, and
+          // holds the stone it should (the body and what is under the lower of the two lines)
+          {
+            const N2 = (x, y, hi, ho) => ({ x, y, s: false, hi: hi ? { dx: hi[0], dy: hi[1] } : null, ho: ho ? { dx: ho[0], dy: ho[1] } : null });
+            const TRI = [N2(0, 0), N2(0.5, 1), N2(1, 0)], RIDGE = [N2(0, 0), N2(0.2, 1), N2(0.8, 1), N2(1, 0)], OFF = [N2(0, 0), N2(0.25, 1), N2(1, 0)], FLAT = [N2(0, 0), N2(0.25, 1), N2(0.75, 1), N2(1, 0)];
+            const ROUND = [N2(0, 0, null, [0, 0.55]), N2(0.5, 1, [-0.28, 0], [0.28, 0]), N2(1, 0, [0, 0.55], null)], CURVE = [N2(0, 0, null, [0.2, 0.6]), N2(0.5, 1, [-0.2, 0], [0.2, 0]), N2(1, 0, [-0.2, 0.6], null)];
+            // (the off-centre apex is a pyramid; the flat-topped ridge is 288 sq in at the shoulder, 86.4 on top, 172.8 half way up)
+            // (polished all round, so the stone holds exactly its own volume: rock pitch is chipped)
+            const pol = {}; ['top', 'left', 'right'].forEach(k => { pol['main.' + k] = { finish: 'polished', billing: 'finishing' }; });
+            const body = 36 * 8 * 20, two = [
+              ['an off-centre apex', TRI, OFF, null, body + 36 * 8 * 4 / 3],
+              ['a flat-topped ridge', RIDGE, FLAT, null, body + 4 / 6 * (288 + 86.4 + 4 * 172.8)],
+              ['a rounded ridge', RIDGE, ROUND, null, 0],
+              ['a curved front under a rounded side', CURVE, ROUND, null, 0],
+              ['a side that stops over the shoulder, a gable front', [N2(0, 0.5), N2(0.3, 1), N2(1, 1)], [N2(0, 0.5), N2(0.5, 1), N2(1, 0.25)], null, 0],
+              ['a level step in the side, a step in the front', [N2(0, 0), N2(0.3, 0.5), N2(0.6, 0.5), N2(0.6, 1), N2(1, 1)], [N2(0, 0), N2(0.2, 0.5), N2(0.4, 0.5), N2(0.5, 1), N2(1, 0)], null, 0],
+              ['an off-centre ridge, a bevel on the front and top, a notch', RIDGE, OFF, P => { P.edges = { 'main.front~top': { type: 'edge:bevel', size: '1', finish: 'polished' } }; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; }, 0]
+            ];
+            two.forEach(([name, nodes, side, set, vol], k) => {
+              const what = 'two profiles in 3D, ' + name, id = 'job:two' + k; let err = '';
+              try { C.loadAsset({ itemType: 'tablet', piece: { top: id, rise: 4, dims: { length: 36, width: 8, height: 24 }, faces: pol }, types: [{ id, kind: 'top', name, crown: true, nodes, side }] }); if (set) set(C.P); C.refresh(true); } catch (e) { err = e.message; }
+              check(!err, what + ': ' + err); if (err) return;
+              const ms = []; C.T3.group.traverse(o => { if (o.isMesh && o.userData.key) ms.push(o); });
+              check(!ms.some(m => m.userData.key === 'main.top') && ms.some(m => m.userData.key === 'main.t_front') && (name !== 'a flat-topped ridge' || ms.filter(m => m.userData.key === 'main.t_flat').length === 1), what + ': the meshes of the top are ' + ms.map(m => m.userData.key).filter(x => /\.t/.test(x)).join());
+              let ymax = -1; ms.forEach(o => { const b = new T.Box3().setFromObject(o); ymax = Math.max(ymax, b.max.y); });
+              check(Math.abs(ymax - 24) < 1e-4, what + ': the stone in 3D is ' + ymax + ' tall, not the Height (24)');
+              const root = new T.Group(); root.add(C.T3.group);
+              const c = X.collect(root, T), sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))), s = sc.report.stones[0];
+              check(X.problems(sc.report) === null && s && s.closed === true && s.open === 0 && s.inward === 0 && s.zero === 0 && s.nonManifold === 0 && s.tJunctions === 0, what + ': the stone does not export as one closed mesh: ' + JSON.stringify(s));
+              if (vol && s) check(Math.abs(s.volume - vol) < 0.01, what + ': the stone holds ' + s.volume + ' cubic inches, not ' + vol.toFixed(3));
+            });
+          }
+          // owner, 2026-12-10: the defects the round before left open, each with its case, and a sweep of the common stones
+          {
+            // one 36 x 8 x 24 tablet with a polished front: built, its meshes, and what the export says of it (t: how long that took)
+            const stone = set => {
+              const P = C.newPiece('tablet'); P.top = 'top:flat'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; P.faces['main.front'] = { finish: 'polished', billing: 'finishing' }; set(P); C.P = P;
+              const r = { err: '', ms: [], s: null, prob: null, t: 0 };
+              try { C.refresh(true); } catch (e) { r.err = e.message; return r; }
+              C.T3.group.traverse(o => { if (o.isMesh && o.userData.key) r.ms.push(o); });
+              r.o = C.LAST.parts[0].front;
+              const t0 = Date.now(), root = new T.Group(); root.add(C.T3.group);
+              try { const c = X.collect(root, T), sc = X.finish(c.parts, c.textures.map(() => ({ mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) }))); r.s = sc.report.stones[0]; r.prob = X.problems(sc.report); } catch (e) { r.err = 'the export: ' + e.message; }
+              r.t = Date.now() - t0; return r;
+            };
+            const shut = r => !r.err && r.prob === null && !!r.s && r.s.closed === true && r.s.open === 0 && r.s.inward === 0 && r.s.zero === 0 && r.s.nonManifold === 0 && r.s.tJunctions === 0;
+            const why = r => r.err || JSON.stringify(r.s);
+            // how much of the front every surface that faces it covers, seen from the front (band, panel, edge strips, corners):
+            // the outline's area when they tile it with no gap and no overlap (polished sides: rock pitch bulges)
+            const cover = r => r.ms.reduce((t, m) => { const p = m.geometry.attributes.position, ix = m.geometry.index ? m.geometry.index.array : null, n = ix ? ix.length : p.count; for (let i = 0; i < n; i += 3) { const a = ix ? ix[i] : i, b = ix ? ix[i + 1] : i + 1, c = ix ? ix[i + 2] : i + 2; if (p.getZ(a) + p.getZ(b) + p.getZ(c) > 0) t += ((p.getX(b) - p.getX(a)) * (p.getY(c) - p.getY(a)) - (p.getY(b) - p.getY(a)) * (p.getX(c) - p.getX(a))) / 2; } return t; }, 0);
+            const pol = P => ['top', 'left', 'right'].forEach(f => { P.faces['main.' + f] = { finish: 'polished', billing: 'finishing' }; });
+            const cnr = (P, type, size) => ['tl', 'tr'].forEach(k => { P.corners[k].type = 'corner:' + type; if (size) { P.corners[k].r = size; P.corners[k].w = size; P.corners[k].d = size; } });
+            const scal = where => ({ type: 'border:scallop', where, pitch: '', depth: '', band: '', faces: 'front' });
+            const bevels = (P, list) => { P.edges = {}; list.forEach(([k, type, size]) => { P.edges['main.front~' + k] = { type, size, finish: 'polished' }; }); };
+            // 1, 2. Shell Rock over round corners (the 1" a new corner has, and 2"), along the top and along the top and both
+            // sides: 26 open edges after 30 s. The stone was built closed; the export's sealing went round in rings (p3-mesh.js)
+            for (const rad of [0, 2]) for (const where of ['top', 'all']) {
+              const what = 'shell rock, round corners' + (rad ? ' of ' + rad + '"' : '') + ', ' + where, r = stone(P => { cnr(P, 'round', rad); P.border = shell(where); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+              check(r.t < 10000, what + ': the export took ' + r.t + ' ms');
+            }
+            // 3. Scalloped under a Ridge or Apex top is cut down the sides only: the slopes sit on a straight line
+            for (const top of ['ridge', 'apex']) for (const where of ['top', 'all']) {
+              const what = 'scalloped under the ' + top + ' top, ' + where, r = stone(P => { P.top = 'top:' + top; P.rise = 4; P.border = scal(where); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              const tp = r.o.pieces.filter(pc => pc.tag === 'top'), sd = r.o.pieces.filter(pc => pc.tag === 'left' || pc.tag === 'right'), ln = C.LAST.q.lines.find(l => l.key === 'main.border');
+              check(tp.length === 1 && tp[0].p.length === 2 && !!r.o.crown, what + ': the line the slopes rise from is cut');
+              if (where === 'top') check(sd.every(pc => pc.p.length === 2) && !r.o.border && !ln, what + ': a side is cut, or the quote has a border');
+              else check(sd.length === 2 && sd.every(pc => pc.p.length > 10) && !!r.o.border && near(r.o.border.run, 40, 1e-6) && !!ln && near(ln.qty, ftOf(40), 1e-6), what + ': the sides are not both cut, or the quote does not count the two sides (40"): ' + (r.o.border ? r.o.border.run : 'no border'));
+              const ks = C.facesSVG(C.LAST.e, C.LAST.parts).facets.map(f => f.key);
+              check(ks.length === new Set(ks).size && ks.includes('main.front') && ks.includes('main.t_front'), what + ': the faces laid flat are ' + ks.join());
+            }
+            // (the same border on a top that does not slope to the front and back is still cut along the top)
+            { const r = stone(P => { P.top = 'top:gable'; P.rise = 4; P.border = scal('top'); }), tp = r.err ? [] : r.o.pieces.filter(pc => pc.tag === 'top');
+              check(shut(r) && tp.length === 1 && tp[0].p.length > 10 && !!r.o.border && r.o.border.run > 36, 'scalloped under a gable top is no longer cut along the top'); }
+            // 4. a Bevel on the top with a 2" Bevel on a side arris: 63 open edges (flat) and 41 (ridge) after 30 s. The export's
+            // sealing split three points in one line again and again; under a Ridge top the level face between the slope's
+            // line and the deeper cut at the corner was missing as well (crownStep)
+            for (const top of ['flat', 'ridge']) for (const sides of [['left'], ['left', 'right']]) {
+              const what = 'a Bevel on the top with a 2" Bevel on ' + sides.join(' and ') + ', ' + top + ' top', r = stone(P => { P.top = 'top:' + top; P.rise = 4; bevels(P, [['top', 'edge:bevel', '1']].concat(sides.map(k => [k, 'edge:bevel', '2']))); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+              check(r.t < 10000, what + ': the export took ' + r.t + ' ms (its time limit is 30 s)');
+            }
+            // 5. Shell Rock along the top only, a real edge on both side arrises, shaped corners: band, edge strips, corners and
+            // panel tile the front (sharp, round and check corners; OG corners with the band at its own 2" and a Bevel).
+            // Still open, and not asked of here: OG corners with a Margin, or with a band wider than the corner (docs: Later)
+            for (const [top, cn, ed, band] of [['flat', 'sharp', 'edge:bevel', 5], ['flat', 'round', 'edge:bevel', 2], ['flat', 'round', 'edge:margin', 5], ['flat', 'check', 'edge:bevel', 5], ['flat', 'check', 'edge:margin', 2], ['flat', 'og', 'edge:bevel', 2], ['serp', 'round', 'edge:round', 5], ['serp', 'check', 'edge:margin', 5]]) {
+              const what = 'shell rock along the top of ' + band + '", ' + ed + ' on both side arrises, ' + cn + ' corners, ' + top + ' top';
+              const r = stone(P => { P.top = 'top:' + top; pol(P); cnr(P, cn, cn === 'sharp' ? 0 : 2); P.border = shell('top', { band }); bevels(P, ['left', 'right'].map(k => [k, ed, ed === 'edge:margin' ? '' : '1'])); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              check(r.ms.some(m => m.userData.key === 'main.b_front') && r.ms.some(m => m.userData.key === 'main.e_front~left') && r.ms.some(m => m.userData.key === 'main.e_front~right'), what + ': the band or an edge is not there: ' + r.ms.map(m => m.userData.key).join());
+              check(near(cover(r), area(r.o.poly), 0.01), what + ': the band, the edges and the panel cover ' + cover(r).toFixed(3) + ' of the front, not ' + area(r.o.poly).toFixed(3));
+            }
+            // an edge on both side arrises only, shaped corners: the plain top keeps no strip of the face (a round corner's
+            // last leg left it 0.005" all along; the export ran to its time limit and refused the stone)
+            for (const cn of ['round', 'og']) for (const [ed, size] of [['edge:bevel', '1'], ['edge:margin', '']]) {
+              const what = ed + ' on both side arrises, ' + cn + ' corners', r = stone(P => { pol(P); cnr(P, cn, 2); bevels(P, ['left', 'right'].map(k => [k, ed, size])); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              check(near(cover(r), area(r.o.poly), 0.01), what + ': the edges and the panel cover ' + cover(r).toFixed(3) + ' of the front, not ' + area(r.o.poly).toFixed(3));
+              const fr = r.ms.find(m => m.userData.key === 'main.front'), bx = fr ? new T.Box3().setFromObject(fr) : null;
+              check(!!bx && near(bx.max.y, 24, 1e-9), what + ': the panel stops ' + (bx ? (24 - bx.max.y).toFixed(4) : '?') + '" short of the plain top');
+            }
+            // 6. an OG corner on a top that rises from the corner: there on both sides, the same left and right, the stone
+            // its full Height (on the right it ran on to the far corner and took the top with it: 22.29" tall, no left corner)
+            for (const top of ['serp', 'oval', 'gable']) {
+              const what = 'OG corners on the ' + top + ' top', r = stone(P => { P.top = 'top:' + top; P.rise = 4; cnr(P, 'og', 2); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              const cl = r.o.pieces.find(pc => pc.tag === 'c_tl'), cr = r.o.pieces.find(pc => pc.tag === 'c_tr'), tp = r.o.pieces.find(pc => pc.tag === 'top'), ys = r.o.poly.map(p => p.y);
+              check(!!cl && !!cr && cl.p.length === cr.p.length && cl.p.every((p, i) => { const q = cr.p[cr.p.length - 1 - i]; return near(p.x, 36 - q.x, 1e-6) && near(p.y, q.y, 1e-6); }), what + ': the corners are not the same left and right (' + (cl ? cl.p.length : 0) + ' and ' + (cr ? cr.p.length : 0) + ' points)');
+              check(near(Math.max(...ys), 24, 1e-6) && !!tp && Math.abs(tp.p[0].x - tp.p[tp.p.length - 1].x) > 28, what + ': the stone is ' + Math.max(...ys).toFixed(2) + ' tall, not 24, or the top is not between the two corners');
+              // each corner ends 2" down the side, and on the top near its own corner
+              if (cl && cr) check(near(cl.p[cl.p.length - 1].x, 0, 1e-6) && near(cr.p[0].x, 36, 1e-6) && near(cl.p[cl.p.length - 1].y, cr.p[0].y, 1e-6) && cl.p[0].x < 4 && cr.p[cr.p.length - 1].x > 32, what + ': a corner does not end on the side and on the top beside it');
+            }
+            // (on a level top the OG corner is as it was: 2" along the top, 2" down the side)
+            { const r = stone(P => { cnr(P, 'og', 2); }), cl = r.err ? null : r.o.pieces.find(pc => pc.tag === 'c_tl');
+              check(!!cl && near(cl.p[0].x, 2, 1e-6) && near(cl.p[0].y, 24, 1e-6) && near(cl.p[cl.p.length - 1].x, 0, 1e-6) && near(cl.p[cl.p.length - 1].y, 22, 1e-6), 'the OG corner on a level top changed'); }
+            // the sweep: every top with every corner and every border builds, lays its faces flat under keys of their own with
+            // the front among them, exports as one closed mesh, and is quoted in numbers
+            const notNum = v => typeof v === 'number' ? !isFinite(v) : typeof v === 'string' && /NaN/.test(v);
+            for (const top of ['flat', 'serp', 'oval', 'gable', 'ridge', 'apex']) for (const cn of ['sharp', 'round', 'check', 'og']) for (const [bn, bd] of [['no border', null], ['scalloped along the top', scal('top')], ['scalloped along the top and sides', scal('all')], ['shell rock along the top', shell('top')], ['shell rock along the top and sides', shell('all')]]) {
+              const what = 'sweep, ' + top + ' top, ' + cn + ' corners, ' + bn, r = stone(P => { P.top = 'top:' + top; P.rise = 4; cnr(P, cn, cn === 'sharp' ? 0 : 2); P.border = bd ? Object.assign({}, bd) : null; });
+              check(!r.err, what + ': ' + r.err); if (r.err) continue;
+              let ks = []; try { ks = C.facesSVGAll().facets.map(f => f.key); } catch (e) { check(false, what + ': the faces were not laid flat: ' + e.message); }
+              check(ks.length > 0 && ks.length === new Set(ks).size && ks.includes('main.front'), what + ': the faces laid flat are ' + ks.join());
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+              const q = C.LAST.q;
+              check(!!q && Array.isArray(q.lines) && q.lines.length > 0 && !q.lines.some(l => Object.values(l).some(notNum)) && !Object.values(q).some(notNum), what + ': the quote has a number that is not a number');
+            }
+            // review 2026-12-10 (two reviewers reproduced each of these), each with its case
+            // 7. a rounded top made the way the help says: Make Curve on the high point of the side profile. Its first band
+            // along the front and the back edge is 0.035" x 36"; the export's even triangles put points every 0.5" along it,
+            // the pieces between them came out thinner than sealing can tell from a line, and the stone was open (51 to 60
+            // edges, 30 to 72 with a low Rise, 87 with a plain line of five points). p3-mesh.js splitLong
+            {
+              const n2 = (x, y, hi, ho) => ({ x, y, s: false, hi: hi ? { dx: hi[0], dy: hi[1] } : null, ho: ho ? { dx: ho[0], dy: ho[1] } : null });
+              const TRI = [n2(0, 0), n2(0.5, 1), n2(1, 0)], RIDGE = [n2(0, 0), n2(0.2, 1), n2(0.8, 1), n2(1, 0)], peak = px => [n2(0, 0), n2(px, 1, [-1 / 6, 0], [1 / 6, 0]), n2(1, 0)];
+              const ROUND = end => [n2(0, 0, null, [0, 0.55]), n2(0.5, 1, [-0.28, 0], [0.28, 0]), n2(1, end, [0, 0.55], null)];
+              let k = 0;
+              const crown = (nodes, side, rise, width) => {
+                const id = 'job:rv-' + (++k), faces = {}; ['front', 'top', 'left', 'right'].forEach(f => { faces['main.' + f] = { finish: 'polished', billing: 'finishing' }; });
+                C.loadAsset({ itemType: 'tablet', piece: { top: id, rise, dims: { length: 36, width: width || 8, height: 24 }, faces }, types: [{ id, kind: 'top', name: id, crown: true, nodes, side }] });
+                return stone(P => { Object.assign(P, JSON.parse(JSON.stringify(C.P))); });
+              };
+              for (const [fn, nodes] of [['ridge', RIDGE], ['apex', TRI]]) for (const [px, rise] of [[0.5, 4], [0.5, 2], [0.3, 4], [0.5, 8]]) {
+                const what = fn + ' front, the high point of the side profile made a curve at ' + px + ', rise ' + rise, r = crown(nodes, peak(px), rise);
+                check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); check(r.t < 10000, what + ': the export took ' + r.t + ' ms');
+                const ks = r.err ? [] : C.facesSVG(C.LAST.e, C.LAST.parts).facets.map(f => f.key);
+                check(ks.length === new Set(ks).size && ks.includes('main.t_front') && ks.includes('main.t_back'), what + ': the faces laid flat are ' + ks.join());
+              }
+              for (const width of [4, 12]) { const what = 'ridge front, a curved side profile, rise 0.5, ' + width + '" thick', r = crown(RIDGE, ROUND(0), 0.5, width); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); }
+              for (const [what, nodes, side] of [['ridge front, a curved side profile that stops over the shoulder at the back', RIDGE, ROUND(0.3)], ['apex front, an off-centre curved side profile that stops over the shoulder', TRI, [n2(0, 0), n2(0.35, 1, [-0.1, 0], [0.1, 0]), n2(1, 0.3)]],
+                ['ridge front, a side profile with a point 0.0024 from each edge', RIDGE, [n2(0, 0), n2(0.0024, 0.00725), n2(0.5, 1), n2(0.9976, 0.00725), n2(1, 0)]]]) {
+                const r = crown(nodes, side, 4); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+              }
+              // both lines as drawn: a front line drawn to half the top guide under a full triangle side profile is a top of
+              // half the Rise with a level strip (Top Flat), on a shoulder at 22
+              { const r = crown([n2(0, 0), n2(0.2, 0.5), n2(0.8, 0.5), n2(1, 0)], TRI, 4), tm = r.ms.filter(m => /\.t_/.test(m.userData.key)), bx = new T.Box3(); tm.forEach(m => bx.expandByObject(m));
+                check(shut(r) && tm.some(m => m.userData.key === 'main.t_flat') && near(bx.min.y, 22, 1e-6) && near(bx.max.y, 24, 1e-6), 'a front line drawn to half the top guide: the top is from ' + (tm.length ? bx.min.y.toFixed(3) + ' to ' + bx.max.y.toFixed(3) : '?') + ', or it does not close: ' + why(r)); }
+            }
+            // 8. an edge that runs out round a corner into a plain side. A Margin (1/16") on both side arrises with 6" round
+            // corners left a leg 0.0007" wide (6 open edges, closed before the 0.005" strip was taken out); a 1/2" Round-Over on
+            // the top left one with a depth and no width (38); on a top that comes into the corner at a slant (Serpentine, Oval,
+            // Gable) the edge ended against the side 0.16" wide with a step (3 to 21)
+            for (const top of ['flat', 'ridge', 'apex']) for (const [en, ed] of [['a Margin on both side arrises', [['left', 'edge:margin', ''], ['right', 'edge:margin', '']]], ['a 1/2" Round-Over on the top', [['top', 'edge:round', '0.5']]]]) {
+              const what = en + ', 6" round corners, ' + top + ' top', r = stone(P => { P.top = 'top:' + top; P.rise = 4; pol(P); cnr(P, 'round', 6); bevels(P, ed); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err || top !== 'flat') continue;
+              check(near(cover(r), area(r.o.poly), 0.01), what + ': the edges and the panel cover ' + cover(r).toFixed(3) + ' of the front, not ' + area(r.o.poly).toFixed(3));
+            }
+            for (const [top, cn, size] of [['serp', 'round', 2], ['oval', 'round', 1], ['oval', 'round', 2], ['gable', 'round', 2], ['gable', 'round', 4], ['serp', 'check', 2], ['flat', 'check', 4], ['flat', 'og', 2]]) {
+              const what = 'a 1/2" Round-Over on the top, ' + cn + ' corners of ' + size + '", ' + top + ' top', r = stone(P => { P.top = 'top:' + top; P.rise = 4; pol(P); cnr(P, cn, size); bevels(P, [['top', 'edge:round', '0.5']]); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+            }
+            for (const [top, cn] of [['gable', 'round'], ['serp', 'round'], ['flat', 'check'], ['apex', 'check']]) {
+              const what = 'a 1" Round-Over on the left arris, ' + cn + ' corners, ' + top + ' top', r = stone(P => { P.top = 'top:' + top; P.rise = 4; pol(P); cnr(P, cn, 2); bevels(P, [['left', 'edge:round', '1']]); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r));
+            }
+            // 9. a Gable top, round or OG corners, a Margin down both side arrises: the export never came back (the even
+            // triangles made 2.8 million triangles of it, and only sealing looked at the time limit)
+            for (const [L, W, H, cn, size] of [[48, 10, 30, 'round', 4], [48, 10, 30, 'og', 2], [36, 8, 24, 'round', 2]]) {
+              const what = 'gable top ' + L + ' x ' + W + ' x ' + H + ', ' + cn + ' corners of ' + size + '", a Margin on both side arrises', r = stone(P => { P.top = 'top:gable'; P.rise = L === 48 ? 5 : 4; P.dims.length = L; P.dims.width = W; P.dims.height = H; pol(P); cnr(P, cn, size); bevels(P, [['left', 'edge:margin', ''], ['right', 'edge:margin', '']]); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); check(r.t < 10000, what + ': the export took ' + r.t + ' ms');
+            }
+            // 10. a large OG corner on a top that rises from the corner: its reach was four times its size, which is the far
+            // corner for an 8" corner on a 36" stone, so it still ran across and cut the top off (21.84" tall)
+            for (const [top, size] of [['serp', 8], ['serp', 12], ['oval', 9], ['gable', 12], ['flat', 9]]) {
+              const what = 'OG corners of ' + size + '" on the ' + top + ' top', r = stone(P => { P.top = 'top:' + top; P.rise = 4; cnr(P, 'og', size); });
+              check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); if (r.err) continue;
+              const cl = r.o.pieces.find(pc => pc.tag === 'c_tl'), cr = r.o.pieces.find(pc => pc.tag === 'c_tr'), ys = r.o.poly.map(p => p.y);
+              check(near(Math.max(...ys), 24, 1e-6) && !!cl && !!cr && cl.p.length === cr.p.length && cl.p.every((p, i) => { const q = cr.p[cr.p.length - 1 - i]; return near(p.x, 36 - q.x, 1e-6) && near(p.y, q.y, 1e-6); }), what + ': the stone is ' + Math.max(...ys).toFixed(2) + ' tall, not 24, or the corners are not the same left and right');
+              if (cl && cr) check(near(cl.p[cl.p.length - 1].x, 0, 1e-6) && cl.p[0].x < size + 2 && near(cr.p[0].x, 36, 1e-6) && cr.p[cr.p.length - 1].x > 34 - size, what + ': a corner does not end on the side and on the top beside it');
+            }
           }
         }
       }

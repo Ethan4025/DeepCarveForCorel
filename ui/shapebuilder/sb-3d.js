@@ -97,7 +97,7 @@ function libFace(g,fin,geo){
 }
 /* a mesh's face key with a hole wall's '~hole' taken off (review, owner 2026-12-08). A slope of a ridge or apex top
    ('<part>.t_front' ...; owner, 2026-12-10) is picked and lit as the Top: the whole top has one finish */
-function faceKey3(k){return k?String(k).replace(/~hole$/,'').replace(/\.t_(front|back|left|right)$/,'.top'):k;}
+function faceKey3(k){return k?String(k).replace(/~hole$/,'').replace(/\.t_(front|back|left|right)$/,'.top').replace(/\.t_flat$/,'.top'):k;}
 function setMat(mesh){
   /* review, owner 2026-12-08: a hole's walls ('<part>.front~hole') light up with their face, as they did before they had their own key */
   const m=mesh.material, look=mesh.userData.look, key=faceKey3(mesh.userData.key);
@@ -237,13 +237,13 @@ const tv=(t,i)=>Array.isArray(t)?t[i]:t;
 function crownGeo(cr,zF,zB,map){
   return SB.crownFaces(cr,zF,zB).map(cf=>{
   const pos=[],uv=[],idx=[];
+  /* one flat piece of the face (three points or more, SB.crownFaces), wound to point the way up does */
   const quad=(P,up)=>{
-    const a=P[0],b=P[1],c=P[2],d=P[3], u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], v=[d[0]-a[0],d[1]-a[1],d[2]-a[2]], w=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
-    const n1=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]], n2=[w[1]*v[2]-w[2]*v[1],w[2]*v[0]-w[0]*v[2],w[0]*v[1]-w[1]*v[0]];
-    const n=[n1[0]+n2[0],n1[1]+n2[1],n1[2]+n2[2]]; if(Math.hypot(n[0],n[1],n[2])<1e-7) return;
+    const n=[0,0,0]; P.forEach((a,k)=>{const b=P[(k+1)%P.length];n[0]+=(a[1]-b[1])*(a[2]+b[2]);n[1]+=(a[2]-b[2])*(a[0]+b[0]);n[2]+=(a[0]-b[0])*(a[1]+b[1]);});
+    if(Math.hypot(n[0],n[1],n[2])<1e-7) return;
     const i=pos.length/3, flip=n[0]*up[0]+n[1]*up[1]+n[2]*up[2]<0;
     P.forEach(p=>{const m=map(p[0],p[1],p[2]);pos.push(m[0],m[1],m[2]);uv.push(p[0],p[2]);});
-    if(flip) idx.push(i,i+2,i+1,i,i+3,i+2); else idx.push(i,i+1,i+2,i,i+2,i+3);
+    for(let k=1;k<P.length-1;k++){if(flip) idx.push(i,i+k+1,i+k); else idx.push(i,i+k,i+k+1);}
   };
   cf.quads.forEach(q=>quad(q.p,q.up));
   if(!idx.length) return null;
@@ -332,8 +332,9 @@ function capRing(e,pt,cap,pieces,maxDep,noInsert){
   rows.forEach((r,k)=>{
     const last=r.p.length-1, pk=(k-1+n)%n, nk=(k+1)%n; r.o=r.p;
     if(r.join&&r.mix){
-      /* a corner piece goes from the depth of the side before it to the depth of the side after it */
-      const dA=endD(pk,true), dB=endD(nk,false), sd=r.mix.map(t=>dA+(dB-dA)*t);
+      /* a corner piece goes from the depth of the side before it to the depth of the side after it
+         (none: a leg left with no edge has no depth either; insetRing in sb-app.js, owner 2026-12-10) */
+      const dA=endD(pk,true), dB=endD(nk,false), sd=r.mix.map((t,i)=>r.none&&r.none[i]?0:dA+(dB-dA)*t);
       r.D=r.p.map((_,i)=>i===0?dA:i===last?dB:(sd[i-1]+sd[i])/2);
     } else {
       r.D=r.p.map((_,i)=>base[k].d0*(r.m?r.m[i]:1));
@@ -427,6 +428,21 @@ function crownUnder(q,k,nb,cap,place){
   const pos=o.slice(), uv=[0,0], idx=[];
   c.forEach(v=>{pos.push(v[0],v[1],v[2]);uv.push(v[0]-o[0],v[2]-o[2]);});
   for(let i=1;i<c.length;i++) idx.push(0,i,i+1);
+  const g=geoFrom(pos,uv,idx); g.userData.nolines=true; return g;
+}
+/* under a crown top that has an edge of its own (owner, 2026-12-10): a bigger edge on the side arris cuts the top's edge
+   deeper towards that corner (capRing: both use the deeper of the two), and the crown's slope still starts at the edge's
+   own depth all the way along. The small level face between those two lines, at the shoulder, is closed here (a Bevel on
+   the top with a 2" Bevel on a side arris left the stone open there). */
+function crownStep(q,place){
+  const pos=[],uv=[],idx=[];
+  for(let i=0;i<q.p.length-1;i++){
+    const a=Math.abs(q.D[i]-q.own)>1e-6, b=Math.abs(q.D[i+1]-q.own)>1e-6; if(!a&&!b) continue;
+    const P=[place(q.p[i],q.own),place(q.p[i+1],q.own)]; if(b) P.push(place(q.p[i+1],q.D[i+1])); if(a) P.push(place(q.p[i],q.D[i]));
+    const k=pos.length/3; P.forEach(v=>{pos.push(v[0],v[1],v[2]);uv.push(v[0],v[2]);});
+    for(let j=1;j<P.length-1;j++) idx.push(k,k+j,k+j+1);
+  }
+  if(!idx.length) return null;
   const g=geoFrom(pos,uv,idx); g.userData.nolines=true; return g;
 }
 /* a surface through rows of points (one row per station), with the stone grain at its true size */
@@ -620,6 +636,7 @@ function rebuild3DMesh(e,parts,name){
           if(np>1&&(rb.has||cB[nx].has)&&!cover(rb)&&!cover(cB[nx])){const g=cornerPatch(rb,cB[nx],'back',pB), own=rb.ed||cB[nx].ed;if(g)addMesh(own?own.key:key,g,own?own.look:look,false);}
           if(crn&&np>1) [[r,cF,'front',pF],[rb,cB,'back',pB]].forEach(([q,rows,cap,place])=>{if(!cover(q))return;
             [[rows[pv],0],[rows[nx],q.p.length-1]].forEach(([nb,k])=>{const g=crownUnder(q,k,nb,cap,place);if(g)addMesh(nb.ed?nb.ed.key:pt.id+'.'+nb.tag,g,nb.ed?nb.ed.look:lookForKey(e,pt.id+'.'+nb.tag),false);});});
+          if(crn) [[r,pF],[rb,pB]].forEach(([q,place])=>{if(!q.ed||cover(q))return;const g=crownStep(q,place);if(g)addMesh(q.ed.key,g,q.ed.look,false);});
           if(crn) crownGeo(crn,W/2-r.own,-W/2+rb.own,(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
           else addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
         });

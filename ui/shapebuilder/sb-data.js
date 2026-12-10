@@ -8,7 +8,8 @@ const SB=window.SB=window.SB||{};
 
 SB.dataShapes=function(){
 /* ---------- shape types: paths of points in a unit frame, so each one stretches ----------
-   top:     x 0..1 shoulder to shoulder, y 0 at the shoulder, 1 at full rise
+   top:     x 0..1 shoulder to shoulder, y 0 at the shoulder, 1 at full rise (crown: it also slopes to the front and back;
+            side: its second line, see Ridge Top below)
    side:    y 0 at the joint to 1 at the top of the side, x = outward in multiples of the amount
    corner:  from the side (0,1) to the top (1,0); x along the top (width), y down the side (depth)
    outline: a whole special shape, from the joint on the left to the joint on the right, in a 1 x 1 box
@@ -23,9 +24,12 @@ const BUILTIN=[
   {id:'top:french',kind:'top',name:'French Curve (3/4 Serp)',group:'A',nodes:[N(0,0,null,[0.3,0]),N(0.75,1,[-0.26,0],[0.12,0],1),N(1,0.45,[-0.1,0.3],null)]},
   {id:'top:gothic',kind:'top',name:'Gothic Top',group:'A',add:95,nodes:[N(0,0,null,[0.03,0.55]),N(0.5,1,[-0.2,-0.08],[0.2,-0.08]),N(1,0,[-0.03,0.55],null)]},
   /* crown: the points are the top seen from the front, and the top also falls away to the front and the back edge, so
-     it is a roof with four slopes, not a shape pushed straight through (owner, 2026-12-10: ridge and apex tops) */
-  {id:'top:ridge',kind:'top',name:'Ridge Top',group:'apex',crown:true,nodes:[N(0,0),N(0.2,1),N(0.8,1),N(1,0)]},
-  {id:'top:apex',kind:'top',name:'Apex Top',group:'apex',crown:true,nodes:[N(0,0),N(0.5,1),N(1,0)]},
+     it is a roof with four slopes, not a shape pushed straight through (owner, 2026-12-10: ridge and apex tops).
+     side: the second drawn line, the top seen from the end: x 0 at the front edge to 1 at the back edge, y 0 at the shoulder
+     to 1 at full rise. The top is the lower of the two lines everywhere (owner, 2026-12-10: "wouldn't it need a front and
+     side profile?"). A triangle front with a triangle side is an apex, a trapezoid front with a triangle side a ridge */
+  {id:'top:ridge',kind:'top',name:'Ridge Top',group:'apex',crown:true,nodes:[N(0,0),N(0.2,1),N(0.8,1),N(1,0)],side:[N(0,0),N(0.5,1),N(1,0)]},
+  {id:'top:apex',kind:'top',name:'Apex Top',group:'apex',crown:true,nodes:[N(0,0),N(0.5,1),N(1,0)],side:[N(0,0),N(0.5,1),N(1,0)]},
   {id:'side:straight',kind:'side',name:'Straight',nodes:[N(0,0),N(0,1)],noAmount:true},
   {id:'side:taperIn',kind:'side',name:'Tapered In',nodes:[N(0,0),N(-1,1)]},
   {id:'side:taperOut',kind:'side',name:'Tapered Out',nodes:[N(0,0),N(1,1)]},
