@@ -184,9 +184,9 @@ namespace DeepCarve.Corel.Proof3D
 
         /// <summary>The names of the kinds a face may have left unread (the page says them, p3-vec.js flatNote; zero ones are
         /// left out). Owner test 2026-12-09: a text names its own reason (textpath fitted to a path, texteffect an envelope or
-        /// other text effect, textframe paragraph text, textfont its font, textpage only readable while its page or its linked
+        /// other text effect, textframe paragraph text, textfont its font, textfit its letters not matched to its font, textpage only readable while its page or its linked
         /// copy's page is in front, text anything else), never "a picture, a PowerClip or an effect".</summary>
-        public static readonly string[] SkipKinds = { "bitmap", "powerclip", "effect", "texture", "text", "textpath", "texteffect", "textframe", "textfont", "textpage", "shape", "back" };
+        public static readonly string[] SkipKinds = { "bitmap", "powerclip", "effect", "texture", "text", "textfit", "textpath", "texteffect", "textframe", "textfont", "textpage", "shape", "back" };
 
         /// <summary>
         /// One face's vector answer (pure): { v: 1, box: [0, 0, w, h], hash, partial, shapes (back to front), classes, skipped }.

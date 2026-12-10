@@ -148,8 +148,42 @@ namespace DeepCarve.Corel.Tools
             // owner test 2026-12-09: a text names its own reason; every kind the page has words for is a kind sent
             Try("skip kinds", () =>
             {
-                foreach (var kk in new[] { "text", "textpath", "texteffect", "textframe", "textfont", "textpage", "back" })
+                foreach (var kk in new[] { "text", "textfit", "textpath", "texteffect", "textframe", "textfont", "textpage", "back" })
                     Check(FaceVectorPure.SkipKinds.Contains(kk), "skip kinds: " + kk + " is one");
+            });
+
+            // correctness review 2026-12-09: each face page shape is read from its own linked copy, never an alike one's
+            Try("linked copy pairing", () =>
+            {
+                // two rectangles ("3") on two layers: listed in another order on the stone; their pair marks pair them right
+                var at = FaceText.PairTwins(new[] { "a1", "b2" }, new[] { "3", "3" }, new[] { "b2", "a1" }, new[] { "3", "3" });
+                Check(at[0] == 1 && at[1] == 0, "pair: alike shapes are paired by their marks, not their order: " + string.Join(",", at));
+                // no marks (linked before 0.1.8): a key that is on one shape each side pairs; two alike ones stay unpaired
+                var old = FaceText.PairTwins(new string[] { null, null, null }, new[] { "t|Smith", "3", "3" }, new string[] { null, null, null }, new[] { "3", "3", "t|Smith" });
+                Check(old[0] == 2 && old[1] == -1 && old[2] == -1, "pair: without marks only a key found once on each side pairs: " + string.Join(",", old));
+                // a mark copied with a duplicate (on two shapes) is not trusted; the rest pair by a key found once
+                var dup = FaceText.PairTwins(new[] { "x", "x" }, new[] { "t|A", "t|B" }, new[] { "x", null }, new[] { "t|B", "t|A" });
+                Check(dup[0] == 1 && dup[1] == 0, "pair: a mark on two shapes falls back to the words: " + string.Join(",", dup));
+                // a mark whose shapes are no longer alike (a text turned into curves on one side) is not paired by it
+                var kind = FaceText.PairTwins(new[] { "m" }, new[] { "t|A" }, new[] { "m" }, new[] { "4" });
+                Check(kind[0] == -1, "pair: one mark on two kinds of shape is not a pair");
+                Check(FaceText.SameKeys(new[] { "3", "t|A" }, new[] { "t|A", "3" }) && !FaceText.SameKeys(new[] { "3", "t|A" }, new[] { "t|A" }) && !FaceText.SameKeys(new[] { "t|A" }, new[] { "t|B" }),
+                      "pair: the two sides hold the same shapes whatever their order");
+            });
+
+            // correctness review 2026-12-09: the 3D view never opens a font file outside Windows' own font folders, even when
+            // the first listed file there does not load
+            Try("font files filtered", () =>
+            {
+                var win = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "x-bold.ttf");
+                var vendor = @"C:\Program Files\Some Vendor\Fonts\x.ttf";
+                var ok = LetteringFonts.WindowsFiles(new[] { win, vendor }, LetteringFonts.InWindowsFonts, out var elsewhere);
+                Check(ok.Count == 1 && ok[0] == win && elsewhere, "fonts: a vendor's file is never in the list to open");
+                var none = LetteringFonts.WindowsFiles(new[] { vendor }, LetteringFonts.InWindowsFonts, out elsewhere);
+                Check(none.Count == 0 && elsewhere, "fonts: a font only in a vendor's folder gives nothing to open");
+                var empty = LetteringFonts.WindowsFiles(null, LetteringFonts.InWindowsFonts, out elsewhere);
+                Check(empty.Count == 0 && !elsewhere, "fonts: no file listed gives nothing (no other lookup)");
+                Check(LetteringFonts.WindowsFace("  ", false, false, out _) == null, "fonts: no name, no font");
             });
 
             // owner test 2026-12-09: a linked copy on the stone's page moved back onto its face page (SbLinks.CopyOver moves

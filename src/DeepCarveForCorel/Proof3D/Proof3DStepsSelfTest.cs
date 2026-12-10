@@ -39,7 +39,7 @@ namespace DeepCarve.Corel.Tools
 
             Try("leftover marker to switch", () =>
             {
-                var steps = new[] { "copy", "copy-outline", "measure", "export", "shadows", "export-carved", "mask-unfold", "mask-recolour", "mask-curves", "mask-export", "close" };
+                var steps = new[] { "copy", "measure", "export", "shadows", "export-carved", "mask-unfold", "mask-recolour", "mask-curves", "mask-export", "close" };
                 foreach (var s in steps)
                 {
                     var sw = Proof3DSteps.SwitchOf(s);
@@ -47,8 +47,13 @@ namespace DeepCarve.Corel.Tools
                 }
                 Check(steps.Where(s => s.StartsWith("mask")).All(s => Proof3DSteps.SwitchOf(s) == Proof3DSteps.SafeCarve), "switch: every mask step turns the carving off");
                 Check(Proof3DSteps.SwitchOf("shadows") == Proof3DSteps.SafeShadowPass && Proof3DSteps.SwitchOf("export-carved") == Proof3DSteps.SafeShadowPass, "switch: the shadow pass its own");
-                Check(Proof3DSteps.SwitchOf("copy-outline") == Proof3DSteps.SafeArt && Proof3DSteps.SwitchOf("after-copy-outline") == Proof3DSteps.SafeArt && !Proof3DSteps.Switches.Contains(Proof3DSteps.SafeCopyOutline),
-                    "switch: the copy with the outline is retired (an older marker of it turns the old picture way off)");
+                // crash review 2026-12-09: the copy with the outline is retired; a 0.1.7 marker of it (21:42: after-copy-outline,
+                // sb-picture) turns nothing off, so the first start of this build keeps Make picture the old way on
+                Check(Proof3DSteps.SwitchOf("copy-outline") == null && Proof3DSteps.SwitchOf("after-copy-outline", "sb-picture") == null && !Proof3DSteps.Switches.Contains(Proof3DSteps.SafeCopyOutline)
+                      && Proof3DSteps.Retired("after-copy-outline") && !Proof3DSteps.Retired("copy") && !Proof3DSteps.Retired("after-copy"),
+                    "switch: the copy with the outline is retired (an older marker of it turns nothing off)");
+                var old017 = Proof3DSteps.TripFor(Proof3DSteps.Format("after-copy-outline", "main.back", "sb-picture", DateTime.UtcNow));
+                Check(old017 != null && old017.Value.Switch == null && old017.Value.Marker.Step == "after-copy-outline", "switch: the 21:42 marker is read (logged) and turns nothing off");
                 Check(new[] { "tmp-unit", "tmp-page", "tmp-shapes", "tmp-frame", "after-tmp-frame", "page-check" }.All(s => Proof3DSteps.SwitchOf(s, "sb-picture") == Proof3DSteps.SafeArt),
                     "switch: the temporary copy's own steps turn the old picture way off");
                 Check(new[] { "copy", "measure", "export", "close" }.All(s => Proof3DSteps.SwitchOf(s) == Proof3DSteps.SafeArt), "switch: copy, measure, export and close turn the old picture way off");

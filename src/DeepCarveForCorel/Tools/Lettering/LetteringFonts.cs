@@ -310,10 +310,49 @@ namespace DeepCarve.Corel.Tools
             }
         }
 
-        /// <summary>The font file <see cref="Face"/> would open first for this font (nothing is opened), or null when the
-        /// registry lists none (Face then asks WPF's own font families).</summary>
-        internal static string FileFor(string font, bool bold, bool italic)
-            => string.IsNullOrWhiteSpace(font) ? null : FilesFor(font.Trim(), bold, italic).FirstOrDefault();
+        /// <summary>
+        /// The listed font files that may be opened for the 3D views (pure but for <paramref name="allowed"/>): only those in
+        /// Windows' own font folders, in the order given; <paramref name="elsewhere"/>: some file was left out. Correctness
+        /// review 2026-12-09: the files are filtered BEFORE any is opened (Face tries every listed file in turn, so a broken
+        /// file in Windows' folders let it open the next one, which could be a vendor's).
+        /// </summary>
+        internal static List<string> WindowsFiles(IEnumerable<string> listed, Func<string, bool> allowed, out bool elsewhere)
+        {
+            elsewhere = false;
+            var list = new List<string>();
+            foreach (var f in listed ?? Enumerable.Empty<string>())
+            {
+                if (string.IsNullOrWhiteSpace(f)) continue;
+                if (allowed != null && allowed(f)) list.Add(f); else elsewhere = true;
+            }
+            return list;
+        }
+
+        private static readonly Dictionary<string, GlyphTypeface> WinFaces = new Dictionary<string, GlyphTypeface>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The glyphs of a font for the 3D views (owner rule 2026-12-09: never another vendor's font file): only a file the
+        /// registry lists for it in Windows' own font folders (<see cref="InWindowsFonts"/>) is ever opened; no WPF family
+        /// lookup (that opens a file of unknown place). Null when none: <paramref name="elsewhere"/> says whether the font is
+        /// installed only outside Windows' folders. The lettering tool's own <see cref="Face"/> is unchanged.
+        /// </summary>
+        internal static GlyphTypeface WindowsFace(string font, bool bold, bool italic, out bool elsewhere)
+        {
+            elsewhere = false;
+            if (string.IsNullOrWhiteSpace(font)) return null;
+            font = font.Trim();
+            var files = WindowsFiles(FilesFor(font, bold, italic), InWindowsFonts, out elsewhere);
+            var key = font + "|" + bold + "|" + italic;
+            lock (Gate) { if (WinFaces.TryGetValue(key, out var known)) return known; }
+            GlyphTypeface face = null;
+            foreach (var file in files)
+            {
+                try { face = new GlyphTypeface(new Uri(file)); break; }
+                catch (Exception ex) { Log.Write("lettering: font file not read " + Path.GetFileName(file) + ": " + ex.Message); }
+            }
+            lock (Gate) { WinFaces[key] = face; }
+            return face;
+        }
 
         /// <summary>
         /// Whether a font file is in one of Windows' own font folders (the machine's, or this Windows user's). Owner rule

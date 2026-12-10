@@ -398,6 +398,10 @@ namespace DeepCarve.Corel.ShapeBuilder
                 var s = from[i];
                 var twin = Json(s, TwinTag) ?? new JObject();
                 twin["stone"] = l.Stone; twin["key"] = l.Key;
+                // correctness review 2026-12-09: a pair mark the shape and its copy share (the same tag text goes on both), so
+                // the 3D views read each face page shape from its own copy on the stone (FaceText.PairTwins), never from an
+                // alike shape's; written new on each copy
+                twin["p"] = Guid.NewGuid().ToString("N").Substring(0, 12);
                 // the main page layer the design was drawn on, so it goes back onto it
                 if (!toMain) { try { twin["layer"] = s.Layer.Name; } catch { } }
                 Layer target = fallback;

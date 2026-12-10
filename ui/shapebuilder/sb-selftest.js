@@ -306,7 +306,11 @@ if (B && B.LAST) {
       check(/font/.test(tn) && !/PowerClip/.test(tn), 'dropText: a text whose font could not be read is named: ' + tn);
       const tfr = said({ textframe: 1 });
       check(/paragraph text/.test(tfr) && !/PowerClip/.test(tfr), 'dropText: a paragraph text is named: ' + tfr);
-      check(/a text CorelDRAW gave no outline for/.test(tx) && !/PowerClip/.test(tx), 'dropText: an unread text is named as a text: ' + tx);
+      check(/a text that could not be read/.test(tx) && !/PowerClip/.test(tx), 'dropText: an unread text is named as a text: ' + tx);
+      const tfit = said({ textfit: 1 });
+      check(/letters could not be matched to its font/.test(tfit) && /Make picture the old way/.test(tfit) && !/PowerClip|no outline/.test(tfit), 'dropText: letters not matched to the font are named: ' + tfit);
+      check(/Back page tab/.test(tp) && !/stone/.test(tp), 'dropText: the page tab named is the face page tab: ' + tp);
+      check(/could not be used/.test(tn) && !/is not one of/.test(tn), 'dropText: a font that could not be used is worded for any reason: ' + tn);
       const mix = said({ powerclip: 1, textpath: 1 });
       check(/a PowerClip and a text fitted to a path/.test(mix) && /Make picture the old way/.test(mix), 'dropText: two reasons are both named: ' + mix);
       const PV0 = globalThis.P3Vec;

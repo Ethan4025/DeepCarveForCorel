@@ -688,12 +688,6 @@ namespace DeepCarve.Corel.Proof3D
                             notes.Add(zero.Note);
                             continue;
                         }
-                        if (!wasActive && onPage != null && cap.Size != null)
-                        {
-                            _toldInactive = true;
-                            Log.Write("3d proof: the " + face.Label + " design (page not in front) measures " + Math.Round(onPage[2], 3) + " x " + Math.Round(onPage[3], 3)
-                                + " on its page and " + Math.Round(cap.Size[0], 3) + " x " + Math.Round(cap.Size[1], 3) + " in its temporary copy (said once a session)");
-                        }
                         var got = PngSize(file);
                         if (got == null || Math.Abs(got[0] - cap.Pw) > 2 || Math.Abs(got[1] - cap.Ph) > 2)
                         {
@@ -829,10 +823,6 @@ namespace DeepCarve.Corel.Proof3D
             /// <summary>The design's size measured in the temporary copy (w, h; inches).</summary>
             public double[] Size;
         }
-
-        // the cause of "a design with no size" said once a session: the design measured on its page (not in front) and in
-        // its temporary copy (owner 2026-12-09; review: the fix measures in the copy, this line shows whether the page was why)
-        private static bool _toldInactive;
 
         /// <summary>The design's copy could not be placed on its face for sure (the temporary page or its origin differs from
         /// the face page's, or the copy is not where the design is on its page). Since 2026-12-09 there is no second try with

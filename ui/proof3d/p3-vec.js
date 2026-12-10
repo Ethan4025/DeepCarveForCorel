@@ -3,7 +3,7 @@
  * now only reads each design shape where it is (Proof3D\FaceVector.cs) and sends:
  *   vec: { v: 1, box: [0, 0, w, h], hash, partial, shapes: [{ d, rule, fill, granite, a, line, id, src, shadow }] (back to
  *          front), classes: [{ id, cls, profile, depth, metal }], skipped: { bitmap, powerclip, effect, texture, shape, text,
- *          textpath, texteffect, textframe, textfont, textpage, back } }
+ *          textfit, textpath, texteffect, textframe, textfont, textpage, back } }
  * in inches, y up, from the face outline's bottom-left. This file draws the colour picture on the face's canvas and makes the
  * carving mask (class ids, the same as the add-on's old mask PNG: gray = id * 17) with no canvas, so it runs in node too.
  *   P3Vec.parse(d)                       sub-paths [{ start: [x, y], segs: [{ t: 'L', p } | { t: 'C', c1, c2, p }], closed }]
@@ -235,15 +235,15 @@
   }
   /* why a face is flat, in words (owner test 2026-12-09: a plain Family name was said to have "a picture, a PowerClip or an
      effect"). The add-on's skipped kinds (Proof3D\FaceVector.cs, FaceVectorPure.SkipKinds): what the 3D view could not read.
-     The text kinds name their own reason; textpage is a text CorelDRAW gives only while its page (or the stone's page with
-     its linked copy) is in front. */
+     The text kinds name their own reason; textpage is a text read only while its face page is in front (or, with the stone's
+     page in front, from its linked copy when that is surely in step): clicking its face page tab always reads it. */
   const SKIP_SAYS = {
     bitmap: 'a picture', powerclip: 'a PowerClip', effect: 'an effect', texture: 'a texture fill', shape: 'a shape it cannot read',
-    text: 'a text CorelDRAW gave no outline for', textpath: 'a text fitted to a path', texteffect: 'a text with an envelope, a perspective or another text effect',
-    textframe: 'a paragraph text (in a frame; Convert to Artistic Text in CorelDRAW reads it)', textfont: 'a text whose font is not one of the Windows fonts'
+    text: 'a text that could not be read', textfit: 'a text whose letters could not be matched to its font', textpath: 'a text fitted to a path', texteffect: 'a text with an envelope, a perspective or another text effect',
+    textframe: 'a paragraph text (in a frame; Convert to Artistic Text in CorelDRAW reads it)', textfont: 'a text whose font could not be used (the live 3D view reads only fonts installed in Windows)'
   };
   /* the kinds the picture the old way can show (it copies the design while its face page is in front) */
-  const OLD_WAY = ['bitmap', 'powerclip', 'effect', 'texture', 'shape', 'text', 'textpath', 'texteffect', 'textframe', 'textfont'];
+  const OLD_WAY = ['bitmap', 'powerclip', 'effect', 'texture', 'shape', 'text', 'textfit', 'textpath', 'texteffect', 'textframe', 'textfont'];
   const kindsOf = sk => Object.keys(sk || {}).filter(k => +sk[k] > 0);
   /* whether Make picture the old way is offered for a face shown flat (pure): not for a face only unread because its page
      is not in front (the old way needs that page in front too, so the note says to click its tab instead) */
@@ -261,7 +261,7 @@
     const says = ks.filter(k => SKIP_SAYS[k]).map(k => SKIP_SAYS[k]);
     let t = lab + ' design shown flat:';
     if (says.length) t += ' it has ' + (says.length === 1 ? says[0] : says.slice(0, -1).join(', ') + ' and ' + says[says.length - 1]) + ', which the live 3D view cannot read.';
-    if (+sk.textpage > 0) t += ' ' + (says.length ? 'Its' : 'its') + ' lettering can only be read while the ' + lab + " page (or the stone's page with its linked copy) is in front in CorelDRAW: click that page tab to see it.";
+    if (+sk.textpage > 0) t += ' ' + (says.length ? 'Its' : 'its') + ' lettering can only be read while the ' + lab + ' page is in front in CorelDRAW: click the ' + lab + ' page tab to see it.';
     if (oldWayHelps(why)) t += ' Click Make picture the old way to see it.';
     return t;
   }

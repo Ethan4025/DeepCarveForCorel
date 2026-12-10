@@ -203,6 +203,60 @@ namespace DeepCarve.Corel.Proof3D
             return cx >= ox - mx && cx <= ox + ow + mx && cy >= oy - my && cy <= oy + oh + my;
         }
 
+        /// <summary>
+        /// Which linked copy on the stone's page each face page shape is (pure; correctness review 2026-12-09: pairing by a
+        /// loose key in stacking order swapped two alike shapes on different layers). -> for each of mine the index into
+        /// theirs, or -1. First by the pair mark both sides of one copy share (SbLinks.CopyOver writes the same "p" in the
+        /// source's and the copy's link tag), only where that mark is on exactly one shape on each side. Then, for the rest
+        /// (drawings linked before the mark), by the key (type, words, a group's makeup) only where it is on exactly one of the
+        /// rest on each side; anything else stays unpaired (shown flat with a note rather than read from another's copy).
+        /// </summary>
+        public static int[] PairTwins(IList<string> myMark, IList<string> myKey, IList<string> theirMark, IList<string> theirKey)
+        {
+            int n = myKey?.Count ?? 0, m = theirKey?.Count ?? 0;
+            var at = Enumerable.Repeat(-1, n).ToArray();
+            var taken = new bool[m];
+            string MarkOf(IList<string> l, int i) => l != null && i < l.Count && !string.IsNullOrEmpty(l[i]) ? l[i] : null;
+            Dictionary<string, List<int>> Count(int len, Func<int, string> of, Func<int, bool> open)
+            {
+                var d = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+                for (int i = 0; i < len; i++)
+                {
+                    if (!open(i)) continue;
+                    var v = of(i);
+                    if (v == null) continue;
+                    if (!d.TryGetValue(v, out var l)) d[v] = l = new List<int>();
+                    l.Add(i);
+                }
+                return d;
+            }
+            var mineByMark = Count(n, i => MarkOf(myMark, i), i => true);
+            var theirsByMark = Count(m, i => MarkOf(theirMark, i), i => true);
+            foreach (var kv in mineByMark)
+            {
+                if (kv.Value.Count != 1 || !theirsByMark.TryGetValue(kv.Key, out var t) || t.Count != 1) continue;
+                if (!string.Equals(myKey[kv.Value[0]], theirKey[t[0]], StringComparison.Ordinal)) continue;
+                at[kv.Value[0]] = t[0]; taken[t[0]] = true;
+            }
+            var mineByKey = Count(n, i => myKey[i], i => at[i] < 0);
+            var theirsByKey = Count(m, i => theirKey[i], i => !taken[i]);
+            foreach (var kv in mineByKey)
+            {
+                if (kv.Value.Count != 1 || !theirsByKey.TryGetValue(kv.Key, out var t) || t.Count != 1) continue;
+                at[kv.Value[0]] = t[0]; taken[t[0]] = true;
+            }
+            return at;
+        }
+
+        /// <summary>Whether two sides hold the same shapes by their keys, whatever their order (pure): the face page's design
+        /// (read without measuring, its page not in front) against the stone's copies of it.</summary>
+        public static bool SameKeys(IEnumerable<string> a, IEnumerable<string> b)
+        {
+            var x = (a ?? Enumerable.Empty<string>()).Select(s => s ?? "?").OrderBy(s => s, StringComparer.Ordinal).ToList();
+            var y = (b ?? Enumerable.Empty<string>()).Select(s => s ?? "?").OrderBy(s => s, StringComparer.Ordinal).ToList();
+            return x.SequenceEqual(y, StringComparer.Ordinal);
+        }
+
         // ------------------------------------------------------------------ the glyphs (WPF, no CorelDRAW)
 
         private static readonly Dictionary<string, Glyph> Glyphs = new Dictionary<string, Glyph>(StringComparer.Ordinal);

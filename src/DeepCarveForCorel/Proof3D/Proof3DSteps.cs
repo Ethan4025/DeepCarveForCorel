@@ -64,15 +64,17 @@ namespace DeepCarve.Corel.Proof3D
         /// The switch a step turns off when CorelDRAW closed during it (pure). The vector reading (vec-*, and the face pages'
         /// read before it, sb-read and p3-read; also "after-" one of them, or a marker of the vec-auto or vec-user method) turns
         /// the vector reading off (<see cref="SafeVector"/>). Of the old picture way: mask-* the carving, the shadow pass its
-        /// own, and any other step (also copy-outline and the temporary copy's tmp-* steps) (copy, measure, export, close, unknown) the old picture
+        /// own, and any other step (also the temporary copy's tmp-* steps: copy, measure, export, close, unknown) the old picture
         /// way itself (<see cref="SafeArt"/>; since 2026-12-09 pictures are made only on the user's click, so an older
-        /// automatic marker turns that click off too).
+        /// automatic marker turns that click off too). Null for a step that no longer exists (<see cref="Retired"/>): nothing
+        /// is turned off.
         /// </summary>
         public static string SwitchOf(string step, string method = null)
         {
             var s = (step ?? "").Trim();
             var bare = s.StartsWith("after-", StringComparison.Ordinal) ? s.Substring(6) : s;
             var m = (method ?? "").Trim();
+            if (Retired(s)) return null;
             // crash review 2026-12-09: the face pages' read at the start of "Make picture the old way" (pic-read; older
             // builds: sb-read or p3-read under a -picture method) belongs to that button, not to the vector reading
             if (bare == "pic-read" || (m.EndsWith("-picture", StringComparison.Ordinal) && (bare == "sb-read" || bare == "p3-read"))) return SafeArt;
@@ -80,6 +82,19 @@ namespace DeepCarve.Corel.Proof3D
             if (s.StartsWith("mask", StringComparison.Ordinal)) return SafeCarve;
             if (s == "shadows" || s == "export-carved") return SafeShadowPass;
             return SafeArt;
+        }
+
+        /// <summary>
+        /// Whether a step no longer exists in this build (pure). Crash review 2026-12-09: "copy-outline" (and "after-" it) was
+        /// the copy of the design WITH its face outline, where CorelDRAW closed at 21:02 and 21:42; that copy is never made
+        /// now. A marker of it left by 0.1.7 turns nothing off (else the first start of this build would turn the whole
+        /// "Make picture the old way" off, not the retired copy); CheckLastRun says so in the log.
+        /// </summary>
+        public static bool Retired(string step)
+        {
+            var s = (step ?? "").Trim();
+            var bare = s.StartsWith("after-", StringComparison.Ordinal) ? s.Substring(6) : s;
+            return bare == "copy-outline";
         }
 
         /// <summary>Whether a marker's method is a user's own request ("sb-user", "p3-fresh", "vec-user", "sb-picture";
@@ -267,6 +282,10 @@ namespace DeepCarve.Corel.Proof3D
         internal static string LastWritten => _lastWritten;
         // the step marked last, for the "after-" marker Clear leaves
         private static string _lastStep, _lastFace;
+        /// <summary>The step and face marked last (null when none): a reader that marks a step of its own inside another one
+        /// puts the caller's marker back after it (FaceVector's vec-twin, crash review 2026-12-09).</summary>
+        internal static string LastStep => _lastStep;
+        internal static string LastFace => _lastFace;
 
         /// <summary>
         /// The marker left once a step has ended (pure): "after-" and the step, at most 40 characters ("after-copy"; a step
@@ -422,6 +441,13 @@ namespace DeepCarve.Corel.Proof3D
                 End();
                 if (trip == null) return;
                 var (m, sw) = trip.Value;
+                if (sw == null)
+                {
+                    Log.Write("3d proof: CorelDRAW closed during 3D step " + m.Step + " on face " + (m.Face.Length > 0 ? m.Face : "?")
+                        + " (" + (m.Method.Length > 0 ? m.Method : "?") + ", " + m.Utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC) in an older build;"
+                        + " that step no longer runs (the face outline is never copied now), so nothing is turned off");
+                    return;
+                }
                 Log.Write("3d proof: CorelDRAW closed during 3D step " + m.Step + " on face " + (m.Face.Length > 0 ? m.Face : "?")
                     + " (" + (m.Method.Length > 0 ? m.Method : "?") + ", " + m.Utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + " UTC); "
                     + sw + " turned off on this PC");
