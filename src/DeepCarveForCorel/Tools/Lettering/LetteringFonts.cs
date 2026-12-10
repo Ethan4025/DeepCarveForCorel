@@ -285,14 +285,9 @@ namespace DeepCarve.Corel.Tools
             }
         }
 
-        /// <summary>The glyphs of a font, or null when it cannot be read.</summary>
-        internal static GlyphTypeface Face(string font, bool bold, bool italic)
+        // the font files the registry lists for a font, in the order Face tries them (none opened here)
+        private static IEnumerable<string> FilesFor(string font, bool bold, bool italic)
         {
-            if (string.IsNullOrWhiteSpace(font)) return null;
-            font = font.Trim();
-            var key = font + "|" + bold + "|" + italic;
-            lock (Gate) { if (Faces.TryGetValue(key, out var known)) return known; }
-            GlyphTypeface face = null;
             var tries = new List<string>();
             if (bold && italic) tries.Add(font + " Bold Italic");
             if (bold) tries.Add(font + " Bold");
@@ -311,6 +306,48 @@ namespace DeepCarve.Corel.Tools
                     if (cf == null || !cf.TryGetValue(Compact(t), out file)) continue;
                 }
                 if (!File.Exists(file)) continue;
+                yield return file;
+            }
+        }
+
+        /// <summary>The font file <see cref="Face"/> would open first for this font (nothing is opened), or null when the
+        /// registry lists none (Face then asks WPF's own font families).</summary>
+        internal static string FileFor(string font, bool bold, bool italic)
+            => string.IsNullOrWhiteSpace(font) ? null : FilesFor(font.Trim(), bold, italic).FirstOrDefault();
+
+        /// <summary>
+        /// Whether a font file is in one of Windows' own font folders (the machine's, or this Windows user's). Owner rule
+        /// (2026-12-09, 3D views): the 3D view builds lettering only from fonts installed there, never from a font file kept
+        /// in another program's or vendor's own folders; such a text is refused (shown flat) rather than its file opened.
+        /// </summary>
+        internal static bool InWindowsFonts(string file)
+        {
+            if (string.IsNullOrWhiteSpace(file)) return false;
+            try
+            {
+                var full = Path.GetFullPath(file);
+                foreach (var dir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Fonts),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Fonts") })
+                {
+                    if (string.IsNullOrEmpty(dir)) continue;
+                    var d = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
+                    if (full.StartsWith(d, StringComparison.OrdinalIgnoreCase) && full.IndexOf('\\', d.Length) < 0) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>The glyphs of a font, or null when it cannot be read.</summary>
+        internal static GlyphTypeface Face(string font, bool bold, bool italic)
+        {
+            if (string.IsNullOrWhiteSpace(font)) return null;
+            font = font.Trim();
+            var key = font + "|" + bold + "|" + italic;
+            lock (Gate) { if (Faces.TryGetValue(key, out var known)) return known; }
+            GlyphTypeface face = null;
+            foreach (var file in FilesFor(font, bold, italic))
+            {
                 try { face = new GlyphTypeface(new Uri(file)); break; }
                 catch (Exception ex) { Log.Write("lettering: font file not read " + Path.GetFileName(file) + ": " + ex.Message); }
             }

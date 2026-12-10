@@ -23,12 +23,19 @@ namespace DeepCarve.Corel.Proof3D
     /// Each kind of CorelDRAW call runs under a crash marker (Proof3DSteps, method vec-auto or vec-user): vec-box, vec-design,
     /// vec-text (before the first text's DisplayCurve of a face), vec-classes, vec-done. A crash in one turns the vector
     /// reading off on this PC (Proof3DSteps.SafeVector) with a note.
+    /// Owner test 2026-12-09 (21:38-21:42, a plain Family name on a face page not in front was shown flat as "a picture, a
+    /// PowerClip or an effect"): live text has no drawn curve, so lettering is read by TextPath: where it measures (its face
+    /// page in front, else its linked copy on the stone's page in front, SbLinks, moved back by the link's offset), its drawn
+    /// curve if CorelDRAW gives one, else its letters built from its font (FaceText) and used only when their box is
+    /// CorelDRAW's box of it; else the text is skipped with its own reason. A shape that gives nothing on a face page not in
+    /// front is read from its linked copy the same way. The way used is logged once a session (vec-twin, vec-text-data,
+    /// vec-text-box are markers too).
     /// The pure part is <see cref="FaceVectorPure"/> (FaceVectorSelfTest).
     /// </summary>
     internal static class FaceVector
     {
         // said once a CorelDRAW session: the things still to be seen on a real drawing (design 2026-12-09)
-        private static bool _toldText, _toldBack, _toldFront;
+        private static bool _toldBack, _toldFront;
 
         /// <summary>A text longer than this is not read (its curve is made in one call the time limit cannot stop).</summary>
         internal const int MaxTextChars = 600;
@@ -58,6 +65,7 @@ namespace DeepCarve.Corel.Proof3D
             notes.AddRange(Proof3DSteps.Notes());
             var budget = new FaceVectorPure.Budget();
             var granites = new Dictionary<string, JToken>(StringComparer.Ordinal);
+            var ctx = new ReadCtx(d);
             int read = 0, flat = 0;
             try
             {
@@ -112,7 +120,7 @@ namespace DeepCarve.Corel.Proof3D
                         continue;
                     }
                     double ox = box[0], oy = box[1], ow = box[2], oh = box[3];
-                    var vec = ReadFace(d, page, face, ox, oy, ow, oh, k, carve, budget, granites, out var why);
+                    var vec = ReadFace(d, page, face, ox, oy, ow, oh, k, carve, budget, granites, ctx, out var why);
                     var sk = vec["skipped"] as JObject;
                     bool isFlat = (sk != null && sk.Count > 0) || (bool)vec["partial"];
                     if (isFlat) { flat++; said.Add(face.Key + " (" + why + ")"); }
@@ -156,7 +164,7 @@ namespace DeepCarve.Corel.Proof3D
         /// the words for the log when it is shown flat.
         /// </summary>
         private static JObject ReadFace(Document d, Page page, Proof3DArt.FaceSeen face, double ox, double oy, double ow, double oh, double k, bool carve,
-            FaceVectorPure.Budget budget, Dictionary<string, JToken> granites, out string why)
+            FaceVectorPure.Budget budget, Dictionary<string, JToken> granites, ReadCtx ctx, out string why)
         {
             why = null;
             var skipped = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -175,6 +183,7 @@ namespace DeepCarve.Corel.Proof3D
             var shapes = new List<FaceVectorPure.VShape>();
             var kept = new List<Leaf>();
             bool partial = leaves.Count >= cap, anySize = false;
+            bool faceFront = InFront(d, page);
             foreach (var leaf in leaves)
             {
                 // crash review 2026-12-09: the limits are checked before each shape, also after shapes that were skipped
@@ -189,51 +198,54 @@ namespace DeepCarve.Corel.Proof3D
                 if (t == cdrShapeType.cdrOLEObjectShape || t == cdrShapeType.cdrEPSShape || t == cdrShapeType.cdrMeshFillShape || t == cdrShapeType.cdrSymbolShape
                     || t == cdrShapeType.cdr3DObjectShape || t == cdrShapeType.cdrGuidelineShape) { Skip("shape"); continue; }
                 bool text = t == cdrShapeType.cdrTextShape;
-                CurveElement[] info = null;
-                bool tooBig = false;
-                try
+                FaceVectorPure.El[] els = null;
+                string way = null;
+                if (text)
                 {
-                    if (t == cdrShapeType.cdrCurveShape) info = s.Curve?.GetCurveInfo();
-                    else
+                    // owner test 2026-12-09: lettering is read by TextPath (its drawn curve where CorelDRAW gives one, else
+                    // built from its font and checked against CorelDRAW's own box), never said to be a picture or an effect
+                    els = TextPath(d, page, face, leaf, ctx, faceFront, ox, oy, ow, oh, k, said, out var kind, out var tooBig, out way);
+                    if (tooBig) { partial = true; continue; }
+                    if (els == null) { Skip(kind ?? "text"); continue; }
+                }
+                else
+                {
+                    CurveElement[] info = null;
+                    try
                     {
-                        // design 2026-12-09: the riskiest call not tried yet on a real drawing is a text's drawn curve: its own
-                        // marker before each text (crash review: every text, so a crash on a later one is named too)
-                        if (text)
-                        {
-                            Proof3DSteps.Mark("vec-text", face.Key);
-                            // crash review 2026-12-09: a long text is never turned into its curve (that call cannot be cut
-                            // short by the time limit): over MaxTextChars it is "too detailed"
-                            int chars = -1;
-                            try { chars = s.Text.Story.Characters.Count; } catch { chars = -1; }
-                            if (chars > MaxTextChars) tooBig = true;
-                        }
-                        if (!tooBig)
+                        if (t == cdrShapeType.cdrCurveShape) info = s.Curve?.GetCurveInfo();
+                        else
                         {
                             Curve dc = null;
                             try { dc = s.DisplayCurve; info = dc?.GetCurveInfo(); }
                             finally { Proof3DArt.Release(dc); }   // a new curve made by this call (never the shape's own)
                         }
-                        if (text) Proof3DSteps.Mark("vec-design", face.Key);
                     }
+                    catch (Exception ex) { said.Once("a shape's outline was not read (" + t + ")", ex); info = null; }
+                    els = Els(info);
+                    way = "own";
+                    // owner test 2026-12-09: a shape on a face page not in front that gave nothing (or 0 x 0) is read from its
+                    // linked copy on the stone's page when that page is in front (it measures there), moved back onto the face
+                    if (!faceFront && (els == null || !HasSize(els)))
+                    {
+                        var tw = ctx.TwinLeaf(face, page, leaf, said);
+                        var got = tw.Shape == null ? null : ReadCurve(tw.Shape, t, said);
+                        if (got != null && HasSize(got))
+                        {
+                            var moved = FaceText.Shift(got, tw.Dx, tw.Dy);
+                            if (FaceText.Inside(FaceText.Box(moved), k, ox, oy, ow, oh)) { els = moved.ToArray(); way = "linked copy"; }
+                            else TellOnce("twin-off", "3d vectors: a " + face.Label + " shape's linked copy on the stone's page does not land on its face when moved back; it is not used (said once a session)");
+                        }
+                    }
+                    if (els == null || els.Length == 0) { Skip("shape"); continue; }
                 }
-                catch (Exception ex) { said.Once("a " + (text ? "text" : "shape") + "'s outline was not read (" + t + ")", ex); info = null; }
-                if (tooBig) { partial = true; continue; }
-                if (info == null || info.Length == 0) { Skip(text ? "text" : "shape"); continue; }
-                if (!budget.Spend(info.Length)) { partial = true; break; }
-                var els = new FaceVectorPure.El[info.Length];
-                for (int i = 0; i < info.Length; i++)
-                {
-                    var e = info[i];
-                    els[i] = new FaceVectorPure.El(e.PositionX, e.PositionY, (byte)(int)e.ElementType, (e.Flags & (byte)cdrCurveElementFlags.cdrFlagClosed) != 0);
-                }
+                if (!budget.Spend(els.Length)) { partial = true; break; }
                 var pb = FaceVectorPure.Box(els);
                 if (pb != null && (pb[2] - pb[0] > 1e-9 || pb[3] - pb[1] > 1e-9)) anySize = true;
-                if (text && !_toldText)
-                {
-                    _toldText = true;
-                    Log.Write("3d vectors: a text's drawn curve gave " + info.Length + " points, " + (pb == null ? "no box" : Math.Round((pb[2] - pb[0]) * k, 3) + " x " + Math.Round((pb[3] - pb[1]) * k, 3) + " in")
-                        + " (page in front: " + (InFront(d, page) ? "yes" : "no") + "; said once a session)");
-                }
+                if (way != null && way != "own")
+                    TellOnce("way|" + way, "3d vectors: a " + (text ? "text" : "shape") + " of the " + face.Label + " design was read " + WayWords(way) + " (" + els.Length + " points, "
+                        + (pb == null ? "no box" : Math.Round((pb[2] - pb[0]) * k, 3) + " x " + Math.Round((pb[3] - pb[1]) * k, 3) + " in")
+                        + "; its face page in front: " + (faceFront ? "yes" : "no") + "; said once a session for each way)");
                 var vs = new FaceVectorPure.VShape { d = FaceVectorPure.PathData(els, ox, oy, k) };
                 // correctness review 2026-12-09: a font's letters fill by the nonzero rule (overlapping strokes of script
                 // fonts are not holes)
@@ -277,6 +289,388 @@ namespace DeepCarve.Corel.Proof3D
             if (partial) parts.Add("too detailed");
             why = parts.Count > 0 ? string.Join(", ", parts) : null;
             return FaceVectorPure.Payload(ow, oh, shapes, classes, skipped, partial);
+        }
+
+        // ------------------------------------------------------------------ paths read, lettering, linked copies
+
+        // the ways said in the log, once a CorelDRAW session each
+        private static readonly HashSet<string> _told = new HashSet<string>(StringComparer.Ordinal);
+
+        private static void TellOnce(string key, string line)
+        {
+            lock (_told) { if (!_told.Add(key)) return; }
+            Log.Write(line);
+        }
+
+        private static string WayWords(string way)
+        {
+            switch (way)
+            {
+                case "curve": return "from its drawn curve";
+                case "twin curve": return "from its linked copy's drawn curve on the stone's page";
+                case "font": return "from its font (checked against CorelDRAW's box of it)";
+                case "twin font": return "from its font (checked against CorelDRAW's box of its linked copy on the stone's page)";
+                case "linked copy": return "from its linked copy on the stone's page";
+                default: return way;
+            }
+        }
+
+        // CorelDRAW's path points copied (null for none)
+        private static FaceVectorPure.El[] Els(CurveElement[] info)
+        {
+            if (info == null || info.Length == 0) return null;
+            var els = new FaceVectorPure.El[info.Length];
+            for (int i = 0; i < info.Length; i++)
+            {
+                var e = info[i];
+                els[i] = new FaceVectorPure.El(e.PositionX, e.PositionY, (byte)(int)e.ElementType, (e.Flags & (byte)cdrCurveElementFlags.cdrFlagClosed) != 0);
+            }
+            return els;
+        }
+
+        private static bool HasSize(IList<FaceVectorPure.El> els)
+        {
+            var b = FaceVectorPure.Box(els);
+            return b != null && (b[2] - b[0] > 1e-9 || b[3] - b[1] > 1e-9);
+        }
+
+        // a shape's path where it is (its curve, else its drawn curve; never converted), or null
+        private static List<FaceVectorPure.El> ReadCurve(Shape s, cdrShapeType t, Proof3DCarve.Said said)
+        {
+            try
+            {
+                CurveElement[] info;
+                if (t == cdrShapeType.cdrCurveShape) info = s.Curve?.GetCurveInfo();
+                else
+                {
+                    Curve dc = null;
+                    try { dc = s.DisplayCurve; info = dc?.GetCurveInfo(); }
+                    finally { Proof3DArt.Release(dc); }
+                }
+                var els = Els(info);
+                return els?.ToList();
+            }
+            catch (Exception ex) { said.Once("a linked copy's outline was not read (" + t + ")", ex); return null; }
+        }
+
+        /// <summary>
+        /// One text's letters in its face page's frame (drawing units), or null with the skipped kind (text, textpath,
+        /// texteffect, textframe, textfont, textpage). Owner test 2026-12-09: a plain Artistic text gave no drawn curve
+        /// (live text has none), and its face page was not in front. In order: the text where it can be measured (its face page
+        /// in front: itself; else its linked copy on the stone's page in front, SbLinks), its drawn curve if CorelDRAW gives
+        /// one; else the letters built from its font (FaceText) and accepted only when their box is CorelDRAW's box of it.
+        /// Each read is under its own marker (vec-text, vec-twin, vec-text-data, vec-text-box). way: how it was read (log).
+        /// </summary>
+        private static FaceVectorPure.El[] TextPath(Document d, Page page, Proof3DArt.FaceSeen face, Leaf leaf, ReadCtx ctx, bool faceFront,
+            double ox, double oy, double ow, double oh, double k, Proof3DCarve.Said said, out string kind, out bool tooBig, out string way)
+        {
+            kind = null; tooBig = false; way = null;
+            var s = leaf.S;
+            Proof3DSteps.Mark("vec-text", face.Key);
+            try
+            {
+                // crash review 2026-12-09: a long text is never read (its curve is one call the time limit cannot stop)
+                int chars = -1;
+                try { chars = s.Text.Story.Characters.Count; } catch { chars = -1; }
+                if (chars > MaxTextChars) { tooBig = true; return null; }
+                // where the text can be measured: itself with its face page in front, else its linked copy on the stone's page
+                Shape src = null; double mdx = 0, mdy = 0; bool twin = false;
+                if (faceFront) src = s;
+                else
+                {
+                    var tw = ctx.TwinLeaf(face, page, leaf, said);
+                    if (tw.Shape != null) { src = tw.Shape; mdx = tw.Dx; mdy = tw.Dy; twin = true; }
+                    else TellOnce("twin-none|" + face.Key, "3d vectors: the " + face.Label + " lettering has no linked copy to read on the page in front (" + (tw.Why ?? "none") + "; said once a session)");
+                }
+                // its drawn curve, if this CorelDRAW gives one (0.1.7 on 2026-12-09: none for a plain text, no error)
+                Proof3DSteps.Mark("vec-text", face.Key);
+                var curve = ReadCurve(src ?? s, cdrShapeType.cdrTextShape, said);
+                // (a curve with a size is used from a page not in front too, as any other shape's: the 0 x 0 check covers it)
+                if (curve != null && HasSize(curve))
+                {
+                    var moved = twin ? FaceText.Shift(curve, mdx, mdy) : curve;
+                    if (!twin || FaceText.Inside(FaceText.Box(moved), k, ox, oy, ow, oh)) { way = twin ? "twin curve" : "curve"; return moved.ToArray(); }
+                }
+                TellOnce("text-curve-empty", "3d vectors: a text's drawn curve was " + (curve == null ? "not given" : "empty or 0 x 0") + " (its face page in front: " + (faceFront ? "yes" : "no")
+                    + "); its letters are built from its font (said once a session)");
+                // what the letters from the font cannot follow
+                Proof3DSteps.Mark("vec-text-data", face.Key);
+                kind = TextRefusal(s, out var why);
+                if (kind != null) { TellOnce("refuse|" + kind, "3d vectors: a " + face.Label + " text is shown flat: " + why + " (said once a session)"); return null; }
+                if (src == null) { kind = "textpage"; return null; }
+                if (twin)
+                {
+                    // the linked copy must not have an effect of its own either
+                    kind = TextRefusal(src, out why);
+                    if (kind != null) { TellOnce("refuse|" + kind, "3d vectors: a " + face.Label + " text's linked copy is shown flat: " + why + " (said once a session)"); return null; }
+                }
+                var lines = TextLines(src, k, out kind, out why, out var m);
+                if (lines == null) { TellOnce("refuse|" + kind + "|" + why, "3d vectors: a " + face.Label + " text is shown flat: " + why + " (said once a session)"); return null; }
+                Proof3DSteps.Mark("vec-text-box", face.Key);
+                double bx, by, bw, bh;
+                src.GetBoundingBox(out bx, out by, out bw, out bh, false);
+                var measured = new[] { bx, by, bw, bh };
+                Proof3DSteps.Mark("vec-text-data", face.Key);
+                var built = Built(lines, m, measured, k, out why, out var note);
+                if (built == null)
+                {
+                    kind = "text";
+                    TellOnce("fit|" + face.Key, "3d vectors: a " + face.Label + " text's letters from its font were not used: " + why + " (said once a session)");
+                    return null;
+                }
+                if (note != null) TellOnce("fitnote|" + note, "3d vectors: a text's letters from its font: " + note + " (said once a session)");
+                if (twin)
+                {
+                    built = FaceText.Shift(built, mdx, mdy);
+                    if (!FaceText.Inside(FaceText.Box(built), k, ox, oy, ow, oh))
+                    {
+                        kind = "textpage";
+                        TellOnce("twin-off-text", "3d vectors: a " + face.Label + " text's linked copy does not land on its face when moved back; not used (said once a session)");
+                        return null;
+                    }
+                }
+                way = twin ? "twin font" : "font";
+                return built.ToArray();
+            }
+            catch (Exception ex)
+            {
+                said.Once("a text was not read", ex);
+                kind = kind ?? "text";
+                return null;
+            }
+            finally { Proof3DSteps.Mark("vec-design", face.Key); }
+        }
+
+        /// <summary>Why a text's letters cannot be built from its font (the skipped kind), from cheap reads only, or null.</summary>
+        private static string TextRefusal(Shape s, out string why)
+        {
+            why = null;
+            var tx = s.Text;
+            var tt = tx.Type;
+            if (tt == cdrTextType.cdrArtisticFittedText || tt == cdrTextType.cdrParagraphFittedText) { why = "it is fitted to a path"; return "textpath"; }
+            try { var fr = tx.Frame; if (fr != null && fr.IsFittedToPath) { why = "it is fitted to a path"; return "textpath"; } } catch { }
+            int fx = 0;
+            try { fx = s.Effects.Count; } catch { fx = 0; }
+            if (fx > 0) { why = "it has an envelope, a perspective or another effect"; return "texteffect"; }
+            if (tt == cdrTextType.cdrParagraphText) { why = "it is paragraph text (in a frame)"; return "textframe"; }
+            try { if (tx.FramesInLink > 1) { why = "its frames are linked"; return "textframe"; } } catch { }
+            return null;
+        }
+
+        /// <summary>
+        /// A text's lines read for FaceText (read only: its story's lines, each line's runs of one font, size and style, the
+        /// spacing and alignment, and its matrix). Null with the kind and why when something cannot be followed: a bullet or
+        /// drop cap, justified lines, small capitals, raised, lowered, shifted or turned characters, or a font not in
+        /// Windows' own font folders (owner rule: never another vendor's font files) or not found.
+        /// </summary>
+        private static List<FaceText.Line> TextLines(Shape s, double k, out string kind, out string why, out double[] m)
+        {
+            kind = null; why = null; m = null;
+            if (!(k > 0)) k = 1;
+            var story = s.Text.Story;
+            try { if (story.Effect != cdrTextEffect.cdrTextEffectNone) { kind = "texteffect"; why = "it has a bullet or a drop cap"; return null; } } catch { }
+            var lines = new List<FaceText.Line>();
+            foreach (TextRange ln in story.Lines)
+            {
+                var line = new FaceText.Line();
+                var al = ln.Alignment;
+                if (al == cdrAlignment.cdrFullJustifyAlignment || al == cdrAlignment.cdrForceJustifyAlignment || al == cdrAlignment.cdrMixedAlignment) { kind = "texteffect"; why = "its lines are justified"; return null; }
+                line.Align = al == cdrAlignment.cdrCenterAlignment ? 1 : al == cdrAlignment.cdrRightAlignment ? 2 : 0;
+                double spacing = ln.LineSpacing;
+                var st = ln.LineSpacingType;
+                double maxEm = 0, charH = 0;
+                foreach (TextRange r in ln.EnumRanges(cdrTextPropertySet.cdrTextPropertyFont | cdrTextPropertySet.cdrTextPropertySize | cdrTextPropertySet.cdrTextPropertyStyle))
+                {
+                    var words = r.Text ?? "";
+                    if (words.Length == 0) continue;
+                    var cs = r.Case;
+                    if (cs == cdrFontCase.cdrSmallCapsFontCase || cs == cdrFontCase.cdrMixedFontCase) { kind = "texteffect"; why = "it has small capitals"; return null; }
+                    if (cs == cdrFontCase.cdrAllCapsFontCase) words = words.ToUpperInvariant();
+                    if (r.Position != cdrFontPosition.cdrNormalFontPosition) { kind = "texteffect"; why = "it has raised or lowered characters"; return null; }
+                    if (Math.Abs(r.CharAngle) > 1e-3 || r.HorizShift != 0 || r.VertShift != 0) { kind = "texteffect"; why = "it has turned or shifted characters"; return null; }
+                    string font = r.Font;
+                    bool bold = r.Bold, italic = r.Italic;
+                    var gf = FontFace(font, bold, italic, out why);
+                    if (gf == null) { kind = "textfont"; return null; }
+                    double em = r.Size / 72.0 / k;
+                    if (!(em > 0)) { kind = "text"; why = "its size was not read"; return null; }
+                    double space = FaceText.SpaceAdvance(gf) * em;
+                    line.Runs.Add(new FaceText.Run
+                    {
+                        Text = words, GlyphOf = FaceText.GlyphOf(gf), Size = em,
+                        CharExtra = r.CharSpacing / 100.0 * space, WordExtra = (r.WordSpacing - 100) / 100.0 * space
+                    });
+                    maxEm = Math.Max(maxEm, em);
+                    double h = 1.2;
+                    try { h = gf.Height > 0 ? gf.Height : 1.2; } catch { }
+                    charH = Math.Max(charH, h * em);
+                }
+                if (st == cdrLineSpacingType.cdrPointLineSpacing) line.Pitch = spacing / 72.0 / k;
+                else if (st == cdrLineSpacingType.cdrPercentOfPointSizeLineSpacing) line.Pitch = spacing / 100.0 * maxEm;
+                else line.Pitch = spacing / 100.0 * charH;
+                lines.Add(line);
+            }
+            if (lines.Count == 0 || lines.All(l => l.Runs.Count == 0)) { kind = "text"; why = "it has no letters"; return null; }
+            double d11, d12, d21, d22, tx, ty;
+            s.GetMatrix(out d11, out d12, out d21, out d22, out tx, out ty);
+            m = new[] { d11, d12, d21, d22, tx, ty };
+            return lines;
+        }
+
+        // a font's glyphs, only from Windows' own font folders (owner rule: never another vendor's font file is opened)
+        private static System.Windows.Media.GlyphTypeface FontFace(string font, bool bold, bool italic, out string why)
+        {
+            why = null;
+            if (string.IsNullOrWhiteSpace(font)) { why = "its font has no name"; return null; }
+            var file = LetteringFonts.FileFor(font, bold, italic);
+            if (file != null && !LetteringFonts.InWindowsFonts(file)) { why = "its font (" + font + ") is not in Windows' own font folders"; return null; }
+            var gf = LetteringFonts.Face(font, bold, italic);
+            if (gf == null) { why = "its font (" + font + ") was not found"; return null; }
+            string path = null;
+            try { path = gf.FontUri.LocalPath; } catch { }
+            if (path != null && !LetteringFonts.InWindowsFonts(path)) { why = "its font (" + font + ") is not in Windows' own font folders"; return null; }
+            return gf;
+        }
+
+        /// <summary>
+        /// The letters laid out and put through the text's matrix (or the matrix without its scale), moved onto CorelDRAW's
+        /// box of the text (FaceText.Fit; a text of several lines may have its line pitch fitted when nothing else differs).
+        /// Null with why when no way matches. note: what was fitted (for the log).
+        /// </summary>
+        private static List<FaceVectorPure.El> Built(List<FaceText.Line> lines, double[] m, double[] measured, double k, out string why, out string note)
+        {
+            why = null; note = null;
+            var local = FaceText.Layout(lines, 1, out int missing);
+            if (missing > 0) { why = missing + " character(s) are not in the font"; return null; }
+            if (local.Count == 0) { why = "the letters gave no outline"; return null; }
+            foreach (var mm in FaceText.Variants(m))
+            {
+                var pts = FaceText.Transform(local, mm);
+                var r = FaceText.Fit(FaceText.Box(pts), measured, k, out var dx, out var dy);
+                if (r == null)
+                {
+                    if (mm != m) note = "the matrix was used without its scale";
+                    if (Math.Abs(dx) * k > 0.01 || Math.Abs(dy) * k > 0.01) note = (note == null ? "" : note + "; ") + "moved onto CorelDRAW's box";
+                    return FaceText.Shift(pts, dx, dy);
+                }
+                why = why ?? r;
+                if (lines.Count > 1 && FaceText.Upright(mm))
+                {
+                    var lb = FaceText.Box(local);
+                    double sum = lines.Skip(1).Sum(l => l.Pitch);
+                    var f = lb == null ? null : FaceText.PitchScale(lb[3] - lb[1], sum, measured[3] / mm[3]);
+                    if (f != null)
+                    {
+                        var again = FaceText.Transform(FaceText.Layout(lines, f.Value, out _), mm);
+                        if (FaceText.Fit(FaceText.Box(again), measured, k, out dx, out dy) == null)
+                        {
+                            note = "the line pitch was fitted (x " + Math.Round(f.Value, 3) + ")";
+                            return FaceText.Shift(again, dx, dy);
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The linked copies of one Faces call (SbLinks): for a face page not in front, its design's copy on the stone's page
+        /// when that page is in front (it measures there) and the link is in step (the sync fingerprints in the face page's
+        /// mark are today's on both sides: a copy still pending is not trusted). Read only, under the vec-twin marker.
+        /// </summary>
+        private sealed class ReadCtx
+        {
+            private readonly Document _d;
+            private readonly Dictionary<string, TwinFace> _faces = new Dictionary<string, TwinFace>(StringComparer.Ordinal);
+            public ReadCtx(Document d) { _d = d; }
+
+            internal struct Twin { public Shape Shape; public double Dx, Dy; public string Why; }
+
+            private sealed class TwinFace
+            {
+                public string Why;
+                public double Dx, Dy;
+                public readonly Dictionary<int, Shape> ByTop = new Dictionary<int, Shape>();
+            }
+
+            // the shapes' match: type, and a text's words or a group's count
+            private static string Sig(Shape s)
+            {
+                try
+                {
+                    var t = s.Type;
+                    if (t == cdrShapeType.cdrTextShape) return "t|" + s.Text.Story.Text;
+                    if (t == cdrShapeType.cdrGroupShape) return "g|" + s.Shapes.Count;
+                    return ((int)t).ToString(CultureInfo.InvariantCulture);
+                }
+                catch { return null; }
+            }
+
+            private TwinFace FaceOf(Proof3DArt.FaceSeen face, Page page)
+            {
+                var key = face.Stone + "|" + face.Key;
+                if (_faces.TryGetValue(key, out var known)) return known;
+                var tf = new TwinFace();
+                _faces[key] = tf;
+                Proof3DSteps.Mark("vec-twin", face.Key);
+                try
+                {
+                    var links = SbLinks.Links(_d, face.Stone);
+                    int pi = -1;
+                    try { pi = page.Index; } catch { }
+                    var l = links.FirstOrDefault(x => x.Key == face.Key && x.Partner != null && Idx(x.FacePage) == pi);
+                    if (l == null) { tf.Why = "the face is not linked to the stone"; return tf; }
+                    if (!InFront(_d, l.MainPage)) { tf.Why = "the stone's page is not in front either"; return tf; }
+                    var mains = SbLinks.MainDesigns(links);
+                    var main = mains.TryGetValue(l, out var ms) ? ms : new List<Shape>();
+                    var top = SbLinks.FaceDesign(l);
+                    var sync = l.Mark?["sync"] as JObject;
+                    if (sync == null || (string)sync["f"] != SbLinks.Hash(top, l.FX, l.FY) || (string)sync["m"] != SbLinks.Hash(main, l.MOX, l.MOY))
+                    { tf.Why = "the link to the stone is not up to date"; return tf; }
+                    // pair the face page's shapes with their copies: same type and words, in the same order
+                    foreach (var g in top.GroupBy(Sig))
+                    {
+                        if (g.Key == null) continue;
+                        var mine = g.ToList();
+                        var theirs = main.Where(x => Sig(x) == g.Key).ToList();
+                        if (theirs.Count != mine.Count) continue;
+                        for (int i = 0; i < mine.Count; i++) { try { tf.ByTop[mine[i].StaticID] = theirs[i]; } catch { } }
+                    }
+                    tf.Dx = l.FX - l.MX; tf.Dy = l.FY - l.MY;
+                    if (tf.ByTop.Count == 0) tf.Why = "no copy on the stone matches";
+                }
+                catch (Exception ex) { tf.Why = "the links were not read (" + ex.GetType().Name + ")"; tf.ByTop.Clear(); }
+                finally { Proof3DSteps.Mark("vec-design", face.Key); }
+                return tf;
+            }
+
+            private static int Idx(Page p) { try { return p.Index; } catch { return -2; } }
+
+            /// <summary>The linked copy of one leaf of a face design (its top shape's copy, then the same child at each group
+            /// level), with the move back onto the face page; Shape null with Why when there is none to trust.</summary>
+            public Twin TwinLeaf(Proof3DArt.FaceSeen face, Page page, Leaf leaf, Proof3DCarve.Said said)
+            {
+                var tf = FaceOf(face, page);
+                if (tf.Why != null && tf.ByTop.Count == 0) return new Twin { Why = tf.Why };
+                try
+                {
+                    var top = leaf.Chain.Count > 0 ? leaf.Chain[0] : leaf.S;
+                    if (!tf.ByTop.TryGetValue(top.StaticID, out var cur)) return new Twin { Why = "its copy was not matched" };
+                    for (int i = 0; i < leaf.Chain.Count; i++)
+                    {
+                        var parent = leaf.Chain[i];
+                        var child = i + 1 < leaf.Chain.Count ? leaf.Chain[i + 1] : leaf.S;
+                        int at = 0, n = 0, want = child.StaticID;
+                        foreach (Shape c in parent.Shapes) { n++; if (c.StaticID == want) { at = n; break; } }
+                        if (at == 0 || cur.Type != cdrShapeType.cdrGroupShape || cur.Shapes.Count != parent.Shapes.Count) return new Twin { Why = "its group's copy differs" };
+                        cur = cur.Shapes[at];
+                    }
+                    if (cur.Type != leaf.S.Type) return new Twin { Why = "its copy is another kind of shape" };
+                    if (leaf.Text && cur.Text.Story.Text != leaf.S.Text.Story.Text) return new Twin { Why = "its copy's words differ" };
+                    return new Twin { Shape = cur, Dx = tf.Dx, Dy = tf.Dy };
+                }
+                catch (Exception ex) { said.Once("a linked copy was not matched", ex); return new Twin { Why = "not matched (" + ex.GetType().Name + ")" }; }
+            }
         }
 
         /// <summary>The design's top shapes from the back: the page's layers from the bottom up (a layer that does not print

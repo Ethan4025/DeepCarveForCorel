@@ -243,12 +243,12 @@
   function carveLib() { return root.P3Carve || (typeof require === 'function' ? require('./p3-carve.js') : null); }
   function vecLib() { return root.P3Vec || (typeof require === 'function' ? require('./p3-vec.js') : null); }
 
-  /* the note of a face drawn from vectors that could not all be read (design 2026-12-09): shown flat, with the button */
+  /* the note of a face drawn from vectors that could not all be read (design 2026-12-09): shown flat; the words are
+     P3Vec.flatNote's, the same as the Shape Builder's (owner test 2026-12-09: plain lettering was said to be a picture) */
   function vecNote(label, why) {
-    const sk = (why && why.skipped) || {};
-    if (+sk.back > 0) return 'The ' + label + ' design could not be read while its face page is not in front, so it is shown flat. Use Make picture the old way to see it.';
-    if (why && why.partial && !Object.keys(sk).some(k => +sk[k] > 0)) return 'The ' + label + ' design is too detailed for the live 3D view, so it is shown flat. Use Make picture the old way to see it.';
-    return 'The ' + label + ' design has a picture or an effect that the 3D view cannot read, so it is shown flat. Use Make picture the old way to see it.';
+    const V = vecLib();
+    if (V && V.flatNote) return V.flatNote(label, why);
+    return 'The ' + label + ' design could not all be read, so it is shown flat.';
   }
 
   /* the granite pictures a face's vectors name, loaded (a picture that does not load is left out: the shape's own colour) */

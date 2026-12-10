@@ -47,7 +47,10 @@ namespace DeepCarve.Corel.Tools
                 }
                 Check(steps.Where(s => s.StartsWith("mask")).All(s => Proof3DSteps.SwitchOf(s) == Proof3DSteps.SafeCarve), "switch: every mask step turns the carving off");
                 Check(Proof3DSteps.SwitchOf("shadows") == Proof3DSteps.SafeShadowPass && Proof3DSteps.SwitchOf("export-carved") == Proof3DSteps.SafeShadowPass, "switch: the shadow pass its own");
-                Check(Proof3DSteps.SwitchOf("copy-outline") == Proof3DSteps.SafeCopyOutline, "switch: the copy with the outline its own");
+                Check(Proof3DSteps.SwitchOf("copy-outline") == Proof3DSteps.SafeArt && Proof3DSteps.SwitchOf("after-copy-outline") == Proof3DSteps.SafeArt && !Proof3DSteps.Switches.Contains(Proof3DSteps.SafeCopyOutline),
+                    "switch: the copy with the outline is retired (an older marker of it turns the old picture way off)");
+                Check(new[] { "tmp-unit", "tmp-page", "tmp-shapes", "tmp-frame", "after-tmp-frame", "page-check" }.All(s => Proof3DSteps.SwitchOf(s, "sb-picture") == Proof3DSteps.SafeArt),
+                    "switch: the temporary copy's own steps turn the old picture way off");
                 Check(new[] { "copy", "measure", "export", "close" }.All(s => Proof3DSteps.SwitchOf(s) == Proof3DSteps.SafeArt), "switch: copy, measure, export and close turn the old picture way off");
                 // review 2026-12-09: a crash in the user's own request turns the face pictures off (else the same click closes
                 // CorelDRAW every time); the carving, shadow and outline steps keep their own switch whoever asked
@@ -55,14 +58,14 @@ namespace DeepCarve.Corel.Tools
                 {
                     Check(new[] { "copy", "measure", "export", "close" }.All(s => Proof3DSteps.SwitchOf(s, um) == Proof3DSteps.SafeArt), "switch: a crash in the user's request (" + um + ") turns the face pictures off");
                     Check(Proof3DSteps.SwitchOf("mask-export", um) == Proof3DSteps.SafeCarve && Proof3DSteps.SwitchOf("shadows", um) == Proof3DSteps.SafeShadowPass
-                          && Proof3DSteps.SwitchOf("copy-outline", um) == Proof3DSteps.SafeCopyOutline, "switch: the own switches whoever asked (" + um + ")");
+                          , "switch: the own switches whoever asked (" + um + ")");
                 }
                 // design 2026-12-09: pictures are made only on a click now; an older automatic marker turns the old way off
                 foreach (var am in new[] { "sb-auto", "p3-auto", "", null, "user" })
                     Check(Proof3DSteps.SwitchOf("export", am) == Proof3DSteps.SafeArt, "switch: an older automatic (or unknown) picture marker turns the old picture way off (" + (am ?? "null") + ")");
                 // design 2026-12-09: the vector reading and the face pages' read before it turn the vector reading off, whoever asked
                 foreach (var vm in new[] { "vec-auto", "vec-user", "sb-auto", "sb-user", "p3-auto", "p3-user" })
-                    foreach (var vs in new[] { "vec-box", "vec-design", "vec-text", "vec-classes", "vec-done", "after-vec-text", "sb-read", "p3-read" })
+                    foreach (var vs in new[] { "vec-box", "vec-design", "vec-text", "vec-classes", "vec-done", "after-vec-text", "vec-twin", "vec-text-data", "vec-text-box", "sb-read", "p3-read" })
                         Check(Proof3DSteps.SwitchOf(vs, vm) == Proof3DSteps.SafeVector, "switch: " + vs + " (" + vm + ") turns the vector reading off");
                 foreach (var picm in new[] { "sb-picture", "p3-picture" })
                     foreach (var ps in new[] { "pic-read", "after-pic-read", "sb-read", "p3-read" })

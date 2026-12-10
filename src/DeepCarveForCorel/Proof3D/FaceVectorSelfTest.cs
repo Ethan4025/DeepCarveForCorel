@@ -145,6 +145,126 @@ namespace DeepCarve.Corel.Tools
                 Check(((JArray)empty["shapes"]).Count == 0 && ((JArray)empty["classes"]).Count == 0 && (bool)empty["partial"], "answer: an empty face");
             });
 
+            // owner test 2026-12-09: a text names its own reason; every kind the page has words for is a kind sent
+            Try("skip kinds", () =>
+            {
+                foreach (var kk in new[] { "text", "textpath", "texteffect", "textframe", "textfont", "textpage", "back" })
+                    Check(FaceVectorPure.SkipKinds.Contains(kk), "skip kinds: " + kk + " is one");
+            });
+
+            // owner test 2026-12-09: a linked copy on the stone's page moved back onto its face page (SbLinks.CopyOver moves
+            // a face design by (MX - FX, MY - FY) onto the stone)
+            Try("linked copy maths", () =>
+            {
+                // the face page's corner at (0, 0); the face's corner in its partner on the stone's page at (10, 5)
+                var (x, y) = FaceText.MainToFace(12, 7, 0, 0, 10, 5);
+                Check(Near(x, 2) && Near(y, 2), "twin: a point 2, 2 into the face on the stone is 2, 2 on the face page: " + x + ", " + y);
+                var (x2, y2) = FaceText.MainToFace(-3, 4, -18, -12, -20, 1);
+                Check(Near(x2, -1) && Near(y2, -9), "twin: with page corners off the origin: " + x2 + ", " + y2);
+                var moved = FaceText.Shift(square, 2 - 10, 2 - 5);
+                var mb = FaceVectorPure.Box(moved);
+                Check(Near(mb[0], -7) && Near(mb[1], -2) && Near(mb[2], -5) && Near(mb[3], 0) && moved[0].Closed && moved[0].Kind == S, "twin: a path moved keeps its kinds");
+                // a 10 x 8 in face at (0, 0) in inches; drawing units of a millimetre drawing (k = 1 / 25.4)
+                Check(FaceText.Inside(new double[] { 2, 2, 4, 3 }, 1, 0, 0, 10, 8) && !FaceText.Inside(new double[] { 20, 2, 22, 3 }, 1, 0, 0, 10, 8)
+                      && FaceText.Inside(new double[] { 25.4, 25.4, 50.8, 50.8 }, 1 / 25.4, 0, 0, 10, 8), "twin: a copy is used only when it lands on its face");
+            });
+
+            Try("text layout", () =>
+            {
+                // a fake font: every letter a 0.5 x 0.7 em box at 0.1 em, advance 0.7 em; no glyph for '#'
+                FaceText.Glyph Box(char ch)
+                {
+                    if (ch == '#') return null;
+                    var g = new FaceText.Glyph { Advance = 0.7 };
+                    g.Path.AddRange(new[] { new El(0.1, 0, S, true), new El(0.6, 0, L, true), new El(0.6, 0.7, L, true), new El(0.1, 0.7, L, true), new El(0.1, 0, L, true) });
+                    return g;
+                }
+                FaceText.Line One(string text, int align, double pitch = 0, double size = 2)
+                {
+                    var l = new FaceText.Line { Align = align, Pitch = pitch };
+                    l.Runs.Add(new FaceText.Run { Text = text, GlyphOf = Box, Size = size });
+                    return l;
+                }
+                var left = FaceText.Box(FaceText.Layout(new[] { One("AB", 0) }, 1, out var miss));
+                Check(miss == 0 && Near(left[0], 0.2) && Near(left[2], 2.6) && Near(left[1], 0) && Near(left[3], 1.4), "layout: two letters from the left: " + string.Join(",", left));
+                var mid = FaceText.Box(FaceText.Layout(new[] { One("AB", 1) }, 1, out _));
+                Check(Near(mid[0], 0.2 - 1.4) && Near(mid[2], 2.6 - 1.4), "layout: centred on x = 0 by the advance width: " + string.Join(",", mid));
+                var right = FaceText.Box(FaceText.Layout(new[] { One("AB", 2) }, 1, out _));
+                Check(Near(right[2], 2.6 - 2.8), "layout: right aligned ends at x = 0");
+                var two = FaceText.Layout(new[] { One("A", 1), One("A", 1, 3) }, 1, out _);
+                var tb = FaceText.Box(two);
+                Check(Near(tb[1], -3) && Near(tb[3], 1.4), "layout: the second line one pitch lower: " + string.Join(",", tb));
+                FaceText.Layout(new[] { One("A#\r", 0) }, 1, out var miss2);
+                Check(miss2 == 1, "layout: a character the font lacks is counted, a control character skipped");
+                var sp = new FaceText.Line { Align = 0 };
+                sp.Runs.Add(new FaceText.Run { Text = "A A", GlyphOf = Box, Size = 1, CharExtra = 0.1, WordExtra = 0.5 });
+                var sb = FaceText.Box(FaceText.Layout(new[] { sp }, 1, out _));
+                Check(Near(sb[2], 0.7 + 0.1 + 0.7 + 0.1 + 0.5 + 0.6), "layout: character and word spacing: " + sb[2]);
+                // the matrix: turned 90 degrees and moved
+                var turned = FaceText.Box(FaceText.Transform(FaceText.Layout(new[] { One("A", 0) }, 1, out _), new double[] { 0, -1, 1, 0, 5, 5 }));
+                Check(Near(turned[0], 3.6) && Near(turned[2], 5) && Near(turned[1], 5.2) && Near(turned[3], 6.2), "transform: CorelDRAW's matrix: " + string.Join(",", turned));
+                Check(FaceText.Variants(new double[] { 2, 0, 0, 2, 1, 1 }).Count == 2 && FaceText.Variants(new double[] { 1, 0, 0, 1, 1, 1 }).Count == 1
+                      && Near(FaceText.Variants(new double[] { 2, 0, 0, 2, 1, 1 })[1][0], 1), "transform: a scaled matrix is tried without its scale too");
+                Check(FaceText.Upright(new double[] { 1, 0, 0, 1, 0, 0 }) && !FaceText.Upright(new double[] { 0, -1, 1, 0, 0, 0 }), "transform: upright");
+                // a curve's box is the curve's, not its control points'
+                var bump = new List<El> { new El(0, 0, S), new El(0, 1, K), new El(1, 1, K), new El(1, 0, C) };
+                var bb = FaceText.Box(bump);
+                Check(Near(bb[3], 0.75, 0.01), "box: a curve's top, not its controls': " + bb[3]);
+            });
+
+            Try("text fit", () =>
+            {
+                // built 2 x 1 at (0, 0); CorelDRAW says 2 x 1 at (10, 20): moved by (10, 20)
+                var r = FaceText.Fit(new double[] { 0, 0, 2, 1 }, new double[] { 10, 20, 2, 1 }, 1, out var dx, out var dy);
+                Check(r == null && Near(dx, 10) && Near(dy, 20), "fit: the same size is moved onto CorelDRAW's box: " + r);
+                Check(FaceText.Fit(new double[] { 0, 0, 2.04, 1.01 }, new double[] { 0, 0, 2, 1 }, 1, out _, out _) == null, "fit: within the tolerance (kerning)");
+                var bad = FaceText.Fit(new double[] { 0, 0, 2.5, 1 }, new double[] { 0, 0, 2, 1 }, 1, out _, out _);
+                Check(bad != null && bad.Contains("CorelDRAW says"), "fit: another width is refused: " + bad);
+                Check(FaceText.Fit(new double[] { 0, 0, 2, 1.2 }, new double[] { 0, 0, 2, 1 }, 1, out _, out _) != null, "fit: another height is refused");
+                Check(FaceText.Fit(new double[] { 0, 0, 2, 1 }, new double[] { 0, 0, 0, 0 }, 1, out _, out _) != null, "fit: no box from CorelDRAW is refused (a page not in front)");
+                Check(FaceText.Fit(null, new double[] { 0, 0, 2, 1 }, 1, out _, out _) != null, "fit: no letters is refused");
+                // two lines: built 3 tall with 2 of pitch; CorelDRAW 4 tall: the pitch x 1.5
+                var f = FaceText.PitchScale(3, 2, 4);
+                Check(f != null && Near(f.Value, 1.5), "fit: the line pitch scale: " + f);
+                Check(FaceText.PitchScale(3, 2, 10) == null && FaceText.PitchScale(3, 0, 4) == null, "fit: a pitch far off is not fitted");
+            });
+
+            // the glyphs of a real font file (Arial, in Windows' own fonts): "HH" at 72 pt is 1.284 x 0.716 in (Arial's H:
+            // advance 1479, side bearings 164, cap height 1467 of 2048 units)
+            Try("text glyphs (Arial)", () =>
+            {
+                var file = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf");
+                if (!System.IO.File.Exists(file)) return;
+                Check(LetteringFonts.InWindowsFonts(file) && !LetteringFonts.InWindowsFonts(@"C:\Program Files\Some Vendor\Fonts\arial.ttf")
+                      && !LetteringFonts.InWindowsFonts(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "sub", "x.ttf")) && !LetteringFonts.InWindowsFonts(null),
+                      "fonts: only files in Windows' own font folders");
+                var face = new System.Windows.Media.GlyphTypeface(new Uri(file));
+                var gl = FaceText.GlyphOf(face);
+                var line = new FaceText.Line { Align = 0 };
+                line.Runs.Add(new FaceText.Run { Text = "HH", GlyphOf = gl, Size = 1 });
+                var pts = FaceText.Layout(new[] { line }, 1, out var miss);
+                var b = FaceText.Box(pts);
+                Check(miss == 0 && b != null && Near(b[2] - b[0], 1.2842, 0.01) && Near(b[3] - b[1], 0.7163, 0.01) && Near(b[1], 0, 0.005) && Near(b[0], 0.0801, 0.01),
+                      "glyphs: Arial HH is 1.284 x 0.716 at an em of 1: " + (b == null ? "none" : string.Join(",", b.Select(v => Math.Round(v, 4)))));
+                Check(pts.Count(e => e.Kind == S) == 2 && pts.All(e => e.Closed), "glyphs: two closed outlines");
+                line.Align = 1;
+                var c = FaceText.Box(FaceText.Layout(new[] { line }, 1, out _));
+                Check(Near(c[0] + c[2], 0, 0.01), "glyphs: centred HH is even about x = 0");
+                Check(gl('\u0001') == null || gl('\u0001').Path.Count == 0, "glyphs: a control character has no outline");
+                Check(Near(FaceText.SpaceAdvance(face), 569.0 / 2048, 0.005), "glyphs: Arial's space advance");
+                var d = FaceVectorPure.PathData(pts, 0, 0, 1);
+                var p = SbPath.Parse(new[] { d });
+                Check(p.SubPaths == 2 && Near(p.Width, 1.2842, 0.02), "glyphs: the path data reads back");
+            });
+
+            Try("old way refusal", () =>
+            {
+                var behind = Proof3DArt.OldWayRefusal("Back", false, new double[] { 0, 0, 2, 1 });
+                Check(behind != null && behind.Contains("Back page tab"), "old way: with its face page behind no copy is made, and the note says to click its tab: " + behind);
+                Check(Proof3DArt.OldWayRefusal("Back", true, new double[] { 0, 0, 0, 0 }) != null && Proof3DArt.OldWayRefusal("Back", true, null) != null, "old way: a design not measured on its page is not copied");
+                Check(Proof3DArt.OldWayRefusal("Back", true, new double[] { 1, 1, 2, 1 }) == null, "old way: in front and measured, it is made");
+            });
+
             return fails;
         }
     }

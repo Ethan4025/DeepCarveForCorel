@@ -1,0 +1,288 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Media;
+using El = DeepCarve.Corel.Proof3D.FaceVectorPure.El;
+
+namespace DeepCarve.Corel.Proof3D
+{
+    /// <summary>
+    /// Lettering for the 3D views without CorelDRAW's curves (owner test 2026-12-09 21:38-21:42: a plain Artistic text placed
+    /// with the lettering tool gave no DisplayCurve, so its face was shown flat and said to have "a picture, a PowerClip or
+    /// an effect"). Live text has no drawn curve in CorelDRAW (Tools\Lettering\TextGeometry.cs says so too), and the only
+    /// calls that make one (ConvertToCurves, ConvertOutlineToObject) change the drawing, so the letters are built here from
+    /// the text's own words, fonts, sizes, spacing and matrix (read by FaceVector), with the glyphs of the same font file
+    /// (WPF GlyphTypeface, LetteringFonts.Face: only fonts in Windows' own font folders). Nothing here calls CorelDRAW.
+    /// The built letters are only used when their box matches CorelDRAW's own box of the text (or of its linked copy on
+    /// the page in front) within <see cref="Fit"/>'s tolerances; a pure translation (where CorelDRAW puts the text's origin)
+    /// is fitted, and the line pitch of a text of several lines when that is all that differs. Kerning is not applied
+    /// (each kerned pair can be off by up to about 0.1 em; the box check allows 3 % of the width).
+    /// The pure part (Layout, Transform, Box, Fit, PitchScale, MainToFace, Shift, Inside) is checked by FaceVectorSelfTest,
+    /// the glyph reading (<see cref="GlyphOf"/>) with Arial there too.
+    /// </summary>
+    internal static class FaceText
+    {
+        /// <summary>One glyph at an em of 1: its outline (y up, the pen at 0, 0 on the baseline) and its advance.</summary>
+        internal sealed class Glyph
+        {
+            public readonly List<El> Path = new List<El>();
+            public double Advance;
+        }
+
+        /// <summary>A run of one font and size: its text, its glyphs, its em in drawing units, and the extra advance after
+        /// each character and after each space (drawing units).</summary>
+        internal sealed class Run
+        {
+            public string Text;
+            public Func<char, Glyph> GlyphOf;
+            public double Size;
+            public double CharExtra, WordExtra;
+        }
+
+        /// <summary>One line: its runs, its distance from the line above's baseline (drawing units), its alignment (0 left,
+        /// 1 centre, 2 right, all round x = 0).</summary>
+        internal sealed class Line
+        {
+            public readonly List<Run> Runs = new List<Run>();
+            public double Pitch;
+            public int Align;
+        }
+
+        /// <summary>
+        /// The letters laid out (pure): the first line's baseline at y = 0, each next one <see cref="Line.Pitch"/> times
+        /// <paramref name="pitchScale"/> lower; each line aligned round x = 0 by its advance width (the last character's
+        /// extra spacing left out). missing: characters the font has no glyph for (control characters are skipped).
+        /// </summary>
+        public static List<El> Layout(IList<Line> lines, double pitchScale, out int missing)
+        {
+            missing = 0;
+            var all = new List<El>();
+            double baseY = 0;
+            for (int li = 0; li < (lines?.Count ?? 0); li++)
+            {
+                var line = lines[li];
+                if (li > 0) baseY -= line.Pitch * pitchScale;
+                var pts = new List<El>();
+                double x = 0, lastExtra = 0;
+                bool any = false;
+                foreach (var run in line.Runs)
+                    foreach (var ch in run.Text ?? "")
+                    {
+                        if (char.IsControl(ch)) continue;
+                        var g = run.GlyphOf?.Invoke(ch);
+                        if (g == null) { missing++; continue; }
+                        foreach (var e in g.Path) pts.Add(new El(x + e.X * run.Size, baseY + e.Y * run.Size, e.Kind, e.Closed));
+                        lastExtra = run.CharExtra;
+                        x += g.Advance * run.Size + run.CharExtra + (ch == ' ' ? run.WordExtra : 0);
+                        any = true;
+                    }
+                double width = any ? x - lastExtra : 0;
+                double shift = line.Align == 1 ? -width / 2 : line.Align == 2 ? -width : 0;
+                foreach (var e in pts) all.Add(new El(e.X + shift, e.Y, e.Kind, e.Closed));
+            }
+            return all;
+        }
+
+        /// <summary>The points through CorelDRAW's matrix { d11, d12, d21, d22, tx, ty } (x' = d11 x + d12 y + tx,
+        /// y' = d21 x + d22 y + ty; pure).</summary>
+        public static List<El> Transform(IList<El> els, double[] m)
+        {
+            var o = new List<El>(els?.Count ?? 0);
+            if (els == null) return o;
+            foreach (var e in els) o.Add(new El(m[0] * e.X + m[1] * e.Y + m[4], m[2] * e.X + m[3] * e.Y + m[5], e.Kind, e.Closed));
+            return o;
+        }
+
+        /// <summary>
+        /// The matrices to try (pure): the text's own, and when it scales, the same without its scale (CorelDRAW may keep
+        /// a stretched text's scale in its font size, or in its matrix: the box check decides).
+        /// </summary>
+        public static List<double[]> Variants(double[] m)
+        {
+            var list = new List<double[]>();
+            if (m == null || m.Length < 6) { list.Add(new double[] { 1, 0, 0, 1, 0, 0 }); return list; }
+            list.Add(m);
+            double sx = Math.Sqrt(m[0] * m[0] + m[2] * m[2]), sy = Math.Sqrt(m[1] * m[1] + m[3] * m[3]);
+            if (sx > 1e-9 && sy > 1e-9 && (Math.Abs(sx - 1) > 1e-3 || Math.Abs(sy - 1) > 1e-3))
+                list.Add(new[] { m[0] / sx, m[1] / sy, m[2] / sx, m[3] / sy, m[4], m[5] });
+            return list;
+        }
+
+        /// <summary>Whether a matrix turns or skews (the line pitch is only fitted without).</summary>
+        public static bool Upright(double[] m) => m != null && m.Length >= 6 && Math.Abs(m[1]) < 1e-6 && Math.Abs(m[2]) < 1e-6 && m[0] > 0 && m[3] > 0;
+
+        /// <summary>The tight box { left, bottom, right, top } of a path (curves sampled, not their control points; pure), or
+        /// null.</summary>
+        public static double[] Box(IList<El> els)
+        {
+            if (els == null || els.Count == 0) return null;
+            double l = double.MaxValue, b = double.MaxValue, r = double.MinValue, t = double.MinValue;
+            void Add(double x, double y)
+            {
+                if (double.IsNaN(x) || double.IsNaN(y)) return;
+                l = Math.Min(l, x); b = Math.Min(b, y); r = Math.Max(r, x); t = Math.Max(t, y);
+            }
+            El? at = null;
+            var ctl = new List<El>(2);
+            foreach (var e in els)
+            {
+                switch (e.Kind)
+                {
+                    case FaceVectorPure.Control: if (ctl.Count < 2) ctl.Add(e); break;
+                    case FaceVectorPure.Curve:
+                        if (at != null && ctl.Count == 2)
+                        {
+                            var p0 = at.Value;
+                            for (int i = 1; i < 24; i++)
+                            {
+                                double u = i / 24.0, v = 1 - u;
+                                Add(v * v * v * p0.X + 3 * v * v * u * ctl[0].X + 3 * v * u * u * ctl[1].X + u * u * u * e.X,
+                                    v * v * v * p0.Y + 3 * v * v * u * ctl[0].Y + 3 * v * u * u * ctl[1].Y + u * u * u * e.Y);
+                            }
+                        }
+                        Add(e.X, e.Y); at = e; ctl.Clear(); break;
+                    default: Add(e.X, e.Y); at = e; ctl.Clear(); break;
+                }
+            }
+            return r < l ? null : new[] { l, b, r, t };
+        }
+
+        /// <summary>
+        /// Whether the built letters (box { l, b, r, t }) are CorelDRAW's text (its box x, y, w, h) (pure; drawing units,
+        /// k inches per unit): null when they are, with the move (dx, dy) that puts their middle on the measured middle,
+        /// else why not. Sizes within 3 % of the width or 0.03 in, 2 % of the height or 0.02 in.
+        /// </summary>
+        public static string Fit(double[] built, double[] measured, double k, out double dx, out double dy)
+        {
+            dx = dy = 0;
+            if (built == null) return "the letters gave no outline";
+            if (measured == null || measured.Length < 4 || !(measured[2] > 1e-9) || !(measured[3] > 1e-9)) return "CorelDRAW gave no box for the text";
+            if (!(k > 0)) k = 1;
+            double bw = built[2] - built[0], bh = built[3] - built[1], mw = measured[2], mh = measured[3];
+            double tolW = Math.Max(0.03 / k, 0.03 * mw), tolH = Math.Max(0.02 / k, 0.02 * mh);
+            if (Math.Abs(bw - mw) > tolW || Math.Abs(bh - mh) > tolH)
+                return "the letters built from the font measure " + Math.Round(bw * k, 3) + " x " + Math.Round(bh * k, 3) + " in, CorelDRAW says " + Math.Round(mw * k, 3) + " x " + Math.Round(mh * k, 3) + " in";
+            dx = (measured[0] + mw / 2) - (built[0] + built[2]) / 2;
+            dy = (measured[1] + mh / 2) - (built[1] + built[3]) / 2;
+            return null;
+        }
+
+        /// <summary>
+        /// The line pitch scale that makes a text of several lines as tall as CorelDRAW measures it (pure): the built
+        /// height <paramref name="builtH"/> has <paramref name="sumPitch"/> of pitch in it; null when it is not between half
+        /// and two and a half times the pitch read (something else differs).
+        /// </summary>
+        public static double? PitchScale(double builtH, double sumPitch, double measuredH)
+        {
+            if (!(sumPitch > 1e-9) || !(measuredH > 0)) return null;
+            double f = (measuredH - (builtH - sumPitch)) / sumPitch;
+            return f >= 0.5 && f <= 2.5 ? f : (double?)null;
+        }
+
+        /// <summary>A point of a linked copy on the stone's page in its face page's frame (pure; SbLinks.CopyOver moves a
+        /// face design by (MX - FX, MY - FY) onto the stone): fx, fy the face page's corner, mx, my the face's corner in its
+        /// partner on the stone's page.</summary>
+        public static (double X, double Y) MainToFace(double x, double y, double fx, double fy, double mx, double my) => (x + fx - mx, y + fy - my);
+
+        /// <summary>The points moved by (dx, dy) (pure).</summary>
+        public static List<El> Shift(IList<El> els, double dx, double dy)
+        {
+            var o = new List<El>(els?.Count ?? 0);
+            if (els == null) return o;
+            foreach (var e in els) o.Add(new El(e.X + dx, e.Y + dy, e.Kind, e.Closed));
+            return o;
+        }
+
+        /// <summary>Whether a box { l, b, r, t } (drawing units, k inches per unit) has its middle on the face (ox, oy, ow, oh in
+        /// inches, a margin of a tenth of its size; pure): a linked copy mapped back that lands elsewhere is not used.</summary>
+        public static bool Inside(double[] box, double k, double ox, double oy, double ow, double oh)
+        {
+            if (box == null) return false;
+            double cx = (box[0] + box[2]) / 2 * k, cy = (box[1] + box[3]) / 2 * k, mx = Math.Max(0.1, ow * 0.1), my = Math.Max(0.1, oh * 0.1);
+            return cx >= ox - mx && cx <= ox + ow + mx && cy >= oy - my && cy <= oy + oh + my;
+        }
+
+        // ------------------------------------------------------------------ the glyphs (WPF, no CorelDRAW)
+
+        private static readonly Dictionary<string, Glyph> Glyphs = new Dictionary<string, Glyph>(StringComparer.Ordinal);
+        private static readonly object Gate = new object();
+
+        /// <summary>The glyphs of a font as a lookup (cached; at most a few thousand kept). A character the font has no glyph
+        /// for gives null.</summary>
+        public static Func<char, Glyph> GlyphOf(GlyphTypeface face)
+        {
+            if (face == null) return _ => null;
+            string uri;
+            try { uri = face.FontUri.ToString() + "#" + face.StyleSimulations; } catch { uri = face.GetHashCode().ToString(); }
+            return ch =>
+            {
+                var key = uri + "|" + (int)ch;
+                lock (Gate) { if (Glyphs.TryGetValue(key, out var known)) return known; }
+                var g = Read(face, ch);
+                lock (Gate)
+                {
+                    if (Glyphs.Count > 4000) Glyphs.Clear();
+                    Glyphs[key] = g;
+                }
+                return g;
+            };
+        }
+
+        /// <summary>The advance of a space in this font (em), 0.25 when it has none.</summary>
+        public static double SpaceAdvance(GlyphTypeface face)
+        {
+            try { if (face != null && face.CharacterToGlyphMap.TryGetValue(' ', out var i)) return face.AdvanceWidths[i]; } catch { }
+            return 0.25;
+        }
+
+        // one glyph's outline at an em of 1, y up (WPF's glyph outlines have y down from the baseline)
+        private static Glyph Read(GlyphTypeface face, char ch)
+        {
+            try
+            {
+                if (!face.CharacterToGlyphMap.TryGetValue(ch, out ushort idx)) return null;
+                var g = new Glyph { Advance = face.AdvanceWidths[idx] };
+                var geo = face.GetGlyphOutline(idx, 1.0, 1.0);
+                if (geo == null || geo.IsEmpty()) return g;
+                var pg = PathGeometry.CreateFromGeometry(geo);
+                var tm = pg.Transform?.Value ?? Matrix.Identity;
+                foreach (var f in pg.Figures)
+                {
+                    bool closed = f.IsClosed;
+                    void Add(Point p, byte kind) { var q = tm.Transform(p); g.Path.Add(new El(q.X, -q.Y, kind, closed)); }
+                    var cur = f.StartPoint;
+                    Add(cur, FaceVectorPure.Start);
+                    void Quad(Point q1, Point p2)
+                    {
+                        Add(new Point(cur.X + 2.0 / 3 * (q1.X - cur.X), cur.Y + 2.0 / 3 * (q1.Y - cur.Y)), FaceVectorPure.Control);
+                        Add(new Point(p2.X + 2.0 / 3 * (q1.X - p2.X), p2.Y + 2.0 / 3 * (q1.Y - p2.Y)), FaceVectorPure.Control);
+                        Add(p2, FaceVectorPure.Curve);
+                        cur = p2;
+                    }
+                    foreach (var seg in f.Segments)
+                    {
+                        switch (seg)
+                        {
+                            case LineSegment ls: Add(ls.Point, FaceVectorPure.Line); cur = ls.Point; break;
+                            case PolyLineSegment pl: foreach (var p in pl.Points) { Add(p, FaceVectorPure.Line); cur = p; } break;
+                            case BezierSegment bz:
+                                Add(bz.Point1, FaceVectorPure.Control); Add(bz.Point2, FaceVectorPure.Control); Add(bz.Point3, FaceVectorPure.Curve); cur = bz.Point3; break;
+                            case PolyBezierSegment pb:
+                                for (int i = 0; i + 2 < pb.Points.Count; i += 3)
+                                { Add(pb.Points[i], FaceVectorPure.Control); Add(pb.Points[i + 1], FaceVectorPure.Control); Add(pb.Points[i + 2], FaceVectorPure.Curve); cur = pb.Points[i + 2]; }
+                                break;
+                            case QuadraticBezierSegment qb: Quad(qb.Point1, qb.Point2); break;
+                            case PolyQuadraticBezierSegment pq:
+                                for (int i = 0; i + 1 < pq.Points.Count; i += 2) Quad(pq.Points[i], pq.Points[i + 1]);
+                                break;
+                            case ArcSegment ar: Add(ar.Point, FaceVectorPure.Line); cur = ar.Point; break;
+                        }
+                    }
+                }
+                return g;
+            }
+            catch { return null; }
+        }
+    }
+}

@@ -294,7 +294,26 @@ if (B && B.LAST) {
       go(9000);
       check(runs === 1, 'debounce: not again without a new edit');
     }
+    // the vector notes' words come from P3Vec.flatNote (it sets globalThis.P3Vec, as the page's window.P3Vec)
+    require(path.join(ui, 'proof3d', 'p3-vec.js'));
     if (drop) {
+      // owner test 2026-12-09: a plain text never reads as a picture, PowerClip or effect; each text reason has its words
+      const said = sk => drop({ key: 'main.back', label: 'Back', reason: 'vector', detail: { skipped: sk, partial: false } });
+      const tp = said({ textpage: 1 }), tf = said({ textpath: 1 }), te = said({ texteffect: 1 }), tn = said({ textfont: 1 }), tx = said({ text: 1 });
+      check(/Back design shown flat/.test(tp) && /page tab/.test(tp) && !/PowerClip|picture,|old way/.test(tp), 'dropText: lettering unread while its page is behind says to click the page tab, not the old way: ' + tp);
+      check(/fitted to a path/.test(tf) && !/PowerClip/.test(tf), 'dropText: a text on a path is named: ' + tf);
+      check(/envelope/.test(te) && !/PowerClip/.test(te), 'dropText: a text with an envelope is named: ' + te);
+      check(/font/.test(tn) && !/PowerClip/.test(tn), 'dropText: a text whose font could not be read is named: ' + tn);
+      const tfr = said({ textframe: 1 });
+      check(/paragraph text/.test(tfr) && !/PowerClip/.test(tfr), 'dropText: a paragraph text is named: ' + tfr);
+      check(/a text CorelDRAW gave no outline for/.test(tx) && !/PowerClip/.test(tx), 'dropText: an unread text is named as a text: ' + tx);
+      const mix = said({ powerclip: 1, textpath: 1 });
+      check(/a PowerClip and a text fitted to a path/.test(mix) && /Make picture the old way/.test(mix), 'dropText: two reasons are both named: ' + mix);
+      const PV0 = globalThis.P3Vec;
+      check(PV0 && !PV0.oldWayHelps({ skipped: { textpage: 1 } }) && !PV0.oldWayHelps({ skipped: { back: 1 } }) && PV0.oldWayHelps({ skipped: { textpage: 1, bitmap: 1 } }) && PV0.oldWayHelps({ skipped: {}, partial: true }),
+        'oldWayHelps: no old way for a face only unread while its page is behind');
+      const ffl = PV0.flatFaces([{ key: 'p', reason: 'vector', detail: { skipped: { textpage: 1 } } }, { key: 'q', reason: 'vector', detail: { skipped: { texteffect: 1 } } }], 's1');
+      check(ffl.length === 1 && ffl[0].key === 'q', 'flatFaces: no button for a face only unread while its page is behind');
       const flat = drop({ key: 'main.front', label: 'Front', reason: 'vector', detail: { skipped: { powerclip: 1 }, partial: false } });
       const back = drop({ key: 'main.back', label: 'Back', reason: 'vector', detail: { skipped: { back: 1 }, partial: false } });
       const big = drop({ key: 'main.top', label: 'Top', reason: 'vector', detail: { skipped: {}, partial: true } });

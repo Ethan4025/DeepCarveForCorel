@@ -28,7 +28,9 @@ namespace DeepCarve.Corel.Proof3D
 
         /// <summary>Carving masks (Proof3DCarve.Mask) on this PC.</summary>
         public const string SafeCarve = "proof3d.safe-carve";
-        /// <summary>The fallback copy of the design WITH its face outline (the outline's granite fill is a suspect).</summary>
+        /// <summary>Retired (owner test 2026-12-09: CorelDRAW closed twice right after the copy of the design WITH its face
+        /// outline, marker "after-copy-outline"): the old way never copies the outline now, so this switch is no longer listed or
+        /// shown. Kept only so the name of an older setting is known.</summary>
         public const string SafeCopyOutline = "proof3d.safe-copy-outline";
         /// <summary>The face designs read as vectors for the 3D views (FaceVector; crash 2026-12-09 21:02: the automatic
         /// refresh no longer makes temporary documents). Off after CorelDRAW closed while reading them: the 3D views show the
@@ -41,7 +43,7 @@ namespace DeepCarve.Corel.Proof3D
         /// cannot close CorelDRAW again and again.</summary>
         public const string SafeArt = "proof3d.safe-art";
 
-        public static readonly string[] Switches = { SafeCarve, SafeCopyOutline, SafeVector, SafeShadowPass, SafeArt };
+        public static readonly string[] Switches = { SafeCarve, SafeVector, SafeShadowPass, SafeArt };
 
         /// <summary>The key of a switch's note (why it was turned off; this PC only).</summary>
         public static string NoteKey(string sw) => sw + ".note";
@@ -53,7 +55,6 @@ namespace DeepCarve.Corel.Proof3D
             {
                 case SafeCarve: return "CorelDRAW closed while making the carved 3D picture last time, so carving is off on this PC. Settings > Proofs can turn it back on.";
                 case SafeShadowPass: return "CorelDRAW closed while taking the drawn shadows off the 3D picture last time, so they stay on the picture on this PC. Settings > Proofs can turn it back on.";
-                case SafeCopyOutline: return "CorelDRAW closed while copying a face outline for the 3D picture last time, so that way of placing a design is off on this PC. Settings > Proofs can turn it back on.";
                 case SafeArt: return "CorelDRAW closed while making a 3D face picture the old way last time, so Make picture the old way is off on this PC. Settings > Proofs can turn it back on.";
                 default: return "CorelDRAW closed while reading the face designs for the 3D view last time, so the 3D views show no face designs on this PC. Settings > Proofs can turn them back on.";
             }
@@ -63,7 +64,7 @@ namespace DeepCarve.Corel.Proof3D
         /// The switch a step turns off when CorelDRAW closed during it (pure). The vector reading (vec-*, and the face pages'
         /// read before it, sb-read and p3-read; also "after-" one of them, or a marker of the vec-auto or vec-user method) turns
         /// the vector reading off (<see cref="SafeVector"/>). Of the old picture way: mask-* the carving, the shadow pass its
-        /// own, the copy with the outline its own, and any other step (copy, measure, export, close, unknown) the old picture
+        /// own, and any other step (also copy-outline and the temporary copy's tmp-* steps) (copy, measure, export, close, unknown) the old picture
         /// way itself (<see cref="SafeArt"/>; since 2026-12-09 pictures are made only on the user's click, so an older
         /// automatic marker turns that click off too).
         /// </summary>
@@ -78,7 +79,6 @@ namespace DeepCarve.Corel.Proof3D
             if (bare.StartsWith("vec-", StringComparison.Ordinal) || bare == "sb-read" || bare == "p3-read" || m.StartsWith("vec-", StringComparison.Ordinal)) return SafeVector;
             if (s.StartsWith("mask", StringComparison.Ordinal)) return SafeCarve;
             if (s == "shadows" || s == "export-carved") return SafeShadowPass;
-            if (s == "copy-outline") return SafeCopyOutline;
             return SafeArt;
         }
 
@@ -142,8 +142,6 @@ namespace DeepCarve.Corel.Proof3D
                 "Turned off on this PC if CorelDRAW closed while making a carved 3D picture (the designs are then shown flat). Turn it back on to try again.");
             yield return Def(SafeShadowPass, "3D carving: take the drawn shadows off",
                 "Turned off on this PC if CorelDRAW closed while taking the sunk panels' drawn shadows off a 3D picture. Turn it back on to try again.");
-            yield return Def(SafeCopyOutline, "3D pictures: copy the face outline when needed",
-                "Turned off on this PC if CorelDRAW closed while copying a face outline to place a design. Turn it back on to try again.");
             yield return Def(SafeArt, "3D views: Make picture the old way",
                 "The button under the 3D views for a face design the live view cannot read (pictures, PowerClips, effects). Turned off on this PC if CorelDRAW closed while making such a picture. Turn it back on to try again.");
         }
