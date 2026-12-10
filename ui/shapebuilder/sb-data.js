@@ -65,6 +65,12 @@ const BUILTIN=[
   {id:'edge:cove',kind:'edge',name:'Cove',group:'e_cove',def:{w:1,h:1},nodes:[N(1,0,null,[0,0.552]),N(0,1,[0.552,0],null)]},
   {id:'edge:ogee',kind:'edge',name:'Ogee',group:'e_og',def:{w:2,h:2},nodes:[N(1,0,null,[-0.3,0]),N(0.5,0.5,[0.2,-0.22],[-0.2,0.22]),N(0,1,[0,-0.3],null)]},
   {id:'edge:round',kind:'edge',name:'Round-Over',group:'e_round',def:{w:1,h:1},nodes:[N(1,0,null,[-0.552,0]),N(0,1,[0,-0.552],null)]},
+  /* A border (owner, 2026-12-10): one repeat of a line that is run along the outline of the stone. x is along one repeat
+     (0 to 1), y is how far in from the stone's line it is (0 on the line, 1 the full depth). def: w the size of each
+     repeat, h the depth. jitter: 0 is even; more makes each repeat a different size and depth (always the same for the
+     same stone), as on a shell rock edge. */
+  {id:'border:scallop',kind:'border',name:'Scalloped',group:'b_scallop',def:{w:4,h:0.75},nodes:[N(0,1,null,[0.1,-0.75]),N(0.5,0,[-0.24,0],[0.24,0],1),N(1,1,[-0.1,-0.75],null)]},
+  {id:'border:shell',kind:'border',name:'Shell Rock',group:'b_shell',def:{w:3,h:0.9},jitter:0.7,nodes:[N(0,1,null,[0.12,-0.6]),N(0.45,0,[-0.2,0.02],[0.2,0.02],1),N(1,1,[-0.14,-0.65],null)]},
   {id:'profile:rect',kind:'profile',name:'Rectangle',gen:'rect',faces:'rect',sect:[['bottom',0,0],['back',{W:1},0],['top',{W:1},{H:1}],['front',0,{H:1}]]},
   {id:'profile:slant',kind:'profile',name:'Slant',gen:'slant',faces:'slant',frontFace:'face',frontTop:['topNosing','face'],
     params:[{id:'topNosing',name:'Top Nosing',room:'W'},{id:'frontNosing',name:'Front Nosing',room:'H'}],paramsTitle:'Nosings',
@@ -75,12 +81,12 @@ const BUILTIN=[
     sect:[['bottom',0,0],['back',{W:1},0],['top',{W:1},{H:1}],['front',0,{H:1,drop:-1}]]}
 ];
 BUILTIN.forEach(t=>t.builtIn=true);
-const DEFAULTS={edge:[N(1,0),N(0,1)],extra:[N(0,0),N(1,0),N(1,1),N(0,1),N(0,0)],top:[N(0,0),N(0.5,0.6),N(1,0)],side:[N(0,0),N(0,1)],corner:[N(0,1),N(1,0)],outline:[N(0.2,0),N(0,0.6),N(0.5,1),N(1,0.6),N(0.8,0)],profile:[N(0,0),N(0,0.7),N(0.4,1),N(1,1),N(1,0)]};
-const KIND_NAME={top:'Top Shapes',side:'Side Shapes',corner:'Corners',outline:'Shapes',profile:'End Profiles',edge:'Edges',extra:'Extras'};
-const KIND_ONE={top:'Top Shape',side:'Side Shape',corner:'Corner',outline:'Shape',profile:'End Profile',edge:'Edge',extra:'Extra'};
-const CATS=[['top','Top Shapes'],['side','Side Shapes'],['corner','Corners'],['edge','Edges'],['extra','Extras'],['outline','Shapes']];
+const DEFAULTS={border:[N(0,1),N(0.5,0),N(1,1)],edge:[N(1,0),N(0,1)],extra:[N(0,0),N(1,0),N(1,1),N(0,1),N(0,0)],top:[N(0,0),N(0.5,0.6),N(1,0)],side:[N(0,0),N(0,1)],corner:[N(0,1),N(1,0)],outline:[N(0.2,0),N(0,0.6),N(0.5,1),N(1,0.6),N(0.8,0)],profile:[N(0,0),N(0,0.7),N(0.4,1),N(1,1),N(1,0)]};
+const KIND_NAME={top:'Top Shapes',side:'Side Shapes',corner:'Corners',outline:'Shapes',profile:'End Profiles',edge:'Edges',extra:'Extras',border:'Borders'};
+const KIND_ONE={top:'Top Shape',side:'Side Shape',corner:'Corner',outline:'Shape',profile:'End Profile',edge:'Edge',extra:'Extra',border:'Border'};
+const CATS=[['top','Top Shapes'],['side','Side Shapes'],['corner','Corners'],['edge','Edges'],['extra','Extras'],['outline','Shapes'],['border','Borders']];
 const catOf=t=>t.kind==='profile'?'edge':t.kind;
-const SET_DEFAULT={top:'Tops',side:'Ends',corner:'Corners',outline:'Shapes',profile:'Edges',edge:'Edges',extra:'Extras'};
+const SET_DEFAULT={top:'Tops',side:'Ends',corner:'Corners',outline:'Shapes',profile:'Edges',edge:'Edges',extra:'Extras',border:'Borders'};
 const setOf=t=>t.set||SET_DEFAULT[t.kind];
 /* finishing types (members): how a shape is sized and priced */
 const DEF_MEMBERS=[
@@ -105,6 +111,8 @@ const DEF_MEMBERS=[
   {id:'e_cove',name:'Cove',cat:'edge',sizing:'sizes',sizes:['0.5','1','1.5','2'],pricing:'linft',byFinish:true,min:24},
   {id:'e_round',name:'Round-Over',cat:'edge',sizing:'sizes',sizes:['1','1.5','2','3'],pricing:'linft',byFinish:true,min:24},
   {id:'e_og',name:'OG Edge',cat:'edge',sizing:'sizes',sizes:['2','3'],pricing:'linft',byFinish:true,min:24},
+  {id:'b_scallop',name:'Scalloped Border',cat:'border',sizing:'stretch',pricing:'linft',byFinish:true,min:24},
+  {id:'b_shell',name:'Shell Rock Border',cat:'border',sizing:'stretch',pricing:'linft',byFinish:true,min:24},
   {id:'x_cross',name:'Wire Saw Cross',cat:'extra',sizing:'stretch',pricing:'each'},
   {id:'x_heart',name:'Wire Saw Heart',cat:'extra',sizing:'stretch',pricing:'each'},
   {id:'x_square',name:'Wire Saw Square',cat:'extra',sizing:'stretch',pricing:'each'},

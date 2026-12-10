@@ -100,6 +100,23 @@ if (core) {
   const occMeshes = C => { const o = []; C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.occ) o.push(m); }); return o; };
   const keysOf = C => { const o = new Set(); C.T3.group.traverse(m => { if (m.isMesh && m.userData && m.userData.key) o.add(m.userData.key); }); return o; };
 
+  // ---- 0. owner, 2026-12-10: the edge, border and model builder: a scalloped tablet, a shell-rock outline, and a base with
+  //         the Bevel Front, all polished so they are built exactly
+  for (const [label, make] of [
+    ['scalloped tablet', C => { const P = C.newPiece('tablet'); P.top = 'top:serp'; P.border = { type: 'border:scallop', where: 'all', pitch: '', depth: '' }; return P; }],
+    ['shell outline tablet', C => { const P = C.newPiece('tablet'); P.top = 'top:oval'; P.border = { type: 'border:shell', where: 'all', pitch: '', depth: '' }; return P; }],
+    ['bevel front base', C => { const P = C.newPiece('base'); P.edges['main.front~top'] = { type: 'edge:bevelfront', size: '', finish: 'polished' }; return P; }]
+  ]) {
+    const S0 = await builder(C => { const P = make(C); POL(P); C.P = P; C.refresh(true); }, label);
+    check(S0.log.length >= 1, label + ': not sent to OpenCascade');
+    S0.log.forEach(x => {
+      check(x.r.ok, label + ': not built: ' + x.r.why);
+      if (x.r.check) check(x.r.check.valid && x.r.check.solids === 1 && x.r.check.volume > 0, label + ': the solid is not closed and valid: ' + JSON.stringify(x.r.check));
+    });
+    check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
+    if (label === 'bevel front base') check(occMeshes(S0.C).some(m => m.userData.key === 'main.e_front~top'), label + ': the bevel is not an exact face');
+  }
+
   // ---- 1. the builder's sample: a French-top tablet (round-over front edges, polished top) on a base with a polish margin
   {
     const t0 = performance.now();

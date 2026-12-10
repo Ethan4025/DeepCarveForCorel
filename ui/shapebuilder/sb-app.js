@@ -326,12 +326,12 @@ function decodeType(r){
   const def={}; if(r.def&&typeof r.def==='object') Object.keys(r.def).slice(0,8).forEach(k=>{const v=r.def[k];def[k]=sizeRule(v)?{from:v.from,minus:num(v.minus),label:str(v.label)}:num(v);});
   return {id:'c:'+r.id,kind:r.kind,name:str(r.name)||'Untitled',sizing:r.sizing==='radius'?'radius':(r.kind==='corner'?'wd':null),group:str(r.group),add:num(r.add),
     set:str(r.set),tags:Array.isArray(r.tags)?r.tags.map(str).filter(Boolean).slice(0,12):[],drawnFor:str(r.drawnFor),appl:Array.isArray(r.appl)&&r.appl.length?r.appl.map(str):null,items:Array.isArray(r.items)&&r.items.length?r.items.map(str).slice(0,80):null,flip:r.flip!==false,
-    def,crown:!!r.crown,noAmount:!!r.noAmount,status:'approved',lineage:str(r.lineage)||r.id,ver:num(r.ver)||1,
+    def,crown:!!r.crown,jitter:Math.max(0,Math.min(1,num(r.jitter))),noAmount:!!r.noAmount,status:'approved',lineage:str(r.lineage)||r.id,ver:num(r.ver)||1,
     place:str(r.place)||'any',inset:num(r.inset),depth:str(r.depth)||'through',recess:num(r.recess),
     nodes:r.nodes.slice(0,400).map(n=>({x:num(n&&n.x),y:num(n&&n.y),smooth:!!(n&&n.s),hi:hh(n&&n.hi),ho:hh(n&&n.ho)}))};
 }
 function encodeType(t){return {kind:t.kind,name:t.name,sizing:t.sizing||null,group:t.group||'',add:t.add||0,set:t.set||'',tags:t.tags||[],drawnFor:t.drawnFor||'',appl:t.appl||[],items:t.items||[],flip:t.flip!==false,
-  def:t.def||{},crown:!!t.crown,noAmount:!!t.noAmount,status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1,place:t.place||'any',inset:t.inset||0,depth:t.depth||'through',recess:t.recess||0,
+  def:t.def||{},crown:!!t.crown,jitter:t.jitter||0,noAmount:!!t.noAmount,status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1,place:t.place||'any',inset:t.inset||0,depth:t.depth||'through',recess:t.recess||0,
   nodes:(t.nodes||[]).map(n=>({x:n.x,y:n.y,s:!!n.smooth,hi:n.hi?{dx:n.hi[0],dy:n.hi[1]}:null,ho:n.ho?{dx:n.ho[0],dy:n.ho[1]}:null}))};}
 const jobTypes={}; let jobCount=0;
 const customTypes=()=>S.types.map(decodeType).filter(Boolean);
@@ -344,7 +344,7 @@ const customTypes=()=>S.types.map(decodeType).filter(Boolean);
    colors by a color record {cat:'color', rid, name, code, family, origin, note} (file color-<id>.json; the pattern size
    stays in its own granite record). Each change record keeps only the fields that differ from the shipped item, so a
    later release's corrections to the other fields still come through. Back to standard deletes the record. */
-const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','crown','noAmount','place','inset','depth','recess'];
+const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','crown','jitter','noAmount','place','inset','depth','recess'];
 function stdMerge(b,r){
   const pts=!!r.points&&Array.isArray(r.nodes)&&r.nodes.length>=2;
   const d=decodeType(Object.assign({},r,{id:'x',kind:b.kind,nodes:pts?r.nodes:[{x:0,y:0},{x:1,y:0}]}));
@@ -392,7 +392,7 @@ function typeOf(id,kind){
   const std=stdTypes();
   return std.find(t=>t.id===id)||customTypes().find(t=>t.id===id)||jobTypes[id]||std.find(t=>t.kind===kind)||null;
 }
-function usedIds(){return P?[P.top,P.leftType,P.rightType,P.outline,P.profile,P.wings&&P.wings.L&&P.wings.L.top,P.wings&&P.wings.R&&P.wings.R.top].concat(Object.values(P.edges||{}).map(x=>x&&x.type),Object.values(P.corners).map(c=>c.type),(P.extras||[]).map(x=>x.type)):[];}
+function usedIds(){return P?[P.border&&P.border.type,P.top,P.leftType,P.rightType,P.outline,P.profile,P.wings&&P.wings.L&&P.wings.L.top,P.wings&&P.wings.R&&P.wings.R.top].concat(Object.values(P.edges||{}).map(x=>x&&x.type),Object.values(P.corners).map(c=>c.type),(P.extras||[]).map(x=>x.type)):[];}
 function latestCustom(){const best={};customTypes().forEach(t=>{const b=best[t.lineage];if(!b||t.ver>b.ver)best[t.lineage]=t;});return Object.values(best);}
 const allTypes=kind=>{
   const u=usedIds(), lat=latestCustom(), ids=lat.map(t=>t.id);
@@ -932,6 +932,41 @@ function specialOutline(e,L,H){
   return Object.assign(closeOutline(pieces),{shoulder:H});
 }
 /* a crown top (ridge, apex): how high it rises and its line seen from the front, s 0 at the shoulder to 1 at the ridge */
+/* a border: one repeat of a line run along the top (and the sides) of the outline. The ends of each side stay where they
+   are, so the corners and the faces keep their places; everything after (3D, the exact solid, the flat faces) follows the
+   outline it gives. */
+function borderOf(e){
+  const b=e.border; if(!b||!b.type) return null;
+  const t=typeOf(b.type,'border'); if(!t||t.id!==b.type||t.kind!=='border'||!t.nodes) return null;
+  const d=t.def||{}, num=(v,f)=>v!=null&&v!==''&&isFinite(+v)&&+v>=0?+v:f;
+  return {t,pitch:Math.max(0.5,num(b.pitch,+d.w||4)||4),depth:num(b.depth,+d.h||0.75),where:b.where==='all'?['top','left','right']:['top'],jitter:+t.jitter||0,fin:b.finish||'polished'};
+}
+function borderOutline(o,e){
+  const B=borderOf(e); if(!B||!(B.depth>0)) return o;
+  let ar=0; o.poly.forEach((p,i)=>{const q=o.poly[(i+1)%o.poly.length];ar+=p.x*q.y-q.x*p.y;});
+  const sg=ar>=0?1:-1, M=sampleNodes(B.t.nodes,p=>V(Math.max(0,Math.min(1,p.x)),Math.max(0,Math.min(1,p.y))));
+  const mAt=u=>{for(let i=1;i<M.length;i++){if(u<=M[i].x||i===M.length-1){const a=M[i-1],b=M[i],k=b.x-a.x>1e-9?Math.max(0,Math.min(1,(u-a.x)/(b.x-a.x))):0;return a.y+(b.y-a.y)*k;}}return 0;};
+  let seed=20261210; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+  let run=0;
+  const pieces=o.pieces.map(pc=>{
+    if(!B.where.includes(pc.tag)||pc.p.length<2) return pc;
+    const Q=pc.p, cum=[0]; for(let i=1;i<Q.length;i++) cum.push(cum[i-1]+dist(Q[i-1],Q[i]));
+    const len=cum[cum.length-1]; if(len<B.pitch*0.6) return pc;
+    /* an even count on the top keeps a high point in the middle, so a top that peaks there keeps its Height */
+    const n=pc.tag==='top'&&!B.jitter?2*Math.max(1,Math.round(len/B.pitch/2)):Math.max(1,Math.round(len/B.pitch));
+    /* the low points between repeats (0..1 along the side), each with its own share of the depth */
+    const cusp=[],fac=[]; for(let k=0;k<n;k++){cusp.push((k+0.5+(B.jitter?(rnd()-0.5)*0.6*B.jitter:0))/n);fac.push(1-(B.jitter?rnd()*0.55*B.jitter:0));}
+    const at=s=>{let i=1;while(i<Q.length-1&&cum[i]<s)i++;const a=Q[i-1],b=Q[i],sl=cum[i]-cum[i-1],k=sl>1e-9?(s-cum[i-1])/sl:0,tx=sl>1e-9?(b.x-a.x)/sl:1,ty=sl>1e-9?(b.y-a.y)/sl:0;return {p:lerp(a,b,k),n:V(-ty*sg,tx*sg)};};
+    const out=[Q[0]], K=10;
+    const span=(t0,t1,u0,u1,f0,f1)=>{for(let j=1;j<=K;j++){const k=j/K, u=u0+(u1-u0)*k, a=at((t0+(t1-t0)*k)*len), dep=B.depth*mAt(u)*(f0+(f1-f0)*k);out.push(add(a.p,mul(a.n,dep)));}};
+    span(0,cusp[0],0.5,1,fac[0],fac[0]);
+    for(let k=1;k<n;k++) span(cusp[k-1],cusp[k],0,1,fac[k-1],fac[k]);
+    span(cusp[n-1],1,0,0.5,fac[n-1],fac[n-1]);
+    out[out.length-1]=Q[Q.length-1]; run+=len;
+    return Object.assign({},pc,{p:out});
+  });
+  return Object.assign({},o,closeOutline(pieces),{border:{t:B.t,run,fin:B.fin,pitch:B.pitch,depth:B.depth}});
+}
 function crownOf(e,H){
   if(e.outlineMode==='special') return null;
   const t=typeOf(e.top,'top'); if(!t||!t.crown||!t.nodes) return null;
@@ -1045,7 +1080,7 @@ function buildParts(e){
   }
   if(it.family==='upright'){
     const cr=crownOf(e,H);
-    const o=notchOutline(e.outlineMode==='special'?specialOutline(e,L,H):(cr?builtOutline(Object.assign({},e,{top:'top:flat'}),L,H-cr.R):builtOutline(e,L,H)),e);
+    const o=notchOutline(borderOutline(e.outlineMode==='special'?specialOutline(e,L,H):(cr?builtOutline(Object.assign({},e,{top:'top:flat'}),L,H-cr.R):builtOutline(e,L,H)),e),e);
     if(cr){const tp=o.pieces.find(p=>p.tag==='top');
       if(tp){const xs=tp.p.map(p=>p.x), xa=Math.min(...xs), xb=Math.max(...xs), y0=tp.p[0].y;cr.xa=xa;cr.xb=xb;cr.y0=y0;o.crown=cr;o.zlines=(o.zlines||[]).concat([cr.sil.map(q=>V(xa+(xb-xa)*q.x,y0+cr.R*q.s))]);}}
     return [{id:'main',name:it.name,kind:'upright',item:it,dims:d,pos:[0,0,0],front:o,prof:rectProf(W,H),fdefs:o.wings?FD.upright.concat(FD.wings.filter(f=>o.wings.polys.some(w=>w.key===f.id))):FD.upright,std:Object.assign({wingL:'polished',wingR:'polished'},it.std||STD_UP),holes:holesOf(e,L,H),flutes:flutesOf(e,L,H),extras:extrasOf(e)}];
@@ -1227,6 +1262,9 @@ function priceAll(e,parts){
     const rate=ed.t.group?memberRate(bk,ed.t.group,ed.size,ed.fin):undefined, len=Math.max((ed.mem&&ed.mem.min)||24,r2(run));
     push('finishing',`${many?pt.name+', ':''}${edgeTitle(pt,ed.id)} Edge: ${ed.t.name}${ed.size?' '+String(ed.size).split('x').map(z=>z+'"').join(' × '):''}, ${finOf(ed.fin).name}`,`${ftIn(len)} at ${rate==null?'no rate':money(rate)+' per linear foot'}`,rate,len/12,{key:ed.key,unit:'linft',finish:ed.fin,group:ed.t.group||null,size:ed.size?String(ed.size):null,shape:ed.t.id,part:pt.id});
   }));
+  parts.forEach(pt=>{const bd=pt.kind==='upright'&&pt.front&&pt.front.border;if(!bd)return;
+    const mem=memberOf(bd.t.group), rate=bd.t.group?memberRate(bk,bd.t.group,'',bd.fin):undefined, len=Math.max((mem&&mem.min)||24,r2(bd.run));
+    push('finishing',`${many?pt.name+', ':''}Border: ${bd.t.name}`,`${ftIn(len)} at ${rate==null?'no rate':money(rate)+' per linear foot'}`,rate,len/12,{key:pt.id+'.border',unit:'linft',finish:bd.fin,group:bd.t.group||null,size:null,shape:bd.t.id,part:pt.id});});
   e.additions.forEach(a=>{
     const def=adds().find(x=>x.id===a.def); if(!def) return;
     const rates=(bk.additions||{})[def.id]||{}, v=def.variants?(a.variant||def.variants[0]):'_', fk=def.byFinish?(a.finish||'steeled'):'_';
@@ -1990,6 +2028,7 @@ function stepShape(box){
         typeOf(P.leftType,'side').noAmount?null:row('Amount',numI(()=>P.leftAmt,v=>P.leftAmt=v,{label:(P.sym?'Side':'Left side')+' amount'})),
         P.sym?null:[tileHead('Right Side','side','rightType'),typeTiles('side',()=>P.rightType,v=>{P.rightType=v;const d=typeOf(v,'side').def;if(d&&d.amt)P.rightAmt=d.amt;},'Right side','right'),
           typeOf(P.rightType,'side').noAmount?null:row('Amount',numI(()=>P.rightAmt,v=>P.rightAmt=v,{label:'Right side amount'}))],
+        borderRows(),
         h('h3',{text:'Corners'}));
       (P.sym?[['tl','Top'],['bl','Bottom']]:[['tl','Top Left'],['tr','Top Right'],['bl','Bottom Left'],['br','Bottom Right']]).forEach(([k,n])=>ap(s,cornerRows(k,n)));
       ap(s,h('div',{class:'sub',text:'Width runs along the top or bottom, depth runs along the side. Corners are billed as finishing; they also show in step 3, Finishing.'}));
@@ -2104,6 +2143,17 @@ function cornerRows(k,name){
 function symKey(k){
   if(!P.sym||!k.startsWith('main.')) return k;
   const fs=k.slice(5).split('~').map(f=>f==='right'?'left':f); return 'main.'+edgeId(fs[0],fs[1]);
+}
+/* the border of an upright piece: which one, where it goes, the size of each repeat and how deep it is */
+function borderRows(){
+  const list=typesFor('border'); if(!list.length&&!(P.border&&P.border.type)) return null;
+  const b=P.border&&P.border.type?P.border:null, t=b?typeOf(b.type,'border'):null, d=(t&&t.def)||{};
+  return [h('h3',{text:'Border'}),
+    row('Border',selI([['','None']].concat(list.map(x=>[x.id,x.name])),()=>b?b.type:'',v=>{P.border=v?{type:v,where:(b&&b.where)||'top',pitch:'',depth:''}:null;},{label:'Border'}),b&&t?editBtn('border','border.type'):null),
+    b&&t?[row('Goes Along',selI([['top','The top'],['all','The top and both sides']],()=>b.where==='all'?'all':'top',v=>{b.where=v;},{label:'Border goes along'})),
+      row('Size of Each',numI(()=>+b.pitch||+d.w||4,v=>{b.pitch=v;},{min:0.5,label:'Border size of each'})),
+      row('Depth',numI(()=>b.depth!==''&&b.depth!=null?+b.depth:(+d.h||0.75),v=>{b.depth=v;},{min:0,label:'Border depth'})),
+      h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'})]:null];
 }
 function edgeRows(k,label){
   if(!P.edges) P.edges={};
@@ -2351,7 +2401,7 @@ const LIB={cat:'all',set:'',tag:'',q:'',msg:''};
 function thumbPts(t){
   let pts;
   if(t.nodes){
-    const f=t.kind==='corner'?(p=>V(-p.x,p.y)):t.kind==='edge'?(p=>V(-p.x,p.y)):(p=>V(p.x,-p.y));
+    const f=t.kind==='corner'?(p=>V(-p.x,p.y)):t.kind==='edge'?(p=>V(-p.x,p.y)):t.kind==='border'?(p=>V(p.x,p.y)):(p=>V(p.x,-p.y));
     pts=sampleNodes(t.nodes,f);
   } else {
     const pr=profileOf({profile:t.id,prof:{topNosing:2,frontNosing:3,drop:2}},10,t.gen==='rect'?8:14); pts=pr.poly.map(p=>V(p.x,-p.y)); pts.push(pts[0]);
@@ -2378,6 +2428,7 @@ function applyShape(t){
   else if(t.kind==='side'&&up){const tk=fits(t,'left')?'leftType':'rightType';P.outlineMode='built';if(tk==='rightType')P.sym=false;P[tk]=t.id;if(t.def&&t.def.amt)P[tk==='leftType'?'leftAmt':'rightAmt']=t.def.amt;}
   else if(t.kind==='corner'&&up){const ck=['tl','tr','bl','br'].find(c=>fits(t,c))||'tl';P.outlineMode='built';if(ck==='tr'||ck==='br')P.sym=false;pickCorner(P.corners[ck],t.id);}
   else if(t.kind==='outline'&&up){P.outlineMode='special';P.outline=t.id;}
+  else if(t.kind==='border'&&up){P.border={type:t.id,where:(P.border&&P.border.where)||'top',pitch:'',depth:''};}
   else if(t.kind==='profile'&&it.family==='profile'&&!it.fixedProfile){P.profile=t.id;}
   else if(t.kind==='extra'&&up){addExtra(t);}
   else if(t.kind==='edge'){

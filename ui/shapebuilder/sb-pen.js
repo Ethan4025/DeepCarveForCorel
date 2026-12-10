@@ -15,7 +15,7 @@ const edSvg=$('#edsvg');
 const fr=(x0,x1,y0,y1,VH,flipX,yDown)=>({VH,
   toS:p=>V((flipX?(x1-p.x):(p.x-x0))/(x1-x0)*100,(yDown?(p.y-y0):(y1-p.y))/(y1-y0)*VH),
   toL:s=>V(flipX?x1-s.x/100*(x1-x0):x0+s.x/100*(x1-x0),yDown?y0+s.y/VH*(y1-y0):y1-s.y/VH*(y1-y0))});
-const FR={edge:fr(-0.2,1.2,-0.15,1.25,90,true,true),extra:fr(-0.1,1.1,-0.12,1.14,92),top:fr(-0.1,1.1,-0.3,1.5,64),side:fr(-1.8,1.8,-0.1,1.1,80),corner:fr(-0.2,1.2,-0.15,1.25,90,true,true),outline:fr(-0.1,1.1,-0.12,1.14,92),profile:fr(-0.15,1.15,-0.12,1.14,88)};
+const FR={border:fr(-0.1,1.1,-0.3,1.5,64),edge:fr(-0.2,1.2,-0.15,1.25,90,true,true),extra:fr(-0.1,1.1,-0.12,1.14,92),top:fr(-0.1,1.1,-0.3,1.5,64),side:fr(-1.8,1.8,-0.1,1.1,80),corner:fr(-0.2,1.2,-0.15,1.25,90,true,true),outline:fr(-0.1,1.1,-0.12,1.14,92),profile:fr(-0.15,1.15,-0.12,1.14,88)};
 const canSym=k=>k==='top'||k==='corner'||k==='outline';
 const isLeftHalf=(n,k)=>k==='corner'?n.x<n.y-1e-4:n.x<0.5-1e-4;
 const isCenter=(n,k)=>k==='corner'?Math.abs(n.x-n.y)<1e-4:Math.abs(n.x-0.5)<1e-4;
@@ -38,7 +38,7 @@ function constrain(i,p){
   if(ED.sym&&isCenter(ED.nodes[i],k)){if(k==='corner'){const m=(p.x+p.y)/2;p.x=m;p.y=m;}else p.x=0.5;}
   return p;
 }
-const SLOT_NAME={top:'Top',leftType:'Left Side',rightType:'Right Side',outline:'Special Shape',profile:'End Profile','corners.tl.type':'Top Left Corner','corners.tr.type':'Top Right Corner','corners.bl.type':'Bottom Left Corner','corners.br.type':'Bottom Right Corner'};
+const SLOT_NAME={'border.type':'Border',top:'Top',leftType:'Left Side',rightType:'Right Side',outline:'Special Shape',profile:'End Profile','corners.tl.type':'Top Left Corner','corners.tr.type':'Top Right Corner','corners.bl.type':'Bottom Left Corner','corners.br.type':'Bottom Right Corner'};
 function openEditor({kind,slot=null,typeId=null,asCopy=false,back=null}){
   const t=typeId?typeOf(typeId,kind):null;
   ED.open=true;ED.kind=kind;ED.slot=slot;ED.sel=-1;ED.back=back;

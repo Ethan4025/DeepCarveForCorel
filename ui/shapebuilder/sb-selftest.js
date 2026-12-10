@@ -169,6 +169,21 @@ if (B && B.LAST) {
       const zl = (fo.zlines || []).flat(); check(zl.length && Math.abs(Math.max(...zl.map(p => p.y)) - 24) < 1e-6, top + ': its line does not reach the Height (24)');
       check((top === 'top:apex') === (cr && cr.sil.filter(q => q.s === 1).length === 1), top + ': an apex has one high point, a ridge a run of them');
     }
+    // borders: a repeat run along the outline. The ends of each side stay put, nothing goes outside the stone's own line
+    for (const [bt, where] of [['border:scallop', 'top'], ['border:scallop', 'all'], ['border:shell', 'all']]) {
+      const T = B.newPiece('tablet'); T.top = 'top:oval'; T.dims.length = 36; T.dims.height = 24; B.P = T; B.refresh(true);
+      const o0 = B.LAST.parts[0].front, ends = o => o.pieces.map(p => p.tag + ' ' + p.p[0].x.toFixed(4) + ',' + p.p[0].y.toFixed(4)).join('|');
+      const area = o => Math.abs(o.poly.reduce((t, p, i) => { const q = o.poly[(i + 1) % o.poly.length]; return t + p.x * q.y - q.x * p.y; }, 0)) / 2;
+      T.border = { type: bt, where, pitch: '', depth: '' }; B.refresh(true);
+      const o = B.LAST.parts[0].front, xs = o.poly.map(p => p.x), ys = o.poly.map(p => p.y);
+      check(ends(o) === ends(o0), bt + ' ' + where + ': the ends of the sides moved');
+      check(o.poly.length > o0.poly.length + 20 && area(o) < area(o0) - 1 && area(o) > area(o0) * 0.85, bt + ' ' + where + ': the outline is not cut in a little all along');
+      check(Math.min(...xs) > -1e-6 && Math.max(...xs) < 36 + 1e-6 && Math.max(...ys) < 24 + 1e-6, bt + ' ' + where + ': the border goes outside the Length or Height');
+      check(o.border && o.border.run > (where === 'all' ? 60 : 30), bt + ' ' + where + ': no length for the quote');
+      const sides = o.pieces.filter(p => p.tag === 'left' || p.tag === 'right');
+      check((where === 'all') === sides.some(p => p.p.length > 4), bt + ' ' + where + ': the sides are ' + (where === 'all' ? 'not ' : '') + 'cut');
+      if (bt === 'border:shell') { B.refresh(true); const again = B.LAST.parts[0].front; check(JSON.stringify(again.poly) === JSON.stringify(o.poly), 'shell rock: the same stone is drawn differently the second time'); }
+    }
     // the profiles are data now: the same sections as the code they replaced
     const sec = (it, set) => { const Q = B.newPiece(it); Object.assign(Q.prof, set || {}); B.P = Q; B.refresh(true); const pr = B.LAST.parts[0].prof; return pr.pieces.map(p => p.tag + ':' + p.p.map(q => q.x + ',' + q.y).join(' ')).join('|') + ' ' + pr.frontTop + ' ' + pr.frontFace; };
     check(sec('slant') === 'bottom:0,0 10,0|back:10,0 10,16|topNosing:10,16 8,16|face:8,16 0,3|frontNosing:0,3 0,0 topNosing face', 'profiles: the slant section changed: ' + sec('slant'));
