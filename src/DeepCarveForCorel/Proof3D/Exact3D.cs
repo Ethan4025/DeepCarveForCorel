@@ -110,8 +110,21 @@ namespace DeepCarve.Corel.Proof3D
             }
             catch (IOException ex) { Log.Write("exact 3d: STEP not written: " + ex.GetType().Name); throw new ToolStop("The STEP file could not be saved (" + ex.Message.TrimEnd('.') + "). Try again, or Shift+click Save STEP to pick another place."); }
             catch (UnauthorizedAccessException) { throw new ToolStop("Windows does not allow saving in the order's 3D folder. Shift+click Save STEP to pick another place."); }
-            bool inOrder = file != null;
-            if (!inOrder)
+            bool inOrder = file != null, general = false;
+            if (!inOrder && !elsewhere)
+            {
+                // owner, 2026-12-10: no Save window; a file of no order goes to DeepCarve's own 3D folder
+                try
+                {
+                    var own = Order3D.GeneralDir();
+                    var stem = Path.GetFileNameWithoutExtension(FileName(name, shapeOnly));
+                    file = await Task.Run(() => { Directory.CreateDirectory(own); return Proof3DFiles.WriteNew(own, Order3D.FreeTyped(own, stem, exts) + ".step", bytes); });
+                    dir = own; general = true;
+                }
+                catch (IOException ex) { Log.Write("exact 3d: STEP not written: " + ex.GetType().Name); throw new ToolStop("The STEP file could not be saved (" + ex.Message.TrimEnd('.') + "). Try again, or Shift+click Save STEP to pick another place."); }
+                catch (UnauthorizedAccessException) { throw new ToolStop("Windows does not allow saving in DeepCarve's 3D folder. Shift+click Save STEP to pick another place."); }
+            }
+            if (file == null)
             {
                 // no order: "<stone>[ shape only].step"; an order's file saved somewhere else keeps its order name
                 var fileName = string.IsNullOrWhiteSpace(order) ? FileName(name, shapeOnly) : Order3D.Stem(order, name, DateTime.Now, 1, shapeOnly) + ".step";
@@ -143,7 +156,7 @@ namespace DeepCarve.Corel.Proof3D
             Order3D.Record(new[] { file }, order, inOrder, shapeOnly);
             return new
             {
-                message = SavedWords(Path.GetFileName(file), order, inOrder, shapeOnly) + (inOrder ? "" : Order3D.WhyWords(why)),
+                message = (general ? SavedWords(Path.GetFileName(file), null, false, shapeOnly).Replace("STEP file saved:", "STEP file saved" + Order3D.GeneralWords + ":") : SavedWords(Path.GetFileName(file), order, inOrder, shapeOnly)) + (inOrder ? "" : Order3D.WhyWords(why)),
                 file = Path.GetFileName(file), path = file, folder = dir, inOrder, order = inOrder ? order : null, shapeOnly
             };
         }

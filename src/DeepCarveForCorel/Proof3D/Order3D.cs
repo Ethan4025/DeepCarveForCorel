@@ -67,15 +67,25 @@ namespace DeepCarve.Corel.Proof3D
         {
             string front = string.IsNullOrWhiteSpace(frontOrder) ? null : frontOrder.Trim(), page = string.IsNullOrWhiteSpace(pageOrder) ? null : pageOrder.Trim();
             bool same = front != null && page != null && string.Equals(front, page, StringComparison.OrdinalIgnoreCase);
-            if (same && linked && !string.IsNullOrWhiteSpace(frontFolder)) return (Target(front, frontFolder, elsewhere), front, null);
+            // owner, 2026-12-10 ("it should save it in the order file", no Save window): the order of the drawing in front is
+            // the file's order whenever the page showed that order or none; the stone need not be put in the drawing first.
+            // Only a page that showed ANOTHER order is still refused (never another order's folder).
+            if (front != null && (same || page == null) && !string.IsNullOrWhiteSpace(frontFolder)) return (Target(front, frontFolder, elsewhere), front, null);
             if (front == null && page == null) return (null, null, null);
             string why;
-            if (same) why = "this stone is not in order " + front + "'s drawing yet (Put in CorelDRAW first)";
+            if (same || page == null) why = "order " + front + "'s folder is not known";
             else if (front != null && page != null) why = "order " + front + "'s drawing is in front now, and this stone was shown with order " + page;
             else if (front != null) why = "order " + front + "'s drawing came to the front after this stone was built";
             else why = "order " + page + "'s drawing is no longer in front";
             return (null, null, why);
         }
+
+        /// <summary>Where a 3D file goes that is no order's (owner, 2026-12-10: no Save window): the DeepCarve folder's 3D
+        /// folder (Documents\DeepCarve\3D), made by the save itself.</summary>
+        public static string GeneralDir() => ToolPaths.OwnPath(FolderName);
+
+        /// <summary>" in DeepCarve's 3D folder": where the message says a file of no order went (pure).</summary>
+        public const string GeneralWords = " in DeepCarve's 3D folder";
 
         /// <summary>" It was not put in an order's 3D folder: &lt;why&gt;." after the words of a save, "" with no reason (pure).</summary>
         public static string WhyWords(string why) => string.IsNullOrWhiteSpace(why) ? "" : " It was not put in an order's 3D folder: " + why.Trim().TrimEnd('.') + ".";
@@ -354,10 +364,11 @@ namespace DeepCarve.Corel.Proof3D
                 Check(mine.Dir == @"C:\Orders\24-1187\3D" && mine.Order == "24-1187" && mine.Why == null, "the order's own stone saves in its 3D folder");
                 var other = Plan("24-1190", @"C:\Orders\24-1190", "24-1187", true, false);
                 Check(other.Dir == null && other.Order == null && other.Why != null && other.Why.Contains("24-1190") && other.Why.Contains("24-1187"), "another order's drawing in front: Windows asks, the file is no order's");
+                // owner 2026-12-10: the order's drawing in front is enough (the stone need not be put in it first)
                 var loose = Plan("24-1190", @"C:\Orders\24-1190", "24-1190", false, false);
-                Check(loose.Dir == null && loose.Order == null && loose.Why != null && loose.Why.Contains("Put in CorelDRAW"), "a stone that is not in the order's drawing is not filed under it");
+                Check(loose.Dir == @"C:\Orders\24-1190\3D" && loose.Order == "24-1190" && loose.Why == null, "a stone not yet in the order's drawing is saved in that order's 3D folder");
                 var came = Plan("24-1190", @"C:\Orders\24-1190", null, true, false);
-                Check(came.Dir == null && came.Order == null && came.Why != null, "an order's drawing that came to the front after the click gets nothing");
+                Check(came.Dir == @"C:\Orders\24-1190\3D" && came.Order == "24-1190", "the page showed no order: the order of the drawing in front");
                 var left = Plan(null, null, "24-1187", true, false);
                 Check(left.Dir == null && left.Order == null && left.Why != null, "the order's drawing no longer in front: Windows asks");
                 var none = Plan(null, null, null, false, false);

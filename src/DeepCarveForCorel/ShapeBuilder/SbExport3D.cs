@@ -66,6 +66,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 return new[] { fu, fg };
             };
             IList<string> files = null;
+            bool general = false;
             try
             {
                 if (dir != null)
@@ -74,6 +75,14 @@ namespace DeepCarve.Corel.ShapeBuilder
                     var got = await Task.Run(() => Order3D.SaveInOrder(frontFolder, order, name, false, exts, write));
                     files = got.Files;
                     if (files == null) { why = got.Why; dir = null; }
+                }
+                if (files == null && !elsewhere)
+                {
+                    // owner, 2026-12-10: no Save window; a file of no order goes to DeepCarve's own 3D folder
+                    var own = Order3D.GeneralDir();
+                    var stem = Path.GetFileNameWithoutExtension(DialogName(name));
+                    files = await Task.Run(() => { Directory.CreateDirectory(own); return write(own, Order3D.FreeTyped(own, stem, exts)); });
+                    dir = own; general = true;
                 }
                 if (files == null)
                 {
@@ -104,7 +113,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             var rec = Order3D.Record(files, order, inOrder, false);
             return new
             {
-                message = SavedWords(files, Order3D.WhereWords(order, inOrder)) + (inOrder ? "" : Order3D.WhyWords(why)), folder = dir, files = files.Select(Path.GetFileName).ToArray(),
+                message = SavedWords(files, inOrder ? Order3D.WhereWords(order, true) : general ? Order3D.GeneralWords : "") + (inOrder ? "" : Order3D.WhyWords(why)), folder = dir, files = files.Select(Path.GetFileName).ToArray(),
                 path = rec.Path, inOrder, order = inOrder ? order : null
             };
         }
