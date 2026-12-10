@@ -64,6 +64,10 @@ namespace DeepCarve.Corel.ShapeBuilder
             /// into the artboard as an individual or linked face." False: no new page, no link, no face view; a page it
             /// already has is left exactly as it is. A face sent without the field is engravable (older pages).</summary>
             public bool Engrave = true;
+            /// <summary>Owner, 2026-12-09 (one Import / Update button): false for a face that may only be brought up to date
+            /// (it has a page already) but gets no new page (a Rock Pitch face on a plain Update; Import All Faces makes
+            /// pages for them). Missing means true.</summary>
+            public bool Make = true;
         }
 
         /// <summary>The piece a face belongs to: its link part, else its key before the dot, else "".</summary>
@@ -99,7 +103,8 @@ namespace DeepCarve.Corel.ShapeBuilder
         {
             var list = args["faces"] as JArray;
             if (list == null || list.Count == 0) throw new ToolStop("There are no faces to put on pages.");
-            if (list.Count > 80) throw new ToolStop("There are too many faces (" + list.Count + ") to put on pages at once.");
+            // owner, 2026-12-09 (one button): every face of an assembly is sent with the stone (the unchecked ones without a drawing)
+            if (list.Count > 200) throw new ToolStop("There are too many faces (" + list.Count + ") to put on pages at once.");
             var faces = new List<Face>();
             foreach (var t in list)
             {
@@ -134,7 +139,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                     Granite = Short(GraniteOf(o["granite"]) ?? GraniteOf(args["granite"]), 200), Finish = Short(Str(o["finish"]), 60), Look = Short(Str(o["look"]), 40),
                     View = view == "front" || view == "end" ? view : null, Part = Short(Str(link?["part"]), 60), At = at,
                     FaceName = Short(Str(o["name"]), 80), PartName = Short(Str(o["part"]), 80),
-                    PieceName = Short(Str(o["pieceName"]), 60), Piece = Short(Str(o["piece"]), 60)
+                    PieceName = Short(Str(o["pieceName"]), 60), Piece = Short(Str(o["piece"]), 60),
+                    Make = Engraves(o["make"])
                 });
             }
             if (faces.Count == 0) throw new ToolStop("There are no faces to put on pages.");
@@ -201,6 +207,11 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (PiecewisePages(asm, new (string, bool, double, double)[0])) bad.Add("no pages noted as piece-by-piece");
             // review, owner 2026-12-08: only the first piece's faces brought in before (nothing overwritten): nothing said
             if (PiecewisePages(asm, new[] { ("main.front", false, 34.36, 23.21) })) bad.Add("first-piece-only pages noted as piece-by-piece");
+            // owner, 2026-12-09: an unchecked face's page is only deleted when nothing but DeepCarve's own face shapes is on it
+            if (HasDesign(new[] { (true, false), (true, false), (false, true) })) bad.Add("empty page: DeepCarve's face shapes and a guideline taken for a design");
+            if (!HasDesign(new[] { (true, false), (false, false) })) bad.Add("empty page: a shape of the owner's not seen as a design");
+            if (HasDesign(new (bool, bool)[0]) || HasDesign(null)) bad.Add("empty page: nothing on it taken for a design");
+            if (!Engraves(null) || Engraves(new JValue(false))) bad.Add("make field: missing must mean true, false must mean false");
             return bad;
         }
 
@@ -214,6 +225,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             m["granite"] = f.Granite; m["finish"] = f.Finish; m["look"] = f.Look;
             m["w"] = Math.Round(f.W, 4); m["h"] = Math.Round(f.H, 4);
             m["link"] = new JObject { ["view"] = f.View, ["part"] = f.Part, ["at"] = f.At };
+            // owner, 2026-12-09: a page kept unlinked (its face was unchecked while it had a design) is linked again when the
+            // face is checked again
+            m.Remove("unlinked");
             if (f.First.HasValue) m["primary"] = f.First.Value;   // else an older mark keeps its own
             // owner, 2026-12-08 (round 17): the piece of an assembly the face is on ("main" for the first piece; "" on a
             // single stone), so a later update can tell pages imported one piece at a time (PiecewisePages)
@@ -425,10 +439,8 @@ namespace DeepCarve.Corel.ShapeBuilder
 
             var temp = Path.Combine(Path.GetTempPath(), "DeepCarve-faces-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(temp);
-            var placed = new List<object>();
             var notes = new List<string>();
-            int updated = 0, linked = 0;
-            bool mainFound = false;
+            var got = new Placed();
             SbLinks.Busy = true;
             // the whole import is one step record of the face links (Undo / Redo of it is followed: SbLinks.FollowUndo)
             bool noted = false;
@@ -437,72 +449,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             {
                 ToolKit.Run(faces.Count == 1 ? "Engraving face on a new page" : "Engraving faces on new pages", d =>
                 {
-                    Page first = null;
-                    // what was drawn on either side of faces that are already linked goes across first (the face pages
-                    // brought up to date below would otherwise give their older design to the stone over it), so the face
-                    // views can be laid out again with everything drawn on them linked
-                    if (stone != null)
-                    {
-                        try { if (SbLinks.MainPage(d, stone) != null) SbLinks.Sync(d, stone, null, null, notes); }
-                        catch (Exception ex) { Log.Write("shape builder: face designs not linked before the import: " + ex.Message); }
-                    }
-                    var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (Page p in d.Pages) { try { names.Add(p.Name ?? ""); } catch { } }
-                    var have = FacePages(d, stone);
-                    var again = faces.Where(f => have.ContainsKey(f.Key)).ToList();
-                    // the first face of each piece imported for the first time is its primary face (sandblast included there)
-                    // (a piece that already has a page marked with its primary face: a new face of it is not the primary;
-                    // a piece whose pages were made before 2026-12-08 stays on the older rule)
-                    var withPages = new HashSet<string>(StringComparer.Ordinal);
-                    var decided = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var hp in have)
-                    {
-                        JObject hm = null;
-                        try { hm = SbLinks.Mark(hp.Value); } catch { }
-                        var piece = PieceOf((string)hm?["link"]?["part"], hp.Key);
-                        withPages.Add(piece);
-                        if (hm?["primary"]?.Type == JTokenType.Boolean) decided.Add(piece);
-                    }
-                    var primary = Primaries(faces.Select(x => (x.Part, x.Key)).ToList(), withPages);
-                    for (int k = 0; k < faces.Count; k++)
-                    {
-                        if (primary.TryGetValue(k, out var isFirst)) faces[k].First = isFirst;
-                        else if (!have.ContainsKey(faces[k].Key) && decided.Contains(PieceOf(faces[k].Part, faces[k].Key))) faces[k].First = false;
-                    }
-                    int i = 0;
-                    foreach (var f in faces)
-                    {
-                        if (have.ContainsKey(f.Key)) continue;
-                        var page = d.AddPagesEx(1, f.W, f.H);
-                        first = first ?? page;
-                        var pageName = FreeName(names, f);
-                        page.Name = pageName;
-                        SbLinks.WriteMark(page, NewMark(f, stone, pageName));
-                        if (!ImportFace(d, page, f, temp, ++i, pageName, notes)) continue;
-                        placed.Add(new { key = f.Key, page = page.Index });
-                    }
-                    HashSet<string> done = null;
-                    if (again.Count > 0)
-                    {
-                        done = Rebuild(d, stone, have, again, temp, notes);
-                        updated = done.Count;
-                        foreach (var f in again) if (have.TryGetValue(f.Key, out var p)) { first = first ?? p; placed.Add(new { key = f.Key, page = p.Index }); }
-                    }
-                    if (stone != null)
-                    {
-                        mainFound = SbLinks.MainPage(d, stone) != null;
-                        if (mainFound)
-                        {
-                            ToolKit.SetDocTag(d, SbLinks.DocTag, "1");
-                            SbLinks.LayViews(d, stone, notes);
-                            // what is already drawn over the stone comes onto the new face pages; a page brought up to date
-                            // gives its design to the stone
-                            SbLinks.Sync(d, stone, null, done, notes);
-                            linked = SbLinks.Links(d, stone).Count(l => l.Partner != null);
-                        }
-                    }
-                    FillsGranite.MarkDoc(d);
-                    first?.Activate();
+                    got = PlaceIn(d, stone, faces, temp, notes, true);
+                    got.First?.Activate();
                     d.ClearSelection();
                 });
             }
@@ -513,19 +461,218 @@ namespace DeepCarve.Corel.ShapeBuilder
                 try { Directory.Delete(temp, true); } catch { }
             }
 
-            Log.Write("shape builder: " + placed.Count + " engraving face pages (" + updated + " brought up to date, " + linked + " linked)");
-            int fresh = placed.Count - updated;
+            Log.Write("shape builder: " + got.Pages.Count + " engraving face pages (" + got.Updated + " brought up to date, " + got.Linked + " linked)");
+            int fresh = got.Pages.Count - got.Updated;
             var message = fresh == 1 ? "1 face is on a new page." : fresh + " faces are on new pages.";
             if (off > 0) message += off == 1 ? " 1 face is switched off (not engravable) and was left out." : " " + off + " faces are switched off (not engravable) and were left out.";
-            if (updated > 0) message += updated == 1 ? " 1 face already had a page; it was brought up to date." : " " + updated + " faces already had pages; they were brought up to date.";
+            if (got.Updated > 0) message += got.Updated == 1 ? " 1 face already had a page; it was brought up to date." : " " + got.Updated + " faces already had pages; they were brought up to date.";
             if (stone == null) message += " They are not linked with a stone yet: they link with the stone when you put it in CorelDRAW.";
-            else if (!mainFound) message += " The stone is not in this drawing, so the faces are not linked with it yet.";
-            else if (linked > 0) message += " Linked with the stone: what you draw on a face page shows on the stone, and the other way round, when you switch pages.";
+            else if (!got.MainFound) message += " The stone is not in this drawing, so the faces are not linked with it yet.";
+            else if (got.Linked > 0) message += " Linked with the stone: what you draw on a face page shows on the stone, and the other way round, when you switch pages.";
             var said = notes.Distinct().ToList();
             foreach (var n in said) Log.Write("shape builder: " + n);
             if (said.Count > 0) message += " " + string.Join(" ", said);
-            return new { pages = placed, linked, message };
+            return new { pages = got.Pages, linked = got.Linked, message };
         }
+
+        /// <summary>What <see cref="PlaceIn"/> did: the pages ({ key, page }), how many were brought up to date and are linked,
+        /// whether the stone's page was found, and the first page made or updated.</summary>
+        private sealed class Placed
+        {
+            public readonly List<object> Pages = new List<object>();
+            public int Updated, Linked, Made;
+            public bool MainFound;
+            public Page First;
+        }
+
+        /// <summary>
+        /// The work of <see cref="Place"/> and <see cref="Apply"/> inside the caller's ONE undo step (no ToolKit.Run, no
+        /// step record of the face links here): a new page for each face with none (only when <c>Make</c>), the pages of
+        /// faces that have one brought up to date (<see cref="Rebuild"/>), then, with the stone on its page, the face views
+        /// laid out and the designs linked. preSync: what was drawn on either side goes across first (Place; the stone
+        /// update has done that before the stone was replaced).
+        /// </summary>
+        private static Placed PlaceIn(Document d, string stone, List<Face> faces, string temp, List<string> notes, bool preSync)
+        {
+            var got = new Placed();
+            // what was drawn on either side of faces that are already linked goes across first (the face pages
+            // brought up to date below would otherwise give their older design to the stone over it), so the face
+            // views can be laid out again with everything drawn on them linked
+            if (preSync && stone != null)
+            {
+                try { if (SbLinks.MainPage(d, stone) != null) SbLinks.Sync(d, stone, null, null, notes); }
+                catch (Exception ex) { Log.Write("shape builder: face designs not linked before the import: " + ex.Message); }
+            }
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Page p in d.Pages) { try { names.Add(p.Name ?? ""); } catch { } }
+            var have = FacePages(d, stone);
+            var again = faces.Where(f => have.ContainsKey(f.Key)).ToList();
+            // the first face of each piece imported for the first time is its primary face (sandblast included there)
+            // (a piece that already has a page marked with its primary face: a new face of it is not the primary;
+            // a piece whose pages were made before 2026-12-08 stays on the older rule)
+            var withPages = new HashSet<string>(StringComparer.Ordinal);
+            var decided = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var hp in have)
+            {
+                JObject hm = null;
+                try { hm = SbLinks.Mark(hp.Value); } catch { }
+                var piece = PieceOf((string)hm?["link"]?["part"], hp.Key);
+                withPages.Add(piece);
+                if (hm?["primary"]?.Type == JTokenType.Boolean) decided.Add(piece);
+            }
+            var fresh = faces.Where(f => have.ContainsKey(f.Key) || f.Make).ToList();
+            var primary = Primaries(fresh.Select(x => (x.Part, x.Key)).ToList(), withPages);
+            for (int k = 0; k < fresh.Count; k++)
+            {
+                if (primary.TryGetValue(k, out var isFirst)) fresh[k].First = isFirst;
+                else if (!have.ContainsKey(fresh[k].Key) && decided.Contains(PieceOf(fresh[k].Part, fresh[k].Key))) fresh[k].First = false;
+            }
+            int i = 0;
+            foreach (var f in fresh)
+            {
+                if (have.ContainsKey(f.Key)) continue;
+                var page = d.AddPagesEx(1, f.W, f.H);
+                got.First = got.First ?? page;
+                var pageName = FreeName(names, f);
+                page.Name = pageName;
+                SbLinks.WriteMark(page, NewMark(f, stone, pageName));
+                if (!ImportFace(d, page, f, temp, ++i, pageName, notes)) continue;
+                got.Pages.Add(new { key = f.Key, page = page.Index });
+                got.Made++;
+            }
+            HashSet<string> done = null;
+            if (again.Count > 0)
+            {
+                done = Rebuild(d, stone, have, again, temp, notes);
+                got.Updated = done.Count;
+                foreach (var f in again) if (have.TryGetValue(f.Key, out var p)) { got.First = got.First ?? p; got.Pages.Add(new { key = f.Key, page = p.Index }); }
+            }
+            if (stone != null)
+            {
+                got.MainFound = SbLinks.MainPage(d, stone) != null;
+                if (got.MainFound)
+                {
+                    ToolKit.SetDocTag(d, SbLinks.DocTag, "1");
+                    SbLinks.LayViews(d, stone, notes);
+                    // what is already drawn over the stone comes onto the new face pages; a page brought up to date
+                    // gives its design to the stone
+                    SbLinks.Sync(d, stone, null, done, notes);
+                    got.Linked = SbLinks.Links(d, stone).Count(l => l.Partner != null);
+                }
+            }
+            FillsGranite.MarkDoc(d);
+            return got;
+        }
+
+        /// <summary>
+        /// Owner, 2026-12-09 ("combine the functions of the Import engravable faces and update in CorelDRAW"): the one
+        /// Import / Update button. Called by "insert" with syncFaces inside the stone's own undo step (SbDraw.Build's after,
+        /// with the stone's id), so the stone and every face page change in ONE step: the checked faces (engrave) get a page
+        /// when they have none (make: false for a face only brought up to date, e.g. Rock Pitch on a plain Update) and the
+        /// pages they have are brought up to date; the pages of unchecked faces are removed when nothing is drawn on them,
+        /// else kept and unlinked (<see cref="Prune"/>: never a design lost). The stone's page comes back to the front.
+        /// </summary>
+        internal static void Apply(Document d, string stone, JObject args, List<string> notes)
+        {
+            if (string.IsNullOrEmpty(stone) || !(args["faces"] is JArray arr) || arr.Count == 0) return;
+            var sent = ReadFaces(args, SafeName((string)args["stem"] ?? (string)args["name"] ?? "face"));
+            var want = sent.Where(f => f.Engrave).ToList();
+            var offKeys = sent.Where(f => !f.Engrave).Select(f => f.Key).ToList();
+            var temp = Path.Combine(Path.GetTempPath(), "DeepCarve-faces-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(temp);
+            Page back = null;
+            try { back = d.ActivePage; } catch { }
+            try
+            {
+                var pr = Prune(d, stone, offKeys, notes);
+                Placed got = null;
+                if (want.Count > 0) got = PlaceIn(d, stone, want, temp, notes, false);
+                else if (pr.Removed + pr.Unlinked > 0 && SbLinks.MainPage(d, stone) != null) SbLinks.LayViews(d, stone, notes);
+                int made = got?.Made ?? 0, updated = got?.Updated ?? 0;
+                Log.Write("shape builder: face pages with the stone: " + made + " made, " + updated + " brought up to date, " + pr.Removed + " removed, " + pr.Unlinked + " kept unlinked");
+                var parts = new List<string>();
+                if (made > 0) parts.Add(made == 1 ? "1 face page made" : made + " face pages made");
+                if (updated > 0) parts.Add(updated == 1 ? "1 face page updated" : updated + " face pages updated");
+                if (pr.Removed > 0) parts.Add(pr.Removed == 1 ? "1 empty face page of an unchecked face removed" : pr.Removed + " empty face pages of unchecked faces removed");
+                if (parts.Count > 0) notes.Add(char.ToUpperInvariant(parts[0][0]) + string.Join(", ", parts).Substring(1) + ".");
+            }
+            finally
+            {
+                try { back?.Activate(); } catch { }
+                try { Directory.Delete(temp, true); } catch { }
+            }
+        }
+
+        /// <summary>What <see cref="Prune"/> did.</summary>
+        internal struct Pruned { public int Removed, Unlinked; }
+
+        /// <summary>
+        /// Owner, 2026-12-09 (one button, item 6): the pages of faces that are no longer checked. A page with nothing drawn on
+        /// it but DeepCarve's own face shapes (<see cref="HasDesign"/>) is deleted; a page with any design is kept, unlinked
+        /// (its mark loses its link and says "unlinked", so <see cref="SbLinks.Adopt"/> never links it again; checking the
+        /// face again links it, <see cref="NewMark"/>) and a note says so. Never the last page of the drawing. Inside the
+        /// caller's undo step (Ctrl+Z brings a deleted page back).
+        /// </summary>
+        internal static Pruned Prune(Document d, string stone, IList<string> offKeys, List<string> notes)
+        {
+            var r = new Pruned();
+            if (d == null || string.IsNullOrEmpty(stone) || offKeys == null || offKeys.Count == 0) return r;
+            var pages = FacePages(d, stone);
+            foreach (var key in offKeys.Distinct())
+            {
+                if (!pages.TryGetValue(key, out var page)) continue;
+                var mark = SbLinks.Mark(page);
+                if (mark == null || (bool?)mark["unlinked"] == true) continue;   // kept unlinked already: said once
+                string name = "";
+                try { name = page.Name ?? ""; } catch { }
+                bool design = true;   // when it cannot be read, it counts as a design (kept)
+                try { design = HasDesign(PageShapes(page)); }
+                catch (Exception ex) { Log.Write("shape builder: face page \"" + name + "\" not checked for a design: " + ex.Message); }
+                if (!design)
+                {
+                    try
+                    {
+                        if (d.Pages.Count <= 1) continue;
+                        page.Delete();
+                        r.Removed++;
+                        Log.Write("shape builder: face page \"" + name + "\" removed (its face is unchecked and nothing is drawn on it)");
+                        continue;
+                    }
+                    catch (Exception ex) { Log.Write("shape builder: face page \"" + name + "\" was not removed: " + ex.Message); }
+                }
+                mark.Remove("link");
+                mark.Remove("sync");
+                mark["unlinked"] = true;
+                SbLinks.WriteMark(page, mark);
+                r.Unlinked++;
+                notes?.Add("Face page \"" + name + "\" has a design on it, so it was kept and unlinked (its face is unchecked). Delete the page yourself if you do not need it, or check the face again to link it.");
+            }
+            return r;
+        }
+
+        // every shape on a page's own layers (hidden and locked layers too; not the master layers), as (DeepCarve's face
+        // shape, guideline) for HasDesign
+        private static List<(bool Builder, bool Guide)> PageShapes(Page page)
+        {
+            var list = new List<(bool, bool)>();
+            foreach (Layer l in page.Layers)
+            {
+                if (l.Master || l.IsSpecialLayer) continue;
+                foreach (Shape s in l.Shapes)
+                {
+                    bool guide = false;
+                    try { guide = s.Type == cdrShapeType.cdrGuidelineShape; } catch { }
+                    list.Add((ToolKit.GetTag(s, Tag) != null, guide));
+                }
+            }
+            return list;
+        }
+
+        /// <summary>Whether a face page has any design (pure): any shape that is not one of DeepCarve's own face shapes
+        /// (the face tag) or a guideline, locked or not, on any of its own layers. Stricter than the links' design on
+        /// purpose: a page is only ever deleted when nothing else is on it.</summary>
+        internal static bool HasDesign(IEnumerable<(bool Builder, bool Guide)> shapes)
+            => (shapes ?? Enumerable.Empty<(bool, bool)>()).Any(s => !s.Builder && !s.Guide);
 
         // the face's drawing at its true size (in case it comes in at another scale), in the middle of its page
         private static void Fit(ShapeRange got, Page page, Face f)

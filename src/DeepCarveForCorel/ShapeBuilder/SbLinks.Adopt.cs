@@ -74,6 +74,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             foreach (Page p in d.Pages)
             {
                 var m = Mark(p);
+                // owner, 2026-12-09: a page kept unlinked (its face unchecked, a design on it) is never linked again by itself
+                if (m != null && (bool?)m["unlinked"] == true) continue;
                 if (m == null || !Adoptable((string)m["stone"], oldId, newId, hasMain)) continue;
                 m["stone"] = newId;
                 if (!(m["link"] is JObject)) m["link"] = LinkFromKey((string)m["key"]);

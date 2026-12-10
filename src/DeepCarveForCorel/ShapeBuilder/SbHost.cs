@@ -272,7 +272,11 @@ namespace DeepCarve.Corel.ShapeBuilder
         private static object Insert(JObject args)
         {
             var stone = (string)args["stone"];
-            bool faces = !string.IsNullOrEmpty(stone) && ((bool?)args["updateFaces"] ?? false) && args["faces"] is JArray arr && arr.Count > 0;
+            // owner, 2026-12-09 (one Import / Update button): syncFaces: the stone AND its face pages in one step, the first time
+            // too (no stone yet: the pages are made for the stone just drawn); SbFaces.Apply. updateFaces: the older update
+            // that only rebuilds the pages a stone already has (SbFaces.UpdatePages)
+            bool sync = args["syncFaces"]?.Type == JTokenType.Boolean && (bool)args["syncFaces"] && args["faces"] is JArray sarr && sarr.Count > 0;
+            bool faces = sync || (!string.IsNullOrEmpty(stone) && ((bool?)args["updateFaces"] ?? false) && args["faces"] is JArray arr && arr.Count > 0);
             // Update clicked while a face page is in front: the stone is looked for on the active page only, so its main
             // page comes to the front first (else a second stone would be drawn on the face page)
             // crash review 2026-12-09: Busy is put back as it was (not to false), so an update never ends the hold of a link
@@ -325,7 +329,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                         {
                             global::Corel.Interop.VGCore.Page front = cameFrom;
                             if (front == null) { try { front = d.ActivePage; } catch { } }
-                            SbLinks.Sync(d, stone, front, null, notes);
+                            // a stone drawn for the first time has nothing linked yet
+                            if (!string.IsNullOrEmpty(stone)) SbLinks.Sync(d, stone, front, null, notes);
                         }
                         catch (Exception ex) { Log.Write("shape builder: face designs not linked before the update: " + ex.Message); }
                     },
@@ -336,12 +341,12 @@ namespace DeepCarve.Corel.ShapeBuilder
                         // (2026-12-08, owner: faces imported before the stone link once it is drawn)
                         try { SbLinks.Adopt(d, id, stone, notes, false); }
                         catch (Exception ex) { Log.Write("shape builder: face pages not linked with the new stone: " + ex.Message); }
-                        try { SbFaces.UpdatePages(d, id, args, notes); }
+                        try { if (sync) SbFaces.Apply(d, id, args, notes); else SbFaces.UpdatePages(d, id, args, notes); }
                         catch (ToolStop ex) { notes.Add(ex.Message); }
                         catch (Exception ex)
                         {
                             Log.Write("shape builder: face pages not updated: " + ex.Message);
-                            notes.Add("The stone was updated, but its face pages could not be: use Import Engravable Faces to bring them up to date.");
+                            notes.Add("The stone is in the drawing, but its face pages could not be brought up to date: click Update in CorelDRAW again.");
                         }
                     });
             }

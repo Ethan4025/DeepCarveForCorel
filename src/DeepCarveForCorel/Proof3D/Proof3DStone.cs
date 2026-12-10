@@ -24,7 +24,7 @@ namespace DeepCarve.Corel.Proof3D
         public const string TierBase = "base", TierTop = "top", TierBeside = "beside";
 
         public const string NoDrawing = "Open the order's drawing first.";
-        public const string NoStone = "This drawing has no stone from the Shape Builder yet. Build one and press Put in CorelDRAW, then try again.";
+        public const string NoStone = "This drawing has no stone from the Shape Builder yet. Build one and press Import into CorelDRAW, then try again.";
         public const string OnlyLegacy = "This stone was made with the old Shapes tab. Open it in the Shape Builder and press Update in CorelDRAW, then try again.";
         public const string Unreadable = "The stone in this drawing could not be read back. Open it in the Shape Builder and press Update in CorelDRAW, then try again.";
 
