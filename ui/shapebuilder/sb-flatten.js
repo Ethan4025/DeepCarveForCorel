@@ -247,7 +247,8 @@ function facetsOf(e,parts){
       let f=out.find(x=>x.key===info.key); if(!f){f=Object.assign({item:it.id,itemName:it.name,partId:pt.id,part:many?pt.name:'',pos:pt.pos||[0,0,0],shapes:[],meta:null},info);out.push(f);}
       f.shapes.push(shape); if(meta) f.meta=f.meta?{straight:f.meta.straight+meta.straight,flat:f.meta.flat+meta.flat}:{straight:meta.straight,flat:meta.flat};
     };
-    const edInfo=ed=>({key:ed.key,name:edgeTitle(pt,ed.id)+' Edge',shape:ed.t.id,shapeName:ed.t.name,finish:ed.fin,look:ed.look,faces:ed.id.split('~')});
+    /* a border's margin (Scalloped; owner, 2026-12-10) is laid flat as the edge it is, under its own key and name */
+    const edInfo=ed=>({key:ed.key,name:ed.margin?ed.name:edgeTitle(pt,ed.id)+' Edge',shape:ed.t.id,shapeName:ed.t.name,finish:ed.fin,look:ed.look,faces:ed.id.split('~')});
     const strip=(tag,A,B,widen)=>{const s=flatStrip(A,B,C,widen);if(s)put(surfaceInfo(e,pt,tag),{poly:s.poly,holes:[],quads:s.quads,C:s.C},s.meta);};
     /* an edge strip round a flat end carries its quads too (round 14, owner, 2026-12-08: designs on edges in the 3D Proof).
        exact: the strip is the edge itself, a straight chamfer laid flat at its true width (its section a straight line, no

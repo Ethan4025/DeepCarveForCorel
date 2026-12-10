@@ -79,8 +79,13 @@ const BUILTIN=[
        engraved. It goes on the front, or the front and the back; never along the bottom.
      Shell Rock (owner, 2026-12-10: "where the rock pitch comes onto the face of the granite by x amount, it would be an
      interior contour of the shape that would be rock pitch") is a band in rock pitch with no repeat: the outline stays as
-     it is. Its points are not used. */
-  {id:'border:scallop',kind:'border',name:'Scalloped',group:'b_scallop',def:{w:4,h:0.75},nodes:[N(0,1,null,[0.1,-0.75]),N(0.5,0,[-0.24,0],[0.24,0],1),N(1,1,[-0.1,-0.75],null)]},
+     it is. Its points are not used.
+     a margin {w, d, profile, finish} (owner, 2026-12-10: a scalloped border is "a row of scallops with a bevelled margin"):
+       an edge profile (an edge type, 'edge:bevel' a straight bevel) run along the line the repeat cuts, w inches in on
+       the face and d down the cut line, in its own finish (polished unless the user picks another). The panel inside it is
+       flat and is the part that is engraved. Only on a type with a repeat and no band; w and d are what the sizes the user
+       types start at, and a margin typed as 0 is none. A designer's own scalloped type can carry another profile or size. */
+  {id:'border:scallop',kind:'border',name:'Scalloped',group:'b_scallop',def:{w:4,h:0.75},margin:{w:1,d:0.5,profile:'edge:bevel',finish:'polished'},nodes:[N(0,1,null,[0.1,-0.75]),N(0.5,0,[-0.24,0],[0.24,0],1),N(1,1,[-0.1,-0.75],null)]},
   {id:'border:shell',kind:'border',name:'Shell Rock',group:'b_shell',repeat:false,band:{w:2,finish:'rock'},nodes:[N(0,1,null,[0.12,-0.6]),N(0.45,0,[-0.2,0.02],[0.2,0.02],1),N(1,1,[-0.14,-0.65],null)]},
   {id:'profile:rect',kind:'profile',name:'Rectangle',gen:'rect',faces:'rect',sect:[['bottom',0,0],['back',{W:1},0],['top',{W:1},{H:1}],['front',0,{H:1}]]},
   {id:'profile:slant',kind:'profile',name:'Slant',gen:'slant',faces:'slant',frontFace:'face',frontTop:['topNosing','face'],

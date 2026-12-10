@@ -1,6 +1,6 @@
 /* DeepCarve exact 3D (OpenCascade, branch opencascade): a Shape Builder part as a plain stone spec for the OpenCascade
  * worker (ui\proof3d\occ\occ-worker.js). Pure, so it runs on the page and in node (occ-selftest.js).
- *   OccSpec.partSpec(e, pt, kit)  -> { spec } or { why }   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key) }
+ *   OccSpec.partSpec(e, pt, kit)  -> { spec }, { why }, or { spec, why } (in the STEP file, not shown)   kit: { capEdge(e, pt, cap, tag), lookForKey(e, key) }
  *   OccSpec.sig(spec)             -> FNV-1a hash of the spec's shape (not its finishes) and the module version (the caches' key)
  *   OccSpec.hasRock(spec)         -> true when a face or edge of the part is rock pitch (the part keeps the standard mesh)
  *   OccSpec.hasLettering(spec)    -> true when the solid has lettering or carving cut into it (spec.pockets, spec.lettering)
@@ -72,11 +72,17 @@
       if (!pieces || pieces.length < 2 || !(T > 0)) return { why: 'no outline' };
       const K = k => pt.id + '.' + k, look = k => { try { return kit.lookForKey(e, K(k)); } catch (x) { return null; } };
       const maxDep = 0.4 * T, looks = {};
+      let approx = null;
       const loop = pieces.map(pc => {
         const tag = pc.tag || '', join = isJoin(tag);
         const ed = {};
         ['hi', 'lo'].forEach(c => {
           const ce = join ? null : kit.capEdge(e, pt, caps[c], tag);
+          // owner, 2026-12-10: a scalloped border's margin (a bevel that follows the scallops in) is not cut in the exact
+          // solid yet: OpenCascade's chamfer refuses it at the low points between scallops and the sweep along them failed
+          // inside OpenCascade. The solid is the scalloped stone without it (Save STEP has it, and says so), and the view
+          // keeps the standard mesh, where the margin is built, with a note. Its finish is kept under its own key.
+          if (ce && ce.margin) { approx = 'the scalloped border’s margin is not built exactly yet'; looks[ce.key] = ce.look || null; ed[c] = null; return; }
           ed[c] = edgeSpec(ce, caps[c], maxDep); if (ed[c]) looks[ed[c].key] = ed[c].look;
           // a border's band on the face (Shell Rock; owner, 2026-12-10) has no depth, so it is not an edge of the solid: its
           // finish is kept under its own key. In rock pitch the part then stays on the standard mesh (hasRock), where the
@@ -89,7 +95,9 @@
       looks[K(caps.hi)] = look(caps.hi); looks[K(caps.lo)] = look(caps.lo);
       const holes = kind === 'upright' ? (pt.holes || []).map(pts).filter(h => h.length >= 3) : [];
       if (holes.length) looks[K('front~hole')] = 'sawn';
-      return { spec: { v: VERSION, id: pt.id, kind, T: r6(T), frame, caps, loop, holes, looks, keys: { hi: K(caps.hi), lo: K(caps.lo), hole: K('front~hole') } } };
+      const spec = { v: VERSION, id: pt.id, kind, T: r6(T), frame, caps, loop, holes, looks, keys: { hi: K(caps.hi), lo: K(caps.lo), hole: K('front~hole') } };
+      // a spec with a why (the margin above): in the STEP file, but not shown in place of the standard mesh
+      return approx ? { spec, why: approx } : { spec };
     } catch (x) {
       return { why: String((x && x.message) || x) };
     }

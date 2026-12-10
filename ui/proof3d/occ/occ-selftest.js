@@ -103,7 +103,7 @@ if (core) {
   // ---- 0. owner, 2026-12-10: the edge, border and model builder: a scalloped tablet and a base with the Bevel Front, all
   //         polished so they are built exactly (Shell Rock is a band on the face now, not an outline: its own case below)
   for (const [label, make] of [
-    ['scalloped tablet', C => { const P = C.newPiece('tablet'); P.top = 'top:serp'; P.border = { type: 'border:scallop', where: 'all', pitch: '', depth: '' }; return P; }],
+    ['scalloped tablet', C => { const P = C.newPiece('tablet'); P.top = 'top:serp'; P.border = { type: 'border:scallop', where: 'all', pitch: '', depth: '', margin: 0 }; return P; }],
     ['bevel front base', C => { const P = C.newPiece('base'); P.edges['main.front~top'] = { type: 'edge:bevelfront', size: '', finish: 'polished' }; return P; }]
   ]) {
     const S0 = await builder(C => { const P = make(C); POL(P); C.P = P; C.refresh(true); }, label);
@@ -114,6 +114,20 @@ if (core) {
     });
     check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
     if (label === 'bevel front base') check(occMeshes(S0.C).some(m => m.userData.key === 'main.e_front~top'), label + ': the bevel is not an exact face');
+  }
+  // owner, 2026-12-10: a scalloped border is "a row of scallops with a bevelled margin". The margin is not cut in the exact
+  // solid yet (OccSpec.partSpec): the part is not sent to OpenCascade for the view, keeps the standard mesh (where the
+  // margin is built) with a note that says so, nothing throws, and Save STEP still has its solid. Its export is closed.
+  for (const [where, faces] of [['top', 'front'], ['all', 'both']]) {
+    const label = 'scalloped tablet with its margin (' + where + ', ' + faces + ')';
+    const S0 = await builder(C => { const P = C.newPiece('tablet'); P.top = 'top:serp'; P.border = { type: 'border:scallop', where, pitch: '', depth: '', faces }; POL(P); C.P = P; C.refresh(true); }, label);
+    const ks = keysOf(S0.C), notes = S0.C.T3.occNotes, it = S0.C.T3.occItems[0];
+    check(S0.log.length === 0 && !occMeshes(S0.C).length, label + ': sent to OpenCascade for the view, or shown with exact faces');
+    check(notes.length === 1 && /margin is not built exactly yet/.test(notes[0]) && /shown with the standard mesh/.test(notes[0]), label + ': the note is not the margin one: ' + notes.join(' | '));
+    check(ks.has('main.b_front') && ks.has('main.front') && ks.has('main.b_back') === (faces === 'both'), label + ': the margin is not drawn on the right faces: ' + [...ks].join());
+    check(S0.C.T3.occItems.length === 1 && !!it && !!it.spec && it.spec.looks['main.b_front'] === 'polished' && !it.spec.loop.some(pc => pc.ed && ((pc.ed.hi && /b_/.test(pc.ed.hi.key)) || (pc.ed.lo && /b_/.test(pc.ed.lo.key)))), label + ': Save STEP has no solid for it, or the margin is in it as an edge');
+    if (it && it.spec) { const r = core.build(it.spec, 'margin step'); check(r.ok && r.check && r.check.valid && r.check.solids === 1, label + ': the STEP solid does not build: ' + (r.why || JSON.stringify(r.check))); }
+    exportClosed(label, S0.C, S0.T);
   }
   // owner, 2026-12-10: "Shell rock is where the rock pitch comes onto the face of the granite by x amount, it would be an
   // interior contour of the shape that would be rock pitch". A shell rock tablet (every face polished, so only the band is

@@ -212,6 +212,29 @@ namespace DeepCarve.Corel.Tools
                             var r = PricingMapDefaults.RowOf(t, c.Ask, c.Shape);
                             if (r.Key != c.Key) fails.Add("the row of " + t + " " + c.Name + " is " + r.Key + ", the docker lists " + c.Key);
                         }
+
+                    // owner, 2026-12-10: the builder's borders are DeepCarve's Scalloped Border and Shell Rock Border (on the front),
+                    // as the Bevel Front edge is DeepCarve's Bevel Front; the scalloped border's margin is under the border's group
+                    JObject Bd(string group, string part) => new JObject { ["kind"] = "border", ["type"] = "border:" + group.Substring(2), ["group"] = group, ["part"] = part, ["faces"] = new JArray("front") };
+                    var sc = PricingMapDefaults.BuiltIn("Tablet", Bd("b_scallop", "border"), new JObject());
+                    var mg = PricingMapDefaults.BuiltIn("Tablet", Bd("b_scallop", "margin"), new JObject());
+                    var sh = PricingMapDefaults.BuiltIn("Tablet", Bd("b_shell", "border"), new JObject());
+                    Check(sc.Why == null && sc.Groups.SequenceEqual(new[] { "Scalloped Border" }) && sc.Side == "front", "a scalloped border is DeepCarve's Scalloped Border, front (" + (sc.Why ?? string.Join("|", sc.Groups)) + ")");
+                    Check(mg.Why == null && mg.Groups.SequenceEqual(new[] { "Scalloped Border" }) && mg.Side == "front", "a scalloped border's margin is under Scalloped Border (" + (mg.Why ?? string.Join("|", mg.Groups)) + ")");
+                    Check(sh.Why == null && sh.Groups.SequenceEqual(new[] { "Shell Rock Border" }) && sh.Side == "front", "a shell rock border is DeepCarve's Shell Rock Border, front (" + (sh.Why ?? string.Join("|", sh.Groups)) + ")");
+                    var own = PricingMapDefaults.BuiltIn("Tablet", new JObject { ["kind"] = "border", ["type"] = "c:mine", ["group"] = "" }, new JObject());
+                    Check(own.Why != null && own.Groups.Count == 0, "a border with no group has no DeepCarve group");
+                    Check(PricingMapDefaults.RowOf("Tablet", Bd("b_scallop", "border"), new JObject()).Key == "border:scallop"
+                          && PricingMapDefaults.RowOf("Tablet", Bd("b_scallop", "margin"), new JObject()).Key == "border:scallop:margin"
+                          && PricingMapDefaults.RowOf("Tablet", Bd("b_shell", "border"), new JObject()).Key == "border:shell"
+                          && PricingMapDefaults.RowOf("Tablet", Bd("b_shell", "border"), new JObject()).Side == "front", "the border rows are border:scallop, border:scallop:margin, border:shell, on the front");
+                    Check(new[] { "border:scallop", "border:scallop:margin", "border:shell" }.All(k => cat.Any(c => c.Key == k && c.Kind == "border")), "the Tablet rows have the borders");
+                    // through SbFinishing.Map with no shop row: the built-in group, the margin in its own finish
+                    var bw = SbFinishing.Map("Tablet", new JObject { ["finishing"] = new JArray(
+                        new JObject { ["key"] = "main.border", ["kind"] = "border", ["type"] = "border:scallop", ["group"] = "b_scallop", ["part"] = "border", ["finish"] = "polished", ["finishName"] = "Polished" },
+                        new JObject { ["key"] = "main.b_front", ["kind"] = "border", ["type"] = "border:scallop", ["group"] = "b_scallop", ["part"] = "margin", ["finish"] = "steeled", ["finishName"] = "Steeled" }), ["shape"] = new JObject() });
+                    Check(bw.Count == 2 && bw.All(w => w.Why == null && w.Groups.SequenceEqual(new[] { "Scalloped Border" }) && w.Sides.SequenceEqual(new[] { "front" })) && bw[0].RowKey == "border:scallop" && bw[1].RowKey == "border:scallop:margin",
+                          "SbFinishing.Map: a scalloped border and its margin are not both Scalloped Border on the front (" + string.Join(" | ", bw.Select(w => w.RowKey + " " + (w.Why ?? string.Join(",", w.Groups)))) + ")");
                 });
 
                 // ------------------------------------------------------------ the finishing lookup fix (E3.2)

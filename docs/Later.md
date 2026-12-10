@@ -1256,6 +1256,9 @@ standard. Left for later or to check live:
   its inner line meets the inner line of the corner's and the side's edge (as `bandEnds` does against a plain side's
   outline), so the corner keeps the side's edge at its own width; that needs the panel to follow a different line from
   the edge strips there (`bandInner`, the flat faces, the drawing's `bandsFor`).
+  Since branch borders-2026-12-10: those 6 OG stones export closed (the fold was closed up 8 runs at a time and left
+  folded; `insetRing` now takes 40 passes, self-test). Whether they tile the front exactly, and the same left and right,
+  was not measured again.
 - **A Scalloped border under a Ridge or Apex top** is cut down the sides only (the owner has not been asked; the other
   choice was to scallop the eaves of the slopes). `borderOutline`, the note under Border.
 - The export's sealing step (`splitTJunctions` in ui\proof3d\p3-mesh.js) now stops at 12 splits of one triangle. A
@@ -1277,6 +1280,20 @@ standard. Left for later or to check live:
     moves (the reviewers expected the shoulder to stay); (2) dragging the peak in the 2D view scales the side profile
     with it; (3) the Top gets its earlier finish back when a Ridge or Apex top is taken off; (4) on a corner that runs
     into a plain side, an edge narrower than 0.03" (or a sixth of its width) ends in a point (`insetRing`, `least`).
+
+## Scalloped border's bevelled margin (owner, 2026-12-10; branch borders-2026-12-10, code only, not yet tried in CorelDRAW)
+- **Default sizes:** the owner said "Later". Kept: scallops 4" x 3/4", Shell Rock band 2". Chosen for the margin: a 1"
+  Bevel or Chamfer (in on the face) with a 1/2" drop, Polished. To confirm with the owner against photo 2.
+- **Exact 3D:** the margin is not cut in the exact solid. OpenCascade's chamfer refuses it at the low points between the
+  scallops and the sweep along them failed inside OpenCascade (memory access out of bounds). The stone keeps the standard
+  mesh with a note; Save STEP has the scalloped stone without the margin and says so (`OccSpec.partSpec`). The way to do
+  it: a ruled loft between the outline at the drop and the margin's inner line on the face, fused to the prism.
+- **Top and end views** (2D) do not show the margin's drop on the top or the ends: `edgeGet` gives no edge there while a
+  border is on (it would put the margin on the quote twice as an edge). The front view, the 3D view and the face pages have it.
+- **No screen for a type's own margin.** A copy of Scalloped keeps its margin; another profile, width, drop or finish is
+  only set in the type's file (`margin: {w, d, profile, finish}`). For the Builder screen (plan step 4).
+- **DeepCarve:** a margin is sent under Scalloped Border on the front, the same group as the scallops, so DeepCarve may
+  count it as more scalloped border. The owner to say whether DeepCarve has (or should have) its own margin group.
 
 ## 3D files to the PDM (owner, 2026-12-10; branch save-3d, code only, not yet tried in CorelDRAW)
 Owner: "make a place for the 3D shape/object to be saved for each order, so that when we push the export 3D or Save STEP

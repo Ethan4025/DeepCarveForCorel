@@ -778,6 +778,8 @@ function occBuild(list){
       const sig=S.sig(r.spec);
       // the STEP file has every part's exact solid (rock pitch is a finish, not a shape)
       T3.occItems.push({sig,spec:r.spec,off:item.off||[0,0,0],name:item.name||pt.name||pt.id});
+      // owner, 2026-12-10: a spec with a why (a scalloped border's margin) is in the STEP file but not shown exactly
+      if(r.why){why.set(label,r.why);return;}
       if(S.hasRock&&S.hasRock(r.spec)){why.set(label,'it has rock pitch faces (the whole stone keeps them, so it stays closed)');return;}
       T3.occWant.add(sig);
       const hit=O.cached(sig);
