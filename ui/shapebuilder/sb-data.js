@@ -15,6 +15,93 @@ SB.dataShapes=function(){
    outline: a whole special shape, from the joint on the left to the joint on the right, in a 1 x 1 box
    profile: an end view, from the front bottom (0,0) over the top to the back bottom (1,0)          */
 const N=(x,y,hi,ho,smooth)=>({x,y,hi:hi||null,ho:ho||null,smooth:!!smooth});
+/* ---------- bench units (owner, 2026-12-10: the model builder, plan step 3). Models are data (sb-place.js modelLayout); these
+   few lines only write the same settings and parts once for the four benches and once for each end of a bench. ---------- */
+const BENCH_SEAT=[
+  {id:'seatL',name:'Seat Length',def:48,min:24,max:96,step:0.25,unit:'in'},
+  {id:'seatD',name:'Seat Depth',def:16,min:10,max:30,step:0.25,unit:'in',note:'Front to back.'},
+  {id:'seatT',name:'Seat Thickness',def:4,min:2,max:8,step:0.25,unit:'in'},
+  {id:'edge',name:'Seat Edge',def:'none',choices:[['none','No edge'],['bevel','Bevel 1"'],['round','Round-over 1"'],['pencil','Pencil round 1/2"'],['og','OG edge 2"']],note:'Along the front top edge of the seat.'}];
+const BENCH_EDGE={'front~top':{type:{pick:'edge',of:{bevel:'edge:bevel',round:'edge:round',pencil:'edge:pencil',og:'edge:og'}},size:{pick:'edge',of:{bevel:'1',round:'1',pencil:'0.5',og:'2'}},finish:'polished'}};
+/* SL: the seat is never shorter than its two legs side by side with 2" between them; li: the legs are set in from the ends
+   by the setting, or less when they would meet */
+const benchSeat=anchor=>({id:'seat',name:'Seat',item:'benchTop',role:'seat',dims:{length:'SL',width:'seatD',height:'seatT'},anchor,edges:BENCH_EDGE});
+const benchFit=leg=>[{id:'SL',rule:{max:['seatL','2*'+leg+'+2']}},{id:'li',rule:{max:[0,{min:['inset','(SL-2*'+leg+'-2)/2']}]}}];
+const BENCH_LEGS=[
+  {id:'legH',name:'Leg Height',def:14,min:6,max:30,step:0.25,unit:'in',note:'The seat sits on the legs: its top is the leg height and the seat thickness off the ground.'},
+  {id:'legW',name:'Leg Thickness',def:6,min:2,max:16,step:0.25,unit:'in',note:'Along the length of the bench.'},
+  {id:'legD',name:'Leg Depth',def:14,min:4,max:30,step:0.25,unit:'in',note:'Front to back; never more than the seat depth.'},
+  {id:'inset',name:'Legs Set In From the Ends',def:6,min:0,max:24,step:0.25,unit:'in'}];
+const benchLeg=(id,name,side,to,extra)=>Object.assign({id,name,item:'benchLegs',role:'leg',dims:{length:'legW',width:'ld',height:'legH'},anchor:{to,face:'bottom',align:side,offset:{x:side==='left'?'li':'-li'}}},extra||{});
+/* one end of the cremation bench: a hollow compartment for urns (a floor, a back wall, two end walls and a front wall, with
+   a niche door in place of the front wall or of the outer end wall) or, when that end is not hollow, a solid pedestal leg
+   of the same size. The door is set in the opening, as thick as the walls. s: 'l' or 'r'. */
+function urnEnd(s){
+  const L=s==='l', side=L?'left':'right', inner=L?'right':'left', nm=L?'Left':'Right', h='h'+s, on=v=>({mul:[h,v]});
+  const floor=s+'floor', top=(align,x)=>Object.assign({to:floor,face:'top',align},x||{});
+  return [
+    {id:s+'leg',name:nm+' Pedestal Leg',item:'benchPed',role:'pedestal',when:{sub:[1,h]},dims:{length:'CL',width:'CD',height:'legH'},anchor:{to:'seat',face:'bottom',align:side,offset:{x:L?'li':'-li'}}},
+    {id:floor,name:nm+' Compartment Floor',item:'base',role:'floor',when:h,dims:{length:'CL',width:'CD',height:'wall'},anchor:{to:'seat',face:'bottom',align:side,offset:{x:L?'li':'-li',y:'-urnH'}}},
+    {id:s+'back',name:nm+' Compartment Back',item:'tablet',role:'wall',when:h,dims:{length:'CL',width:'wall',height:'urnH'},anchor:top('back')},
+    {id:s+'front',name:nm+' Compartment Front',item:'tablet',role:'wall',when:on('de'),dims:{length:'CL',width:'wall',height:'urnH'},anchor:top('front')},
+    {id:s+'door',name:nm+' Niche Door',item:'tablet',role:'door',when:on('df'),dims:{length:'CL',width:'wall',height:'urnH'},anchor:top('front')},
+    {id:s+'inner',name:nm+' Compartment Inner End',item:'tablet',role:'wall',when:h,dims:{length:'wall',width:'urnD',height:'urnH'},anchor:top(inner)},
+    {id:s+'outer',name:nm+' Compartment Outer End',item:'tablet',role:'wall',when:on('df'),dims:{length:'wall',width:'urnD',height:'urnH'},anchor:top(side)},
+    {id:s+'edoor',name:nm+' End Niche Door',item:'tablet',role:'door',when:on('de'),dims:{length:'wall',width:'urnD',height:'urnH'},anchor:top(side)}];
+}
+const BENCHES=[
+  /* a seat on two legs: the legs stand under the seat, set in from its ends */
+  {id:'model:bench',kind:'model',name:'Bench, Seat on Two Legs',items:['bench'],primary:['seat.top'],
+    params:BENCH_SEAT.concat(BENCH_LEGS),
+    vars:[{id:'ld',rule:{min:['legD','seatD']}}].concat(benchFit('legW')),
+    parts:[benchSeat({to:'ground',offset:{y:'legH'}}),benchLeg('legL','Left Leg','left','seat'),benchLeg('legR','Right Leg','right','seat')],
+    counts:[]},
+  /* a seat with a back: the back panel stands on the back of the seat, or behind the seat on its own two legs (then it runs
+     from the bottom of the seat up, and its legs stand behind the seat's legs). The back's front is the face to engrave. */
+  {id:'model:benchback',kind:'model',name:'Bench With a Back',items:['bench'],primary:['back.front'],
+    params:BENCH_SEAT.concat(BENCH_LEGS,[
+      {id:'backH',name:'Back Height',def:16,min:6,max:36,step:0.25,unit:'in',note:'Above the top of the seat.'},
+      {id:'backT',name:'Back Thickness',def:4,min:2,max:8,step:0.25,unit:'in'},
+      {id:'backOn',name:'Back Stands',def:'seat',choices:[['seat','On the back of the seat',0],['legs','Behind the seat, on its own legs',1]]}]),
+    vars:[{id:'ld',rule:{min:['legD','seatD']}}].concat(benchFit('legW')),
+    parts:[benchSeat({to:'ground',offset:{y:'legH'}}),benchLeg('legL','Left Leg','left','seat'),benchLeg('legR','Right Leg','right','seat'),
+      {id:'back',name:'Back',item:'tablet',role:'back',dims:{length:'SL',width:'backT',height:'backH+backOn*seatT'},
+        anchor:{to:'seat',face:{pick:'backOn',of:{seat:'top',legs:'back'}},align:{pick:'backOn',of:{seat:'back'},else:''}}},
+      Object.assign(benchLeg('blegL','Left Back Leg','left','back',{when:{eq:['backOn','legs']}}),{dims:{length:'legW',width:'backT',height:'legH'}}),
+      Object.assign(benchLeg('blegR','Right Back Leg','right','back',{when:{eq:['backOn','legs']}}),{dims:{length:'legW',width:'backT',height:'legH'}})],
+    counts:[]},
+  /* a cremation bench: the seat on two pedestal legs, one or both of them a hollow compartment for urns with a niche door on
+     the front or on the end. The urn space is the room inside one compartment. */
+  {id:'model:benchcrem',kind:'model',name:'Cremation Bench',items:['bench'],primary:['seat.top','ldoor.front','rdoor.front','ledoor.left','redoor.right'],
+    params:BENCH_SEAT.map(p=>p.id==='seatD'?Object.assign({},p,{def:18}):p).concat([
+      {id:'hollow',name:'Urn Compartments',def:'both',choices:[['both','Both legs'],['left','Left leg only'],['right','Right leg only']]},
+      {id:'door',name:'Niche Door',def:'front',choices:[['front','On the front'],['end','On the end']]},
+      {id:'urnW',name:'Urn Space Width',def:12,min:6,max:30,step:0.25,unit:'in',note:'Inside the compartment, along the bench.'},
+      {id:'urnD',name:'Urn Space Depth',def:12,min:6,max:30,step:0.25,unit:'in',note:'Inside the compartment, front to back.'},
+      {id:'urnH',name:'Urn Space Height',def:12,min:6,max:30,step:0.25,unit:'in'},
+      {id:'wall',name:'Wall Thickness',def:2,min:1,max:4,step:0.25,unit:'in',note:'The floor, the walls and the niche doors.'},
+      {id:'inset',name:'Legs Set In From the Ends',def:2,min:0,max:24,step:0.25,unit:'in'}]),
+    vars:[{id:'CL',rule:'urnW+2*wall'},{id:'CD',rule:'urnD+2*wall'},{id:'legH',rule:'urnH+wall'},
+      {id:'hl',rule:{sum:[{eq:['hollow','both']},{eq:['hollow','left']}]}},{id:'hr',rule:{sum:[{eq:['hollow','both']},{eq:['hollow','right']}]}},
+      {id:'df',rule:{eq:['door','front']}},{id:'de',rule:{eq:['door','end']}}].concat(benchFit('CL')),
+    parts:[benchSeat({to:'ground',offset:{y:'legH'}})].concat(urnEnd('l'),urnEnd('r')),
+    counts:[{name:'urn compartments',one:'urn compartment',rule:'hl+hr'},{name:'niche doors',one:'niche door',role:'door'}]},
+  /* a bench with end pedestals: the seat on top of two solid pedestals (flush with their outer ends), or set between them at
+     its own height (then the bench is the seat and both pedestals long) */
+  {id:'model:benchped',kind:'model',name:'Bench With End Pedestals',items:['bench'],primary:['seat.top'],
+    params:BENCH_SEAT.concat([
+      {id:'seatAt',name:'Seat',def:'top',choices:[['top','On top of the pedestals'],['between','Between the pedestals']]},
+      {id:'pedW',name:'Pedestal Width',def:10,min:4,max:24,step:0.25,unit:'in',note:'Along the length of the bench.'},
+      {id:'pedD',name:'Pedestal Depth',def:18,min:8,max:36,step:0.25,unit:'in',note:'Front to back.'},
+      {id:'pedH',name:'Pedestal Height',def:14,min:4,max:48,step:0.25,unit:'in'},
+      {id:'drop',name:'Seat Below the Pedestal Tops',def:0,min:0,max:36,step:0.25,unit:'in',show:{eq:['seatAt','between']},note:'0: the seat is flush with the tops of the pedestals.'}]),
+    vars:[{id:'SL',rule:'seatL'}],
+    parts:[
+      {id:'pedL',name:'Left Pedestal',item:'benchPed',role:'pedestal',dims:{length:'pedW',width:'pedD',height:'pedH'},anchor:{to:'ground'}},
+      benchSeat({to:'pedL',face:{pick:'seatAt',of:{top:'top',between:'right'}},align:{pick:'seatAt',of:{top:'left'},else:''},offset:{y:{pick:'seatAt',of:{between:'pedH-drop-seatT'},else:0}}}),
+      {id:'pedR',name:'Right Pedestal',item:'benchPed',role:'pedestal',dims:{length:'pedW',width:'pedD',height:'pedH'},
+        anchor:{to:'seat',face:{pick:'seatAt',of:{top:'bottom',between:'right'}},align:{pick:'seatAt',of:{top:'right'},else:''},offset:{y:{pick:'seatAt',of:{between:'seatT+drop-pedH'},else:0}}}}],
+    counts:[]}];
 const BUILTIN=[
   {id:'top:flat',kind:'top',name:'Flat Top',group:'standard',nodes:[N(0,0),N(1,0)]},
   {id:'top:oval',kind:'top',name:'Oval Top',group:'standard',nodes:[N(0,0,null,[0.08,0.62]),N(0.5,1,[-0.3,0],[0.3,0],1),N(1,0,[-0.08,0.62],null)]},
@@ -87,7 +174,7 @@ const BUILTIN=[
      The Columbarium: single-sided, the niches open on the front only, one door set in front of each niche (two leaves for
      double doors). The walls, shelves and dividers leave each niche a real opening; the cap and the base are optional
      styles. Parts are priced like the pieces they are (item). */
-  {id:'model:columbarium',kind:'model',name:'Columbarium',
+  {id:'model:columbarium',kind:'model',name:'Columbarium',items:['columbarium'],primary:['door.front'],
     params:[
       {id:'nx',name:'Niches Across',def:4,min:1,max:12,step:1},
       {id:'ny',name:'Niches High',def:4,min:1,max:8,step:1},
@@ -127,6 +214,12 @@ const BUILTIN=[
         shape:{top:{pick:'cap',of:{serp:'top:serp',gable:'top:gable'}},rise:'rise'},
         edges:{'front~top':{type:'edge:bevel',size:'1',finish:'polished',when:{eq:['cap','bevel']}},'top~left':{type:'edge:bevel',size:'1',finish:'polished',when:{eq:['cap','bevel']}},'top~right':{type:'edge:bevel',size:'1',finish:'polished',when:{eq:['cap','bevel']}}}}],
     counts:[{name:'niches',one:'niche',rule:'nx*ny'},{name:'doors',one:'door',role:'door'}]},
+  /* Bench units (owner, 2026-12-10: "seat on two legs, seat with a back, cremation bench (a niche/compartment for urns in
+     the legs or seat), bench with end pedestals"). Each is a model like the Columbarium: every part a real stone part,
+     priced like the piece it is (the seat as a bench top, legs as bench legs, pedestals as bench pedestals, a back and the
+     walls of an urn compartment as tablets, its floor as a base). Sizes in inches; the defaults are a common cemetery
+     bench: a 48" x 16" x 4" seat, its top 18" off the ground. A seat edge is put on the seat's front top edge. */
+  ...BENCHES,
   {id:'profile:rect',kind:'profile',name:'Rectangle',gen:'rect',faces:'rect',sect:[['bottom',0,0],['back',{W:1},0],['top',{W:1},{H:1}],['front',0,{H:1}]]},
   {id:'profile:slant',kind:'profile',name:'Slant',gen:'slant',faces:'slant',frontFace:'face',frontTop:['topNosing','face'],
     params:[{id:'topNosing',name:'Top Nosing',room:'W'},{id:'frontNosing',name:'Front Nosing',room:'H'}],paramsTitle:'Nosings',
@@ -140,7 +233,7 @@ BUILTIN.forEach(t=>t.builtIn=true);
 const DEFAULTS={border:[N(0,1),N(0.5,0),N(1,1)],edge:[N(1,0),N(0,1)],extra:[N(0,0),N(1,0),N(1,1),N(0,1),N(0,0)],top:[N(0,0),N(0.5,0.6),N(1,0)],side:[N(0,0),N(0,1)],corner:[N(0,1),N(1,0)],outline:[N(0.2,0),N(0,0.6),N(0.5,1),N(1,0.6),N(0.8,0)],profile:[N(0,0),N(0,0.7),N(0.4,1),N(1,1),N(1,0)]};
 const KIND_NAME={top:'Top Shapes',side:'Side Shapes',corner:'Corners',outline:'Shapes',profile:'End Profiles',edge:'Edges',extra:'Extras',border:'Borders',model:'Models'};
 const KIND_ONE={top:'Top Shape',side:'Side Shape',corner:'Corner',outline:'Shape',profile:'End Profile',edge:'Edge',extra:'Extra',border:'Border',model:'Model'};
-const CATS=[['top','Top Shapes'],['side','Side Shapes'],['corner','Corners'],['edge','Edges'],['extra','Extras'],['outline','Shapes'],['border','Borders']];
+const CATS=[['top','Top Shapes'],['side','Side Shapes'],['corner','Corners'],['edge','Edges'],['extra','Extras'],['outline','Shapes'],['border','Borders'],['model','Models']];
 const catOf=t=>t.kind==='profile'?'edge':t.kind;
 const SET_DEFAULT={top:'Tops',side:'Ends',corner:'Corners',outline:'Shapes',profile:'Edges',edge:'Edges',extra:'Extras',border:'Borders',model:'Models'};
 const setOf=t=>t.set||SET_DEFAULT[t.kind];
@@ -211,6 +304,8 @@ const DEF_ITEMS=[
   {id:'footstone',name:'Footstone',family:'profile',profile:'profile:rect',pattern:'per_piece',axis:'piece',dims:[8,4,6],labels:['Length','Width','Height'],std:STD_FLAT},
   {id:'pedestal',name:'Pedestal',family:'upright',pattern:'per_piece',axis:'piece',dims:[20,10,8],labels:['Length','Thickness','Height'],std:STD_UP},
   {id:'columbarium',name:'Columbarium',family:'assembly',model:'model:columbarium',pattern:'parts',dims:[58,20.25,72],labels:['Length','Depth','Height']},
+  /* owner, 2026-12-10: a bench unit, built from one of the bench models (step 1, Model Settings, picks which) */
+  {id:'bench',name:'Bench',family:'assembly',model:'model:bench',pattern:'parts',dims:[48,16,18],labels:['Length','Depth','Height']},
   {id:'custom',name:'Custom',family:'profile',profile:'profile:rect',pattern:'sqft_lh',axis:'manual',dims:[24,8,24],labels:['Length','Width','Height'],std:STD_FLAT}
 ];
 const PATTERNS=[['sqft_lh','Square foot, length × height'],['sqft_lw','Square foot, length × width'],['linear','Linear foot'],['per_piece','Per piece']];

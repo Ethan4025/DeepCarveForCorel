@@ -325,6 +325,8 @@ const edgeDefSize=t=>{const d=(t&&t.def)||{}, w=sizeRule(d.w)?0:+d.w||0, hh=size
 const MODEL_KEYS=['params','vars','parts','counts'];
 function modelData(r){
   const o={}; MODEL_KEYS.forEach(k=>{o[k]=Array.isArray(r&&r[k])?r[k].slice(0,k==='parts'?80:60).filter(x=>x&&typeof x==='object'&&!Array.isArray(x)):[];});
+  /* owner, 2026-12-10 (bench units): the faces checked to engrave on a new piece, as 'part.face' ('door.front' is every door's front) */
+  o.primary=Array.isArray(r&&r.primary)?r.primary.filter(x=>typeof x==='string'&&/^[A-Za-z][A-Za-z0-9_]*\.[A-Za-z_~0-9]+$/.test(x)).slice(0,20):[];
   try{const j=JSON.stringify(o);return j.length<400000?JSON.parse(j):null;}catch(err){return null;}
 }
 function decodeModel(r){
@@ -365,7 +367,7 @@ const customTypes=()=>S.types.map(decodeType).filter(Boolean);
    colors by a color record {cat:'color', rid, name, code, family, origin, note} (file color-<id>.json; the pattern size
    stays in its own granite record). Each change record keeps only the fields that differ from the shipped item, so a
    later release's corrections to the other fields still come through. Back to standard deletes the record. */
-const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','crown','side','jitter','band','repeat','noAmount','place','inset','depth','recess'].concat(MODEL_KEYS);
+const STD_KEYS=['name','sizing','group','add','set','tags','drawnFor','appl','items','flip','def','crown','side','jitter','band','repeat','noAmount','place','inset','depth','recess'].concat(MODEL_KEYS,['primary']);
 function stdMerge(b,r){
   const pts=!!r.points&&Array.isArray(r.nodes)&&r.nodes.length>=2;
   const d=decodeType(Object.assign({},r,{id:'x',kind:b.kind,nodes:pts?r.nodes:[{x:0,y:0},{x:1,y:0}]}));
@@ -409,6 +411,7 @@ async function backToStd(cat,id,name){
 /* a status: a word with a colored dot */
 const stat=(word,color,tip)=>h('span',{class:'sbstatus '+(color||''),title:tip||null},h('i',{class:'sbdot'}),word);
 function typeOf(id,kind){
+  if(id==='__model'&&MED.open&&MED.draft) return MED.draft;
   if(id==='__edit'&&(ED.open||ED.inplace)) return {id:'__edit',kind:ED.kind,name:ED.name||'Custom',nodes:edFront(),crown:edCrownOn(),side:edSide(),sizing:ED.sizing,group:ED.group,custom:true};
   const std=stdTypes();
   return std.find(t=>t.id===id)||customTypes().find(t=>t.id===id)||jobTypes[id]||std.find(t=>t.kind===kind)||null;
@@ -540,6 +543,8 @@ async function removePieceAsk(uid){
 const MAXDIM=120;
 const newWing=()=>({width:8,height:16,rise:0,top:'top:flat',recess:1});
 const newWings=()=>({on:false,sides:'both',match:true,faces:'front',L:newWing(),R:newWing()});
+/* owner, 2026-12-10: the Model Builder (modelEditor): the model being made (draft), shown on the stone as type '__model' */
+const MED={open:false,draft:null,typeId:null,srcId:null,keep:null,back:null,msg:''};
 const ED={inplace:false,open:false,kind:'top',slot:null,typeId:null,stdId:null,srcId:null,back:null,nodes:[],sym:false,sel:-1,name:'',sizing:null,group:'',crown:false,prof:'front',other:null};
 /* owner, 2026-12-10 ("wouldn't it need a front and side profile?"): a top that slopes to the front and back (a crown top)
    has two drawn lines, the front profile and the side profile. The editor draws one at a time with the same tools:
@@ -601,9 +606,14 @@ function primaryFaceKey(it,profile,facets){
 }
 /* review 2026-12-10: every primary face of a piece. One for a stone ('main.front'); an assembly of parts (a columbarium:
    base, walls, shelf, doors, cap; no 'main' part) has its doors' fronts, where the lettering goes, else its first front */
-function primaryFaceKeys(it,profile,facets){
+/* owner, 2026-12-10 (bench units): a model names its own (want: ['seat.top'], ['back.front'], ['door.front'] for every door) */
+function primaryFaceKeys(it,profile,facets,want){
   const one=primaryFaceKey(it,profile,facets); if(one) return [one];
   if(!it||it.family!=='assembly') return [];
+  if(Array.isArray(want)&&want.length){
+    const mine=(facets||[]).filter(f=>f&&f.key&&(want.includes(f.key)||(!!f.tid&&want.includes(f.tid+f.key.slice(f.key.indexOf('.')))))).map(f=>f.key);
+    if(mine.length) return mine;
+  }
   const keys=(facets||[]).map(f=>f&&f.key).filter(Boolean), doors=keys.filter(k=>/^door\d*\.front$/.test(k));
   if(doors.length) return doors;
   const front=keys.find(k=>/\.front$/.test(k));
@@ -2247,14 +2257,14 @@ function histButtons(){$('#undoBtn').disabled=HIST.idx<=0;$('#redoBtn').disabled
 /* each step: {r: the stone as JSON, a: the piece being worked on}. Round 14 review: only a change to the stone makes a step;
    clicking another piece's chip only notes that piece on the step it is on, so undo goes back to it without an empty step */
 function snap(){
-  if(ED.open||ED.inplace) return;
+  if(ED.open||ED.inplace||MED.open) return;
   const r=JSON.stringify(ROOT||P), cur=HIST.stack[HIST.idx];
   if(cur&&cur.r===r){cur.a=ACTIVE;histButtons();return;}
   HIST.stack=HIST.stack.slice(0,HIST.idx+1); HIST.stack.push({r,a:ACTIVE}); if(HIST.stack.length>100) HIST.stack.shift();
   HIST.idx=HIST.stack.length-1; histButtons();
 }
 function stepHist(d){
-  if(ED.open) return; clearTimeout(HIST.timer); snap();
+  if(ED.open||MED.open) return; clearTimeout(HIST.timer); snap();
   const i=HIST.idx+d; if(i<0||i>=HIST.stack.length) return;
   HIST.idx=i; {const st=HIST.stack[i];ROOT=JSON.parse(st.r);ACTIVE=st.a||'main';if(!pieceOf(ACTIVE))ACTIVE='main';P=pieceOf(ACTIVE);} SEL=null; PSEL=null; histButtons(); refresh(true);
 }
@@ -2431,11 +2441,260 @@ function modelSection(){
       p.note?h('div',{class:'sub',text:p.note}):null];
   });
   return h('section',null,h('h2',{text:'Model Settings'}),
-    models.length>1?row('Model',selI(models.map(x=>[x.id,x.name]),()=>t.id,v=>{P.model={type:v,params:{}};},{label:'Model'})):null,
+    models.length>1&&!MED.open?row('Model',selI(models.map(x=>[x.id,x.name]),()=>t.id,v=>{P.model={type:v,params:{}};},{label:'Model'})):null,
     h('div',{class:'sub',style:'margin:0 0 6px',text:`${t.name}: ${modelSummary(lay)}.`}),
     rows,
     lay.full?h('div',{class:'sub',text:`Only the first ${SBP.MAX_PARTS} parts are built. Use fewer niches.`}):null,
-    h('div',{class:'sub',text:'Each part is a real stone part: priced like the piece it is, with its own faces and finishes, and its own granite in step 2. The doors\' fronts can be engraved.'}));
+    /* owner, 2026-12-10: a model of the shop's with a mistake in it says what (sb-place.js modelCheck) */
+    !MED.open&&lay.problems&&lay.problems.length?h('div',{class:'sub warn',role:'status',text:'This model has a mistake: '+lay.problems[0].where+': '+lay.problems[0].text}):null,
+    h('div',{class:'sub',text:'Each part is a real stone part: priced like the piece it is, with its own faces and finishes, and its own granite in step 2.'+(t.primary&&t.primary.length?' The faces to engrave are checked in step 4.':'')}));
+}
+
+/* ---------- Model Builder (owner, 2026-12-10: "Any designer (not only Admin) may build new shapes and models, same as the other
+   shape edit functions") ----------
+   Opened from the Library's Models tab (New model, Copy and edit, Edit). It is a form, not code: the settings (name, default,
+   smallest, largest or a list of choices), worked-out values and parts (item, top shape, sizes and offsets as numbers or
+   sums of setting names, the part it is set against with face and alignment, repeats across and up with gaps, built when).
+   While it is open the stone being built steps aside and a piece made from the model being drawn (type '__model', MED.draft)
+   shows in its place in 2D and 3D, rebuilt as each box is typed in; the Model Settings above the form try other values.
+   sb-place.js modelCheck says in plain words what is wrong (a sum it cannot read, a name that is nothing, an anchor loop).
+   Its buttons are the point editor's: Use on This Piece (a model of this stone only, saved with it), Save as New Type (the
+   shop library, every PC), Update (a new version of a shop model opened with Edit), Cancel. */
+const MODEL_FACES=[['top','Top'],['bottom','Bottom'],['front','Front'],['back','Back'],['left','Left end'],['right','Right end'],['inside','Inside, on its floor']];
+const asmItems=()=>items().filter(i=>i.family==='assembly');
+const partItems=()=>items().filter(i=>i.family!=='assembly');
+/* the item type a model goes with: its own (Applicable To), else the piece's when that is a model piece, else Bench */
+function modelItem(t){
+  const asm=asmItems(), ok=id=>asm.some(i=>i.id===id);
+  return ((t&&t.items)||[]).find(ok)||(P&&ok(P.itemType)?P.itemType:(ok('bench')?'bench':(asm[0]||{id:'columbarium'}).id));
+}
+/* a rule as typed: blank, a number, or a sum ("seatL-2*inset") */
+const toRule=s=>{const t=String(s==null?'':s).trim();return t===''?'':(/^-?(\d+\.?\d*|\.\d+)$/.test(t)?+t:t);};
+const ruleText=v=>v==null?'':typeof v==='number'?String(v):typeof v==='string'?v:null;
+/* one rule box. A rule a built-in model writes as data (a pick by a choice) is shown as such, with a way to type a sum in
+   its place (now: its value at the settings tried on the stone) */
+function ruleI(get,set,label,o){
+  o=o||{}; const txt=ruleText(get());
+  if(txt===null) return h('span',{class:'mrule fixed'},h('span',{class:'sub',text:'Set by a rule of the model it came from'}),' ',
+    h('button',{type:'button',class:'link',onclick:()=>{set(o.now!=null&&isFinite(o.now)?+(+o.now).toFixed(4):0);refresh(true);}},'Type a sum instead'));
+  return h('input',{type:'text',class:'mrule',value:txt,placeholder:o.ph||'','aria-label':label,spellcheck:'false',
+    oninput:ev=>{set(toRule(ev.target.value));refresh();},onchange:()=>refresh(true)});
+}
+const mfld=(label,ctl,wide)=>h('label',{class:'fld'+(wide?' wide':'')},h('span',{class:'lab',text:label}),ctl);
+/* "single = Single door = 1, double = Double doors = 2" <-> [['single','Single door',1], ...] */
+const choiceText=p=>SBP.choicesOf(p).map((c,i)=>{const raw=p.choices[i], hasV=Array.isArray(raw)?raw[2]!=null:!!raw&&raw.value!=null;return c.id+' = '+c.name+(hasV?' = '+c.value:'');}).join(', ');
+const parseChoices=s=>String(s).split(',').map(x=>x.split('=').map(y=>y.trim())).filter(a=>a[0]).slice(0,40)
+  .map(a=>a.length>2&&a[2]!==''&&isFinite(+a[2])?[a[0],a[1]||a[0],+a[2]]:[a[0],a[1]||a[0]]);
+/* a small front view of a model at its default settings, for its Library card */
+function modelThumb(t,w,hh){
+  let lay=null; try{lay=SBP.modelLayout(t,{});}catch(err){lay=null;}
+  if(!lay||!lay.parts.length) return `<svg viewBox="0 0 ${w} ${hh}" width="${w}" height="${hh}" aria-hidden="true"><rect x="${w/2-20}" y="${hh/2-12}" width="40" height="24" fill="var(--mb-100)" stroke="var(--pen)" stroke-width="2"/></svg>`;
+  const s=lay.size, pad=8, sc=Math.min((w-2*pad)/Math.max(1,s.length),(hh-2*pad)/Math.max(1,s.height)), ox=w/2, oy=hh/2+s.height*sc/2;
+  const rs=lay.parts.slice().sort((a,b)=>(a.pos[2]+a.dims.width/2)-(b.pos[2]+b.dims.width/2)).map(p=>`<rect x="${(ox+(p.pos[0]-p.dims.length/2)*sc).toFixed(1)}" y="${(oy-(p.pos[1]+p.dims.height)*sc).toFixed(1)}" width="${Math.max(0.5,p.dims.length*sc).toFixed(1)}" height="${Math.max(0.5,p.dims.height*sc).toFixed(1)}"/>`);
+  return `<svg viewBox="0 0 ${w} ${hh}" width="${w}" height="${hh}" aria-hidden="true"><g fill="var(--mb-100)" stroke="var(--pen)" stroke-width="1.2" stroke-linejoin="round">${rs.join('')}</g></svg>`;
+}
+/* the Library's Models tab: the built-in models and the shop's, each a card with Use, Copy and edit and (a shop model) Edit */
+function modelLibrary(box,manage){
+  const u=usedIds(), all=stdTypes().filter(t=>t.kind==='model'&&(manage||visible('shape',t,u))).concat(latestCustom().filter(t=>t.kind==='model'));
+  const q=LIB.q.trim().toLowerCase(), list=all.filter(t=>!q||(t.name+' '+(t.tags||[]).join(' ')).toLowerCase().includes(q));
+  const s=h('section',null,
+    h('div',{class:'tools'},
+      h('input',{type:'text',class:'search',value:LIB.q,placeholder:'Search by name or tag','aria-label':'Search models',oninput:ev=>{LIB.q=ev.target.value;},onchange:()=>refresh(true)}),
+      h('span',{class:'grow'}),
+      h('button',{type:'button',class:'primary',disabled:MED.open||ED.open,onclick:()=>openModelEditor({back:PAGE})},'New model')),
+    h('div',{class:'sub',style:'margin:0 0 10px',text:'A model is a stone made of several parts (a columbarium, a bench) from a few settings. Each part is priced like the piece it is. Copy and edit makes your own from any model.'}),
+    LIB.msg?h('div',{class:'sub',style:'margin:0 0 10px;color:var(--heading)',text:LIB.msg}):null);
+  const grid=h('div',{class:'lgrid'});
+  list.forEach(t=>{
+    const th=h('div',{class:'lthumb'}); th.innerHTML=modelThumb(t,150,84);
+    let lay=null; try{lay=SBP.modelLayout(t,{});}catch(err){lay=null;}
+    const older=t.builtIn?0:customTypes().filter(x=>x.lineage===t.lineage&&x.id!==t.id).length, hid=t.builtIn&&hiddenOf('shape',t);
+    const forTxt=(t.items&&t.items.length?items().filter(i=>t.items.includes(i.id)).map(i=>i.name).join(', '):'')||'Any model piece';
+    ap(grid,h('div',{class:'lcard'},th,
+      h('strong',{text:t.name}),
+      h('small',{text:'Model · '+setOf(t)+' · for: '+forTxt}),
+      h('small',{text:lay?modelSummary(lay)+' as it starts':'Cannot be built'}),
+      h('div',{class:'ltags'},t.builtIn?h('span',{class:'pill inc',text:'Standard'}):h('span',{class:'pill inc',text:'v'+t.ver+(older?` · ${older} older`:'')}),hid?stat('Hidden','','Not offered in the Library or the builder'):null,(t.tags||[]).map(g=>h('span',{class:'pill inc',text:g}))),
+      h('div',{class:'lacts'},
+        h('button',{class:'link',type:'button',onclick:()=>applyShape(t)},'Use'),
+        h('button',{class:'link',type:'button',disabled:MED.open||ED.open,onclick:()=>openModelEditor({typeId:t.id,asCopy:true,back:PAGE})},'Copy and edit'),
+        t.builtIn?null:h('button',{class:'link',type:'button',disabled:MED.open||ED.open,onclick:()=>openModelEditor({typeId:t.id,back:PAGE})},'Edit'),
+        manage&&t.builtIn?h('button',{class:'link',type:'button',onclick:()=>setHidden('shape',t.id,!hid,t.hidden)},hid?'Show':'Hide'):null,
+        manage&&!t.builtIn?h('button',{class:'link',type:'button',onclick:async()=>{if(!await askYes(older?`Delete version ${t.ver} of “${t.name}”? The version before it is offered again in its place. Pieces already saved with it keep their model.`:`Delete “${t.name}”? It is removed for every PC. Pieces already saved with it keep their model.`))return;try{await storeDel('types',t.id.slice(2));}catch(err){sayErr(err,'This model could not be deleted.');}refresh(true);}},'Delete'):null)));
+  });
+  ap(s,list.length?grid:h('div',{class:'sub',text:'No models match.'}));
+  ap(box,s);
+}
+/* Use on a model (Library): the piece being built becomes a piece made from that model, at its standard settings. A model
+   is a stone of its own: on a stone of several pieces it takes the whole stone (Undo brings it back). */
+function useModel(t){
+  if(MED.open||ED.open){LIB.msg='Finish the editor that is open first (Use on This Piece, Save or Cancel).';refresh(true);return;}
+  const np=newPiece(modelItem(t)); np.granite=P.granite; np.unit=P.unit; np.model={type:t.id,params:{}};
+  if(isStack()){ROOT=np;P=np;ACTIVE='main';} else replaceActive(np);
+  PART='main'; SEL=null; PAGE='builder'; openWin('shape');
+  LIB.msg=`${t.name} is now the piece.`; SBHost.note(`${t.name} is now the piece. Its settings are under Model Settings in step 1.`);
+  refresh(true);
+}
+/* a new model starts as one slab with a length setting */
+const BLANK_MODEL=()=>({params:[{id:'L',name:'Length',def:48,min:12,max:120,step:0.25,unit:'in'}],vars:[],
+  parts:[{id:'slab',name:'Slab',item:'base',role:'slab',dims:{length:'L',width:16,height:4},anchor:{to:'ground'}}],counts:[],primary:['slab.top']});
+function openModelEditor(o){
+  o=o||{}; if(MED.open||ED.open) return;
+  const t=o.typeId?typeOf(o.typeId,'model'):null; if(o.typeId&&(!t||t.kind!=='model'||t.id!==o.typeId)) return;
+  const mine=!o.asCopy&&t&&String(t.id).startsWith('c:')?t:null, item=modelItem(t);
+  MED.draft=Object.assign({id:'__model',kind:'model',custom:true,name:mine?t.name:(t?t.name+' Copy':''),set:t&&!t.builtIn?t.set||'':'',tags:t&&t.tags?t.tags.slice():[],items:[item]},clone((t&&modelData(t))||BLANK_MODEL()));
+  if(!MED.draft.parts.length) Object.assign(MED.draft,BLANK_MODEL());
+  MED.typeId=mine?mine.id:null; MED.srcId=t?t.id:null; MED.back=o.back||PAGE; MED.msg=''; MED.openPart={};
+  MED.keep={root:ROOT,P,ACTIVE,PART};
+  const np=newPiece(item); np.granite=P.granite; np.unit=P.unit; np.model={type:'__model',params:P&&P.model&&P.model.type===o.typeId?clone(P.model.params||{}):{}};
+  ROOT=np; P=np; ACTIVE='main'; PART='main'; SEL=null; PSEL=null;
+  MED.open=true; PAGE='builder'; refresh(true); settleStage();
+}
+/* close the Model Builder: the stone that stepped aside comes back (stone: false), or the model piece stays (true) */
+function closeModelEditor(stay){
+  const k=MED.keep;
+  if(!stay&&k){ROOT=k.root;P=k.P;ACTIVE=k.ACTIVE;PART=k.PART;}
+  MED.open=false; MED.draft=null; MED.keep=null; MED.msg=''; SEL=null; PSEL=null;
+  PAGE=MED.back==='library'||MED.back==='admin'?MED.back:'builder';
+  if(PAGE==='library') LIBTAB='model';
+  refresh(true); settleStage();
+}
+/* the model as it is saved: its name and the settings, values, parts, counts and faces checked to engrave */
+function draftModel(name){
+  const d=MED.draft; return Object.assign({kind:'model',name,set:d.set||'',tags:d.tags||[],items:d.items||[]},modelData(d));
+}
+/* blocked while the form says something is wrong (the message is at the top of the form) */
+function draftOk(){
+  const d=MED.draft, name=String(d.name||'').trim();
+  if(!name){MED.msg='Give the model a name first.';refresh(true);return null;}
+  if(SBP.modelCheck(d).length){MED.msg='Put right what is listed above first.';refresh(true);return null;}
+  return name;
+}
+function useModelHere(){
+  const name=draftOk(); if(!name) return;
+  const id='job:model'+Date.now().toString(36)+(++jobCount), params=clone((P.model&&P.model.params)||{}), item=P.itemType, granite=P.granite;
+  jobTypes[id]=Object.assign(decodeModel(Object.assign({id:'x'},draftModel(name))),{id});
+  const k=MED.keep; MED.back='builder'; closeModelEditor(false);
+  if(k&&k.P&&k.P.model&&!isStack()){P.model={type:id,params};P.itemType=item;}
+  else{const np=newPiece(item);np.granite=granite;np.unit=P.unit;np.model={type:id,params};if(isStack()){ROOT=np;P=np;ACTIVE='main';}else replaceActive(np);}
+  SBHost.note(`“${name}” is on this piece. It is saved with the stone; Save as New Type puts it in the library for every PC.`);
+  openWin('shape'); refresh(true);
+}
+async function saveModel(asNew){
+  const name=draftOk(); if(!name) return;
+  const base=!asNew&&MED.typeId?customTypes().find(x=>x.id===MED.typeId):null;
+  const t=Object.assign(draftModel(name),{status:'approved',ver:base?(base.ver||1)+1:1,lineage:base?(base.lineage||''):''});
+  try{await storeSet('types',null,encodeType(t));}catch(err){sayErr(err,'The model could not be saved.');return;}
+  LIB.msg=`“${name}” was saved${base?' as version '+t.ver:''} in the library for every PC. Choose Use to build a stone from it.`;
+  if(MED.back==='builder') MED.back='library';
+  closeModelEditor(false);
+}
+/* a part copied once across and once up is not a repeat (its id stays without a number) */
+function tidyRep(t){const r=t.repeat;if(r&&[r.nx,r.ny].every(v=>v==null||v===1||v==='1')&&!(+r.gapX)&&!(+r.gapY))delete t.repeat;}
+/* a new id for a part or a setting: the id with _2, _3 ... */
+function freeId(base,taken){let id=String(base||'part').replace(/[^A-Za-z0-9_]/g,'')||'part';if(!/^[A-Za-z]/.test(id))id='p'+id;if(!taken.includes(id))return id;let n=2;while(taken.includes(id+'_'+n))n++;return id+'_'+n;}
+function modelEditor(box){
+  const d=MED.draft; if(!d){ap(box,h('div',{class:'sub',text:'No model is open.'}));return;}
+  const md=modelOfPiece(P), lay=md?md.lay:SBP.modelLayout(d,{}), probs=SBP.modelCheck(d), now=lay.vars||{};
+  const pids=()=>(d.params||[]).map(p=>p.id), tids=()=>(d.parts||[]).map(p=>p.id);
+  /* a new default is tried on the stone at once */
+  const tryIt=(id,v)=>{if(P.model&&P.model.params&&id)P.model.params[id]=v;};
+  /* the head: name, item type, what it builds, what is wrong, and the buttons */
+  ap(box,h('section',null,h('h2',{text:'Model'}),
+    h('div',{class:'two'},
+      mfld('Name',h('input',{type:'text',value:d.name||'',placeholder:'Name the model','aria-label':'Model name',oninput:ev=>{d.name=ev.target.value;if(MED.msg&&d.name.trim())MED.msg='';},onchange:()=>refresh(true)})),
+      mfld('Item Type',selI(asmItems().map(i=>[i.id,i.name]),()=>(d.items&&d.items[0])||P.itemType,v=>{d.items=[v];P.itemType=v;},{label:'Item type'}))),
+    h('div',{class:'sub',text:`Builds ${modelSummary(lay)}, ${fmtD(lay.size.length)} × ${fmtD(lay.size.width)} × ${fmtD(lay.size.height)} at the settings tried below.`}),
+    probs.length?h('div',{class:'mprobs',role:'status'},h('b',{text:probs.length===1?'One thing to put right:':probs.length+' things to put right:'}),h('ul',null,probs.map(x=>h('li',{text:x.where+': '+x.text})))):h('div',{class:'sub',text:'No problems found.'}),
+    MED.msg?h('div',{class:'sub warn',role:'status',text:MED.msg}):null,
+    h('div',{class:'macts'},
+      h('button',{type:'button',class:'primary',onclick:useModelHere},'Use on This Piece'),
+      h('button',{type:'button',onclick:()=>saveModel(true)},'Save as New Type'),
+      MED.typeId?h('button',{type:'button',title:'Saves the change as a new version of this model. Stones already built keep the version they have.',onclick:()=>saveModel(false)},'Update'):null,
+      h('button',{type:'button',class:'link',onclick:()=>closeModelEditor(false)},'Cancel'))));
+  /* the settings tried on the stone: the same Model Settings a designer sees in step 1 */
+  ap(box,modelSection());
+  /* the settings: each one a name to use in sums, a label, and a default with its smallest and largest, or a list of choices */
+  const ps=h('section',null,h('h2',{text:'Settings'}),h('div',{class:'sub',text:'The values a designer sets. Use a setting’s name in the sums of the parts (seatL, nx*nw). A list setting counts as its choice’s number in a sum (after a second =), else as 0, 1, 2 ... in its order.'}));
+  (d.params||[]).forEach((p,i)=>{
+    const list=Array.isArray(p.choices);
+    ap(ps,h('div',{class:'mcard'},
+      h('div',{class:'two'},
+        mfld('Name in Sums',h('input',{type:'text',value:p.id||'','aria-label':'Setting name in sums',spellcheck:'false',oninput:ev=>{p.id=ev.target.value.trim();refresh();},onchange:()=>refresh(true)})),
+        mfld('Label',h('input',{type:'text',value:p.name||'','aria-label':'Setting label',oninput:ev=>{p.name=ev.target.value;},onchange:()=>refresh(true)}))),
+      h('div',{class:'two'},
+        mfld('Kind',selI([['num','A number'],['list','A list of choices']],()=>list?'list':'num',v=>{if(v==='list'&&!list){p.choices=[['a','A'],['b','B']];p.def='a';delete p.min;delete p.max;delete p.step;delete p.unit;}else if(v==='num'&&list){delete p.choices;p.def=1;p.min=0;p.max=120;p.step=0.25;}},{label:'Setting kind'})),
+        list?mfld('Default',selI(SBP.choicesOf(p).map(c=>[c.id,c.name]),()=>SBP.paramValue(p,p.def),v=>{p.def=v;tryIt(p.id,v);},{label:'Default choice'}))
+          :mfld('Default',h('input',{type:'number',step:'any',value:p.def,'aria-label':'Default',oninput:ev=>{p.def=parseFloat(ev.target.value);if(isFinite(p.def))tryIt(p.id,p.def);refresh();},onchange:()=>refresh(true)}))),
+      list?mfld('Choices (name = label, ...)',h('input',{type:'text',value:choiceText(p),'aria-label':'Choices',spellcheck:'false',onchange:ev=>{p.choices=parseChoices(ev.target.value);refresh(true);}}),true)
+        :h('div',{class:'two'},
+          mfld('Smallest',h('input',{type:'number',step:'any',value:p.min==null?'':p.min,'aria-label':'Smallest',onchange:ev=>{const v=parseFloat(ev.target.value);if(isFinite(v))p.min=v;else delete p.min;refresh(true);}})),
+          mfld('Largest',h('input',{type:'number',step:'any',value:p.max==null?'':p.max,'aria-label':'Largest',onchange:ev=>{const v=parseFloat(ev.target.value);if(isFinite(v))p.max=v;else delete p.max;refresh(true);}}))),
+      h('div',{class:'lacts'},h('button',{type:'button',class:'link',onclick:()=>{d.params.splice(i,1);refresh(true);}},'Remove'))));
+  });
+  ap(ps,h('button',{type:'button',onclick:()=>{if(d.params.length>=60)return;d.params.push({id:freeId('size',pids()),name:'New Setting',def:12,min:1,max:120,step:0.25,unit:'in'});refresh(true);}},'Add a setting'));
+  ap(box,ps);
+  /* worked-out values: a name and a sum over the settings (and the values above it), used in the parts' sums */
+  const vs=h('section',null,h('h2',{text:'Worked-out Values'}),h('div',{class:'sub',text:'A name for a sum used more than once (IW = nx*nw+(nx-1)*wall). Each may use the settings and the values above it.'}));
+  (d.vars||[]).forEach((v,i)=>ap(vs,h('div',{class:'mcard row3'},
+    mfld('Name',h('input',{type:'text',value:v.id||'','aria-label':'Value name',spellcheck:'false',oninput:ev=>{v.id=ev.target.value.trim();refresh();},onchange:()=>refresh(true)})),
+    mfld('Sum',ruleI(()=>v.rule,x=>{v.rule=x;},'Value sum',{now:now[v.id]}),true),
+    h('span',{class:'sub',text:'= '+(+(+now[v.id]||0).toFixed(4))}),
+    h('button',{type:'button',class:'link',onclick:()=>{d.vars.splice(i,1);refresh(true);}},'Remove'))));
+  ap(vs,h('button',{type:'button',onclick:()=>{if(d.vars.length>=60)return;d.vars.push({id:freeId('v',pids().concat((d.vars||[]).map(x=>x.id))),rule:0});refresh(true);}},'Add a value'));
+  ap(box,vs);
+  /* the parts */
+  const pt=h('section',null,h('h2',{text:'Parts'}),h('div',{class:'sub',text:'Each part is a real stone part, priced like its item type. Sizes and offsets are numbers or sums of setting names; another part’s size is its id and .length, .width or .height (seat.height). Width is front to back.'}));
+  const built=id=>lay.parts.filter(x=>x.tid===id);
+  (d.parts||[]).forEach((t,i)=>{
+    const a=t.anchor&&typeof t.anchor==='object'?t.anchor:(t.anchor={to:'ground'}), off=a.offset&&typeof a.offset==='object'?a.offset:(a.offset={});
+    const rp=t.repeat&&typeof t.repeat==='object'?t.repeat:null, b=built(t.id), first=b[0];
+    const words=typeof a.align==='string'||a.align==null?String(a.align||'').toLowerCase().split(/[\s,-]+/):null;
+    const pickW=(opts)=>words?(opts.find(w=>words.includes(w))||''):'';
+    const setAlign=(opts,v)=>{const w=(words||[]).filter(x=>x&&!opts.includes(x));if(v)w.push(v);a.align=w.join(' ');};
+    const alignSel=(label,opts)=>words?selI([['','Centred']].concat(opts.map(w=>[w,w[0].toUpperCase()+w.slice(1)])),()=>pickW(opts),v=>setAlign(opts,v),{label}):h('span',{class:'sub',text:'Set by a rule of the model it came from'});
+    const others=tids().filter(x=>x!==t.id), toNow=typeof a.to==='string'||a.to==null?(a.to||'ground'):null;
+    const prim=(d.primary||[]).find(k=>k.startsWith(t.id+'.')), primFace=prim?prim.slice(t.id.length+1):'';
+    const tops=[['','None (a box)']].concat(allTypes('top').filter(x=>x.nodes&&!x.crown).map(x=>[x.id,x.name]));
+    const mine=probs.filter(x=>x.where===`Part "${t.name||t.id||i+1}"`);
+    const det=h('details',{class:'mcard mpart'}); if(MED.openPart[i]||mine.length||(d.parts.length===1)) det.open=true;
+    det.addEventListener('toggle',()=>{MED.openPart[i]=det.open;});
+    ap(det,h('summary',null,h('b',{text:t.name||t.id||'Part'}),h('span',{class:'sub',text:b.length?` · ${b.length>1?b.length+' copies · ':''}${fmtD(first.dims.length)} × ${fmtD(first.dims.width)} × ${fmtD(first.dims.height)}`:' · not built at these settings'})),
+      mine.length?h('div',{class:'mprobs',role:'status'},h('ul',null,mine.map(x=>h('li',{text:x.text})))):null,
+      h('div',{class:'two'},
+        mfld('Id (used in sums)',h('input',{type:'text',value:t.id||'','aria-label':'Part id',spellcheck:'false',oninput:ev=>{t.id=ev.target.value.trim();refresh();},onchange:()=>refresh(true)})),
+        mfld('Name',h('input',{type:'text',value:t.name||'','aria-label':'Part name',oninput:ev=>{t.name=ev.target.value;},onchange:()=>refresh(true)}))),
+      h('div',{class:'two'},
+        mfld('Item (priced as)',selI(partItems().map(x=>[x.id,x.name]),()=>t.item||'tablet',v=>{t.item=v;},{label:'Item type of the part'})),
+        mfld('Top Shape',(()=>{const sh=t.shape&&typeof t.shape==='object'?t.shape:{};return typeof sh.top==='object'&&sh.top?h('span',{class:'sub',text:'Set by a rule of the model it came from'})
+          :selI(tops,()=>sh.top||'',v=>{if(!t.shape||typeof t.shape!=='object')t.shape={};if(v){t.shape.top=v;if(t.shape.rise==null)t.shape.rise=3;}else{delete t.shape.top;delete t.shape.rise;}},{label:'Top shape'});})())),
+      t.shape&&t.shape.top?mfld('Rise of the Top',ruleI(()=>t.shape.rise,x=>{t.shape.rise=x;},'Rise of the top')):null,
+      h('div',{class:'three'},['length','width','height'].map((k,j)=>mfld(['Length','Width','Height'][j],ruleI(()=>(t.dims||{})[k],x=>{if(!t.dims)t.dims={};t.dims[k]=x;},['Length','Width','Height'][j],{now:first?first.dims[k]:0})))),
+      h('h3',{text:'Where It Goes'}),
+      h('div',{class:'two'},
+        mfld('Set Against',toNow===null?h('span',{class:'sub',text:'Set by a rule of the model it came from'})
+          :selI([['ground','The ground']].concat(others.map(x=>[x,((d.parts.find(q=>q.id===x)||{}).name||x)+' ('+x+')'])).concat(toNow!=='ground'&&!others.includes(toNow)?[[toNow,toNow+' (not a part)']]:[]),()=>toNow,v=>{a.to=v;if(v!=='ground'&&!a.face)a.face='top';},{label:'Set against'})),
+        toNow==='ground'?null:mfld('On Its Face',typeof a.face==='string'||a.face==null?selI(MODEL_FACES,()=>a.face||'top',v=>{a.face=v;},{label:'Face'}):h('span',{class:'sub',text:'Set by a rule of the model it came from'}))),
+      h('div',{class:'three'},mfld('Across',alignSel('Align across',['left','right'])),mfld('Front to Back',alignSel('Align front to back',['back','front'])),mfld('Up',alignSel('Align up',['bottom','middle','top']))),
+      h('div',{class:'three'},[['x','Move Right'],['y','Move Up'],['z','Move Forward']].map(([k,lab])=>mfld(lab,ruleI(()=>off[k],x=>{if(x==='')delete off[k];else off[k]=x;},lab,{ph:'0'})))),
+      h('h3',{text:'Repeat and When'}),
+      h('div',{class:'two'},
+        mfld('Copies Across',ruleI(()=>rp?rp.nx:'',x=>{if(!t.repeat)t.repeat={};t.repeat.nx=x===''?1:x;tidyRep(t);},'Copies across',{ph:'1'})),
+        mfld('Copies High',ruleI(()=>rp?rp.ny:'',x=>{if(!t.repeat)t.repeat={};t.repeat.ny=x===''?1:x;tidyRep(t);},'Copies high',{ph:'1'}))),
+      rp?h('div',{class:'two'},
+        mfld('Gap Across',ruleI(()=>rp.gapX,x=>{rp.gapX=x===''?0:x;},'Gap across',{ph:'0'})),
+        mfld('Gap Up',ruleI(()=>rp.gapY,x=>{rp.gapY=x===''?0:x;},'Gap up',{ph:'0'}))):null,
+      h('div',{class:'two'},
+        mfld('Built When',ruleI(()=>t.when,x=>{if(x==='')delete t.when;else t.when=x;},'Built when',{ph:'Always'})),
+        mfld('Engrave by Default',selI([['','No face']].concat(MODEL_FACES.filter(f=>f[0]!=='inside')),()=>primFace,v=>{d.primary=(d.primary||[]).filter(k=>!k.startsWith(t.id+'.'));if(v)d.primary.push(t.id+'.'+v);},{label:'Face checked to engrave on a new stone'}))),
+      h('div',{class:'sub',text:'Copies are numbered from the top left (door1, door2 ...); another part can be set against one copy by that id. Built When: a sum; the part is left out when it is 0 or less.'}),
+      h('div',{class:'lacts'},
+        h('button',{type:'button',class:'link',onclick:()=>{if(d.parts.length>=80)return;const c=clone(t);c.id=freeId(t.id,tids());c.name=(t.name||t.id)+' Copy';d.parts.splice(i+1,0,c);MED.openPart={};MED.openPart[i+1]=true;refresh(true);}},'Duplicate'),
+        d.parts.length>1?h('button',{type:'button',class:'link',onclick:()=>{d.parts.splice(i,1);d.primary=(d.primary||[]).filter(k=>!k.startsWith(t.id+'.'));MED.openPart={};refresh(true);}},'Remove'):null));
+    ap(pt,det);
+  });
+  ap(pt,h('button',{type:'button',onclick:()=>{if(d.parts.length>=80)return;const id=freeId('part',tids());d.parts.push({id,name:'New Part',item:'tablet',role:id,dims:{length:12,width:4,height:12},anchor:{to:d.parts.length?d.parts[0].id:'ground',face:'top'}});MED.openPart={};MED.openPart[d.parts.length-1]=true;refresh(true);}},'Add a part'));
+  ap(box,pt);
 }
 
 /* ---------- Step 2: Granite. A grid of tiles with search, color family and Domestic / Imported, and a detail card.
@@ -2598,7 +2857,7 @@ function tabAdds(box){
    with Edit selected keeps the shape it was built with after an admin changes that standard shape in the library. */
 function usedTypes(){
   const ids=(ROOT&&isStack()?[].concat(...allPieces().map(x=>withPiece(x.piece,usedIds))):usedIds()).filter(Boolean), std=stdTypes();
-  return [...new Set(ids)].map(id=>{const s=std.find(t=>t.id===id);if(s)return s.nodes||s.kind==='model'?Object.assign(encodeType(s),{id:s.id,std:true,geo:s.geo||''}):null;
+  return [...new Set(ids)].map(id=>{if(id==='__model'&&MED.open&&MED.draft)return Object.assign(encodeType(MED.draft),{id});const s=std.find(t=>t.id===id);if(s)return s.nodes||s.kind==='model'?Object.assign(encodeType(s),{id:s.id,std:true,geo:s.geo||''}):null;
     return (customTypes().find(t=>t.id===id)||jobTypes[id]||null);}).filter(Boolean).map(t=>t.std?t:Object.assign(encodeType(t),{id:t.id},t.geo?{geo:t.geo}:{},t.taper?{taper:true}:{}));
 }
 const nodeSig=nodes=>JSON.stringify((nodes||[]).map(n=>[+(+n.x).toFixed(5),+(+n.y).toFixed(5),n.hi?[+(+n.hi.dx||0).toFixed(5),+(+n.hi.dy||0).toFixed(5)]:0,n.ho?[+(+n.ho.dx||0).toFixed(5),+(+n.ho.dy||0).toFixed(5)]:0]));
@@ -2840,6 +3099,7 @@ function topPicked(id){
 }
 function pickTop(id){P.top=id;topPicked(id);}
 function applyShape(t){
+  if(t&&t.kind==='model') return useModel(t);   // owner, 2026-12-10: a model is a stone of its own
   const it=itemOf(P.itemType), up=it.family==='upright'; let ok=true;
   if(!forItem(t,P.itemType)){LIB.msg=`${t.name} is not set up for a ${it.name.toLowerCase()}. An admin can change that under Details, in Applicable To.`;refresh(true);return;}
   if(t.kind==='top'&&up){P.outlineMode='built';pickTop(t.id);if(t.def&&t.def.rise)P.rise=t.def.rise;else if(!(P.rise>0))P.rise=4;}
@@ -2865,7 +3125,8 @@ function addExtra(t){
   if(!P.extras) P.extras=[]; P.extras.push(ex); if(m.kind==='upright') placeExtra(ex,t,m);
 }
 function shapeLibrary(box,manage){
-  const all=stdTypes().filter(t=>(t.nodes||t.gen)&&(manage||visible('shape',t))).concat(latestCustom());
+  if(LIB.cat==='model') return modelLibrary(box,manage);   // owner, 2026-12-10: the Models tab
+  const all=stdTypes().filter(t=>(t.nodes||t.gen)&&(manage||visible('shape',t))).concat(latestCustom().filter(t=>t.kind!=='model'));
   const inCat=all.filter(t=>LIB.cat==='all'||catOf(t)===LIB.cat);
   const sets=[...new Set(inCat.map(setOf))].sort(), tags=[...new Set(inCat.flatMap(t=>t.tags||[]))].sort(), q=LIB.q.trim().toLowerCase();
   if(LIB.set&&!sets.includes(LIB.set)) LIB.set=''; if(LIB.tag&&!tags.includes(LIB.tag)) LIB.tag='';
@@ -3061,7 +3322,7 @@ function facesSVG(e,parts,o){
      not brought into the artboard as its own page or linked face (engraveOff true), though it still shows on the assembled
      stone and in 3D. engrave: the face can be engraved by the rules (ok) and is switched on. */
   /* owner, 2026-12-10: a new piece has only its primary face checked (primaryFaceKey, faceOffBy); primary marks that face */
-  const prim=primaryFaceKeys(itemOf(e&&e.itemType),e&&e.profile,facets);
+  const prim=primaryFaceKeys(itemOf(e&&e.itemType),e&&e.profile,facets,(md=>md?md.t.primary:null)(modelOfPiece(e)));
   facets.forEach(f=>{f.primary=prim.includes(f.key);f.engraveOff=faceOffBy(e,f.key,prim);f.engrave=!!f.ok&&!f.engraveOff;});
   /* place each face's shapes side by side, then the faces in rows. o.part: the name of the piece of an assembly these faces
      are on ("Die", "Base"; facesSVGAll), so every face's name, id and file say which piece it is on */
@@ -3627,12 +3888,13 @@ function renderTab(viewOnly){
   if(page.firstChild) page.innerHTML='';
   /* the point editor needs the whole viewer, so the panel steps aside while it is open */
   host.classList.toggle('gone',!!(typeof ED!=='undefined'&&ED.open));
-  const [id,,title,desc,fn]=stepOf(STEP), n=STEPS.findIndex(s=>s[0]===id);
+  /* owner, 2026-12-10: while the Model Builder is open it takes the panel (modelEditor) */
+  const [id,,title,desc,fn]=MED.open?['model','','Model Builder','The settings and parts of the model. The stone shows it as you type.',modelEditor]:stepOf(STEP), n=STEPS.findIndex(s=>s[0]===id);
   let el=host.querySelector('section.pstep'), fresh=false;
   if(!el||el.dataset.step!==id){
     host.innerHTML='';
     el=h('section',{class:'pstep','data-step':id,'aria-label':title},
-      h('header',{class:'phead'},h('h3',{text:`${n+1} · ${title}`}),h('p',{text:desc}),h('div',{class:'subtabs',role:'tablist','aria-label':title})),
+      h('header',{class:'phead'},h('h3',{text:n<0?title:`${n+1} · ${title}`}),h('p',{text:desc}),h('div',{class:'subtabs',role:'tablist','aria-label':title})),
       h('div',{class:'pbody winbody panel',id:'tab'}),
       h('footer',{class:'pfoot'}));
     host.append(el); fresh=true;
@@ -3657,11 +3919,11 @@ function renderTab(viewOnly){
   body.innerHTML=''; fn(body); if(id==='shape'||id==='engrave') tidyPanel(body,id);
   body.scrollTop=keep;
   const ft=el.querySelector('.pfoot'); ft.innerHTML='';
-  const prev=STEPS[n-1], next=STEPS[n+1];
+  const prev=n<0?null:STEPS[n-1], next=n<0?null:STEPS[n+1];
   /* the end of the steps: the navy Request Quote button (sb-corel.js SBX.quoteButton; it is navy only when it can make the quote) */
   document.body.classList.remove('sb-quote-ready');
   ap(ft,prev?h('button',{type:'button',class:'link',onclick:()=>goStep(prev[0])},'Back'):h('span'),
-    next?h('button',{type:'button',class:'nextbtn',onclick:()=>goStep(next[0])},'Next: '+next[1]):(SBX.quoteButton?SBX.quoteButton():h('span')));
+    next?h('button',{type:'button',class:'nextbtn',onclick:()=>goStep(next[0])},'Next: '+next[1]):(n<0?h('span'):SBX.quoteButton?SBX.quoteButton():h('span')));
 }
 /* 3D only: a row of the faces of the part, to pick one without clicking the model */
 function renderFacePick(){
@@ -4072,7 +4334,7 @@ window.SBCore={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks,
-  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, openWin, goStep, settleStage, renderPrice, togglePrice,
+  GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
 };

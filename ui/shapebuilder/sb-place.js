@@ -275,9 +275,11 @@
       const me = { L: Math.max(0, r.nx * d.length + Math.max(0, r.nx - 1) * r.gx), W: d.width, H: Math.max(0, r.ny * d.height + Math.max(0, r.ny - 1) * r.gy) };
       if (busyBox[id]) return Object.assign({ x: 0, y: 0, z: 0 }, me);   // a part anchored to itself (round about): on the ground
       busyBox[id] = true;
-      const a = tpl[id].anchor && typeof tpl[id].anchor === 'object' ? tpl[id].anchor : {}, to = a.to == null || a.to === 'ground' ? null : String(a.to);
+      // owner, 2026-12-10 (bench units): the part it is set against, the face and the alignment may be picked by a choice too
+      const a = tpl[id].anchor && typeof tpl[id].anchor === 'object' ? tpl[id].anchor : {}, aw = v => (v == null ? null : evalWord(v, env));
+      const toW = aw(a.to), to = toW == null || toW === '' || toW === 'ground' ? null : String(toW);
       const T = (to && to !== id ? boxOf(to) : null) || { x: 0, y: 0, z: 0, L: 0, W: 0, H: 0 };   // the ground, or a part that is not there
-      const p = anchorAt(T, me, to ? String(a.face || 'top') : 'top', a.align), off = a.offset && typeof a.offset === 'object' ? a.offset : {};
+      const p = anchorAt(T, me, to ? String(aw(a.face) || 'top') : 'top', aw(a.align)), off = a.offset && typeof a.offset === 'object' ? a.offset : {};
       const o = { x: p.x + evalRule(off.x, env), y: p.y + evalRule(off.y, env), z: p.z + evalRule(off.z, env), L: me.L, W: me.W, H: me.H };
       busyBox[id] = false;
       return (boxMemo[id] = o);
@@ -321,7 +323,123 @@
     const counts = ((model && model.counts) || []).filter(c => c && c.name).map(c => ({ name: String(c.name), one: String(c.one || c.name), n: c.role != null ? parts.filter(p => p.role === String(c.role)).length : Math.max(0, Math.round(evalRule(c.rule, env))) }));
     // the settings that matter as the others are set (a setting with show: 0 is left off the panel)
     const shown = {}; Object.keys(pdef).forEach(id => { shown[id] = pdef[id].show == null || evalRule(pdef[id].show, env) > 0; });
-    return { params, vars, parts, size, counts, shown, full: parts.length >= MAX_PARTS };
+    return { params, vars, parts, size, counts, shown, full: parts.length >= MAX_PARTS, problems: modelCheck(model) };
+  }
+
+  /* owner, 2026-12-10 (the model builder for every designer): what is wrong with a model, in plain words, so the Model
+     Builder can say so instead of building nothing. Never throws. modelCheck(model) -> [{ where, text }]:
+       a rule that is not a sum this reads ("seatL*"), a name that is not a setting, a worked-out value or a part's size,
+       a worked-out value used before it is worked out, a part's size that needs itself, a part set against a part that is
+       not there, parts set against each other in a loop (anchor loop), ids used twice or not usable in a sum, a setting
+       whose default is outside its smallest and largest, a choice setting with no choices. */
+  const FACES = ['top', 'bottom', 'front', 'back', 'left', 'right', 'inside'];
+  const DIMS = ['length', 'width', 'height'];
+  function modelCheck(model) {
+    const out = [], say = (where, text) => { if (out.length < 60) out.push({ where, text }); };
+    try {
+      const m = model && typeof model === 'object' ? model : {}, params = Array.isArray(m.params) ? m.params : [], vars = Array.isArray(m.vars) ? m.vars : [], parts = Array.isArray(m.parts) ? m.parts : [];
+      const pids = new Set(), vids = new Set(), tids = new Set(), choice = new Set(), nameOf = {};
+      const idOk = (id, what, where) => { if (!ID_RE.test(String(id == null ? '' : id))) { say(where, `${what} "${id == null ? '' : id}" cannot be used in a sum: start with a letter, then letters, digits or _ only.`); return false; } return true; };
+      params.forEach((p, i) => {
+        if (!p || typeof p !== 'object') return;
+        const where = `Setting "${p.name || p.id || i + 1}"`;
+        if (!idOk(p.id, 'The name', where)) return;
+        if (pids.has(p.id)) { say(where, `The name "${p.id}" is used by two settings.`); return; }
+        pids.add(p.id);
+        const ch = choicesOf(p);
+        if (Array.isArray(p.choices)) { if (!ch.length) say(where, 'It is a list with no choices.'); else { choice.add(p.id); if (p.def != null && !ch.some(c => c.id === String(p.def))) say(where, `Its default "${p.def}" is not one of its choices.`); } return; }
+        const lo = num(p.min), hi = num(p.max), d = num(p.def);
+        if (d == null) say(where, 'Its default is not a number.');
+        if (lo != null && hi != null && lo > hi) say(where, 'Its smallest is more than its largest.');
+        else if (d != null && ((lo != null && d < lo) || (hi != null && d > hi))) say(where, `Its default ${d} is outside ${lo != null ? lo : '...'} to ${hi != null ? hi : '...'}.`);
+      });
+      parts.forEach((t, i) => {
+        if (!t || typeof t !== 'object') return;
+        const where = `Part "${t.name || t.id || i + 1}"`;
+        if (!idOk(t.id, 'The id', where)) return;
+        if (t.id === 'ground') { say(where, 'The id "ground" is kept for the ground.'); return; }
+        if (tids.has(t.id)) { say(where, `The id "${t.id}" is used by two parts.`); return; }
+        tids.add(t.id); nameOf[t.id] = String(t.name || t.id);
+      });
+      const tplOf = ref => { if (tids.has(ref)) return ref; const mm = /^(.*?)(\d+)$/.exec(ref); return mm && tids.has(mm[1]) ? mm[1] : null; };
+      // the names one rule reads; bad: the rule cannot be read at all
+      function namesIn(r, acc) {
+        if (r == null || typeof r === 'number' || typeof r === 'boolean') return acc;
+        if (typeof r === 'string') {
+          if (!r.trim()) return acc;
+          const tr = parseExpr(r); if (!tr) { acc.bad.push(r); return acc; }
+          const walk = n => { if (!n) return; if (n.id) acc.ids.push(n.id); if (n.neg) walk(n.neg); if (n.a) walk(n.a); if (n.b) walk(n.b); };
+          walk(tr); return acc;
+        }
+        if (Array.isArray(r) || typeof r !== 'object') { acc.bad.push(JSON.stringify(r)); return acc; }
+        if (own(r, 'p')) acc.ids.push(String(r.p));
+        ['sum', 'mul', 'sub', 'div', 'min', 'max'].forEach(k => { if (own(r, k)) (Array.isArray(r[k]) ? r[k] : []).forEach(x => namesIn(x, acc)); });
+        if (own(r, 'eq')) acc.choices.push(String((Array.isArray(r.eq) ? r.eq : [])[0]));
+        if (own(r, 'pick')) { acc.choices.push(String(r.pick)); const of = r.of && typeof r.of === 'object' ? r.of : {}; Object.keys(of).forEach(k => namesIn(of[k], acc)); if (own(r, 'else')) namesIn(r.else, acc); }
+        if (own(r, 'part')) acc.ids.push(String(r.part) + '.' + String(r.dim || 'height'));
+        return acc;
+      }
+      const sizeDeps = {};   // part id -> the parts whose sizes its own sizes read
+      function rule(r, where, label, known, self) {
+        const acc = namesIn(r, { ids: [], choices: [], bad: [] });
+        acc.bad.forEach(b => say(where, `${label}: "${String(b).slice(0, 40)}" is not a sum that can be read. Use numbers, setting names, part sizes (seat.height), + - * / and brackets.`));
+        acc.ids.forEach(id => {
+          const k = id.indexOf('.');
+          if (k > 0) {
+            const ref = id.slice(0, k), dm = id.slice(k + 1), tp = tplOf(ref);
+            if (!tp) say(where, `${label}: "${ref}" is not a part.`);
+            else if (DIMS.indexOf(dm) < 0) say(where, `${label}: a part's size is ${ref}.length, ${ref}.width or ${ref}.height, not ${id}.`);
+            else if (self && sizeDeps[self]) sizeDeps[self].add(tp);
+          } else if (!pids.has(id) && !known.has(id)) say(where, vids.has(id) ? `${label}: "${id}" is used before it is worked out (move it down the list of worked-out values).` : `${label}: "${id}" is not a setting, a worked-out value or a part's size.`);
+        });
+        acc.choices.forEach(c => { if (!choice.has(c)) say(where, `${label}: "${c}" is not a setting with choices.`); });
+      }
+      const allV = new Set();
+      vars.forEach(v => { if (v && ID_RE.test(String(v.id))) vids.add(v.id); });
+      vars.forEach((v, i) => {
+        if (!v || typeof v !== 'object') return;
+        const where = `Worked-out value "${v.id || i + 1}"`;
+        if (!idOk(v.id, 'The name', where)) return;
+        if (pids.has(v.id) || allV.has(v.id)) { say(where, `The name "${v.id}" is already used.`); return; }
+        rule(v.rule, where, 'Rule', allV, null); allV.add(v.id);
+      });
+      parts.forEach(t => { if (t && tids.has(t.id)) sizeDeps[t.id] = new Set(); });
+      const anchorTo = {};
+      parts.forEach(t => {
+        if (!t || typeof t !== 'object' || !tids.has(t.id) || anchorTo[t.id]) return;
+        const where = `Part "${nameOf[t.id]}"`, d = t.dims && typeof t.dims === 'object' ? t.dims : {};
+        [['length', 'Length'], ['width', 'Width'], ['height', 'Height']].forEach(([k, lab]) => { if (d[k] == null || d[k] === '') say(where, `${lab} is empty.`); else rule(d[k], where, lab, allV, t.id); });
+        const a = t.anchor && typeof t.anchor === 'object' ? t.anchor : {}, off = a.offset && typeof a.offset === 'object' ? a.offset : {};
+        ['x', 'y', 'z'].forEach(k => rule(off[k], where, 'Offset ' + ({ x: 'left-right', y: 'up', z: 'front-back' })[k], allV, null));
+        if (t.repeat && typeof t.repeat === 'object') [['nx', 'Across'], ['ny', 'High'], ['gapX', 'Gap across'], ['gapY', 'Gap up']].forEach(([k, lab]) => rule(t.repeat[k], where, lab, allV, null));
+        if (t.when != null) rule(t.when, where, 'Built when', allV, null);
+        if (t.shape && typeof t.shape === 'object' && t.shape.rise != null) rule(t.shape.rise, where, 'Rise', allV, null);
+        // every part it may be set against (a choice may pick among several)
+        const words = v => { if (v == null) return []; if (typeof v === 'string') return [v]; if (v && typeof v === 'object' && own(v, 'pick')) { const of = v.of && typeof v.of === 'object' ? v.of : {}; return [].concat(...Object.keys(of).map(k => words(of[k])), own(v, 'else') ? words(v.else) : []); } return [null]; };
+        const tos = words(a.to);
+        anchorTo[t.id] = [];
+        tos.forEach(w => {
+          if (w === null) { say(where, 'It is set against something that is not a part id.'); return; }
+          if (w === '' || w === 'ground') return;
+          const tp = tplOf(w);
+          if (!tp) say(where, `It is set against "${w}", which is not a part.`); else anchorTo[t.id].push(tp);
+        });
+        words(a.face).forEach(w => { if (w !== null && w !== '' && FACES.indexOf(w) < 0) say(where, `"${w}" is not a face (top, bottom, front, back, left, right or inside).`); });
+      });
+      // loops: parts set against each other round about (anchor loop), and sizes that need themselves
+      const loops = (edges, text) => {
+        const state = {}, seen = new Set();
+        const visit = (id, path) => {
+          if (state[id] === 2) return; if (state[id] === 1) { const cyc = path.slice(path.indexOf(id)).concat([id]), key = cyc.slice(0, -1).slice().sort().join(); if (!seen.has(key)) { seen.add(key); text(cyc); } return; }
+          state[id] = 1; (edges[id] ? [...edges[id]] : []).forEach(n => visit(n, path.concat([id]))); state[id] = 2;
+        };
+        Object.keys(edges).forEach(id => visit(id, []));
+      };
+      loops(anchorTo, cyc => say(`Part "${nameOf[cyc[0]]}"`, `Anchor loop: ${cyc.map(c => nameOf[c]).join(' → ')}. A part cannot be set against itself, even round about; set one of them against the ground or another part.`));
+      loops(sizeDeps, cyc => say(`Part "${nameOf[cyc[0]]}"`, `Size loop: ${cyc.map(c => nameOf[c]).join(' → ')}. Each size reads the next one; give one of them a size of its own.`));
+      if (!tids.size) say('Parts', 'The model has no parts.');
+    } catch (err) { say('Model', 'The model could not be checked: ' + (err && err.message ? err.message : err)); }
+    return out;
   }
 
   /* ids at the edge to the add-on (contract A2): the root's ids never change; an added piece's part 'main' is its uid */
@@ -371,5 +489,5 @@
   }
 
   root.SBPlace = { placeAll, pieces, supports, canSit, addPiece, removePiece, partId, key, SETBACK_FROM, GROUND_GAP,
-    PRESETS, anchorAt, parseExpr, evalRule, evalWord, choicesOf, paramValue, modelParams, modelLayout, MAX_PARTS };
+    PRESETS, anchorAt, parseExpr, evalRule, evalWord, choicesOf, paramValue, modelParams, modelLayout, modelCheck, MAX_PARTS };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

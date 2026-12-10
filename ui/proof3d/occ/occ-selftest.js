@@ -129,6 +129,21 @@ if (core) {
     if (st.cap === 'bevel') check(occMeshes(S0.C).some(m => m.userData.key === 'cap.e_front~top'), label + ': the cap\'s bevel is not an exact face');
     exportClosed(label, S0.C, S0.T);
   }
+  // owner, 2026-12-10: the bench units are models too: one exact solid per part (seat, legs, back, pedestals, the walls,
+  // floor and niche doors of an urn compartment), each closed and valid; a seat edge is an exact face
+  for (const [label, type, st] of [['bench on two legs, bevelled seat', 'model:bench', { edge: 'bevel' }], ['bench with a back on its own legs', 'model:benchback', { backOn: 'legs' }],
+    ['cremation bench, doors on the end', 'model:benchcrem', { door: 'end' }], ['bench with the seat between end pedestals', 'model:benchped', { seatAt: 'between', pedH: 24, drop: 6 }]]) {
+    const S0 = await builder(C => { const P = C.newPiece('bench'); P.model = { type, params: st }; C.P = P; C.refresh(true); }, label);
+    const n = S0.C.LAST.parts.length;
+    check(n >= 3 && S0.log.length === n, label + ': ' + S0.log.length + ' of its ' + n + ' parts sent to OpenCascade');
+    S0.log.forEach(x => {
+      check(x.r.ok, label + ': ' + x.id + ' not built: ' + x.r.why);
+      if (x.r.check) check(x.r.check.valid && x.r.check.solids === 1 && x.r.check.volume > 0, label + ': ' + x.id + ' is not closed and valid: ' + JSON.stringify(x.r.check));
+    });
+    check(!S0.C.T3.occNotes.length, label + ': notes: ' + S0.C.T3.occNotes.join(' | '));
+    if (st.edge === 'bevel') check(occMeshes(S0.C).some(m => m.userData.key === 'seat.e_front~top'), label + ': the seat\'s bevel is not an exact face');
+    exportClosed(label, S0.C, S0.T);
+  }
   // owner, 2026-12-10: "Shell rock is where the rock pitch comes onto the face of the granite by x amount, it would be an
   // interior contour of the shape that would be rock pitch". A shell rock tablet (every face polished, so only the band is
   // rock pitch) is not sent to OpenCascade: it stays on the standard mesh, where the band is drawn, with the usual note,
