@@ -43,6 +43,17 @@ namespace DeepCarve.Setup
             return _scale;
         }
 
+        /// <summary>
+        /// A window's client height at 96 dpi (owner, 2026-12-11, after a review): <paramref name="want"/>, but never more than
+        /// the work area (in screen pixels) divided by the display scale, less <paramref name="margin"/> for the title bar
+        /// and a little air; never under <paramref name="least"/>. Windows Forms then scales it by the display scale.
+        /// </summary>
+        public static int FitHeight(int want, int least, int workAreaPx, float scale, int margin)
+        {
+            var room = (int)(workAreaPx / Math.Max(1f, scale)) - margin;
+            return Math.Max(least, Math.Min(want, room));
+        }
+
         private static Icon _icon;
 
         /// <summary>The DeepCarve app icon built into this program (src\DeepCarveFiles\app.ico, DeepCarveSetup.csproj), or null.</summary>

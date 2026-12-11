@@ -172,8 +172,9 @@ namespace DeepCarve.Setup
             MinimizeBox = false;
             AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
-            var area = Screen.PrimaryScreen.WorkingArea;
-            ClientSize = new Size(520, Math.Max(420, Math.Min(720, area.Height - 120)));
+            // at 96 dpi, then scaled: the room is the work area divided by the display scale (owner, 2026-12-11, after a
+            // review: the height limit was in screen pixels and ran off the screen at 150%)
+            ClientSize = new Size(520, Brand.FitHeight(720, 420, Screen.PrimaryScreen.WorkingArea.Height, Brand.Scale(this), 120));
             MinimumSize = new Size(360, 420);
 
             _status.Text = "Looking for a DeepCarve sign-in on this PC.";

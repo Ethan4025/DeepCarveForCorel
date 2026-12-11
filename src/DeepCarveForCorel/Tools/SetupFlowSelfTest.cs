@@ -329,7 +329,23 @@ namespace DeepCarve.Corel.Tools
                 Check(HubSpotForm.Judge("message|https://js-na2.hsforms.net|onBeforeFormSubmit|" + HubSpotForm.FormId) == HubSpotForm.Signal.None
                       && HubSpotForm.Judge(null) == HubSpotForm.Signal.None && HubSpotForm.Judge("submitted") == HubSpotForm.Signal.None
                       && HubSpotForm.Judge("event|" + HubSpotForm.SuccessEvent + "|" + HubSpotForm.FormId + "|x") == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("load-failed|script") == HubSpotForm.Signal.LoadFailed, "a form only being sent, or a line of another shape, is not a registration");
+                      && HubSpotForm.Judge("load-failed|offline") == HubSpotForm.Signal.LoadFailed, "a form only being sent, or a line of another shape, is not a registration");
+                // owner, 2026-12-11 (review): only HubSpot's embed script failing to load means "the form could not be
+                // loaded". HubSpot puts reCAPTCHA into the page from google.com and falls back to recaptcha.net itself.
+                Check(HubSpotForm.Judge("load-failed|script|https://js-na2.hsforms.net/forms/embed/246566616.js") == HubSpotForm.Signal.LoadFailed
+                      && HubSpotForm.Judge("load-failed|script|https://google.com/recaptcha/enterprise.js") == HubSpotForm.Signal.None
+                      && HubSpotForm.Judge("load-failed|script|https://recaptcha.net/recaptcha/enterprise.js") == HubSpotForm.Signal.None
+                      && HubSpotForm.Judge("load-failed|script|https://js-na2.hsforms.net.example.com/forms/embed/x.js") == HubSpotForm.Signal.None
+                      && HubSpotForm.Judge("load-failed|script") == HubSpotForm.Signal.None && HubSpotForm.Judge("load-failed|other") == HubSpotForm.Signal.None,
+                      "a script that did not load ends the form only when it is HubSpot's embed script");
+                var watch = new HubSpotForm.Watch();
+                var early = new HubSpotForm.Watch();
+                Check(early.Next("load-failed|script|" + HubSpotForm.EmbedScripts + "246566616.js") == HubSpotForm.Signal.LoadFailed
+                      && watch.Next("event|" + HubSpotForm.ReadyEvent + "|" + HubSpotForm.FormId) == HubSpotForm.Signal.Ready && watch.Ready
+                      && watch.Next("load-failed|script|" + HubSpotForm.EmbedScripts + "246566616.js") == HubSpotForm.Signal.None
+                      && watch.Next("load-failed|offline") == HubSpotForm.Signal.None
+                      && watch.Next("event|" + HubSpotForm.SuccessEvent + "|" + HubSpotForm.FormId) == HubSpotForm.Signal.Submitted,
+                      "once the form is ready, a later 'could not load' does not end it (the form can still be sent)");
 
                 string corel2 = Path.Combine(temp, "Corel2"), down2 = Path.Combine(temp, "Download2");
                 Directory.CreateDirectory(Path.Combine(corel2, "Programs64"));

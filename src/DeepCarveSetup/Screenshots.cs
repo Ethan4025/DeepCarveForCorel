@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -56,10 +57,23 @@ namespace DeepCarve.Setup
             void Check(bool ok, string what) { Seen.Add((ok ? "ok    " : "FAIL  ") + what); if (!ok) fails++; }
             Seen.Add("DeepCarve setup screens, version " + Brand.Version + ", display " + Screen.PrimaryScreen.Bounds.Width + "x" + Screen.PrimaryScreen.Bounds.Height + ", " + Dpi() + " dpi");
 
+            // owner, 2026-12-11 (review): the registration and sign-in windows fit the screen at 100-200% (work area in
+            // screen pixels and display scale of common screens; a title bar of about 32 px at 100%)
+            foreach (var (area, scale) in new[] { (1040, 1f), (1032, 1.5f), (1008, 1.5f), (728, 1.25f), (1392, 1.5f), (1392, 1.75f), (1904, 2f), (2112, 2.25f) })
+            {
+                int reg = Brand.FitHeight(860, 520, area, scale, 80), sign = Brand.FitHeight(720, 420, area, scale, 120);
+                Check(reg * scale + 32 * scale <= area && sign * scale + 32 * scale <= area,
+                      "work area " + area + " px at " + (int)(scale * 100) + "%: registration window " + (int)(reg * scale) + " px, sign-in window " + (int)(sign * scale) + " px tall, both fit");
+            }
+            Check(RegisterPage.For(RegisterForm.StandInUrl, false) == null && RegisterPage.For(RegisterForm.StandInUrl, true) != null
+                  && RegisterPage.For(RegisterForm.PageUrl, false) == RegisterPage.Real() && RegisterPage.For("https://" + RegisterForm.Host + "/other.html", true) == null,
+                  "setup serves only the real form page; the stand-in only to the screenshots");
+
             // ---- the registration setup
             using (var f = new RegisterForm(picture: true))
             {
                 await Open(f);
+                Fits(f, Check);
                 await Snap(f, "register-1-welcome.png");
 
                 var signals = new List<HubSpotForm.Signal>();
@@ -83,6 +97,15 @@ namespace DeepCarve.Setup
                         "for (var k in v) document.querySelector('[name='+k+']').value=v[k];})()");
                     await Task.Delay(300);
                     await Snap(f, "register-2a-form-filled.png");
+                    // owner, 2026-12-11 (review): after on-ready, a script of the page that does not load (as HubSpot's reCAPTCHA
+                    // from google.com where that is blocked; it falls back to recaptcha.net itself) does not end the form
+                    await f.Browser.ExecuteScriptAsync("(function(){window.addEventListener('error',function(e){if(e.target&&e.target.tagName==='SCRIPT')window.scriptErrors=(window.scriptErrors||0)+1;},true);" +
+                        "var s=document.createElement('script');s.src='https://recaptcha.invalid/recaptcha/enterprise.js';s.onerror=function(){};document.head.appendChild(s);})()");
+                    await Task.Delay(2500);
+                    var errors = await f.Browser.ExecuteScriptAsync("window.scriptErrors || 0");
+                    Check(errors != "0" && !form.IsCompleted && !signals.Contains(HubSpotForm.Signal.LoadFailed),
+                          "after on-ready, another script that does not load (" + errors + " seen by the page) leaves the form open");
+                    Check(f.DataFolder != null && !Directory.EnumerateFiles(f.DataFolder, "*.html", SearchOption.AllDirectories).Any(), "no page file is written to the temp folder (the pages come from memory)");
                     await f.Browser.ExecuteScriptAsync("document.querySelector('button[type=submit]').click()");
                     Check(await Until(() => form.IsCompleted, 5000) && form.Result != null && form.Result.Done, "the stand-in's 'sent' for the owner's form ends the form as registered");
                     await Task.Delay(300);
@@ -109,6 +132,20 @@ namespace DeepCarve.Setup
                 f.Close();
             }
 
+            // ---- a setup window (not picture mode) never shows the stand-in: the address is refused and nothing says ready
+            if (Installer.WebView2Version() != null)
+                using (var f = new RegisterForm())
+                {
+                    var signals = new List<HubSpotForm.Signal>();
+                    f.Signalled += s => signals.Add(s);
+                    await Open(f);
+                    var form = f.ShowForm(RegisterForm.StandInUrl);
+                    await Task.Delay(4000);
+                    var page = f.Browser == null ? "" : await f.Browser.ExecuteScriptAsync("location.href");
+                    Check(!form.IsCompleted && signals.Count == 0 && !page.Contains("stand-in"), "setup itself never opens the stand-in page (only the screenshots do)");
+                    f.Close();
+                }
+
             // ---- the real HubSpot form, only looked at (never filled or sent)
             if (Installer.WebView2Version() != null)
                 using (var f = new RegisterForm(picture: true))
@@ -116,6 +153,7 @@ namespace DeepCarve.Setup
                     var signals = new List<HubSpotForm.Signal>();
                     f.Signalled += s => signals.Add(s);
                     await Open(f);
+                    Fits(f, Check);
                     var form = f.ShowForm(RegisterForm.PageUrl);
                     var ready = await Until(() => signals.Contains(HubSpotForm.Signal.Ready) || form.IsCompleted, 30000);
                     await Task.Delay(2500);   // HubSpot's frame sizes itself after it is ready
@@ -139,6 +177,7 @@ namespace DeepCarve.Setup
             using (var f = SignInForm.ForPicture())
             {
                 await Open(f);
+                Fits(f, Check);
                 await Snap(f, "small-sign-in-window.png");
                 f.Close();
             }
@@ -150,6 +189,13 @@ namespace DeepCarve.Setup
             }
             Seen.Add(fails == 0 ? "screens OK" : "screens: " + fails + " checks failed");
             return fails == 0 ? 0 : 1;
+        }
+
+        /// <summary>The window as opened is not taller or wider than the screen's work area.</summary>
+        private static void Fits(Form f, Action<bool, string> check)
+        {
+            var area = Screen.FromControl(f).WorkingArea;
+            check(f.Height <= area.Height && f.Width <= area.Width, "\"" + f.Text + "\" is " + f.Width + "x" + f.Height + " px, inside the work area " + area.Width + "x" + area.Height);
         }
 
         private static int Dpi()

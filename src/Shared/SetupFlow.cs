@@ -78,6 +78,11 @@ namespace DeepCarve.Shared
         public const string SuccessEvent = "hs-form-event:on-submission:success";
         public const string FailedEvent = "hs-form-event:on-submission:failed";
         public const string ReadyEvent = "hs-form-event:on-ready";
+        /// <summary>Where the owner's embed script comes from (the src in <see cref="Snippet"/>). Only a failed load of a
+        /// script from here means the form could not load: HubSpot also puts other scripts into the page (reCAPTCHA from
+        /// google.com, with recaptcha.net when that is blocked), and one of those failing is HubSpot's to handle
+        /// (owner, 2026-12-11, after a review).</summary>
+        public const string EmbedScripts = "https://js-na2.hsforms.net/forms/embed/";
 
         /// <summary>What a line from the form page means.</summary>
         public enum Signal { None, Ready, Submitted, Refused, LoadFailed }
@@ -99,8 +104,10 @@ namespace DeepCarve.Shared
         /// One line from the form page (pure; the page's script writes these):
         ///   "event|&lt;event name&gt;|&lt;formId&gt;"                  a HubSpot form event raised in the page itself;
         ///   "message|&lt;origin&gt;|&lt;eventName&gt;|&lt;form id&gt;"         a legacy hsFormCallback message and who sent it;
-        ///   "load-failed|&lt;what&gt;"                             the form could not be loaded (no internet, blocked).
-        /// Only the owner's form counts, and a message only from HubSpot's own origin. Anything else is <see cref="Signal.None"/>.
+        ///   "load-failed|offline"                                  the page opened with no internet;
+        ///   "load-failed|script|&lt;src&gt;"                       a script of the page did not load (src without its query).
+        /// Only the owner's form counts, and a message only from HubSpot's own origin. A script that did not load counts
+        /// only when it is HubSpot's embed script (<see cref="EmbedScripts"/>). Anything else is <see cref="Signal.None"/>.
         /// </summary>
         public static Signal Judge(string line)
         {
@@ -115,9 +122,27 @@ namespace DeepCarve.Shared
                     if (p.Length != 4 || !IsHubSpotOrigin(p[1]) || !OurForm(p[3])) return Signal.None;
                     return p[2] == "onFormSubmitted" ? Signal.Submitted : p[2] == "onFormReady" ? Signal.Ready : Signal.None;
                 case "load-failed":
-                    return Signal.LoadFailed;
+                    if (p.Length == 2 && p[1] == "offline") return Signal.LoadFailed;
+                    return p.Length == 3 && p[1] == "script" && p[2].StartsWith(EmbedScripts, StringComparison.OrdinalIgnoreCase) ? Signal.LoadFailed : Signal.None;
                 default:
                     return Signal.None;
+            }
+        }
+
+        /// <summary>
+        /// The lines of one showing of the form, in order (RegisterForm keeps one per page load): <see cref="Judge"/>, and
+        /// once the form said it is ready, a later "could not load" is dropped. The form is on the screen by then, and a
+        /// script failing after that (reCAPTCHA when the form is sent) must not end the registration half way through.
+        /// </summary>
+        public sealed class Watch
+        {
+            public bool Ready { get; private set; }
+
+            public Signal Next(string line)
+            {
+                var s = Judge(line);
+                if (s == Signal.Ready) Ready = true;
+                return s == Signal.LoadFailed && Ready ? Signal.None : s;
             }
         }
     }
