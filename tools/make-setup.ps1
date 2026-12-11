@@ -10,18 +10,27 @@
 #       dist\DeepCarveSetup.exe was until 2026-12-10). No sign-in, no internet needed. tools\publish-release.ps1
 #       publishes it as the DeepCarveSetup.exe of a release: it is what the add-on's updater and the small setup download.
 #   powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1 -NoFonts -Register
-#       also dist\DeepCarveSetup-Register.exe: the registration setup (owner, 2026-12-11, for the convention): no add-on
+#       also dist\DeepCarveSetup-Trial-Register.exe: the registration setup (owner, 2026-12-11, for the convention): no add-on
 #       files inside, no DeepCarve sign-in. It shows the owner's HubSpot form; once HubSpot says the form was sent it
 #       downloads the newest release (as the small setup) and installs it. It carries the same download key as the small
 #       setup, so it must not be handed out until that key is replaced (docs\Updates.md, "The registration setup").
+#   powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1 -Edition Trial -Full -NoFonts
+#       the Trial edition (src\Directory.Build.props, docs\Trial-Merge.md) from the same commit: dist\DeepCarve-Trial (the
+#       add-on with the trial gate DeepCarveLicense.dll and its helper) and dist\DeepCarveSetup-Trial-Full.exe, the setup that
+#       carries it (tools\publish-release.ps1 -Edition Trial publishes it as DeepCarveSetup-Trial.exe in a trial-v<version>
+#       release). No small sign-in setup for the Trial edition: its website file is the registration setup below.
+#   The registration setup (-Register) is always the Trial edition (2026-12-11: registration setup = Trial setup):
+#       dist\DeepCarveSetup-Trial-Register.exe (was dist\DeepCarveSetup-Register.exe). It downloads trial releases only.
 #   (-MlcFonts <folder> takes the MLC monument fonts from another folder; -NoFonts builds without them on
 #   purpose. Without -NoFonts the build stops when no MLC fonts are found; see docs\Fonts.md)
-param([string]$MlcFonts = '', [switch]$NoFonts, [switch]$Full, [switch]$Register)
+param([string]$MlcFonts = '', [switch]$NoFonts, [switch]$Full, [switch]$Register, [ValidateSet('Full', 'Trial')][string]$Edition = 'Full')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $root   = Split-Path $PSScriptRoot -Parent
 $dotnet = 'C:\Program Files\dotnet\dotnet.exe'
-$addon  = Join-Path $root 'dist\DeepCarve'
+$addonName = if ($Edition -eq 'Trial') { 'dist\DeepCarve-Trial' } else { 'dist\DeepCarve' }
+$addon  = Join-Path $root $addonName
+$editionArg = "-p:DeepCarveEdition=$Edition"
 $setup  = Join-Path $root 'src\DeepCarveSetup'
 $zipFile = Join-Path $setup 'payload.zip'
 
@@ -50,20 +59,25 @@ if ($fontCount -eq 0 -and -not $NoFonts) {
 $setupKey = "$(& (Join-Path $PSScriptRoot 'make-update-key.ps1') -Setup)"
 $setupKey
 
-# 1. the add-on, as it is in the source now, and DeepCarve Files (DeepCarveFiles.exe) beside it
+# 1. the add-on (of this edition: -p:DeepCarveEdition), as it is in the source now, and DeepCarve Files (DeepCarveFiles.exe) beside it
 # (a DeepCarve Files started from dist keeps DeepCarve.dll open, and the build could not replace it)
 $open = Get-Process -Name 'DeepCarveFiles' -ErrorAction SilentlyContinue |
   Where-Object { -not $_.Path -or $_.Path.StartsWith($addon, [StringComparison]::OrdinalIgnoreCase) }
 if ($open) { throw 'DeepCarve Files is running from dist\DeepCarve. Close it, then run this again.' }
 # built from nothing each time: a file the add-on no longer has (removed 2026-12-06 and later) never goes into the setup.
 # Only the build folder dist\DeepCarve is emptied; its full path is checked first.
-if ((Test-Path -LiteralPath $addon) -and ([IO.Path]::GetFullPath($addon) -eq [IO.Path]::GetFullPath((Join-Path $root 'dist\DeepCarve')))) {
+if ((Test-Path -LiteralPath $addon) -and ([IO.Path]::GetFullPath($addon) -eq [IO.Path]::GetFullPath((Join-Path $root $addonName)))) {
   Remove-Item -LiteralPath $addon -Recurse -Force
 }
-& $dotnet build (Join-Path $root 'src\DeepCarveForCorel') -c Release -o $addon --nologo -v q
+& $dotnet build (Join-Path $root 'src\DeepCarveForCorel') -c Release -o $addon --nologo -v q $editionArg
 if ($LASTEXITCODE -ne 0) { throw 'The add-on did not build.' }
-& $dotnet build (Join-Path $root 'src\DeepCarveFiles') -c Release -o $addon --nologo -v q
+& $dotnet build (Join-Path $root 'src\DeepCarveFiles') -c Release -o $addon --nologo -v q $editionArg
 if ($LASTEXITCODE -ne 0) { throw 'DeepCarve Files did not build.' }
+# the trial gate goes only into the Trial edition (DeepCarveForCorel.csproj); a Full add-on never carries it
+$gateFiles = @('DeepCarveLicense.dll', 'DeepCarveLicenseHelper.exe') | Where-Object { Test-Path -LiteralPath (Join-Path $addon $_) }
+if ($Edition -eq 'Trial' -and $gateFiles.Count -ne 2) { throw "The Trial add-on in $addonName lacks the trial gate (DeepCarveLicense.dll, DeepCarveLicenseHelper.exe)." }
+if ($Edition -eq 'Full' -and $gateFiles.Count -gt 0) { throw "The Full add-on in $addonName carries trial files: $($gateFiles -join ', ')." }
+"Add-on: the $Edition edition in $addonName"
 
 # 1b. the MLC monument fonts (found in step 0), in Fonts\MLC beside the add-on, so they go into the
 # setup payload with it.
@@ -130,8 +144,8 @@ if ($Full) {
   [IO.File]::WriteAllText((Join-Path $setup 'payload.sha256'), $payloadSha)
 
   # 3. the full setup (built from nothing: the small and the full setup are two builds of one project)
-  $fullExe = Join-Path $root 'dist\DeepCarveSetup-Full.exe'
-  & $dotnet build $setup -c Release -o $out --nologo -v q --no-incremental -p:FullSetup=true
+  $fullExe = Join-Path $root $(if ($Edition -eq 'Trial') { 'dist\DeepCarveSetup-Trial-Full.exe' } else { 'dist\DeepCarveSetup-Full.exe' })
+  & $dotnet build $setup -c Release -o $out --nologo -v q --no-incremental -p:FullSetup=true $editionArg
   if ($LASTEXITCODE -ne 0) { throw 'The full setup program did not build.' }
   Copy-Item (Join-Path $out 'DeepCarveSetup.exe') $fullExe -Force
   Remove-Item $out -Recurse -Force
@@ -139,7 +153,9 @@ if ($Full) {
   "Made $fullExe with $($files.Count) add-on files ($([Math]::Round((Get-Item $fullExe).Length / 1MB, 1)) MB)"
 }
 
-# 4. the small setup for the website: no add-on files inside; it signs in to DeepCarve, then downloads a release
+# 4. the small setup for the website (the Full edition only): no add-on files inside; it signs in to DeepCarve, then
+# downloads a release
+if ($Edition -eq 'Full') {
 $smallExe = Join-Path $root 'dist\DeepCarveSetup.exe'
 & $dotnet build $setup -c Release -o $out --nologo -v q --no-incremental
 if ($LASTEXITCODE -ne 0) { throw 'The setup program did not build.' }
@@ -160,12 +176,13 @@ if ($inside -notcontains 'DeepCarve.update.key') {
   'Small setup: download key embedded'
   Write-Warning "This small setup carries the add-on's update key (there is no tools\setup-key.txt with a key of its own). Fine for a test on your own PC. Do not put this one on the website: anyone can take the key out of a public file, and revoking it would stop the updates of every installed add-on. Make a second read-only key first (docs\Updates.md, 'What to do to put it on the website')."
 }
+} else { 'No small sign-in setup for the Trial edition (its website file is the registration setup, -Register).' }
 
-# 5. the registration setup (owner, 2026-12-11): the small setup with the registration marker inside. Checked like the
+# 5. the registration setup (owner, 2026-12-11), always the Trial edition: the small setup with the registration marker inside. Checked like the
 # small setup: no add-on files, the DLLs its form window needs (WebView2 and its loader), the marker.
 if ($Register) {
-  $regExe = Join-Path $root 'dist\DeepCarveSetup-Register.exe'
-  & $dotnet build $setup -c Release -o $out --nologo -v q --no-incremental -p:RegisterSetup=true
+  $regExe = Join-Path $root 'dist\DeepCarveSetup-Trial-Register.exe'
+  & $dotnet build $setup -c Release -o $out --nologo -v q --no-incremental -p:RegisterSetup=true -p:DeepCarveEdition=Trial
   if ($LASTEXITCODE -ne 0) { throw 'The registration setup did not build.' }
   Copy-Item (Join-Path $out 'DeepCarveSetup.exe') $regExe -Force
   Remove-Item $out -Recurse -Force

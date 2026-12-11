@@ -67,6 +67,18 @@ else {
   $code = $LASTEXITCODE
   $e = @($o -split "`r?`n" | Where-Object { $_ -match ': error ' } | ForEach-Object { ($_ -replace [regex]::Escape($root + '\src\'), '') -replace '\s*\[[^\]]*\.csproj\]$', '' } | Select-Object -Unique)
   if ($code -and -not $e.Count) { $e += "check.csproj: error : the Trial build failed with no compiler error (exit $code)" }
+  # setup built as the Trial edition too (the registration setup and the Trial full setup are): check-build.ps1's setup project
+  $setupProj = Join-Path ([IO.Path]::GetTempPath()) ("deepcarve-check-" + $Name + '\setup\setup.csproj')
+  if (Test-Path -LiteralPath $setupProj) {
+    $trialSetup = Join-Path $dir 'setup'
+    New-Item -ItemType Directory -Force $trialSetup | Out-Null
+    Copy-Item -LiteralPath $setupProj -Destination (Join-Path $trialSetup 'setup.csproj') -Force
+    $o = & 'C:\Program Files\dotnet\dotnet.exe' build (Join-Path $trialSetup 'setup.csproj') -c Debug --nologo -v q -clp:NoSummary -p:DeepCarveEdition=Trial 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $se = @($o -split "`r?`n" | Where-Object { $_ -match ': error ' } | ForEach-Object { ($_ -replace [regex]::Escape($root + '\src\'), '') -replace '\s*\[[^\]]*\.csproj\]$', '' } | Select-Object -Unique)
+    if ($code -and -not $se.Count) { $se += "setup.csproj: error : the Trial setup build failed with no compiler error (exit $code)" }
+    $e += $se
+  } else { $e += 'setup.csproj: error : check-build.ps1 did not write its setup project' }
   if ($e.Count) { $e; "trial add-on build FAILED ($($e.Count) errors)" }
   else {
     'trial add-on build OK'

@@ -253,6 +253,7 @@ $setupProj = @"
     <Compile Include="$root\src\DeepCarveForCorel\Updates\IUpdateSource.cs" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\ReleaseInfo.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Policy\ReleaseNames.cs" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateKey.cs" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateVersion.cs" />
     <Reference Include="System.IO.Compression" />

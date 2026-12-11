@@ -35,7 +35,8 @@ namespace DeepCarve.Licensing
             {
                 SignIn = signIn,
                 Http = TrialClient.MakeHttp(),
-                Source = () => { var key = UpdateKey.Read(); return key == null ? null : new GitHubReleaseSource(key, UpdateVersion.Current()); },
+                // always a Full release: a confirmed sign-in moves a Trial install to the Full edition (Policy\ReleaseNames.cs)
+                Source = () => { var key = UpdateKey.Read(); return key == null ? null : new GitHubReleaseSource(key, UpdateVersion.Current(), ReleaseNames.Full); },
                 Channel = Channel,
                 Folder = download,
                 Tell = (step, line) => say?.Invoke(line),
