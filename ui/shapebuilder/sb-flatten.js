@@ -336,7 +336,9 @@ function facetsOf(e,parts){
         put(surfaceInfo(e,pt,'back'),{poly:mirrorX(joinPts(...rB.map(x=>x.inner)),L),holes:holes.map(hh=>mirrorX(hh,L)),cap:capB,n:[0,0,-1]});
         /* the slopes start at the top's own edge (own). An edge on the side arrises only cuts the two corners of the top, not
            its length: the slopes stay their full size (they were set back by that edge's whole depth) */
-        rF.forEach((r,i)=>crownAt(r)?crownPut(crownAt(r),W/2-r.own,-W/2+rB[i].own):strip(r.tag,r.p.map((q,k)=>across(q,r.D[k]/W)),r.p.map((q,k)=>across(q,1-rB[i].D[k]/W))));
+        /* owner, 2026-12-10: where a border's band lies below the polish (capRing: S) the side and the slopes start that far in */
+        const S=(r,k)=>r.S?r.S[k]||0:0, sk=r=>r.S?Math.max(0,...r.S):0;
+        rF.forEach((r,i)=>crownAt(r)?crownPut(crownAt(r),W/2-r.own-sk(r),-W/2+rB[i].own+sk(rB[i])):strip(r.tag,r.p.map((q,k)=>across(q,(S(r,k)+r.D[k])/W)),r.p.map((q,k)=>across(q,1-(S(rB[i],k)+rB[i].D[k])/W))));
         runs(rF,'front',pF); runs(rB,'back',pB);
       }
     } else if(pt.lift){

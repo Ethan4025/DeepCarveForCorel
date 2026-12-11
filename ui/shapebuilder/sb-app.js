@@ -343,7 +343,7 @@ function decodeType(r){
   const def={}; if(r.def&&typeof r.def==='object') Object.keys(r.def).slice(0,8).forEach(k=>{const v=r.def[k];def[k]=sizeRule(v)?{from:v.from,minus:num(v.minus),label:str(v.label)}:num(v);});
   return {id:'c:'+r.id,kind:r.kind,name:str(r.name)||'Untitled',sizing:r.sizing==='radius'?'radius':(r.kind==='corner'?'wd':null),group:str(r.group),add:num(r.add),
     set:str(r.set),tags:Array.isArray(r.tags)?r.tags.map(str).filter(Boolean).slice(0,12):[],drawnFor:str(r.drawnFor),appl:Array.isArray(r.appl)&&r.appl.length?r.appl.map(str):null,items:Array.isArray(r.items)&&r.items.length?r.items.map(str).slice(0,80):null,flip:r.flip!==false,
-    def,crown:!!r.crown,jitter:Math.max(0,Math.min(1,num(r.jitter))),band:r.band&&typeof r.band==='object'&&num(r.band.w)>0?{w:num(r.band.w),finish:str(r.band.finish)||'rock'}:null,
+    def,crown:!!r.crown,jitter:Math.max(0,Math.min(1,num(r.jitter))),band:r.band&&typeof r.band==='object'&&num(r.band.w)>0?Object.assign({w:num(r.band.w),finish:str(r.band.finish)||'rock'},typeof r.band.depth==='number'&&isFinite(r.band.depth)&&r.band.depth>=0?{depth:r.band.depth}:{}):null,
     margin:r.margin&&typeof r.margin==='object'&&num(r.margin.w)>0&&num(r.margin.d)>0?{w:num(r.margin.w),d:num(r.margin.d),profile:str(r.margin.profile)||'edge:bevel',finish:str(r.margin.finish)||'polished'}:null,repeat:r.repeat!==false,noAmount:!!r.noAmount,status:'approved',lineage:str(r.lineage)||r.id,ver:num(r.ver)||1,
     place:str(r.place)||'any',inset:num(r.inset),depth:str(r.depth)||'through',recess:num(r.recess),
     /* owner, 2026-12-10: a crown top's side profile (the top seen from the end), points as nodes; none: the straight fall */
@@ -354,7 +354,7 @@ const encNode=n=>({x:n.x,y:n.y,s:!!n.smooth,hi:n.hi?{dx:n.hi[0],dy:n.hi[1]}:null
 function encodeType(t){
   if(t.kind==='model') return Object.assign({kind:'model',name:t.name,group:t.group||'',set:t.set||'',tags:t.tags||[],items:t.items||[],status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1},modelData(t)||{});
   return {kind:t.kind,name:t.name,sizing:t.sizing||null,group:t.group||'',add:t.add||0,set:t.set||'',tags:t.tags||[],drawnFor:t.drawnFor||'',appl:t.appl||[],items:t.items||[],flip:t.flip!==false,
-  def:t.def||{},crown:!!t.crown,jitter:t.jitter||0,band:t.band&&+t.band.w>0?{w:+t.band.w,finish:t.band.finish||'rock'}:null,
+  def:t.def||{},crown:!!t.crown,jitter:t.jitter||0,band:t.band&&+t.band.w>0?Object.assign({w:+t.band.w,finish:t.band.finish||'rock'},t.band.depth!=null&&t.band.depth!==''&&isFinite(+t.band.depth)&&+t.band.depth>=0?{depth:+t.band.depth}:{}):null,
   margin:t.margin&&+t.margin.w>0&&+t.margin.d>0?{w:+t.margin.w,d:+t.margin.d,profile:t.margin.profile||'edge:bevel',finish:t.margin.finish||'polished'}:null,repeat:t.repeat!==false,noAmount:!!t.noAmount,status:t.status||'approved',lineage:t.lineage||'',ver:t.ver||1,place:t.place||'any',inset:t.inset||0,depth:t.depth||'through',recess:t.recess||0,
   side:t.kind==='top'&&Array.isArray(t.side)&&t.side.length>=2?t.side.map(encNode):null,
   nodes:(t.nodes||[]).map(encNode)};}
@@ -1021,7 +1021,9 @@ function bandEdge(e,pt,cap,tag){
     return {t:M.t,margin:true,mem:null,size:'',fin:M.fin,look:lookOf(M.fin),id:edgeId(cap,side),key:pt.id+'.b_'+cap,
       name:B.t.name+' Border Margin',on,p1:cap,p2:side,taper:false,fade:'auto',minus:null};}
   on[cap]=B.band.w; on[side]=0;
-  return {t:{id:B.t.id,name:B.t.name,group:B.t.group||'',nodes:BAND_SECT},band:true,mem:null,size:'',fin:B.band.fin,look:lookOf(B.band.fin),id:edgeId(cap,side),key:pt.id+'.b_'+cap,
+  /* sink: how far the band lies below the polish (owner, 2026-12-10). The edge itself has no depth (on[side] 0), so the
+     outline and every edge rule stay as they are; the 3D view, the faces laid flat and the exact solid lower the band */
+  return {t:{id:B.t.id,name:B.t.name,group:B.t.group||'',nodes:BAND_SECT},band:true,sink:B.band.depth||0,mem:null,size:'',fin:B.band.fin,look:lookOf(B.band.fin),id:edgeId(cap,side),key:pt.id+'.b_'+cap,
     name:B.t.name+' Border',on,p1:cap,p2:side,taper:false,fade:'auto',minus:null};
 }
 /* cut the edges that run the length of a profile piece into its end profile, in the edge's real cross-section */
@@ -1246,10 +1248,12 @@ function insetRing(pcs){
    - where the contour does not run into the outline nearby (a top that turns smoothly into the side), the band is cut
      square across at the corner.
    Sets on the band's piece: pre, post (the outline it also takes, before and after its own points); sw on a plain piece
-   it takes part of. A piece that gets X is given its own copy of its points first. */
+   it takes part of, and tk (owner, 2026-12-10): for each of that piece's points whether the band has it (the stone is
+   lowered there with the band, sb-3d.js). A piece that gets X is given its own copy of its points first. */
 function bandEnds(pcs){
   const n=pcs.length, isB=r=>!!(r.ed&&r.ed.band&&r.w>0&&r.p.length>1), plain=r=>!r.ed, cr=(a,b)=>a.x*b.y-a.y*b.x, dot=(a,b)=>a.x*b.x+a.y*b.y;
-  pcs.forEach(r=>{r.pre=null;r.post=null;r.sw=false;});
+  pcs.forEach(r=>{r.pre=null;r.post=null;r.sw=false;r.tk=null;});
+  const tkSet=(z,m)=>{if(!z.tk)z.tk=z.p.map(()=>false);z.tk[m]=true;};
   if(n<2||!pcs.some(isB)) return pcs;
   const segD=(p,a,b)=>{const d=sub(b,a), l=dot(d,d), t=l?Math.max(0,Math.min(1,dot(sub(p,a),d)/l)):0;return dist(p,add(a,mul(d,t)));};
   /* where the line a-b (b not included unless open: then it runs on past b) first meets c-d: how far along a-b, or null */
@@ -1298,10 +1302,10 @@ function bandEnds(pcs){
          through its neighbours: closer than the export can tell from a line, and the stone was open there (Shell Rock along
          the top of an Oval or Serpentine top 48 x 10 x 30, 6 open edges) */
       if(idx<0) for(const k of [best.m,best.m+1]) if(k>0&&k<q.p.length-1&&dist(q.p[k],best.at)<0.03&&idx<0){own(q);q.p[k]=best.at;q.inner[k]=best.at;idx=k;}
-      if(idx<0){own(q);idx=best.m+1;q.p.splice(idx,0,best.at);q.inner.splice(idx,0,best.at);if(q.ws)q.ws.splice(best.m,0,q.ws[best.m]);if(q.none)q.none.splice(best.m,0,q.none[best.m]);if(q.mix)q.mix.splice(best.m,0,q.mix[best.m]);}
+      if(idx<0){own(q);idx=best.m+1;q.p.splice(idx,0,best.at);q.inner.splice(idx,0,best.at);if(q.tk)q.tk.splice(idx,0,false);if(q.ws)q.ws.splice(best.m,0,q.ws[best.m]);if(q.none)q.none.splice(best.m,0,q.none[best.m]);if(q.mix)q.mix.splice(best.m,0,q.mix[best.m]);}
       end=q.p[idx];
       for(let s=0;s<=best.s;s++){const z=pcs[walk[s]], last=s===best.s, N=z.p.length;
-        for(let c=0;c<N;c++){const m=dir>0?c:N-1-c; if(last&&(dir>0?m>=idx:m<=idx)) break; z.inner[m]=end; z.sw=true; take.push(z.p[m]);}}
+        for(let c=0;c<N;c++){const m=dir>0?c:N-1-c; if(last&&(dir>0?m>=idx:m<=idx)) break; z.inner[m]=end; z.sw=true; tkSet(z,m); take.push(z.p[m]);}}
       take.push(end);
     } else {
       /* 3. neither (a top that turns smoothly into the side, or a band wider than the notch beside it is deep): cut
@@ -1315,7 +1319,7 @@ function bandEnds(pcs){
       const len=dist(b,end), on=z=>{const zb=sub(z,b), tt=dot(zb,dc);return Math.abs(cr(zb,dc))<1e-6&&tt>-1e-9&&tt<len+1e-6;};
       let stop=0; for(let c=0;c<N;c++){const m=dir>0?c:N-1-c;if(!on(nb.p[m]))break;stop=c;}
       const X=nb.p[dir>0?stop:N-1-stop];
-      for(let c=0;c<=stop;c++){const m=dir>0?c:N-1-c;nb.inner[m]=X;take.push(nb.p[m]);if(c<stop)nb.sw=true;}
+      for(let c=0;c<=stop;c++){const m=dir>0?c:N-1-c;nb.inner[m]=X;take.push(nb.p[m]);if(c<stop){nb.sw=true;tkSet(nb,m);}}
     }
     /* the piece's inner points, point for point with its own: the contour up to where it stops, the stop after that */
     const keep=C.slice(0,cut+1); let c=0;
@@ -1365,7 +1369,10 @@ function specialOutline(e,L,H){
          and the faces keep their places; everything after (3D, the exact solid, the flat faces) follows the outline it gives.
    band  a strip on the face from the outline in to an interior contour (Shell Rock: rock pitch that comes onto the face).
          The outline is not changed by it. w: how far it comes onto the face (the piece's border.band, else the type's);
-         faces: the front, or the front and the back (the piece's border.faces). See bandEdge. */
+         faces: the front, or the front and the back (the piece's border.faces). See bandEdge.
+         owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"". depth: how far the
+         band lies below the polished face (the piece's border.below, else the type's band.depth, else 0: level with the
+         face). 0 to 1" (the shop's range is 1/4" to 3/8"), and never more than three tenths of the stone's thickness. */
 function borderOf(e){
   const b=e.border; if(!b||!b.type) return null;
   const t=typeOf(b.type,'border'); if(!t||t.id!==b.type||t.kind!=='border'||!t.nodes) return null;
@@ -1373,7 +1380,8 @@ function borderOf(e){
   const rep=t.repeat!==false?{pitch:Math.max(0.5,num(b.pitch,+d.w||4)||4),depth:num(b.depth,+d.h||0.75),jitter:+t.jitter||0}:null;
   /* the band stays well inside the face: at most three tenths of the smaller of the Length and the Height */
   const room=Math.max(0.25,0.3*Math.min(+((e.dims||{}).length)||1e6,+((e.dims||{}).height)||1e6));
-  const band=tb?{w:Math.max(0.25,Math.min(room,num(b.band,+tb.w)||+tb.w)),fin:tb.finish||'rock',faces:b.faces==='both'?['front','back']:['front']}:null;
+  const band=tb?{w:Math.max(0.25,Math.min(room,num(b.band,+tb.w)||+tb.w)),fin:tb.finish||'rock',faces:b.faces==='both'?['front','back']:['front'],
+    depth:bandDepth(num(b.below,num(tb.depth,0)),e)}:null;
   /* owner, 2026-12-10: the margin (Scalloped) follows the cut line in by its width and down by its drop, in its own
      finish; at most the same three tenths in, and 0 typed is none. Only where the repeat cuts (a depth), and not with a band */
   const tm=!band&&rep&&rep.depth>0&&t.margin&&+t.margin.w>0&&+t.margin.d>0?t.margin:null, mt=tm?typeOf(tm.profile||'edge:bevel','edge'):null;
@@ -1386,11 +1394,14 @@ function borderOf(e){
   if(!rep&&!band) return null;
   return {t,rep,band,margin,where:b.where==='all'?['top','left','right']:['top'],fin:band?band.fin:(b.finish||'polished')};
 }
+/* owner, 2026-12-10: how far a band lies below the polish, held to 0 to 1" and to three tenths of the stone's thickness */
+const BAND_DEPTH_MAX=1;
+const bandDepth=(v,e)=>{const W=+((e&&e.dims)||{}).width||1e6;return Math.max(0,Math.min(BAND_DEPTH_MAX,0.3*W,isFinite(+v)?+v:0));};
 /* the piece's border as it is kept (P.border): the type, where it goes, and the sizes typed ('' is the type's own) */
 /* owner, 2026-12-10: a band (Shell Rock) starts along the top and both sides, where the rock pitch of the sides comes onto
    the face; a repeat (Scalloped) starts along the top. Changing between two borders of the same sort keeps where it goes. */
 const borderBand=id=>{const t=id?typeOf(id,'border'):null;return !!(t&&t.id===id&&t.band&&+t.band.w>0);};
-const newBorder=(type,was)=>({type,where:was&&was.where&&borderBand(was.type)===borderBand(type)?was.where:(borderBand(type)?'all':'top'),pitch:'',depth:'',band:'',margin:'',mdepth:'',mfinish:'',faces:(was&&was.faces)||'front'});
+const newBorder=(type,was)=>({type,where:was&&was.where&&borderBand(was.type)===borderBand(type)?was.where:(borderBand(type)?'all':'top'),pitch:'',depth:'',band:'',below:'',margin:'',mdepth:'',mfinish:'',faces:(was&&was.faces)||'front'});
 /* owner, 2026-12-10: under a Ridge or Apex top (crown) a repeat is cut down the sides only. The top of the walls is the
    straight line the four slopes rise from; cut into it, the slopes had nothing to sit on (the stone was open all along
    the top, 260 edges). So "the top" cuts nothing there and "the top and both sides" cuts both sides, the same in the
@@ -1818,8 +1829,9 @@ function priceAll(e,parts){
   }));
   parts.forEach(pt=>{const bd=pt.kind==='upright'&&pt.front&&pt.front.border;if(!bd)return;
     const mem=memberOf(bd.t.group), rate=bd.t.group?memberRate(bk,bd.t.group,'',bd.fin):undefined, len=Math.max((mem&&mem.min)||24,r2(bd.run));
-    /* a band (Shell Rock) says how far it comes onto the face; its length is the run on every face that carries it */
-    push('finishing',`${many?pt.name+', ':''}Border: ${bd.t.name}${bd.band?', '+fmtIn(bd.band.w):''}`,`${ftIn(len)}${bd.band&&bd.band.faces.length>1?' (front and back)':''} at ${rate==null?'no rate':money(rate)+' per linear foot'}`,rate,len/12,{key:pt.id+'.border',unit:'linft',finish:bd.fin,group:bd.t.group||null,size:bd.band?String(bd.band.w):null,shape:bd.t.id,part:pt.id});
+    /* a band (Shell Rock) says how far it comes onto the face; its length is the run on every face that carries it.
+       owner, 2026-12-10: and how far below the polish it lies (the rate is per linear foot as before) */
+    push('finishing',`${many?pt.name+', ':''}Border: ${bd.t.name}${bd.band?', '+fmtIn(bd.band.w)+(bd.band.depth>0?', '+fmtIn(bd.band.depth)+' below the polish':''):''}`,`${ftIn(len)}${bd.band&&bd.band.faces.length>1?' (front and back)':''} at ${rate==null?'no rate':money(rate)+' per linear foot'}`,rate,len/12,{key:pt.id+'.border',unit:'linft',finish:bd.fin,group:bd.t.group||null,size:bd.band?String(bd.band.w):null,shape:bd.t.id,part:pt.id});
     /* owner, 2026-12-10: the margin (Scalloped) is its own line, per linear foot of the run the repeat is cut along (on each
        face that carries it), under the border's group in the margin's finish. A shop may give it its own rate as the size
        'margin' of that group; else the group's rate in that finish */
@@ -1960,8 +1972,10 @@ function draw2D(svg,e,shapes,o){
       const pts=b.p.map(mv), inner=b.inner.map(mv), bd=pathD(pts.concat(inner.slice().reverse()),true), on=b.key===SEL;
       if(b.w>=0.2){const bf=fillOf(sh.g,b.key,b.look,pts.concat(inner),sh.corel&&SBX.libInfo?(b.fin||null):null,sh.base);bandS+=`<path d="${bd}" fill="${bf.fill}" pointer-events="none"/>`+(bf.lib?'':b.look==='polished'?`<path d="${bd}" fill="#0c151d" fill-opacity=".12" pointer-events="none"/>`:lookOverlay(bd,b.look,id));}
       if(on) bandS+=`<path d="${bd}" fill="#0b85ec" fill-opacity=".45" pointer-events="none"/>`;
+      /* owner, 2026-12-10: a band below the polish has a step down along its line: drawn as a dark line under the light one */
+      if(b.below>0&&!on) bandS+=`<path d="${pathD(inner)}" fill="none" stroke="#0f1820" stroke-opacity=".75" stroke-width="2.6" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
       bandS+=`<path d="${pathD(inner)}" fill="none" stroke="${on?'#0b85ec':(b.look==='polished'?'#0f1820':'#eef2f4')}" stroke-opacity=".9" stroke-width="${on?2.5:1}" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
-      bandHit+=`<path d="${bd}" fill="transparent" stroke="transparent" stroke-width="${b.w<0.5?12:1}" vector-effect="non-scaling-stroke" data-key="${b.key}" style="cursor:pointer"><title>${b.name}</title></path>`;
+      bandHit+=`<path d="${bd}" fill="transparent" stroke="transparent" stroke-width="${b.w<0.5?12:1}" vector-effect="non-scaling-stroke" data-key="${b.key}" style="cursor:pointer"><title>${b.name}${b.below>0?', '+fmtIn(b.below)+' below the polish':''}</title></path>`;
     });
     (sh.extras||[]).forEach(x=>{const d=pathD(x.poly.map(mv),true), dp=x.t.depth;
       exS+=`<path d="${d}" fill="${dp==='recess'?'#14171a':'transparent'}" fill-opacity="${dp==='recess'?0.3:1}" stroke="${dp==='through'?'none':'#32383d'}" stroke-width="1.5" ${dp==='surface'?'stroke-dasharray="4 3"':''} vector-effect="non-scaling-stroke" data-ex="${x.ex.uid}" style="cursor:move"><title>${x.t.name}</title></path>`;});
@@ -2027,7 +2041,7 @@ function bandsFor(e,pt,face,pieces){
   /* an edge that runs part of its side is drawn only where it runs (owner, 2026-12-10; runSpans) */
   if(pcs.some(x=>x.w>0)){bandEnds(insetRing(pcs));pcs.filter(x=>x.w>0).forEach(x=>{const nm=x.ed.band||x.ed.margin?x.ed.name:edgeTitle(pt,x.ed.id)+' edge';
     if(x.ed.run&&x.m){runSpans(x).forEach(([i0,i1])=>out.push({p:x.p.slice(i0,i1+1),inner:x.inner.slice(i0,i1+1),w:x.rw,look:x.ed.look,fin:x.ed.fin,key:x.ed.key,name:nm}));return;}
-    out.push({p:x.pre||x.post?joinPts(x.pre||[],x.p,x.post||[]):x.p,inner:x.inner,w:x.rw,look:x.ed.look,fin:x.ed.fin,key:x.ed.key,name:nm});});}
+    out.push(Object.assign({p:x.pre||x.post?joinPts(x.pre||[],x.p,x.post||[]):x.p,inner:x.inner,w:x.rw,look:x.ed.look,fin:x.ed.fin,key:x.ed.key,name:nm},x.ed.sink>0?{below:x.ed.sink}:{}));});}
   /* the line across the front where the sloping face meets the upright one carries an edge too */
   if(face==='front'&&pt.kind==='profile') (pt.front.zedges||[]).forEach(z=>{
     const ed=edgeGet(e,pt,z.up,z.dn); if(!ed) return;
@@ -2524,7 +2538,7 @@ document.addEventListener('keydown',ev=>{
 
 /* ---------- panel helpers ---------- */
 function row(label,...ctl){return h('div',{class:'row'},h('span',{class:'lab',text:label}),h('div',{class:'ctl'},ctl));}
-function numI(get,set,o){o=o||{};return h('input',{type:'number',step:o.step||0.25,min:o.min==null?0:o.min,value:get(),'aria-label':o.label,placeholder:o.ph,oninput:ev=>{const v=parseFloat(ev.target.value);set(isFinite(v)?v:(o.nullable?null:0));refresh();},onchange:()=>refresh(true)});}
+function numI(get,set,o){o=o||{};return h('input',Object.assign({type:'number',step:o.step||0.25,min:o.min==null?0:o.min},o.max!=null?{max:o.max}:{},{value:get(),'aria-label':o.label,placeholder:o.ph,oninput:ev=>{const v=parseFloat(ev.target.value);set(isFinite(v)?v:(o.nullable?null:0));refresh();},onchange:()=>refresh(true)}));}
 function dimI(get,set,label){return h('input',{type:'text',class:'dim',title:'Inches (36, 36 1/2) or feet and inches (3-6, 3\' 6")',value:dimStr(get()),'aria-label':label,
   onfocus:ev=>{ev.target._start=get();},   // the size before typing, put back if the typed text is refused
   oninput:ev=>{const v=parseDim(ev.target.value);ev.target.classList.toggle('bad',dimBad(ev.target));if(isFinite(v)&&v>0){set(v);refresh();}},
@@ -3075,8 +3089,10 @@ function borderRows(){
     row('Border',selI([['','None']].concat(list.map(x=>[x.id,x.name])),()=>b?b.type:'',v=>{P.border=v?newBorder(v,b):null;},{label:'Border'}),b&&t&&rep?editBtn('border','border.type'):null),
     b&&t?[row('Goes Along',selI(crown?[['top','The top (not cut on this top)'],['all','Both sides']]:[['top','The top'],['all','The top and both sides']],()=>b.where==='all'?'all':'top',v=>{b.where=v;},{label:'Border goes along'})),
       band?[row('Comes onto the Face by',numI(()=>+b.band>0?+b.band:+band.w,v=>{b.band=v;},{min:0.25,label:'Border comes onto the face by'})),
+        /* owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"" */
+        row('Below the Polish',numI(()=>b.below!==''&&b.below!=null?+b.below:+(band.depth||0),v=>{b.below=v;},{min:0,max:BAND_DEPTH_MAX,step:0.125,label:'Border below the polish'})),
         row('On',selI([['front','The front'],['both','The front and the back']],()=>b.faces==='both'?'both':'front',v=>{b.faces=v;},{label:'Border is on'})),
-        h('div',{class:'sub',text:'The outline stays as it is. The band is '+finOf(band.finish||'rock').name+' from the outline in to a line on the face. The panel inside that line keeps the face\u2019s finish and is the part that is engraved. The band takes the place of an edge set on the same edges of the face (Finishing, Edges).'+(wings?' It is not made on a stone with wings.':'')})]:null,
+        h('div',{class:'sub',text:'The outline stays as it is. The band is '+finOf(band.finish||'rock').name+' from the outline in to a line on the face, and lies Below the Polish by the depth typed (1/4" to 3/8" is usual; 0 to 1" can be typed, 0 is level with the face), with a step down along that line. The stone is that much thinner under the band. The panel inside that line keeps the face\u2019s finish and is the part that is engraved. The band takes the place of an edge set on the same edges of the face (Finishing, Edges).'+(wings?' It is not made on a stone with wings.':'')})]:null,
       rep?[row('Size of Each',numI(()=>+b.pitch||+d.w||4,v=>{b.pitch=v;},{min:0.5,label:'Border size of each'})),
         row('Depth',numI(()=>b.depth!==''&&b.depth!=null?+b.depth:(+d.h||0.75),v=>{b.depth=v;},{min:0,label:'Border depth'})),
         h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'+(crown?' This top slopes up from a straight line, so the border is not cut along the top: it is cut down both sides only.'+(b.where==='all'?'':' Pick Both sides to cut it.'):'')})]:null,
@@ -4472,8 +4488,9 @@ function sbBandsOf(e,pt,K){
   try{
     const tagged=(fr.pieces||[]).map(pc=>({key:pt.id+'.'+pc.tag,tag:pc.tag,p:pc.p}));
     bandsFor(e,pt,'front',tagged).forEach(b=>{if(!b.p||b.p.length<2||!b.inner||b.inner.length<2) return;
-      out.push({kind:'band',key:K(b.key),name:b.name,finish:b.fin||sbFinishOfKey(e,b.key),look:b.look||null,w:+(+b.w||0).toFixed(4),
-        points:XY(b.p.concat(b.inner.slice().reverse())),inner:XY(b.inner)});});
+      /* below (owner, 2026-12-10): how far a border's band lies below the polish, in inches; only on such a band */
+      out.push(Object.assign({kind:'band',key:K(b.key),name:b.name,finish:b.fin||sbFinishOfKey(e,b.key),look:b.look||null,w:+(+b.w||0).toFixed(4),
+        points:XY(b.p.concat(b.inner.slice().reverse())),inner:XY(b.inner)},b.below>0?{below:+(+b.below).toFixed(4)}:{}));});
   }catch(err){console.error('shape builder: the edge bands of '+pt.name+' were not sent',err);}
   const area=(kind,k,name,poly)=>{const f=sbFinishOfKey(e,k); if(!f||f===drawn||!poly||poly.length<3) return;
     out.push({kind,key:K(k),name,finish:f,look:lookOf(f)||null,w:0,points:XY(poly),inner:[]});};

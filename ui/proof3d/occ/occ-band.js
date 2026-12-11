@@ -7,6 +7,11 @@
  * between them as a real edge, the volume the same. Each face then takes its key whole (bandKeyOf), and Save STEP has the
  * band as a face of its own (named and coloured rock pitch when it is). A band that does not split leaves the part with a
  * note (geo.failed), so the part keeps the standard mesh and is left out of Save STEP.
+ * owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"". A band with a depth
+ * (b.depth, b.areas: ..\occ-spec.js bandsOf) is cut down by that much instead: each run's band, reaching a little past the
+ * stone's sides, is taken out of the solid from the face to the depth. The panel stays at the face, the band's face is at
+ * its nominal plane that far down (named rock pitch in Save STEP when it is), and the step along the interior contour is
+ * the band's too (occ-mesh.js keys it by bandStepKeyOf). The volume is the stone's less the band's area times its depth.
  */
 
 const FUZZY = 1e-5;   // inches: how close the line must lie to the face to split it
@@ -17,6 +22,7 @@ function free(...xs) { for (const x of xs) { if (Array.isArray(x)) free(...x); e
 export function applyBands(R, oc, shape, spec, geo, notes) {
   const made = [], tools = [];
   for (const b of spec.bands || []) {
+    if (b.depth > 0) { shape = cutBand(R, shape, spec, b, geo, notes); continue; }
     const t = b.cap === 'hi' ? spec.T : 0;
     for (const run of b.runs) {
       const edges = [];
@@ -52,6 +58,44 @@ export function applyBands(R, oc, shape, spec, geo, notes) {
     notes.push('the band\'s interior contour was not cut (' + ((x && x.message) || x) + ')'); geo.failed = true;
     return shape;
   } finally { free(made, sp, A, Tl, pr); }
+}
+
+/* a band below the polish: each run's band (b.areas) cut out of the solid from the face down to b.depth */
+function cutBand(R, shape, spec, b, geo, notes) {
+  // from the depth to past the face (hi: the front, at T), or from past the back to the depth (lo: the back, at 0)
+  const lo = b.cap === 'hi' ? spec.T - b.depth : -0.5, h = b.depth + 0.5;
+  for (const area of b.areas || []) {
+    const made = [];
+    try {
+      const r = area.concat([area[0]]);
+      for (let k = 0; k < r.length - 1; k++) if (Math.hypot(r[k + 1][0] - r[k][0], r[k + 1][1] - r[k][1]) > 1e-7) made.push(R.makeLine([r[k][0], r[k][1], lo], [r[k + 1][0], r[k + 1][1], lo]));
+      const w = R.assembleWire(made.slice()); made.push(w);
+      const face = R.makeFace(w); made.push(face);
+      const v = new R.Vector([0, 0, h]); made.push(v);
+      const tool = R.basicFaceExtrusion(face, v); made.push(tool);
+      const next = shape.cut(tool);
+      const n = next.solids ? next.solids.length : 1;
+      if (n !== 1) { free(next); throw new Error('it came out as ' + n + ' solids'); }
+      shape.delete(); shape = next;
+    } catch (x) { notes.push('the band below the polish was not cut (' + ((x && x.message) || x) + ')'); geo.failed = true; } finally { free(made); }
+  }
+  return shape;
+}
+
+/* the band's key for a point (x, y, t) on the step down along its interior contour: on a face across the face of the
+   stone, no deeper than the band, on the panel's edge and not on the stone's outline (dOut: how far it is from it), else null */
+export function bandStepKeyOf(spec, x, y, t, dOut) {
+  if (!(dOut > 2e-3)) return null;
+  for (const b of spec.bands || []) {
+    if (!(b.depth > 0)) continue;
+    const d = b.cap === 'hi' ? spec.T - t : t; if (d < -1e-4 || d > b.depth + 1e-3) continue;
+    const p = b.panel;
+    for (let k = 0; k < p.length; k++) {
+      const a = p[k], c = p[(k + 1) % p.length], dx = c[0] - a[0], dy = c[1] - a[1], l = dx * dx + dy * dy, s = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0;
+      if (Math.hypot(x - a[0] - dx * s, y - a[1] - dy * s) < 2e-3) return b.key;
+    }
+  }
+  return null;
 }
 
 function inside(poly, x, y) {

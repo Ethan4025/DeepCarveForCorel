@@ -444,6 +444,13 @@ function capRingOne(e,pt,cap,pieces,maxDep,noInsert){
     A.inner[x.aEnd]=x.X; A.D[x.aEnd]=r.D[ia];
     [A,r].forEach(q=>{q.has=q.D.some(v=>v>1e-6)||q.p.some((p,i)=>dist(p,q.inner[i])>1e-6);});
   });
+  /* owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"". S: how far below the
+     face the stone is at each point because a border's band lies there (bandEdge: sink), on the band's pieces and on the
+     points of a plain piece the band has taken at its end (bandEnds: tk); null on every other piece, so they are as before */
+  const sk=Math.max(0,...rows.filter(r=>r.ed&&r.ed.band).map(r=>+r.ed.sink||0));
+  rows.forEach(r=>{r.S=null;if(!(sk>0))return;
+    if(r.ed&&r.ed.band){if(+r.ed.sink>0)r.S=r.p.map(()=>+r.ed.sink);}
+    else if(r.tk&&r.tk.length===r.p.length&&r.tk.some(Boolean)) r.S=r.p.map((_,m)=>r.tk[m]?sk:0);});
   return rows;
 }
 /* A border's band on a flat end (Shell Rock; owner, 2026-12-10: "where the rock pitch comes onto the face of the granite by
@@ -472,7 +479,7 @@ function bandRuns(rows,cap,map3,nrm,place,seed,add,holes){
   if(!rows.some(is)) return done;
   holes=(holes||[]).filter(hh=>hh&&hh.length>2);
   if(holes.length){
-    const lines=rows.filter(is).map(r=>({p:r.inner,n:r.inner.length-1}));
+    const lines=rows.filter(is).map(r=>({p:r.inner,n:r.inner.length-1})); done.cl=lines;
     rows.forEach(r=>{if(is(r))r.cx=cutInto(r.inner,false,holes.map(hh=>({p:hh,n:hh.length})));});
     done.holes=holes.map(hh=>cutInto(hh,true,lines));
   }
@@ -489,13 +496,43 @@ function bandRuns(rows,cap,map3,nrm,place,seed,add,holes){
     const run=[], at=[]; for(let j=i;is(rows[j])&&!done.has(j);j=(j+1)%n){run.push(rows[j]);at.push(j);done.set(j,0);}
     const ed=run[0].ed, w=Math.max(0.25,+ed.on[cap]||0), level=run.every(r=>r.D.every(v=>v<1e-6)), step=Math.max(0.35,Math.min(1.05,w/3));
     /* with the outline the band takes at each end (bandEnds): from where its contour meets the outline, round to there again */
-    const poly=joinPts(joinPts(run[0].pre||[],...run.map(r=>r.o),run[run.length-1].post||[]),joinPts(...run.map(r=>r.cx||r.inner)).reverse());
-    /* owner, 2026-12-10: with no add (bandLine, for the exact solid), only each run's interior contour */
-    if(!add){(done.lines=done.lines||[]).push({key:ed.key,line:joinPts(...run.map(r=>r.cx||r.inner))});continue;}
-    if(ed.look==='rock'&&level&&poly.length>2){add(ed.key,rockCap(poly,done.holes||[],map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.5,0.5*w)}),ed.look);at.forEach(j=>done.set(j,step));}
-    else run.forEach(r=>add(ed.key,ringLoft(r,cap,place),ed.look));
+    const outer=joinPts(run[0].pre||[],...run.map(r=>r.o),run[run.length-1].post||[]), line=joinPts(...run.map(r=>r.cx||r.inner)), poly=joinPts(outer,line.slice().reverse());
+    /* owner, 2026-12-10: below the polish by sink (bandEdge): the band's surface is that far down, its chips further in */
+    const sink=+ed.sink||0; if(sink>0) done.sink=Math.max(done.sink||0,sink);
+    /* owner, 2026-12-10: with no add (bandLine, for the exact solid), only each run's interior contour, and the band itself
+       (outer: the outline it takes, from where its contour leaves the outline to where it comes back) */
+    if(!add){(done.lines=done.lines||[]).push({key:ed.key,line,outer,sink});continue;}
+    /* the step runs along the contour, and on to the outline where the band is cut across at an end (bandEnds: the cut
+       down the wall of a notch ends a little way from the outline) */
+    const pre=run[0].pre, post=run[run.length-1].post, stepLine=joinPts(pre&&pre.length?[pre[0]]:[],line,post&&post.length?[post[post.length-1]]:[]);
+    if(ed.look==='rock'&&level&&poly.length>2){
+      const g=rockCap(poly,done.holes||[],sink>0&&place?p=>place(p,sink):map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.5,0.5*w)});
+      add(ed.key,sink>0&&place?bandStep(g,densify(stepLine,step*0.9,false),sink,place,done.holes||[]):g,ed.look);at.forEach(j=>done.set(j,step));}
+    else{run.forEach(r=>add(ed.key,ringLoft(r,cap,place),ed.look));
+      if(sink>0&&place){const g=bandStep(null,stepLine,sink,place,done.holes||[]);if(g)add(ed.key,g,ed.look);}}
   }
   return done;
+}
+/* owner, 2026-12-10: the step down along a band's interior contour (line) from the face to sink below it, part of the band
+   (its key and finish). Not where a cut-out lies across the contour. g: the band's chipped surface (rockGeo, corners of
+   its own), which gets the step's triangles; null: the step alone (a plain strip) -> the geometry */
+function bandStep(g,line,sink,place,holes){
+  const P=[],U=[]; let s=0;
+  for(let i=0;i<line.length-1;i++){
+    const a=line[i], b=line[i+1], l=dist(a,b); if(!(l>1e-9)) continue;
+    const m=lerp(a,b,0.5); if(holes.some(hh=>pip(m,hh))){s+=l;continue;}
+    const A0=place(a,0),B0=place(b,0),A1=place(a,sink),B1=place(b,sink);
+    P.push(...A0,...B0,...B1,...A0,...B1,...A1); U.push(s,0,s+l,0,s+l,sink,s,0,s+l,sink,s,sink); s+=l;
+  }
+  if(!P.length) return g;
+  if(!g){const pos=[],uv=[],idx=[];for(let k=0;k<P.length/3;k++){pos.push(P[k*3],P[k*3+1],P[k*3+2]);uv.push(U[k*2],U[k*2+1]);idx.push(k);}
+    const o=geoFrom(pos,uv,idx);o.userData.nolines=true;return o;}
+  const at=n=>g.attributes[n]?Array.from(g.attributes[n].array):[], pos=at('position').concat(P), uv=at('uv').concat(U), col=at('color');
+  for(let k=0;k<P.length/3;k++) col.push(0.92,0.92,0.92);
+  const o=new THREE.BufferGeometry();
+  o.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); o.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  if(g.attributes.color) o.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  o.computeVertexNormals(); o.userData=Object.assign({},g.userData); g.dispose(); return o;
 }
 /* the cross-section an edge is cut to, from the flat end (inner) out to the side (outer): pairs of [how far across, how deep] */
 function ringSection(r,cap){
@@ -503,10 +540,11 @@ function ringSection(r,cap){
   const prim=r.ed.p1===cap, sec=sampleNodes(r.ed.t.nodes,p=>p).map(p=>prim?[p.x,p.y]:[p.y,p.x]); if(!prim) sec.reverse();
   return sec.map(q=>[Math.max(0,Math.min(1,q[0])),Math.max(0,Math.min(1,q[1]))]);
 }
-const ringCurve=(r,cap,place,i)=>ringSection(r,cap).map(q=>place(lerp(r.o[i],r.inner[i],q[0]),q[1]*r.D[i]));
+/* (owner, 2026-12-10) S: a border's band below the polish lowers its pieces (capRingOne) */
+const ringCurve=(r,cap,place,i)=>ringSection(r,cap).map(q=>place(lerp(r.o[i],r.inner[i],q[0]),(r.S?r.S[i]:0)+q[1]*r.D[i]));
 /* the surface of the edge on one piece (or the trimmed corner of a plain side), with the stone grain at its true size */
 function ringLoft(r,cap,place){
-  const sec=ringSection(r,cap), cols=r.p.map((o,i)=>sec.map(q=>place(lerp(r.o[i],r.inner[i],q[0]),q[1]*r.D[i])));
+  const sec=ringSection(r,cap), cols=r.p.map((o,i)=>sec.map(q=>place(lerp(r.o[i],r.inner[i],q[0]),(r.S?r.S[i]:0)+q[1]*r.D[i])));
   const g=gridGeo(cols); g.userData.nolines=true; return g;
 }
 /* owner, 2026-12-10: the surface of the edge on one piece, as add(key, geo, look) takes it. An edge that uses neither of
@@ -550,7 +588,14 @@ function edgeSurf(r,cap,place,add,key,look){
 function cornerPatch(a,b,cap,place){
   const A=ringCurve(a,cap,place,a.p.length-1), B=ringCurve(b,cap,place,0), d3=(x,y)=>Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);
   if(A.length===B.length&&A.every((q,i)=>d3(q,B[i])<1e-4)) return null;
-  const poly=A.concat(B.slice(1,-1).reverse()); if(poly.length<3) return null;
+  /* (owner, 2026-12-10) where a band below the polish meets an edge, the two sections need not share their ends: the ends
+     that differ are kept, so the patch closes the step between them. Beside a plain side the band's step (bandStep) and
+     the side's wall close it, as before */
+  let Bm=B.slice(1,-1); const lowered=(a.S||b.S)&&a.ed&&b.ed;
+  if(lowered){Bm=B.slice();if(Bm.length&&d3(Bm[Bm.length-1],A[A.length-1])<1e-6)Bm.pop();if(Bm.length&&d3(Bm[0],A[0])<1e-6)Bm.shift();}
+  const poly=A.concat(Bm.reverse()); if(poly.length<3) return null;
+  if(lowered){const n=[0,0,0];poly.forEach((p,k)=>{const q=poly[(k+1)%poly.length];n[0]+=(p[1]-q[1])*(p[2]+q[2]);n[1]+=(p[2]-q[2])*(p[0]+q[0]);n[2]+=(p[0]-q[0])*(p[1]+q[1]);});
+    if(Math.hypot(n[0],n[1],n[2])<1e-9) return null;}   /* points in one line (the band's end along a plain side): no face */
   const pos=[],uv=[],idx=[], o=poly[0], ex=A[A.length-1], ux=d3(ex,o)||1, X=[(ex[0]-o[0])/ux,(ex[1]-o[1])/ux,(ex[2]-o[2])/ux];
   poly.forEach(q=>{const r=[q[0]-o[0],q[1]-o[1],q[2]-o[2]],t=r[0]*X[0]+r[1]*X[1]+r[2]*X[2],w=Math.hypot(r[0]-t*X[0],r[1]-t*X[1],r[2]-t*X[2]);pos.push(q[0],q[1],q[2]);uv.push(t,w);});
   for(let i=1;i<poly.length-1;i++) idx.push(0,i,i+1);
@@ -778,8 +823,12 @@ function rebuild3DMesh(e,parts,name){
           if(crn&&np>1) [[r,cF,'front',pF],[rb,cB,'back',pB]].forEach(([q,rows,cap,place])=>{if(!cover(q))return;
             [[rows[pv],0],[rows[nx],q.p.length-1]].forEach(([nb,k])=>{const g=crownUnder(q,k,nb,cap,place);if(g)addMesh(nb.ed?nb.ed.key:pt.id+'.'+nb.tag,g,nb.ed?nb.ed.look:lookForKey(e,pt.id+'.'+nb.tag),false);});});
           if(crn) [[r,pF],[rb,pB]].forEach(([q,place])=>{if(!q.ed||cover(q))return;const g=crownStep(q,place);if(g)addMesh(q.ed.key,g,q.ed.look,false);});
-          if(crn) crownGeo(crn,W/2-r.own,-W/2+rb.own,(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
-          else addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
+          /* owner, 2026-12-10: under a band below the polish the crown starts that much in, as the band's surface does */
+          if(crn) crownGeo(crn,W/2-r.own-sinkOf(r),-W/2+rb.own+sinkOf(rb),(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
+          else if(!r.S&&!rb.S) addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
+          /* owner, 2026-12-10: where a band below the polish lies, the side starts that far in (each stretch its own wall) */
+          else wallRuns(r,rb).forEach((w,k)=>{const pl=r.p.slice(w.a,w.b+1), sf=w.f?sinkOf(r):0, sb=w.bk?sinkOf(rb):0;
+            addMesh(key,wallGeo(pl,across,outv,pl.map((_,j)=>(sf+r.D[w.a+j])/W),pl.map((_,j)=>1-(sb+rb.D[w.a+j])/W),look==='rock',i*7+3+k*101,W),look);});
         });
       } else
       pt.front.pieces.forEach((pc,i)=>{
@@ -804,7 +853,12 @@ function rebuild3DMesh(e,parts,name){
       });
       /* owner, 2026-12-08: a hole's walls are keyed '<part>.front~hole' (not the front): they run the stone's whole depth, and under
          the front's key they made its box that deep, so a design on a holed front never lined up (P3Map.keyInfo skips them) */
-      (pt.holes||[]).forEach(hh=>addMesh(pt.id+'.front~hole',wallGeo(hh.concat([hh[0]]),across,n=>[-n.x,-n.y,0],0,1,false,1,W),'sawn',false));
+      (pt.holes||[]).forEach(hh=>{
+        /* owner, 2026-12-10: where a hole lies in a band below the polish its wall starts that far in */
+        const parts=wg?null:holeRuns(hh,[[bF,rF],[bB,rB]]);
+        if(!parts) addMesh(pt.id+'.front~hole',wallGeo(hh.concat([hh[0]]),across,n=>[-n.x,-n.y,0],0,1,false,1,W),'sawn',false);
+        else parts.forEach(w=>addMesh(pt.id+'.front~hole',wallGeo(w.p,across,n=>[-n.x,-n.y,0],w.f?(bF.sink||0)/W:0,1-(w.bk?(bB.sink||0)/W:0),false,1,W),'sawn',false));
+      });
       (pt.flutes||[]).forEach(f=>{
         const back=f.face.endsWith('.back'), z=(back?-1:1)*(W/2+0.04)+pz, x0=f.x-f.w/2-L/2+px, x1=x0+f.w;
         const g=geoFrom([x0,f.y0+py,z,x1,f.y0+py,z,x1,f.y1+py,z,x0,f.y1+py,z],[0,0,1,0,1,1,0,1],back?[0,2,1,0,3,2]:[0,1,2,0,2,3]);
@@ -880,6 +934,32 @@ function rebuild3DMesh(e,parts,name){
 /* owner, 2026-12-10: rock pitch is built exactly too (OccSpec rockOf): the solid has the nominal faces, and the worker chips
    the exact face itself on its own edges (occ/occ-rock.js), so the stone stays closed and the chips still show. */
 T3.occNotes=[]; T3.occItems=[]; T3.occFlight=new Map(); T3.occWant=new Set();
+/* owner, 2026-12-10: a border's band below the polish (bandEdge: sink; capRingOne: S). sinkOf: how far below the face the
+   piece of the outline r is where the band has it. wallRuns: the stretches of a side (r on the front, rb on the back, the
+   same points) where the front and the back are each lowered or not: [{a, b (its first and last point), f, bk}] */
+const sinkOf=r=>r&&r.S?Math.max(0,...r.S):0;
+function wallRuns(r,rb){
+  const n=r.p.length-1, same=rb&&rb.p.length===r.p.length, cl=(S,i)=>!!S&&(S[i]>0||S[i+1]>0), out=[];
+  for(let i=0;i<n;i++){const f=cl(r.S,i), bk=same&&cl(rb.S,i), l=out[out.length-1];if(l&&l.f===f&&l.bk===bk)l.b=i+1;else out.push({a:i,b:i+1,f,bk});}
+  return out;
+}
+/* a hole's wall where a band below the polish lies over part of it: the hole's points with those where each band's contour
+   crosses it, cut into stretches lowered on the front (f) and on the back (bk) or not -> [{p, f, bk}], or null when no
+   band below the polish touches it (the wall is as before). caps: [[done, rows]] for the front and the back (bandRuns) */
+function holeRuns(hh,caps){
+  let lp=hh; const pan=caps.map(([d,rows])=>d&&d.sink>0?bandInner(rows,d):null);
+  if(!pan.some(Boolean)) return null;
+  caps.forEach(([d])=>{if(d&&d.sink>0&&d.cl)lp=cutInto(lp,true,d.cl);});
+  const n=lp.length, cls=[];
+  for(let k=0;k<n;k++){const m=lerp(lp[k],lp[(k+1)%n],0.5);cls.push((pan[0]&&!pip(m,pan[0])?1:0)+(pan[1]&&!pip(m,pan[1])?2:0));}
+  if(cls.every(c=>!c)) return null;
+  const s0=cls.findIndex((c,k)=>c!==cls[(k-1+n)%n]);
+  if(s0<0) return [{p:lp.concat([lp[0]]),f:!!(cls[0]&1),bk:!!(cls[0]&2)}];
+  const out=[];
+  for(let j=0;j<n;j++){const k=(s0+j)%n, c=cls[k], l=out[out.length-1];
+    if(l&&l.c===c) l.p.push(lp[(k+1)%n]); else out.push({c,p:[lp[k],lp[(k+1)%n]],f:!!(c&1),bk:!!(c&2)});}
+  return out;
+}
 /* owner, 2026-12-10: the interior contour of a border's band (Shell Rock) on the front or back of an upright, from the same
    capRing and bandRuns the standard mesh draws it with, for the exact solid (OccSpec bandsOf) -> {runs:[{key,line}], panel} */
 function bandLine(e,pt,cap){
