@@ -64,9 +64,10 @@
     <EmbeddedResource Include="obj\update.key" LogicalName="DeepCarve.update.key" Condition="Exists('obj\update.key')" />
   </ItemGroup>
 
-  <!-- convention-trial (docs\Trial-Merge.md): the trial gate DeepCarveLicense.dll (src\Licensing) and its helper
-       DeepCarveLicenseHelper.exe, built beside DeepCarve.dll with the prompt's Locked\*.xslt. Only Trial\TrialHooks.cs uses them. -->
-  <ItemGroup>
+  <!-- The Trial edition only (src\Directory.Build.props, docs\Trial-Merge.md): the trial gate DeepCarveLicense.dll
+       (src\Licensing) and its helper DeepCarveLicenseHelper.exe, built beside DeepCarve.dll with the prompt's
+       Locked\*.xslt. Only Policy\TrialPolicy.cs uses them. A Full build ships neither. -->
+  <ItemGroup Condition="'$(DeepCarveEdition)' == 'Trial'">
     <ProjectReference Include="..\DeepCarveLicense\DeepCarveLicense.csproj" />
     <ProjectReference Include="..\DeepCarveLicenseHelper\DeepCarveLicenseHelper.csproj" />
   </ItemGroup>

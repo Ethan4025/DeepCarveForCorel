@@ -225,7 +225,9 @@ namespace DeepCarve.Setup
             try
             {
                 File.WriteAllText(resultFile, "ok " + DeepCarve.Shared.SetupInstall.InstallAddon(Payload, corel, Busy));
-                TrialFolderAccess.Allow(corel);   // convention-trial: quiet removal after the trial (docs\Trial-Merge.md)
+#if DEEPCARVE_TRIAL
+                TrialFolderAccess.Allow(corel);   // the Trial edition only: quiet removal after the trial (docs\Trial-Merge.md)
+#endif
                 return 0;
             }
             catch (Exception ex)

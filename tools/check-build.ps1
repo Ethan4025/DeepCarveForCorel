@@ -33,8 +33,9 @@ $proj = @"
     </AssemblyAttribute>
     <Compile Include="$src\**\*.cs" Exclude="$src\obj\**;$src\bin\**" />
     <Compile Include="$root\src\Shared\*.cs" />
-    <!-- convention-trial: the trial gate's sources, so Trial\TrialHooks.cs is checked (docs\Trial-Merge.md) -->
-    <Compile Include="$root\src\Licensing\**\*.cs" />
+    <!-- the Trial edition only (-p:DeepCarveEdition=Trial, tools\check-license.ps1 builds a copy of this project so):
+         the trial gate's sources, so Policy\TrialPolicy.cs is checked (docs\Trial-Merge.md). A Full build has none. -->
+    <Compile Include="$root\src\Licensing\**\*.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Reference Include="System.Security" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="`$(DcWebView2Version)" />
     <PackageReference Include="Newtonsoft.Json" Version="`$(DcNewtonsoftJsonVersion)" />
@@ -61,7 +62,7 @@ param([string]$Dll, [string]$Src, [string]$Root, [string]$Dir)
 $ErrorActionPreference = 'Stop'
 $asm = [Reflection.Assembly]::LoadFrom($Dll)
 $bad = 0
-foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','FinishPicturesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','Proof3DStepsSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest','UpdateSelfTest','LibrarySelfTest','EmblemSelfTest','SbProjectSelfTest','WebServeSelfTest','WindowFitSelfTest','CrashGuardSelfTest','FaceVectorSelfTest','StageTabsSelfTest','SetupFlowSelfTest') {
+foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','FinishPicturesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','Proof3DStepsSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest','UpdateSelfTest','LibrarySelfTest','EmblemSelfTest','SbProjectSelfTest','WebServeSelfTest','WindowFitSelfTest','CrashGuardSelfTest','FaceVectorSelfTest','StageTabsSelfTest','SetupFlowSelfTest','LicensePolicySelfTest') {
   try {
     $t = $asm.GetType('DeepCarve.Corel.Tools.' + $n, $true)
     $m = $t.GetMethod('SelfTest', [Reflection.BindingFlags]'Public,NonPublic,Static', $null, [Type[]]@(), $null)

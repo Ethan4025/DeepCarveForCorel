@@ -238,6 +238,69 @@ namespace DeepCarve.Licensing
             check(CheckIn(g7, true) == null, "subscription: the trial key is still checked in");
         }
 
+        // ---- the add-on's policy against the static gate, on a throw-away key ------------------------------------
+
+        /// <summary>
+        /// For the add-on's Trial policy self-test (src\DeepCarveForCorel\Policy\LicensePolicySelfTest.cs):
+        /// <paramref name="decides"/> asks the policy and gives back { decided, open }. The static gate runs on a throw-away
+        /// key, a temp folder and a made-up website (nothing real is read, written or called): no key built in -> the
+        /// policy decides nothing; active trial -> open; expired / revoked -> locked; a confirmed sign-in -> open.
+        /// </summary>
+        public static string[] ThroughPolicy(Func<bool[]> decides)
+        {
+            var fails = new List<string>();
+            void Check(bool ok, string what) { if (!ok) fails.Add(what); }
+            var root = Path.Combine(Path.GetTempPath(), "deepcarve-policy-selftest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try
+            {
+                var built = decides();
+                Check(LicenseGate.HasKey || (built.Length == 2 && !built[0]), "policy: without the trial public key the policy still decides");
+                using (var rsa = new RSACng(2048))
+                {
+                    var p = rsa.ExportParameters(false);
+                    string n = Convert.ToBase64String(p.Modulus), e = Convert.ToBase64String(p.Exponent);
+                    var now = new DateTime(2026, 12, 11, 15, 0, 0, DateTimeKind.Utc);
+                    var ends = now.AddDays(30);
+                    var site = new FakeSite();
+                    site.Answer = body => Reply(HttpStatusCode.OK, Signed(rsa, Payload((string)body["key"], (string)body["machineId"], now, ends)));
+                    LicenseEngine Use(string name)
+                    {
+                        var g = new LicenseEngine(Path.Combine(root, name), () => now, n, e, Pc, new TrialClient(new HttpClient(site), "https://site.invalid/api/license/activate"));
+                        LicenseGate.UseForTest(g, n, e);
+                        return g;
+                    }
+                    bool[] Ask() { LicenseGate.RefreshForTest(); return decides(); }
+
+                    var active = Use("active");
+                    Check(Ask()[0] && !Ask()[1], "policy: a new PC without a key is open");
+                    Check(active.ActivateAsync(Key, CancellationToken.None).GetAwaiter().GetResult() == null, "policy: the test key was not taken");
+                    var a = Ask();
+                    Check(a[0] && a[1], "policy: an active trial is not open");
+
+                    active.Trial.NoteServer("expired");
+                    a = Ask();
+                    Check(a[0] && !a[1], "policy: an expired trial is open");
+
+                    var revoked = Use("revoked");
+                    revoked.ActivateAsync(Key, CancellationToken.None).GetAwaiter().GetResult();
+                    revoked.Trial.NoteServer("revoked");
+                    a = Ask();
+                    Check(a[0] && !a[1], "policy: a revoked key is open");
+
+                    revoked.SignedIn();
+                    a = Ask();
+                    Check(a[0] && a[1], "policy: a confirmed sign-in after the trial is not open");
+                }
+            }
+            catch (Exception ex) { fails.Add("policy: stopped: " + ex.GetType().Name + ": " + ex.Message); }
+            finally
+            {
+                LicenseGate.EndTest();
+                try { Directory.Delete(root, true); } catch { }
+            }
+            return fails.ToArray();
+        }
+
         // ---- removal and restore in a temp folder ----------------------------------------------------------------
 
         private static void Write(string path, string text)

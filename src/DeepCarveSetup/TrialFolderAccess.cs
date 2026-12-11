@@ -6,7 +6,7 @@ using System.Security.Principal;
 namespace DeepCarve.Setup
 {
     /// <summary>
-    /// Branch convention-trial only (docs\Trial-Merge.md). Owner, 2026-12-11 ("Setup allows quiet removal"): setup, which
+    /// The Trial edition only (called under DEEPCARVE_TRIAL; docs\Trial-Merge.md). Owner, 2026-12-11 ("Setup allows quiet removal"): setup, which
     /// runs with administrator rights, lets the Windows users of this PC change the add-on folder
     /// (&lt;CorelDRAW&gt;\Programs64\Addons\DeepCarve), so DeepCarve can take its working files out after the trial, and put
     /// them back after a sign-in, without the Windows "allow changes" box. Only that one folder; nothing above it.

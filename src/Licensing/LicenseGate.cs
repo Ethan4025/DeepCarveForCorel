@@ -31,19 +31,16 @@ namespace DeepCarve.Licensing
     /// </summary>
     public static class LicenseGate
     {
-        // ---- THE SWITCH (code only; never a setting) ---------------------------------------------------------------
+        // ---- THE SWITCH (code only; never a setting). The public key itself is in TrialPublicKey.cs (one place, shared
+        // with the registration setup). -----------------------------------------------------------------------------
         public const bool Enforced = true;
-        /// <summary>The trial key pair's public key (its own pair, not deepcarve.online's): RSA modulus, standard base64.</summary>
-        internal const string PublicKeyModulus = "";
-        /// <summary>The exponent, standard base64, usually "AQAB".</summary>
-        internal const string PublicKeyExponent = "";
 
-        public static bool HasKey => PublicKeyModulus.Length > 0 && PublicKeyExponent.Length > 0;
+        public static bool HasKey => TrialPublicKey.HasKey;
         public static bool IsOn => Enforced && HasKey;
 
         /// <summary>Documents\DeepCarve\License: the kept answers, the config file and the settings copy. In Documents (not
         /// AppData) because CorelDRAW runs as a packaged app and the helper that removes and restores runs outside it.</summary>
-        public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DeepCarve", "License");
+        public static string Folder => _testFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DeepCarve", "License");
 
         /// <summary>Raised when the decision may have changed (a key activated, a check-in, a sign-in).</summary>
         public static event EventHandler Changed;
@@ -60,7 +57,7 @@ namespace DeepCarve.Licensing
             get
             {
                 if (_engine != null) return _engine;
-                var e = new LicenseEngine(Folder, null, PublicKeyModulus, PublicKeyExponent, MachineId.Current(), new TrialClient(TrialClient.MakeHttp()))
+                var e = new LicenseEngine(Folder, null, TrialPublicKey.Modulus, TrialPublicKey.Exponent, MachineId.Current(), new TrialClient(TrialClient.MakeHttp()))
                 { MachineName = SafeMachineName() };
                 Interlocked.CompareExchange(ref _engine, e, null);
                 return _engine;
@@ -200,6 +197,28 @@ namespace DeepCarve.Licensing
         internal static void SignedInByRestore() { try { Engine.SignedIn(); } catch { } Fresh(); Raise(); }
 
         private static void Fresh() { _last = null; Interlocked.Exchange(ref _lastTicks, 0); }
+
+        // ---- self-tests only (LicenseSelfTest.ThroughPolicy): the static gate on a throw-away key, a temp folder and a
+        // made-up website, so the add-on's policy is tested as it runs. Never called by the add-on itself.
+        private static string _testFolder;
+
+        internal static void UseForTest(LicenseEngine engine, string modulus, string exponent)
+        {
+            _testFolder = engine?.Folder;
+            _engine = engine;
+            TrialPublicKey.UseForTest(modulus, exponent);
+            Fresh();
+        }
+
+        internal static void EndTest()
+        {
+            _engine = null;
+            _testFolder = null;
+            TrialPublicKey.UseForTest(null, null);
+            Fresh();
+        }
+
+        internal static void RefreshForTest() => Fresh();
 
         internal static void Log(string line)
         {

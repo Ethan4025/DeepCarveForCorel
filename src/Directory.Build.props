@@ -10,4 +10,17 @@
     <DcNewtonsoftJsonVersion>13.0.3</DcNewtonsoftJsonVersion>
   </PropertyGroup>
 
+  <!-- The two editions of DeepCarve, from one codebase (docs\Trial-Merge.md):
+       Full  (the default) the add-on as it always was: no key, no check with deepcarve.design, nothing removed.
+       Trial the 30-day trial: the same features, with the trial gate (src\Licensing, DeepCarveLicense.dll) behind the one
+             license policy of the add-on (src\DeepCarveForCorel\Policy). Build it with -p:DeepCarveEdition=Trial
+             (tools\make-setup.ps1 -Edition Trial). The constant DEEPCARVE_TRIAL is set for it; only the policy folder,
+             src\Licensing and setup use it. -->
+  <PropertyGroup>
+    <DeepCarveEdition Condition="'$(DeepCarveEdition)' == ''">Full</DeepCarveEdition>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DeepCarveEdition)' == 'Trial'">
+    <DefineConstants>$(DefineConstants);DEEPCARVE_TRIAL</DefineConstants>
+  </PropertyGroup>
+
 </Project>

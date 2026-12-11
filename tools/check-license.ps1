@@ -15,7 +15,7 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 $errors = @()
 foreach ($p in 'DeepCarveLicense', 'DeepCarveLicenseHelper') {
   $proj = Join-Path $root "src\$p\$p.csproj"
-  $o = & 'C:\Program Files\dotnet\dotnet.exe' build $proj -c Debug -o $dir --nologo -v q -clp:NoSummary 2>&1 | Out-String
+  $o = & 'C:\Program Files\dotnet\dotnet.exe' build $proj -c Debug -o $dir --nologo -v q -clp:NoSummary -p:DeepCarveEdition=Trial 2>&1 | Out-String
   $code = $LASTEXITCODE
   $e = @($o -split "`r?`n" | Where-Object { $_ -match ': error ' } | ForEach-Object { ($_ -replace [regex]::Escape($root + '\src\'), '') -replace '\s*\[[^\]]*\.csproj\]$', '' } | Select-Object -Unique)
   if ($code -and -not $e.Count) { $e += "$($p).csproj: error : the build failed with no compiler error (exit $code)" }
@@ -51,3 +51,55 @@ if ($bad.Count) { $bad } else { 'license self-test OK' }
 $script = Join-Path $dir 'licensetest.ps1'
 [IO.File]::WriteAllText($script, $test)
 & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Dir $dir -Root $root
+
+# ---- the two editions (docs\Trial-Merge.md, "Two editions on main") -------------------------------------------------
+# 1. The add-on built as the Trial edition: the same private project check-build.ps1 wrote (deepcarve-check-<Name>\
+#    check.csproj), copied to its own folder and built with -p:DeepCarveEdition=Trial, then its policy self-test
+#    (LicensePolicySelfTest: the Trial policy through the trial gate on a throw-away key) and the update self-test (a
+#    Trial build takes only trial releases). The Full build's own policy self-test runs in check-build.ps1.
+$checkProj = Join-Path ([IO.Path]::GetTempPath()) ("deepcarve-check-" + $Name + '\check.csproj')
+$trialDir = Join-Path $dir 'addon'
+if (-not (Test-Path -LiteralPath $checkProj)) { 'trial add-on build not run: check-build.ps1 did not write its project' }
+else {
+  New-Item -ItemType Directory -Force $trialDir | Out-Null
+  Copy-Item -LiteralPath $checkProj -Destination (Join-Path $trialDir 'check.csproj') -Force
+  $o = & 'C:\Program Files\dotnet\dotnet.exe' build (Join-Path $trialDir 'check.csproj') -c Debug --nologo -v q -clp:NoSummary -p:DeepCarveEdition=Trial 2>&1 | Out-String
+  $code = $LASTEXITCODE
+  $e = @($o -split "`r?`n" | Where-Object { $_ -match ': error ' } | ForEach-Object { ($_ -replace [regex]::Escape($root + '\src\'), '') -replace '\s*\[[^\]]*\.csproj\]$', '' } | Select-Object -Unique)
+  if ($code -and -not $e.Count) { $e += "check.csproj: error : the Trial build failed with no compiler error (exit $code)" }
+  if ($e.Count) { $e; "trial add-on build FAILED ($($e.Count) errors)" }
+  else {
+    'trial add-on build OK'
+    $trialTest = @'
+param([string]$Dll)
+$ErrorActionPreference = 'Stop'
+$asm = [Reflection.Assembly]::LoadFrom($Dll)
+$bad = @()
+foreach ($n in 'LicensePolicySelfTest') {
+  try {
+    $m = $asm.GetType('DeepCarve.Corel.Tools.' + $n, $true).GetMethod('SelfTest', [Reflection.BindingFlags]'Public,NonPublic,Static', $null, [Type[]]@(), $null)
+    $bad += @($m.Invoke($null, @())) | ForEach-Object { "trial self-test $n FAILED: $_" }
+  } catch { $bad += "trial self-test $n not run: " + $(if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }) }
+}
+if ($bad.Count) { $bad } else { 'trial policy self-test OK' }
+'@
+    $trialScript = Join-Path $dir 'trialtest.ps1'
+    [IO.File]::WriteAllText($trialScript, $trialTest)
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $trialScript -Dll (Join-Path $trialDir 'bin\Debug\net48\DeepCarve.dll')
+  }
+}
+
+# 2. The feature code never names an edition: only the policy folder (src\DeepCarveForCorel\Policy), src\Licensing and
+#    setup may. Every .cs / .js / .html of the add-on, DeepCarve Files, src\Shared and ui is read for "trial", "edition",
+#    the DEEPCARVE_TRIAL constant, the DeepCarve.Licensing namespace or the gate's class names. Not read: ui\index.html,
+#    the change log page (it tells what changed, the trial included; it is not code).
+$scan = @()
+$pattern = '(?i)\btrial|edition|DEEPCARVE_TRIAL|DeepCarve\.Licensing|LicenseGate|TrialPolicy'
+foreach ($top in 'src\DeepCarveForCorel', 'src\DeepCarveFiles', 'src\Shared', 'ui') {
+  $base = Join-Path $root $top
+  $files = Get-ChildItem -LiteralPath $base -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
+    $rel = $_.FullName.Substring($root.Length + 1)
+    $_.Extension -in '.cs', '.js', '.html' -and $rel -notmatch '\\(obj|bin|node_modules)\\' -and $rel -notlike 'src\DeepCarveForCorel\Policy\*' -and $rel -ne 'ui\index.html' }
+  foreach ($hit in ($files | Select-String -Pattern $pattern)) { $scan += 'edition source check: ' + $hit.Path.Substring($root.Length + 1) + ':' + $hit.LineNumber + ' names an edition or the trial gate' }
+}
+if ($scan.Count) { $scan } else { 'edition source check OK' }
