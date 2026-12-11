@@ -62,6 +62,16 @@
     <EmbeddedResource Include="register.txt" LogicalName="DeepCarve.register" />
   </ItemGroup>
 
+  <!-- the registration setup's first screen (owner, 2026-12-11: the owner's intro animation, then the form): the page, the
+       owner's logo and Geist (SIL Open Font License, its text beside it), served from memory by RegisterForm.cs. In every
+       build, so the screenshot mode of any of the three setups shows it (about 80 KB). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Intro\intro.html" LogicalName="DeepCarve.intro.html" />
+    <EmbeddedResource Include="Intro\logo.svg" LogicalName="DeepCarve.intro-logo.svg" />
+    <EmbeddedResource Include="..\..\ui\fonts\Geist-Variable.woff2" LogicalName="DeepCarve.intro-geist.woff2" Link="Intro\Geist-Variable.woff2" />
+    <EmbeddedResource Include="..\..\ui\fonts\OFL.txt" LogicalName="DeepCarve.intro-geist-OFL.txt" Link="Intro\Geist-OFL.txt" />
+  </ItemGroup>
+
   <!-- the update mode's command line (/waitpid /quiet /log), shared with the add-on (owner, 2026-12-09) -->
   <ItemGroup>
     <Compile Include="..\Shared\UpdateArgs.cs" Link="Shared\UpdateArgs.cs" />

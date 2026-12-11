@@ -392,6 +392,17 @@ namespace DeepCarve.Corel.Tools
                       "registration sent: the newest release is downloaded and checked, no sign-in asked (" + r.Message + ")");
                 Check(steps.SequenceEqual(new[] { SetupStep.Register, SetupStep.Finding, SetupStep.Downloading, SetupStep.Verifying, SetupStep.Ready }), "registration: the steps come in order: " + string.Join(" ", steps));
                 Check(!server.KeyLeft && !server.CookieLeft, "registration: the download key goes to the releases API only");
+                // owner, 2026-12-11: the animation first, then the form (Get started leads to it); "Where is CorelDRAW?" only
+                // when it was not found; no "Also add" ticks, the workspace and the shortcuts are always in the install
+                Check(RegisterSteps.First == RegisterScreen.Intro && RegisterSteps.Next(RegisterScreen.Intro, true) == RegisterScreen.Form
+                      && RegisterSteps.Next(RegisterScreen.Form, true) == RegisterScreen.Download && RegisterSteps.Next(RegisterScreen.Download, true) == RegisterScreen.Install,
+                      "registration: the animation comes first, Get started leads to the form, the form to the download");
+                Check(RegisterSteps.Next(RegisterScreen.Intro, false) == RegisterScreen.CorelFolder && RegisterSteps.Next(RegisterScreen.CorelFolder, false) == RegisterScreen.CorelFolder
+                      && RegisterSteps.Next(RegisterScreen.CorelFolder, true) == RegisterScreen.Form, "registration: CorelDRAW not found: \"Where is CorelDRAW?\" before the form, until a CorelDRAW folder is chosen");
+                Check(RegisterSteps.BarStep(RegisterScreen.Intro) == -1 && RegisterSteps.BarStep(RegisterScreen.CorelFolder) == 0 && RegisterSteps.BarStep(RegisterScreen.Form) == 0
+                      && RegisterSteps.BarStep(RegisterScreen.Download) == 1 && RegisterSteps.BarStep(RegisterScreen.Install) == 2 && RegisterSteps.BarStep(RegisterScreen.Done) == 4
+                      && string.Join(",", RegisterSteps.Bar) == "Register,Download,Install,Done", "registration: the step bar is Register, Download, Install, Done; the animation has none");
+                Check(RegisterSteps.AddWorkspace && RegisterSteps.AddShortcuts, "registration: no ticks, the DeepCarve workspace and the DeepCarve Files shortcuts are always installed");
                 Check(r.Ok && SetupInstall.InstallAddon(r.Payload, corel2) == "4" && File.ReadAllText(Path.Combine(target2, "DeepCarve.dll")) == "two", "registration: the checked download installs into the temp CorelDRAW folder");
 
                 // DeepCarve Files: its program is in the add-on folder, its shortcuts go where they are told

@@ -42,6 +42,53 @@ namespace DeepCarve.Shared
     /// <see cref="Register"/> in place of <see cref="SignIn"/> and <see cref="Checking"/>.</summary>
     internal enum SetupStep { SignIn, Checking, Finding, Downloading, Verifying, Ready, Register }
 
+    /// <summary>The screens of the registration setup (src\DeepCarveSetup\RegisterForm.cs).</summary>
+    internal enum RegisterScreen { Intro, CorelFolder, Form, Download, Install, Done, Problem }
+
+    /// <summary>
+    /// The order of the registration setup's screens (owner, 2026-12-11: "Remove the also add, and the heads up about the
+    /// form, and move the form to be the second thing that opens this animation is first"): the owner's intro animation,
+    /// then the HubSpot form, then Download, Install, Done. "Where is CorelDRAW?" comes between the animation and the form
+    /// only when CorelDRAW 2026 was not found in its usual place. The two ticks of "Also add" are gone: the DeepCarve
+    /// workspace and the DeepCarve Files shortcuts are always added (as the ticks were by default). Pure, so the add-on's
+    /// self-test checks it (SetupFlowSelfTest); the download itself still waits for HubSpot's "sent" (SetupFlow.Register).
+    /// </summary>
+    internal static class RegisterSteps
+    {
+        /// <summary>The step bar's steps; the animation has no step bar (it fills the window).</summary>
+        public static readonly string[] Bar = { "Register", "Download", "Install", "Done" };
+        public const RegisterScreen First = RegisterScreen.Intro;
+        /// <summary>What the registration setup installs besides the add-on: always the workspace and the shortcuts.</summary>
+        public const bool AddWorkspace = true, AddShortcuts = true;
+
+        /// <summary>After Get started (or "Where is CorelDRAW?"): the form when CorelDRAW 2026 is known, else the question.</summary>
+        public static RegisterScreen Next(RegisterScreen now, bool corelFound)
+        {
+            switch (now)
+            {
+                case RegisterScreen.Intro:
+                case RegisterScreen.CorelFolder: return corelFound ? RegisterScreen.Form : RegisterScreen.CorelFolder;
+                case RegisterScreen.Form: return RegisterScreen.Download;
+                case RegisterScreen.Download: return RegisterScreen.Install;
+                default: return RegisterScreen.Done;
+            }
+        }
+
+        /// <summary>The step lit in the bar for a screen (-1: no bar, the animation).</summary>
+        public static int BarStep(RegisterScreen s)
+        {
+            switch (s)
+            {
+                case RegisterScreen.Intro: return -1;
+                case RegisterScreen.CorelFolder:
+                case RegisterScreen.Form: return 0;
+                case RegisterScreen.Download: return 1;
+                case RegisterScreen.Install: return 2;
+                default: return Bar.Length;
+            }
+        }
+    }
+
     /// <summary>How the registration form ended (the registration setup, owner 2026-12-11). Only whether HubSpot said the
     /// form went in, and plain words when it did not: never a name, an email or anything else typed into the form.</summary>
     internal sealed class Registration

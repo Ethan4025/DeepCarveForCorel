@@ -70,20 +70,58 @@ namespace DeepCarve.Setup
                   "setup serves only the real form page; the stand-in only to the screenshots");
 
             // ---- the registration setup
+            Check(RegisterPage.Intro() != null && RegisterPage.For(RegisterForm.IntroUrl, false) == RegisterPage.Intro() && !RegisterPage.Intro().Contains("%LOGO_SVG%")
+                  && !RegisterPage.Intro().Contains("http://") && !RegisterPage.Intro().Contains("https://") && !RegisterPage.Intro().Contains("<audio"),
+                  "the intro animation's page is inside setup, with the logo; it asks nothing of the network and plays no sound");
+            Seen.Add((RegisterPage.HasGeist ? "ok    the animation's words are in Geist (built in from ui\\fonts\\Geist-Variable.woff2, its OFL text beside it: "
+                      + (RegisterPage.GeistLicence() ?? "").Split('\n')[0].Trim() + ")" : "note  Geist is not inside this setup: the animation's words are in Segoe UI Variable Display"));
+
             using (var f = new RegisterForm(picture: true))
             {
                 await Open(f);
                 Fits(f, Check);
-                await Snap(f, "register-1-welcome.png");
+                var webOk = Installer.WebView2Version() != null;
+                Check(webOk, "the WebView2 runtime is on this PC (" + (Installer.WebView2Version() ?? "none") + ")");
+                // owner, 2026-12-11: the animation is first (no header, no step bar), Get started only at its end
+                Check(f.Showing == RegisterScreen.Intro && f.PrimaryText == "Get started" && !f.PrimaryEnabled, "the window opens on the animation; Get started waits for its end");
+                if (webOk)
+                {
+                    var loaded = await Until(() => f.Browser != null && f.Browser.Source == RegisterForm.IntroUrl, 15000);
+                    for (int i = 0; loaded && i < 50 && await f.Browser.ExecuteScriptAsync("typeof window.intro") != "\"object\""; i++) await Task.Delay(100);
+                    Check(loaded, "the animation's page opens in the setup window (" + (f.Browser?.Source ?? "no browser") + ")");
+                    foreach (var t in new[] { 0.5, 1.5, 3.0 })
+                    {
+                        await f.Browser.ExecuteScriptAsync("intro.seek(" + t.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+                        await Task.Delay(250);
+                        await Snap(f, "register-1-intro-" + t.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "s.png");
+                    }
+                    Check(!f.PrimaryEnabled, "Get started is not yet pressable during the animation (3.0 s)");
+                    await f.Browser.ExecuteScriptAsync("intro.seek(6)");
+                    Check(await Until(() => f.PrimaryEnabled, 3000), "at the end (6.0 s) the animation holds its last frame and Get started can be pressed");
+                    await Task.Delay(250);
+                    await Snap(f, "register-1-intro-6.0s-end.png");
+                    var font = await f.Browser.ExecuteScriptAsync("document.fonts.check('600 136px Geist') && getComputedStyle(document.querySelector('.wordmark')).fontFamily");
+                    Seen.Add("note  the animation's word mark is set in: " + font);
+                }
+                // without WebView2: the still welcome, with Get started at once
+                f.ShowIntroStill();
+                Check(f.Showing == RegisterScreen.Intro && f.PrimaryEnabled && f.PrimaryText == "Get started", "without WebView2: the still welcome, Get started at once");
+                await Snap(f, "register-1-intro-still-no-webview2.png");
+                // CorelDRAW not found in its usual place: "Where is CorelDRAW?" before the form; Continue only for a CorelDRAW folder
+                var found = f.CorelFolder;
+                f.CorelFolder = "";
+                f.ShowCorelFolder();
+                Check(f.Showing == RegisterScreen.CorelFolder && f.PrimaryText == "Continue" && !f.PrimaryEnabled, "CorelDRAW not found: \"Where is CorelDRAW?\", Continue waits for its folder");
+                await Snap(f, "register-1b-where-is-coreldraw.png");
+                f.CorelFolder = found;
 
                 var signals = new List<HubSpotForm.Signal>();
                 f.Signalled += s => signals.Add(s);
-                var webOk = Installer.WebView2Version() != null;
-                Check(webOk, "the WebView2 runtime is on this PC (" + (Installer.WebView2Version() ?? "none") + ")");
                 if (webOk)
                 {
                     var form = f.ShowForm(RegisterForm.StandInUrl);
                     Check(await Until(() => signals.Contains(HubSpotForm.Signal.Ready), 20000), "stand-in form: on-ready reaches setup through the page bridge");
+                    Check(!f.FormStatusShown, "no heads up under the form once it is ready (all the room is the form)");
                     await Task.Delay(500);
                     await Snap(f, "register-2-form-stand-in.png");
                     // the bridge: a "sent" for another form, and a legacy "sent" from setup's own page (not HubSpot), are ignored
@@ -143,6 +181,30 @@ namespace DeepCarve.Setup
                     await Task.Delay(4000);
                     var page = f.Browser == null ? "" : await f.Browser.ExecuteScriptAsync("location.href");
                     Check(!form.IsCompleted && signals.Count == 0 && !page.Contains("stand-in"), "setup itself never opens the stand-in page (only the screenshots do)");
+                    f.Close();
+                }
+
+            // ---- a setup window (not picture mode): Get started leads to the form, and nothing is looked for or downloaded
+            // while the form is not sent (the real HubSpot form is only loaded, never filled or sent)
+            Check(RegisterForm.InstallPlan(false).Workspace && RegisterForm.InstallPlan(false).Shortcut && RegisterForm.InstallPlan(true).Fonts,
+                  "no \"Also add\" ticks: the install plan always has the DeepCarve workspace and the DeepCarve Files shortcuts");
+            if (Installer.WebView2Version() != null)
+                using (var f = new RegisterForm())
+                {
+                    await Open(f);
+                    f.PressPrimary();
+                    Check(f.Showing == RegisterScreen.Intro && !f.PrimaryEnabled, "a setup window opens on the animation; Get started pressed during it does nothing");
+                    Check(await Until(() => f.PrimaryEnabled, 15000), "the animation ends by itself and Get started can be pressed");
+                    var corel = f.CorelFolder.Length > 0 && Installer.IsCorel(Installer.Clean(f.CorelFolder));
+                    f.PressPrimary();
+                    var next = corel ? RegisterScreen.Form : RegisterScreen.CorelFolder;
+                    Check(await Until(() => f.Showing == next, 3000), "Get started leads to " + (corel ? "the form (CorelDRAW 2026 found at " + f.CorelFolder + ")" : "\"Where is CorelDRAW?\" (CorelDRAW 2026 not found on this PC)"));
+                    if (corel)
+                    {
+                        Check(await Until(() => f.Browser?.Source == RegisterForm.PageUrl, 10000), "the form page is setup's real HubSpot page (" + f.Browser?.Source + ")");
+                        await Task.Delay(2000);
+                        Check(f.StepsSeen.SequenceEqual(new[] { SetupStep.Register }), "while the form is not sent nothing is looked for or downloaded (steps so far: " + string.Join(" ", f.StepsSeen) + ")");
+                    }
                     f.Close();
                 }
 

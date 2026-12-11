@@ -1,8 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
+using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -15,8 +19,12 @@ namespace DeepCarve.Setup
     /// <summary>
     /// The registration setup's window (owner, 2026-12-11: "for now we just need the .exe to build an installer for the main
     /// version that is branded and collects emails and does not require a log in"; dist\DeepCarveSetup-Register.exe, built
-    /// by tools\make-setup.ps1 -Register). Register, Download, Install, Done:
-    ///   1. a welcome screen (where CorelDRAW is, the workspace and the shortcuts);
+    /// by tools\make-setup.ps1 -Register). The order (owner, 2026-12-11: "Remove the also add, and the heads up about the
+    /// form, and move the form to be the second thing that opens this animation is first"; RegisterSteps in SetupFlow.cs):
+    ///   1. the owner's intro animation (Intro\intro.html, 6 s, no sound), filling the window without the header and the
+    ///      step bar; then it holds on its last frame and Get started can be pressed (or Enter). Without WebView2: a still
+    ///      welcome (the logo and "Welcome. Let's get you set up.") with Get started;
+    ///   (only when CorelDRAW 2026 was not found in its usual place: "Where is CorelDRAW?", the folder box and Browse;)
     ///   2. the owner's HubSpot form, unchanged (HubSpotForm.Snippet), in a browser inside this window, on a page of its own
     ///      that setup serves from memory at https://setup.deepcarve.example (so HubSpot's embed script runs as on a web
     ///      page). No page file is written to disk (owner, 2026-12-11, after a review: a page file in the temp folder could
@@ -24,7 +32,8 @@ namespace DeepCarve.Setup
     ///      and email into HubSpot's own form; HubSpot keeps the contact. Setup never reads, keeps, logs or sends what was typed: the page passes only the
     ///      name of HubSpot's events, the form id and who sent them, judged by HubSpotForm.Judge;
     ///   3. when HubSpot reports the form as sent, the download starts by itself: the same flow, download, SHA-256 check
-    ///      and install as the small setup (src\Shared\SetupFlow.cs with Register in place of the sign-in; InstallSteps.cs);
+    ///      and install as the small setup (src\Shared\SetupFlow.cs with Register in place of the sign-in; InstallSteps.cs),
+    ///      always with the DeepCarve workspace and the DeepCarve Files shortcuts (no "Also add" ticks any more);
     ///   4. what was installed, and "restart CorelDRAW".
     /// No internet, or the form does not load: plain words and Try again. Nothing is downloaded or installed before HubSpot
     /// says the form went in; there is no way around the form (owner: registration first). Nothing is stored on this PC
@@ -35,6 +44,8 @@ namespace DeepCarve.Setup
     {
         internal const string Host = "setup.deepcarve.example";
         internal const string PageUrl = "https://" + Host + "/register.html";
+        /// <summary>The intro animation (Intro\intro.html), served from memory like the form page.</summary>
+        internal const string IntroUrl = "https://" + Host + "/intro.html";
         /// <summary>The stand-in page, only ever loaded by the screenshots (Screenshots.cs): HubSpot's own fields as plain
         /// inputs, raising the same events. Served only to a window in picture mode (RegisterPage.For), never by setup
         /// itself, so it can't be a way around the real form.</summary>
@@ -45,38 +56,46 @@ namespace DeepCarve.Setup
         internal const string NoBrowserWords =
             "The Microsoft WebView2 runtime was not found on this PC. The registration form needs it, and so does DeepCarve itself. " +
             "Install the \"Evergreen\" WebView2 runtime from Microsoft (developer.microsoft.com/microsoft-edge/webview2), then start setup again. Nothing was downloaded.";
-        internal const string FormWords =
-            "Fill in the form, scroll down and press Submit. The download of DeepCarve starts by itself when the form is sent.";
         internal const string RefusedWords =
             "The form was not sent. Check the fields the form marks, then send it again.";
+        internal const string WelcomeWords = "Welcome. Let’s get you set up.";
         /// <summary>How long the form may take to show before setup says it could not be loaded.</summary>
         internal static TimeSpan LoadLimit = TimeSpan.FromSeconds(30);
+        /// <summary>Get started can be pressed this long after the animation opened even when its page never said it ended
+        /// (the animation itself is 6 s).</summary>
+        internal static TimeSpan IntroLimit = TimeSpan.FromSeconds(10);
+        /// <summary>The film's ground colour, around the animation and behind the still welcome.</summary>
+        internal static readonly Color Ground = Color.FromArgb(0xF0, 0xF7, 0xFF);
 
         private readonly bool _picture;                 // made by Screenshots.cs: no flow, no download, no install
         private readonly BrandHeader _header = new BrandHeader("Registration setup");
-        private readonly StepBar _stepBar = new StepBar("Register", "Download", "Install", "Done");
+        private readonly StepBar _stepBar = new StepBar(RegisterSteps.Bar);
         private readonly Panel _content = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
         private readonly Panel _footer = new Panel { Dock = DockStyle.Bottom, Height = 68, BackColor = Color.White };
         private readonly Label _footNote = new Label { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Brand.Muted };
-        private readonly BrandButton _primary = new BrandButton("Register", true);
+        private readonly BrandButton _primary = new BrandButton("Get started", true);
         private readonly BrandButton _secondary = new BrandButton("Cancel", false);
 
-        // welcome
-        private readonly TableLayoutPanel _welcome;
+        // the animation (in the browser of the form page) and, without WebView2, the still welcome
+        private readonly IntroStill _still = new IntroStill { Dock = DockStyle.Fill };
+        private readonly System.Windows.Forms.Timer _introTimer = new System.Windows.Forms.Timer();
+        private bool _introEnded;
+
+        // "Where is CorelDRAW?" (only when it was not found)
+        private readonly TableLayoutPanel _folderPage;
         private readonly TextBox _folder = new TextBox();
         private readonly BrandButton _browse = new BrandButton("Browse…", false);
-        private readonly CheckBox _workspace = new CheckBox { Text = "Add the DeepCarve workspace (the DeepCarve menu and toolbar in CorelDRAW)", Checked = true, AutoSize = true };
-        private readonly CheckBox _shortcut = new CheckBox { Text = "Add DeepCarve Files shortcuts to the desktop and the Start menu", Checked = true, AutoSize = true };
         private readonly Label _folderNote = new Label { AutoSize = true, ForeColor = Brand.Muted, Margin = new Padding(0, 4, 0, 16) };
 
         // the form
         private readonly Panel _formPage = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
         private readonly WebView2 _web = new WebView2 { Dock = DockStyle.Fill };
         private readonly Label _formStatus = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = StatusHeight, Padding = new Padding(28, 2, 28, 2), ForeColor = Brand.Muted, BackColor = Brand.Soft, TextAlign = ContentAlignment.MiddleLeft };
-        private const int StatusHeight = 64;   // two lines: HubSpot's Submit is often below the fold, so the line says to scroll
+        private const int StatusHeight = 64;   // two lines (a refused form's words); shown only while loading, refused or sent
         private TaskCompletionSource<Registration> _form;
         private string _pageUrl;
         private string _dataFolder;
+        private Task<CoreWebView2> _browser;
         private HubSpotForm.Watch _watch = new HubSpotForm.Watch();   // one per page load: after "ready", a late "could not load" is dropped
         private readonly System.Windows.Forms.Timer _loadTimer = new System.Windows.Forms.Timer();
 
@@ -125,7 +144,11 @@ namespace DeepCarve.Setup
             _secondary.Click += (s, e) => _secondaryAction?.Invoke();
             AcceptButton = _primary;
 
-            // 1. welcome
+            // 1. the animation: in the form page's browser, without the status line; the still welcome without WebView2
+            _introTimer.Tick += (s, e) => { _introTimer.Stop(); IntroEnded(); };
+            _web.DefaultBackgroundColor = Ground;
+
+            // "Where is CorelDRAW?": CorelDRAW is looked for in its usual place, as before
             _folder.Dock = DockStyle.Fill;
             _folder.Margin = new Padding(0, 4, 10, 0);
             _folder.Text = Installer.FindCorel() ?? "";
@@ -143,16 +166,11 @@ namespace DeepCarve.Setup
             folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             folderRow.Controls.Add(_folder, 0, 0);
             folderRow.Controls.Add(_browse, 1, 0);
-            _workspace.Margin = new Padding(0, 0, 0, 6);
-            _shortcut.Margin = new Padding(0, 0, 0, 16);
-            _welcome = Page(
-                Title("Welcome to DeepCarve"),
-                Para("DeepCarve adds monument design, proofs and orders to CorelDRAW 2026. Register your copy to download it: " +
-                     "the next page has a short form (first name, last name, company, phone and email). When it is sent, setup " +
-                     "downloads the newest DeepCarve and installs it on this PC, with the DeepCarve Files program."),
-                Small("No DeepCarve account or sign-in is needed. What you type goes to DeepCarve's form on HubSpot only; setup does not keep it."),
-                Heading("CorelDRAW folder"), folderRow, _folderNote,
-                Heading("Also add"), _workspace, _shortcut);
+            _folderPage = Page(
+                Title("Where is CorelDRAW?"),
+                Para("DeepCarve goes into CorelDRAW 2026, and setup did not find it in its usual place. Choose the CorelDRAW " +
+                     "Graphics Suite folder, the one that holds Programs64."),
+                Heading("CorelDRAW folder"), folderRow, _folderNote);
 
             // 2. the form
             _web.Visible = false;
@@ -169,7 +187,7 @@ namespace DeepCarve.Setup
             _problemText.ForeColor = Brand.Ink;
 
             // every page is in the window from the start (hidden), so Windows Forms scales them all with the display
-            foreach (var page in new Control[] { _welcome, _formPage, _progressPage, _donePage, _problemPage })
+            foreach (var page in new Control[] { _still, _folderPage, _formPage, _progressPage, _donePage, _problemPage })
             {
                 page.Visible = false;
                 _content.Controls.Add(page);
@@ -180,8 +198,12 @@ namespace DeepCarve.Setup
             Controls.Add(_header);
             ResumeLayout(false);
             PerformLayout();
-            ShowWelcome();
-            ActiveControl = _primary;
+            // the animation's screen at once (its page opens when the window is shown)
+            Showing = RegisterScreen.Intro;
+            _formStatus.Visible = false;
+            ShowPage(_formPage, RegisterSteps.BarStep(RegisterScreen.Intro));
+            _footNote.Text = "Setup version " + Brand.Version + ".";
+            Buttons("Get started", GetStarted, "Cancel", Close, primaryEnabled: false);
         }
 
         // ---- the pages
@@ -189,7 +211,6 @@ namespace DeepCarve.Setup
         private static Label Title(string text) => new Label { Text = text, Font = Brand.Strong(15f), ForeColor = Brand.Ink, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
         private static Label Heading(string text) => new Label { Text = text, Font = Brand.Strong(10f), ForeColor = Brand.Ink, AutoSize = true, Margin = new Padding(0, 4, 0, 6) };
         private static Label Para(string text) => new Label { Text = text, ForeColor = Brand.Ink, AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
-        private static Label Small(string text) => new Label { Text = text, ForeColor = Brand.Muted, AutoSize = true, Margin = new Padding(0, 0, 0, 18), Font = Brand.Text(9f) };
 
         /// <summary>One page: its rows from the top; the last row (a text box) takes what is left.</summary>
         private static TableLayoutPanel Page(params Control[] rows)
@@ -204,13 +225,21 @@ namespace DeepCarve.Setup
             return page;
         }
 
+        /// <summary>The screen shown now (for the screenshots' checks).</summary>
+        internal RegisterScreen Showing { get; private set; }
+
+        /// <summary>One page; <paramref name="step"/> -1: no header and no step bar (the animation fills the window).</summary>
         private void ShowPage(Control page, int step, bool stopped = false)
         {
+            SuspendLayout();
             _content.SuspendLayout();
             foreach (Control c in _content.Controls) c.Visible = c == page;
+            _header.Visible = _stepBar.Visible = step >= 0;
             _content.ResumeLayout(true);
-            _stepBar.Current = step;
+            ResumeLayout(true);
+            if (step >= 0) _stepBar.Current = step;
             _stepBar.Stopped = stopped;
+            if (Showing != RegisterScreen.Intro) _introTimer.Stop();
         }
 
         private void Buttons(string primary, Action onPrimary, string secondary, Action onSecondary, bool primaryEnabled = true)
@@ -224,29 +253,112 @@ namespace DeepCarve.Setup
             _secondaryAction = _picture ? null : onSecondary;
         }
 
-        internal void ShowWelcome()
+        /// <summary>The footer's main button as it is now (for the screenshots' checks), and a press of it (a disabled button
+        /// does nothing, as for a person).</summary>
+        internal string PrimaryText => _primary.Visible ? _primary.Text : null;
+        internal bool PrimaryEnabled => _primary.Visible && _primary.Enabled;
+        internal void PressPrimary() => _primary.PerformClick();
+        /// <summary>The line under the form is shown (only while it loads, when it was refused and when it was sent).</summary>
+        internal bool FormStatusShown => _formStatus.Visible;
+        /// <summary>The CorelDRAW folder (the screenshots empty it to show "Where is CorelDRAW?").</summary>
+        internal string CorelFolder { get => _folder.Text; set => _folder.Text = value ?? ""; }
+        /// <summary>The steps the flow reported in this window, in order (for the screenshots' check that nothing is looked
+        /// for or downloaded before the form is sent).</summary>
+        internal readonly List<SetupStep> StepsSeen = new List<SetupStep>();
+
+        private bool CorelFound => Installer.IsCorel(Installer.Clean(_folder.Text));
+
+        /// <summary>The animation, from its start; Get started waits for its end.</summary>
+        internal void ShowIntro()
         {
-            ShowPage(_welcome, 0);
-            _footNote.Text = "Setup version " + Brand.Version + ". Nothing is downloaded before the form is sent.";
-            Buttons("Register", () => StartFlow(), "Cancel", Close);
+            Showing = RegisterScreen.Intro;
+            _introEnded = false;
+            _formStatus.Visible = false;
+            _web.DefaultBackgroundColor = Ground;
+            ShowPage(_formPage, RegisterSteps.BarStep(RegisterScreen.Intro));
+            _footNote.Text = "Setup version " + Brand.Version + ".";
+            Buttons("Get started", GetStarted, "Cancel", Close, primaryEnabled: false);
+            _introTimer.Stop();
+            _introTimer.Interval = (int)IntroLimit.TotalMilliseconds;
+            _introTimer.Start();
+            OpenIntro();
+        }
+
+        /// <summary>The still welcome (no WebView2 on this PC, or the animation's page could not open): the logo and the
+        /// welcome line, Get started at once.</summary>
+        internal void ShowIntroStill()
+        {
+            if (InvokeRequired) { BeginInvoke(new Action(ShowIntroStill)); return; }
+            Showing = RegisterScreen.Intro;
+            _introTimer.Stop();
+            _introEnded = true;
+            ShowPage(_still, RegisterSteps.BarStep(RegisterScreen.Intro));
+            _footNote.Text = "Setup version " + Brand.Version + ".";
+            Buttons("Get started", GetStarted, "Cancel", Close);
+            ActiveControl = _primary;
+        }
+
+        private async void OpenIntro()
+        {
+            try
+            {
+                if (Installer.WebView2Version() == null || RegisterPage.Intro() == null) { ShowIntroStill(); return; }
+                var core = await BrowserAsync();
+                if (IsDisposed || Showing != RegisterScreen.Intro || _still.Visible) return;
+                _web.Visible = true;
+                core.Navigate(IntroUrl);
+            }
+            catch
+            {
+                if (!IsDisposed && Showing == RegisterScreen.Intro) ShowIntroStill();
+            }
+        }
+
+        /// <summary>The animation ended (its page said so, or it took too long): it holds on its last frame, Get started
+        /// can be pressed.</summary>
+        private void IntroEnded()
+        {
+            if (IsDisposed || Showing != RegisterScreen.Intro || _introEnded) return;
+            _introEnded = true;
+            _introTimer.Stop();
+            _primary.Enabled = true;
+            if (!_web.ContainsFocus) ActiveControl = _primary;
+        }
+
+        /// <summary>Get started: the form, or first "Where is CorelDRAW?" when CorelDRAW was not found.</summary>
+        private void GetStarted()
+        {
+            if (_busy || _picture || Showing != RegisterScreen.Intro || !_introEnded) return;
+            if (RegisterSteps.Next(RegisterScreen.Intro, CorelFound) == RegisterScreen.CorelFolder) ShowCorelFolder();
+            else StartFlow();
+        }
+
+        /// <summary>"Where is CorelDRAW?": the folder box and Browse; Continue once it is a CorelDRAW 2026 folder.</summary>
+        internal void ShowCorelFolder()
+        {
+            Showing = RegisterScreen.CorelFolder;
+            ShowPage(_folderPage, RegisterSteps.BarStep(RegisterScreen.CorelFolder));
+            _footNote.Text = "Setup version " + Brand.Version + ".";
+            Buttons("Continue", StartFlow, "Cancel", Close);
             FolderChanged();
         }
 
         private void FolderChanged()
         {
-            var ok = Installer.IsCorel(Installer.Clean(_folder.Text));
+            var ok = CorelFound;
             _folderNote.Text = ok ? "CorelDRAW 2026 is here. DeepCarve is installed into it."
                 : _folder.Text.Trim().Length == 0 ? "CorelDRAW 2026 was not found in its usual place. Choose its folder with Browse."
                 : "CorelDRAW 2026 was not found in that folder. It should hold Programs64\\CorelDRW.exe.";
             _folderNote.ForeColor = ok ? Brand.Muted : Brand.Bad;
-            if (_welcome.Visible) _primary.Enabled = ok && !_busy;
+            if (_folderPage.Visible) _primary.Enabled = ok && !_busy;
         }
 
         /// <summary>The download (or the install), with its line and percent.</summary>
         internal void ShowProgress(string title, string line, int? percent, bool installing)
         {
             if (InvokeRequired) { BeginInvoke(new Action(() => ShowProgress(title, line, percent, installing))); return; }
-            ShowPage(_progressPage, installing ? 2 : 1);
+            Showing = installing ? RegisterScreen.Install : RegisterScreen.Download;
+            ShowPage(_progressPage, RegisterSteps.BarStep(Showing));
             _progressTitle.Text = title;
             _progressLine.Text = line;
             _bar.Style = percent == null ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
@@ -255,14 +367,15 @@ namespace DeepCarve.Setup
             Buttons(null, null, null, null);
         }
 
-        internal void ShowDone(string version, System.Collections.Generic.IList<string> installed, bool noMlcFonts)
+        internal void ShowDone(string version, IList<string> installed, bool noMlcFonts)
         {
-            ShowPage(_donePage, 4);
+            Showing = RegisterScreen.Done;
+            ShowPage(_donePage, RegisterSteps.BarStep(RegisterScreen.Done));
             _doneTitle.Text = (version != null ? "DeepCarve " + version : "DeepCarve") + " is installed";
             _doneList.Text = "What is on this PC now:" + Environment.NewLine + Environment.NewLine +
                              string.Join(Environment.NewLine, System.Linq.Enumerable.Select(installed, l => "  •  " + l));
             _doneNext.Text = "Restart CorelDRAW: if it is open, close it and start it again. The DeepCarve Orders docker is under " +
-                             "Window > Dockers > DeepCarve Orders" + (_workspace.Checked ? ", and the DeepCarve layout under Window > Workspace > DeepCarve." : ".") +
+                             "Window > Dockers > DeepCarve Orders" + (RegisterSteps.AddWorkspace ? ", and the DeepCarve layout under Window > Workspace > DeepCarve." : ".") +
                              (noMlcFonts ? Environment.NewLine + Environment.NewLine + SetupForm.NoMlcFontsWords : "");
             _footNote.Text = "Thank you for registering DeepCarve.";
             Buttons("Close", Close, null, null);
@@ -271,6 +384,7 @@ namespace DeepCarve.Setup
         internal void ShowProblem(string words, int step, string primary, Action again)
         {
             if (InvokeRequired) { BeginInvoke(new Action(() => ShowProblem(words, step, primary, again))); return; }
+            Showing = RegisterScreen.Problem;
             ShowPage(_problemPage, step, true);
             _problemText.Text = words;
             _footNote.Text = "Setup version " + Brand.Version + ".";
@@ -283,12 +397,17 @@ namespace DeepCarve.Setup
             _log.AppendText((line ?? "").Replace("\r\n", "\n").Replace("\n", Environment.NewLine) + Environment.NewLine);
         }
 
+        /// <summary>What the registration setup installs besides the add-on: always the workspace and the DeepCarve Files
+        /// shortcuts (owner, 2026-12-11: the "Also add" ticks are gone), and the fonts when the download carries them.</summary>
+        internal static InstallSteps.Choices InstallPlan(bool fonts) =>
+            new InstallSteps.Choices { Workspace = RegisterSteps.AddWorkspace, Shortcut = RegisterSteps.AddShortcuts, Fonts = fonts };
+
         // ---- the flow: register, then the small setup's download and check, then the install
 
         private async void StartFlow()
         {
             if (_busy || _picture) return;
-            if (!Installer.IsCorel(Installer.Clean(_folder.Text))) { ShowWelcome(); return; }
+            if (!CorelFound) { ShowCorelFolder(); return; }
             _busy = true;
             try
             {
@@ -302,6 +421,7 @@ namespace DeepCarve.Setup
                     Source = WebSetup.Source,
                     Tell = (step, line) =>
                     {
+                        StepsSeen.Add(step);
                         if (step == SetupStep.Register || step == SetupStep.Ready) return;
                         ShowProgress(step == SetupStep.Verifying ? "Checking the download" : "Downloading DeepCarve", line + (step == SetupStep.Finding ? "…" : ""),
                                      step == SetupStep.Verifying ? 100 : 0, false);
@@ -328,7 +448,7 @@ namespace DeepCarve.Setup
             }
             catch (Exception ex)
             {
-                ShowProblem("Setup stopped. " + ex.Message, _stepBar.Current, "Try again", StartFlow);
+                if (!IsDisposed) ShowProblem("Setup stopped. " + ex.Message, _stepBar.Current, "Try again", StartFlow);
             }
             finally { _busy = false; }
         }
@@ -351,7 +471,7 @@ namespace DeepCarve.Setup
                 try { Installer.CheckPayload(); }
                 catch (Exception ex) { ShowProblem(ex.Message, 2, "Try again", () => _ = InstallAsync(anyway)); return; }
                 var fonts = FontInstaller.CountInPayload();
-                var choices = new InstallSteps.Choices { Workspace = _workspace.Checked, Shortcut = _shortcut.Checked, Fonts = fonts > 0 };
+                var choices = InstallPlan(fonts > 0);
                 _installing = true;     // the window stays open until the copy has reported back
                 InstallSteps.Result result;
                 try { result = await Task.Run(() => InstallSteps.Run(corel, choices, Say)); }
@@ -373,13 +493,19 @@ namespace DeepCarve.Setup
             return ShowForm(PageUrl);
         }
 
-        /// <summary>The form page (or, for the screenshots only, the stand-in), until it ends. Window thread.</summary>
+        /// <summary>The form page (or, for the screenshots only, the stand-in), until it ends. Window thread. Nothing is
+        /// said above or under the form once it is ready (owner, 2026-12-11: no heads up about the form): the line under it
+        /// shows only while it loads, when HubSpot refused it and when it was sent.</summary>
         internal Task<Registration> ShowForm(string url)
         {
             _form = new TaskCompletionSource<Registration>(TaskCreationOptions.RunContinuationsAsynchronously);
-            ShowPage(_formPage, 0);
+            Showing = RegisterScreen.Form;
+            _web.DefaultBackgroundColor = Color.White;
             _formStatus.Text = "Loading the registration form…";
-            _footNote.Text = "Your details go to DeepCarve's form on HubSpot only.";
+            _formStatus.ForeColor = Brand.Muted;
+            _formStatus.Visible = true;
+            ShowPage(_formPage, RegisterSteps.BarStep(RegisterScreen.Form));
+            _footNote.Text = "";
             // no button to press: the download starts by itself once HubSpot says the form was sent (owner: registration first)
             Buttons(null, null, "Cancel", Close);
             _pageUrl = url;
@@ -395,69 +521,94 @@ namespace DeepCarve.Setup
         /// <summary>Each signal of the form page, as judged (for the screenshots' check of the page bridge).</summary>
         internal event Action<HubSpotForm.Signal> Signalled;
 
+        /// <summary>The browser of the animation and the form, made once (its data folder a new temp folder). Window thread.</summary>
+        private Task<CoreWebView2> BrowserAsync() => _browser ?? (_browser = MakeBrowserAsync());
+
+        private async Task<CoreWebView2> MakeBrowserAsync()
+        {
+            _dataFolder = Path.Combine(Path.GetTempPath(), "DeepCarveSetup-register-" + Guid.NewGuid().ToString("N"));
+            var env = await WebSetup.EnvironmentAsync(Path.Combine(_dataFolder, "browser"));
+            if (IsDisposed) throw new ObjectDisposedException(nameof(RegisterForm));
+            await _web.EnsureCoreWebView2Async(env);
+            if (IsDisposed) throw new ObjectDisposedException(nameof(RegisterForm));
+            var core = _web.CoreWebView2;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;      // nothing typed is remembered by the browser
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            // the form page on a white page, whatever the Windows colour mode (a dark scrollbar otherwise)
+            core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
+            // the pages come from memory (RegisterPage.For), never from a file: nothing on disk to swap
+            core.AddWebResourceRequestedFilter("https://" + Host + "/*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (s, e) =>
+            {
+                var html = RegisterPage.For(e.Request.Uri, _picture);
+                e.Response = html == null
+                    ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
+                    : env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(html)), 200, "OK",
+                                                    "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
+            };
+            // only setup's own pages in this window; a link in the form (a privacy note) opens in the person's browser
+            core.NavigationStarting += (s, e) =>
+            {
+                if (e.Uri == PageUrl || e.Uri == IntroUrl || _picture && e.Uri == StandInUrl) return;
+                e.Cancel = true;
+            };
+            core.NavigationCompleted += (s, e) =>
+            {
+                // the animation's page did not open: the still welcome
+                if (!e.IsSuccess && Showing == RegisterScreen.Intro && !_introEnded && core.Source == IntroUrl) ShowIntroStill();
+            };
+            core.NewWindowRequested += (s, e) =>
+            {
+                e.Handled = true;
+                if (!_picture && Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
+                    try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch { /* no browser: nothing opens */ }
+            };
+            core.WebMessageReceived += (s, e) =>
+            {
+                string line;
+                try { line = e.TryGetWebMessageAsString(); } catch { return; }
+                // the animation's page says only that it ended, and Enter (never anything about the form)
+                if (e.Source == IntroUrl) { OnIntro(line); return; }
+                // only from setup's own form page in this window (never a page that got in some other way)
+                if (e.Source != _pageUrl) return;
+                OnSignal(_watch.Next(line));
+            };
+            core.ProcessFailed += (s, e) =>
+            {
+                if (Showing == RegisterScreen.Intro) ShowIntroStill();
+                EndForm(new Registration { Done = false, Message = FormFailedWords });
+            };
+            return core;
+        }
+
         private async void LoadPage(string url)
         {
             try
             {
-                if (_web.CoreWebView2 == null)
-                {
-                    _dataFolder = Path.Combine(Path.GetTempPath(), "DeepCarveSetup-register-" + Guid.NewGuid().ToString("N"));
-                    var env = await WebSetup.EnvironmentAsync(Path.Combine(_dataFolder, "browser"));
-                    if (IsDisposed) return;
-                    await _web.EnsureCoreWebView2Async(env);
-                    if (IsDisposed) return;
-                    var core = _web.CoreWebView2;
-                    core.Settings.AreDevToolsEnabled = false;
-                    core.Settings.IsStatusBarEnabled = false;
-                    core.Settings.IsZoomControlEnabled = false;
-                    core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-                    core.Settings.IsGeneralAutofillEnabled = false;      // nothing typed is remembered by the browser
-                    core.Settings.IsPasswordAutosaveEnabled = false;
-                    // the form page on a white page, whatever the Windows colour mode (a dark scrollbar otherwise)
-                    core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
-                    // the pages come from memory (RegisterPage.For), never from a file: nothing on disk to swap
-                    core.AddWebResourceRequestedFilter("https://" + Host + "/*", CoreWebView2WebResourceContext.All);
-                    core.WebResourceRequested += (s, e) =>
-                    {
-                        var html = RegisterPage.For(e.Request.Uri, _picture);
-                        e.Response = html == null
-                            ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
-                            : env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(html)), 200, "OK",
-                                                            "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
-                    };
-                    // only setup's own page in this window; a link in the form (a privacy note) opens in the person's browser
-                    core.NavigationStarting += (s, e) =>
-                    {
-                        if (e.Uri == PageUrl || _picture && e.Uri == StandInUrl) return;
-                        e.Cancel = true;
-                    };
-                    core.NewWindowRequested += (s, e) =>
-                    {
-                        e.Handled = true;
-                        if (!_picture && Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
-                            try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch { /* no browser: nothing opens */ }
-                    };
-                    core.WebMessageReceived += (s, e) =>
-                    {
-                        // only from setup's own page in this window (never a page that got in some other way)
-                        if (e.Source != _pageUrl) return;
-                        string line;
-                        try { line = e.TryGetWebMessageAsString(); } catch { return; }
-                        OnSignal(_watch.Next(line));
-                    };
-                    core.ProcessFailed += (s, e) => EndForm(new Registration { Done = false, Message = FormFailedWords });
-                }
+                var core = await BrowserAsync();
+                if (IsDisposed || Showing != RegisterScreen.Form || _pageUrl != url) return;
                 _web.Visible = true;
                 _loadTimer.Interval = (int)LoadLimit.TotalMilliseconds;
                 _loadTimer.Stop();
                 _loadTimer.Start();
                 _watch = new HubSpotForm.Watch();
-                _web.CoreWebView2.Navigate(url);
+                core.Navigate(url);
             }
             catch (Exception ex)
             {
                 EndForm(new Registration { Done = false, Message = "The registration form could not be opened. " + ex.Message + " Press Try again." });
             }
+        }
+
+        private void OnIntro(string line)
+        {
+            if (Showing != RegisterScreen.Intro) return;
+            if (line == "intro|end") IntroEnded();
+            else if (line == "intro|start" && _introEnded) _primaryAction?.Invoke();
         }
 
         private void OnSignal(HubSpotForm.Signal signal)
@@ -468,10 +619,12 @@ namespace DeepCarve.Setup
             {
                 case HubSpotForm.Signal.Ready:
                     _loadTimer.Stop();
-                    _formStatus.Text = FormWords;
+                    _formStatus.Visible = false;     // all the room is HubSpot's form and its Submit
                     break;
                 case HubSpotForm.Signal.Refused:
                     _formStatus.Text = RefusedWords;
+                    _formStatus.ForeColor = Brand.Bad;
+                    _formStatus.Visible = true;
                     break;
                 case HubSpotForm.Signal.LoadFailed:
                     _loadTimer.Stop();
@@ -482,6 +635,7 @@ namespace DeepCarve.Setup
                     _registeredThisRun = !_picture;
                     _formStatus.Text = "Thank you, the form is sent. Starting the download…";
                     _formStatus.ForeColor = Brand.Good;
+                    _formStatus.Visible = true;
                     _stepBar.Current = 1;
                     EndForm(new Registration { Done = true });
                     break;
@@ -508,9 +662,17 @@ namespace DeepCarve.Setup
             _formStatus.Height = (int)Math.Round(StatusHeight * Brand.Scale(this));
         }
 
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            // the animation starts once the window is on screen (not while it is still being made)
+            if (Showing == RegisterScreen.Intro && !_still.Visible && !_introEnded) ShowIntro();
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             _loadTimer.Stop();
+            _introTimer.Stop();
             _form?.TrySetResult(null);
             try { _web.Dispose(); } catch { /* best effort */ }
             // the browser's data folder (HubSpot's cookies, nothing of setup's own): taken out once the browser has let go
@@ -527,16 +689,108 @@ namespace DeepCarve.Setup
         }
     }
 
+    /// <summary>The still welcome of the registration setup (no WebView2 on this PC): the last frame of the owner's
+    /// animation without its waves, drawn: the DeepCarve wave mark, the word DeepCarve and "Welcome. Let's get you set
+    /// up." with its sky-blue rule, on the film's ground colour, at the film's places (1920x1080 scaled to fit).</summary>
+    internal sealed class IntroStill : Control
+    {
+        private static readonly Color Main = Color.FromArgb(0x01, 0x54, 0xA7), Second = Color.FromArgb(0x0B, 0x3B, 0x6F), Accent = Color.FromArgb(0x06, 0xC0, 0xFE);
+
+        public IntroStill()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            BackColor = RegisterForm.Ground;
+            TabStop = false;
+            AccessibleName = "DeepCarve. " + RegisterForm.WelcomeWords;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(RegisterForm.Ground);
+            if (Width < 10 || Height < 10) return;
+            float k = Math.Min(Width / 1920f, Height / 1080f), ox = (Width - 1920 * k) / 2f, oy = (Height - 1080 * k) / 2f;
+            // the mark (the film's logo box: 280x245 at 820,160), the word (136 px, top 450) and the line (40 px) with the rule
+            float markH = 245 * k * 0.96f, markW = (float)(markH * Brand.MarkWidth / Brand.MarkHeight);
+            Brand.DrawAlone(g, false, ox + 960 * k - markW / 2f, oy + (160 + 245 / 2f) * k - markH / 2f, markH);
+            float top = oy + 444 * k;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            using (var word = new Font("Segoe UI Semibold", Math.Max(6f, 136 * k), GraphicsUnit.Pixel))
+            using (var sub = new Font("Segoe UI", Math.Max(5f, 40 * k), GraphicsUnit.Pixel))
+            using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
+            using (var mainBrush = new SolidBrush(Main))
+            using (var subBrush = new SolidBrush(Second))
+            using (var rule = new SolidBrush(Accent))
+            {
+                g.DrawString("DeepCarve", word, mainBrush, new RectangleF(ox, top, 1920 * k, 160 * k), center);
+                float subTop = top + (136 + 34) * k;   // Segoe UI sits lower in its line than Geist
+                g.DrawString(RegisterForm.WelcomeWords, sub, subBrush, new RectangleF(ox, subTop, 1920 * k, 60 * k), center);
+                float ruleTop = subTop + (52 + 20) * k;
+                using (var p = Brand.Rounded(new RectangleF(ox + 960 * k - 90 * k, ruleTop, 180 * k, Math.Max(2f, 6 * k)), 3 * k)) g.FillPath(rule, p);
+            }
+        }
+    }
+
     /// <summary>The pages the registration form shows (RegisterForm serves them from memory; never written to disk).</summary>
     internal static class RegisterPage
     {
-        /// <summary>The page for an address of setup's own host: the real page, and the stand-in only in picture mode
-        /// (the screenshots). Anything else is null (not found).</summary>
+        /// <summary>The page for an address of setup's own host: the animation, the real form page, and the stand-in only
+        /// in picture mode (the screenshots). Anything else is null (not found).</summary>
         internal static string For(string uri, bool picture)
         {
             if (uri == RegisterForm.PageUrl) return Real();
+            if (uri == RegisterForm.IntroUrl) return Intro();
             if (picture && uri == RegisterForm.StandInUrl) return StandIn();
             return null;
+        }
+
+        private static string _intro;
+        private static bool _introMade;
+
+        /// <summary>
+        /// The owner's intro animation (Intro\intro.html, built into setup as DeepCarve.intro.html) with its two pictures
+        /// put in as data addresses, so the page needs nothing from the network or the disk: the owner's logo.svg, and Geist
+        /// (ui\fonts\Geist-Variable.woff2, SIL Open Font License; its license text is built in beside it as
+        /// DeepCarve.intro-geist-OFL.txt). Without the font inside, the page uses Segoe UI Variable Display. Null when the
+        /// page itself is not inside this setup (then the still welcome shows).
+        /// </summary>
+        internal static string Intro()
+        {
+            if (_introMade) return _intro;
+            _introMade = true;
+            var page = Resource("DeepCarve.intro.html");
+            if (page == null) return null;
+            var html = Encoding.UTF8.GetString(page);
+            var logo = Resource("DeepCarve.intro-logo.svg");
+            var font = Resource("DeepCarve.intro-geist.woff2");
+            html = html.Replace("%LOGO_SVG%", logo == null ? "data:image/svg+xml;base64," : "data:image/svg+xml;base64," + Convert.ToBase64String(logo));
+            html = font != null && GeistLicence() != null
+                ? html.Replace("%GEIST_WOFF2%", "data:font/woff2;base64," + Convert.ToBase64String(font))
+                : Regex.Replace(html, @"@font-face[^\n]*%GEIST_WOFF2%[^\n]*\n", "");
+            return _intro = html;
+        }
+
+        /// <summary>Geist's license text built into setup with the font (null when it is not inside).</summary>
+        internal static string GeistLicence()
+        {
+            var b = Resource("DeepCarve.intro-geist-OFL.txt");
+            return b == null ? null : Encoding.UTF8.GetString(b);
+        }
+
+        /// <summary>Whether the animation's page carries Geist (for the screenshots' note).</summary>
+        internal static bool HasGeist => Intro() != null && !Intro().Contains("%GEIST_WOFF2%") && Intro().Contains("data:font/woff2;base64,");
+
+        private static byte[] Resource(string name)
+        {
+            try
+            {
+                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+                {
+                    if (s == null) return null;
+                    using (var m = new MemoryStream()) { s.CopyTo(m); return m.ToArray(); }
+                }
+            }
+            catch { return null; }
         }
 
         /// <summary>
@@ -569,8 +823,8 @@ namespace DeepCarve.Setup
   main { max-width: 640px; margin: 0 auto; padding: 6px 28px 20px; }
 </style>";
 
-        /// <summary>The real page: the owner's HubSpot snippet, unchanged, and nothing above it (owner, 2026-12-11, after a
-        /// review: the line under the form already says what to do, so all the room is HubSpot's form and its Submit).</summary>
+        /// <summary>The real page: the owner's HubSpot snippet, unchanged, and nothing above or under it (owner, 2026-12-11:
+        /// no heads up about the form, so all the room is HubSpot's form and its Submit).</summary>
         internal static string Real() =>
             "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n" +
             "<meta name=\"color-scheme\" content=\"light\" />\n<title>Register DeepCarve</title>\n" + Style + "\n" + Bridge + "\n</head>\n<body>\n<main>\n" +

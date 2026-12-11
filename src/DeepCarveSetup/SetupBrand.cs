@@ -87,6 +87,17 @@ namespace DeepCarve.Setup
             return markWidth + gap + wordWidth;
         }
 
+        /// <summary>The wave mark alone (<paramref name="word"/>: the wordmark alone), <paramref name="height"/> tall, its top
+        /// left at <paramref name="x"/>, <paramref name="y"/>. Its width. For the registration setup's still welcome.</summary>
+        public static float DrawAlone(Graphics g, bool word, float x, float y, float height)
+        {
+            var oldMode = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            try { DrawParts(g, word ? Word : Mark, word ? WordHeight : MarkHeight, x, y, height); }
+            finally { g.SmoothingMode = oldMode; }
+            return (float)(height * (word ? WordWidth / WordHeight : MarkWidth / MarkHeight));
+        }
+
         /// <summary>The width <see cref="DrawLockup"/> takes.</summary>
         public static float LockupWidth(float markHeight)
             => (float)(markHeight * MarkWidth / MarkHeight) + markHeight * 0.3f + (float)(markHeight * 0.8f * WordWidth / WordHeight);

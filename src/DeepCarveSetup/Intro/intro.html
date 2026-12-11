@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light" />
+<title>Welcome to DeepCarve</title>
+<!--
+  The registration setup's first screen (owner, 2026-12-11: "move the form to be the second thing that opens this
+  animation is first"): the owner's Motion film (1920x1080, 6.0 s, two scenes "strata" and "hello"), re-created in plain
+  HTML, CSS and script from its scenes, base.css, shared.js and the two render functions, with the kit helpers written
+  out below. No Motion runtime, no network, no sound. Setup serves this page from memory (RegisterForm.cs, RegisterPage)
+  and fills in the two data addresses: the owner's logo.svg (Intro\logo.svg) and Geist (ui\fonts\Geist-Variable.woff2,
+  SIL Open Font License, its text built into setup beside it). Without Geist the words are in Segoe UI Variable Display.
+  The stage is drawn at 1920x1080 and scaled to fit the window, the rest filled with the ground colour. At the end it
+  holds on the last frame and tells setup (postMessage "intro|end"), so Get started can be pressed; Enter then says
+  "intro|start". Skip goes to the last frame. intro.seek(t) shows one frame (the screenshots).
+-->
+<style>
+@font-face { font-family: "Geist"; src: url("%GEIST_WOFF2%") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #F0F7FF; }
+body { -webkit-user-select: none; user-select: none; cursor: default; }
+#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform-origin: 0 0;
+  --sans: "Geist", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+.scene { position: absolute; inset: 0; }
+#skip { position: fixed; top: 10px; right: 14px; z-index: 2; margin: 0; padding: 4px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: #0B3B6F; opacity: .65; font: 500 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; cursor: pointer; }
+#skip:hover, #skip:focus-visible { opacity: 1; background: rgba(1, 84, 167, .08); outline: none; }
+#skip[hidden] { display: none; }
+
+/* base.css of the film, as it was */
+#stage { --ground:#F0F7FF; --main:#0154A7; --second:#0B3B6F; --accent:#06C0FE; --ply1:#BCD9F6; --ply2:#548FCA; --ply3:#2B72B9; --ply5:#013264; --tint:#E3F2FF; color:var(--second); font-family:var(--sans, system-ui, sans-serif) }
+.ground { position:absolute; inset:0; background:var(--ground) }
+.words { position:absolute; margin:0; display:flex; flex-direction:column; gap:20px } .words > * { margin:0 }
+.line { font-size:72px; line-height:1.1; font-weight:600; letter-spacing:-0.01em } .sub { font-size:40px; font-weight:400; line-height:1.3 }
+.art { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
+.air { position:absolute; inset:0; background:linear-gradient(180deg, var(--ground) 30%, var(--tint)) }
+.wordmark { font-size:136px; font-weight:600; line-height:1; letter-spacing:-0.02em; color:var(--main) }
+.edge { position:absolute; inset:0; background:radial-gradient(90% 80% at 50% 45%, transparent 60%, color-mix(in srgb, var(--ply1) 45%, transparent)) }
+</style>
+</head>
+<body>
+<div id="stage" aria-hidden="true"></div>
+<button id="skip" type="button">Skip</button>
+<script>
+(function () {
+  'use strict';
+  var LENGTH = 6.0, CUT = 2.2;
+
+  // ---- the kit helpers the film used
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function seg(t, a, b) { return clamp((t - a) / (b - a), 0, 1); }
+  function lerp(a, b, u) { return a + (b - a) * u; }
+  function eo(u) { return 1 - Math.pow(1 - u, 3); }
+  function eio(u) { return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; }
+  function eob(u, s) { var v = u - 1; return 1 + (s + 1) * v * v * v + s * v * v; }
+  var TextFx = {
+    fadeFromRight: function (el, t, start, o) {
+      var u = eo(seg(t, start, start + 0.5));
+      el.style.opacity = u.toFixed(4);
+      el.style.transform = 'translateX(' + ((1 - u) * ((o && o.dx) || 30)).toFixed(1) + 'px)';
+    }
+  };
+
+  // ---- shared.js of the film, as it was
+  var W = {
+    plies: ['var(--ply5)', 'var(--main)', 'var(--ply3)', 'var(--ply1)'],
+    wave: function (y, amp, len, ph, h) {
+      var pts = [];
+      for (var x = -240; x <= 2160; x += 48) pts.push([x, y + amp * Math.sin((x / len) * 2 * Math.PI + ph)]);
+      var top = 'M' + pts.map(function (p) { return p[0] + ' ' + p[1].toFixed(1); }).join(' L');
+      if (!h) return top;
+      return top + ' L' + pts.slice().reverse().map(function (p) { return p[0] + ' ' + (p[1] + h).toFixed(1); }).join(' L') + ' Z';
+    },
+    bands: function (cls) {
+      return '<g class="' + cls + '">' + W.plies.map(function (c) {
+        return '<g class="' + cls + '-ply"><path style="fill:' + c + '"/><path style="fill:none;stroke:color-mix(in srgb, ' + c + ' 55%, #ffffff);stroke-width:4;opacity:.7"/></g>';
+      }).join('') + '</g>';
+    },
+    bindBands: function (g) { return Array.prototype.map.call(g.children, function (p) { return { fill: p.children[0], lip: p.children[1] }; }); },
+    drawBands: function (list, t, offs) {
+      list.forEach(function (b, i) {
+        var y = 250 + i * 175 + (offs ? offs[i] : 0), ph = t * 0.9 + i * 0.42;
+        b.fill.setAttribute('d', W.wave(y, 58, 1500, ph, 140));
+        b.lip.setAttribute('d', W.wave(y + 3, 58, 1500, ph, 0));
+      });
+    },
+    contours: function (cls) {
+      var s = '<g class="' + cls + '">';
+      for (var i = 0; i < 9; i++) s += '<path style="fill:none;stroke:var(--ply2);stroke-width:2;opacity:' + (0.10 + (i % 3) * 0.03).toFixed(2) + '"/>';
+      return s + '</g>';
+    },
+    drawContours: function (g, t) {
+      Array.prototype.forEach.call(g.children, function (p, i) { p.setAttribute('d', W.wave(60 + i * 120, 34 + (i % 3) * 8, 1800 + i * 90, t * 0.25 + i * 0.6, 0)); });
+    }
+  };
+
+  var stage = document.getElementById('stage');
+  function scene(html) { var d = document.createElement('div'); d.className = 'scene'; d.innerHTML = html; stage.appendChild(d); return d; }
+
+  // ---- scene 1 "strata" (0 to 2.2 s): four wavy blue bands rise one by one, palest to deepest, over faint contour lines
+  var strata = (function () {
+    var root = scene('<div class="ground"><div class="air"></div>' +
+      '<svg class="art strata-far" viewBox="0 0 1920 1080">' + W.contours('strata-lines') + '</svg>' +
+      '<svg class="art strata-mid" viewBox="0 0 1920 1080">' + W.bands('strata-bands') + '</svg>' +
+      '<div class="edge"></div></div>');
+    var s = { root: root, far: root.querySelector('.strata-far'), mid: root.querySelector('.strata-mid') };
+    s.bands = W.bindBands(root.querySelector('.strata-bands'));
+    s.lines = root.querySelector('.strata-lines');
+    s.render = function (t) {
+      // Palest ply rises first, deepest last; each overshoots a touch and settles.
+      var offs = [0, 1, 2, 3].map(function (i) { var k = 3 - i, p = seg(t, -0.5 + k * 0.3, 0.45 + k * 0.3); return lerp(900, 0, eob(p, 1.5)); });
+      W.drawBands(this.bands, t, offs);
+      W.drawContours(this.lines, t);
+      var push = eio(seg(t, 0, 2.4));
+      this.mid.style.transform = 'scale(' + lerp(1.0, 1.04, push).toFixed(4) + ')';
+      this.far.style.transform = 'scale(' + lerp(1.0, 1.015, push).toFixed(4) + ')';
+    };
+    return s;
+  })();
+
+  // ---- scene 2 "hello" (2.2 to 6.0 s): the bands gather into the DeepCarve logo; the wordmark and the welcome line
+  var hello = (function () {
+    var root = scene('<div class="ground"><div class="air"></div>' +
+      '<svg class="art hello-far" viewBox="0 0 1920 1080">' + W.contours('hello-lines') + '</svg>' +
+      '<svg class="art hello-mid" viewBox="0 0 1920 1080">' + W.bands('hello-bands') + '</svg>' +
+      '<div class="edge"></div>' +
+      '<div class="hello-logo" style="position:absolute;left:820px;top:160px;width:280px;height:245px"><img src="%LOGO_SVG%" alt="" style="display:block;width:100%;height:100%" draggable="false" /></div>' +
+      '<div class="words hello-words" style="left:0;width:1920px;top:450px;align-items:center;text-align:center">' +
+      '<p class="wordmark">DeepCarve</p>' +
+      '<p class="sub hello-sub">Welcome. Let’s get you set up.</p>' +
+      '<div class="hello-rule" style="height:6px;border-radius:3px;background:var(--accent)"></div>' +
+      '</div></div>');
+    var s = { root: root, far: root.querySelector('.hello-far'), mid: root.querySelector('.hello-mid'), logoBox: root.querySelector('.hello-logo'),
+              words: root.querySelector('.hello-words'), mark: root.querySelector('.wordmark'), sub: root.querySelector('.hello-sub'), rule: root.querySelector('.hello-rule') };
+    s.bands = W.bindBands(root.querySelector('.hello-bands'));
+    s.lines = root.querySelector('.hello-lines');
+    s.mid.style.transformOrigin = '960px 580px';
+    s.render = function (t) {
+      // The plies keep rolling, then gather up into the mark's place and hand over to the real logo.
+      W.drawBands(this.bands, t + 2.2);
+      W.drawContours(this.lines, t + 2.2);
+      var g = eio(seg(t, 0.15, 1.0));
+      this.mid.style.transform = 'translate(0px,' + lerp(0, -298, g).toFixed(1) + 'px) scale(' + lerp(1.04, 0.146, g).toFixed(4) + ',' + lerp(1.04, 0.315, g).toFixed(4) + ')';
+      this.mid.style.opacity = 1 - seg(t, 0.6, 1.0);
+      var a = seg(t, 0.55, 1.1), breathe = 1 + 0.01 * Math.sin(2 * Math.PI * Math.max(0, t - 1.1) / 3);
+      this.logoBox.style.opacity = eo(a);
+      this.logoBox.style.transform = 'scale(' + (lerp(0.9, 1, eob(a, 1.6)) * breathe).toFixed(4) + ')';
+      TextFx.fadeFromRight(this.mark, t, 0.85, { dx: 30 });
+      var u = seg(t, 1.2, 1.7);
+      this.sub.style.opacity = eo(u);
+      this.sub.style.transform = 'translateY(' + lerp(16, 0, eo(u)).toFixed(1) + 'px)';
+      this.rule.style.width = lerp(0, 180, eio(seg(t, 1.8, 2.4))).toFixed(1) + 'px';
+      this.words.style.transform = 'translateY(' + (-2 * Math.max(0, t - 1)).toFixed(2) + 'px)';
+      this.far.style.transform = 'scale(' + lerp(1.015, 1.03, seg(t, 0, 3.8)).toFixed(4) + ')';
+    };
+    return s;
+  })();
+
+  // ---- one frame of the film at t seconds (a straight cut between the scenes at 2.2 s)
+  function frame(t) {
+    t = clamp(t, 0, LENGTH);
+    var first = t < CUT;
+    strata.root.style.display = first ? '' : 'none';
+    hello.root.style.display = first ? 'none' : '';
+    if (first) strata.render(t); else hello.render(t - CUT);
+  }
+
+  // ---- the stage at 1920x1080, scaled to fit the window; the rest is the ground colour, the stage's edges fade into it
+  function fit() {
+    var w = window.innerWidth, h = window.innerHeight, k = Math.min(w / 1920, h / 1080);
+    stage.style.transform = 'translate(' + ((w - 1920 * k) / 2).toFixed(2) + 'px,' + ((h - 1080 * k) / 2).toFixed(2) + 'px) scale(' + k.toFixed(5) + ')';
+    var mask = w / h < 1920 / 1080 - 0.01 ? 'linear-gradient(180deg, transparent 0, #000 5%, #000 95%, transparent 100%)'
+             : w / h > 1920 / 1080 + 0.01 ? 'linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%)' : 'none';
+    stage.style.webkitMaskImage = mask;
+    stage.style.maskImage = mask;
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  function tell(line) { try { window.chrome.webview.postMessage(line); } catch (e) { } }
+
+  // ---- playing it
+  var skip = document.getElementById('skip');
+  var started = 0, ended = false, playing = false, held = false;
+  function end() {
+    frame(LENGTH);
+    playing = false;
+    skip.hidden = true;
+    if (!ended) { ended = true; tell('intro|end'); }
+  }
+  function tick(now) {
+    if (!playing) return;
+    var t = (now - started) / 1000;
+    if (t >= LENGTH) { end(); return; }
+    frame(t);
+    requestAnimationFrame(tick);
+  }
+  function play() {
+    if (held || ended) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { end(); return; }
+    playing = true;
+    started = performance.now();
+    requestAnimationFrame(tick);
+  }
+  skip.addEventListener('click', end);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target === skip && !ended) return;      // the Skip button itself
+    e.preventDefault();
+    if (ended) tell('intro|start'); else end();
+  });
+
+  frame(0);
+  // starts once the words' font is ready (never more than a moment later), so the film does not jump
+  var go = false;
+  function start() { if (!go) { go = true; play(); } }
+  try { document.fonts.load('600 136px Geist').then(start, start); } catch (e) { start(); }
+  setTimeout(start, 400);
+
+  // the screenshots: one frame, held (6.0 is the end, with Get started)
+  window.intro = {
+    seek: function (t) { held = true; playing = false; if (t >= LENGTH) end(); else { skip.hidden = false; frame(t); } return t; },
+    ended: function () { return ended; }
+  };
+})();
+</script>
+</body>
+</html>
