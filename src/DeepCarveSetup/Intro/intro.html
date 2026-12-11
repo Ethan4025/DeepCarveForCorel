@@ -12,7 +12,7 @@
   out below. No Motion runtime, no network, no sound. Setup serves this page from memory (RegisterForm.cs, RegisterPage)
   and fills in the two data addresses: the owner's logo.svg (Intro\logo.svg) and Geist (ui\fonts\Geist-Variable.woff2,
   SIL Open Font License, its text built into setup beside it). Without Geist the words are in Segoe UI Variable Display.
-  The stage is drawn at 1920x1080 and scaled to fit the window, the rest filled with the ground colour. At the end it
+  The stage is drawn at 1920x1080 and scaled to fill the window (its sides cut off, the art always whole). At the end it
   holds on the last frame and tells setup (postMessage "intro|end"), so Get started can be pressed; Enter then says
   "intro|start". Skip goes to the last frame. intro.seek(t) shows one frame (the screenshots).
 -->
@@ -166,12 +166,19 @@ body { -webkit-user-select: none; user-select: none; cursor: default; }
     if (first) strata.render(t); else hello.render(t - CUT);
   }
 
-  // ---- the stage at 1920x1080, scaled to fit the window; the rest is the ground colour, the stage's edges fade into it
+  // ---- the stage at 1920x1080, scaled to fill the window (review, 2026-12-11: letterboxed, the film filled only about
+  // half of setup's tall window and the stage's tint ended in a pale band). It covers the window, the stage's sides cut
+  // off; all the film's art (the logo, the word DeepCarve, the welcome line and its rule) sits inside the middle 800x840
+  // of the stage, so it never covers more than keeps that box whole. Only in a window of an odd shape (far wider or
+  // narrower than setup's) is the rest the ground colour, the stage's edges faded into it. IntroStill (RegisterForm.cs)
+  // uses the same rule.
+  var SAFE_W = 800, SAFE_H = 840;
+  function fitScale(w, h) { return Math.min(Math.max(w / 1920, h / 1080), w / SAFE_W, h / SAFE_H); }
   function fit() {
-    var w = window.innerWidth, h = window.innerHeight, k = Math.min(w / 1920, h / 1080);
+    var w = window.innerWidth, h = window.innerHeight, k = fitScale(w, h);
     stage.style.transform = 'translate(' + ((w - 1920 * k) / 2).toFixed(2) + 'px,' + ((h - 1080 * k) / 2).toFixed(2) + 'px) scale(' + k.toFixed(5) + ')';
-    var mask = w / h < 1920 / 1080 - 0.01 ? 'linear-gradient(180deg, transparent 0, #000 5%, #000 95%, transparent 100%)'
-             : w / h > 1920 / 1080 + 0.01 ? 'linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%)' : 'none';
+    var mask = 1080 * k < h - 1 ? 'linear-gradient(180deg, transparent 0, #000 5%, #000 95%, transparent 100%)'
+             : 1920 * k < w - 1 ? 'linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%)' : 'none';
     stage.style.webkitMaskImage = mask;
     stage.style.maskImage = mask;
   }
@@ -221,7 +228,16 @@ body { -webkit-user-select: none; user-select: none; cursor: default; }
   // the screenshots: one frame, held (6.0 is the end, with Get started)
   window.intro = {
     seek: function (t) { held = true; playing = false; if (t >= LENGTH) end(); else { skip.hidden = false; frame(t); } return t; },
-    ended: function () { return ended; }
+    ended: function () { return ended; },
+    // the screenshots' check of the fit: whether the stage covers the window and the art (the logo, the word, the line,
+    // the rule) is whole inside it, and the scale (the same rule as IntroStill.Fit)
+    layout: function () {
+      function r(el) { var b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }
+      var w = window.innerWidth, h = window.innerHeight, s = r(stage);
+      var inside = [hello.logoBox, hello.mark, hello.sub, hello.rule].map(r).every(function (a) { return a[0] >= 0 && a[1] >= 0 && a[2] <= w && a[3] <= h; });
+      var covers = s[0] <= 0.5 && s[1] <= 0.5 && s[2] >= w - 0.5 && s[3] >= h - 0.5;
+      return (covers ? 'covers' : 'letterboxed') + ' ' + (inside ? 'inside' : 'cut') + ' ' + w + ' ' + h + ' ' + fitScale(w, h).toFixed(4);
+    }
   };
 })();
 </script>

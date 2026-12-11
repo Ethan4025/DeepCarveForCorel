@@ -89,6 +89,26 @@ namespace DeepCarve.Shared
         }
     }
 
+    /// <summary>
+    /// A start made once and then shared (the registration setup's browser, RegisterForm.BrowserAsync), unless it failed or
+    /// was cancelled: then the next <see cref="Get"/> starts it again, so Try again on the form really tries again instead
+    /// of handing back the first failure for good (review, 2026-12-11). Pure, so the add-on's self-test checks it.
+    /// </summary>
+    internal sealed class StartOnce<T>
+    {
+        private readonly Func<Task<T>> _start;
+        private Task<T> _task;
+
+        public StartOnce(Func<Task<T>> start) { _start = start; }
+
+        /// <summary>The start under way or done; a new one when there is none yet or the last one failed.</summary>
+        public Task<T> Get()
+        {
+            if (_task == null || _task.IsFaulted || _task.IsCanceled) _task = _start();
+            return _task;
+        }
+    }
+
     /// <summary>How the registration form ended (the registration setup, owner 2026-12-11). Only whether HubSpot said the
     /// form went in, and plain words when it did not: never a name, an email or anything else typed into the form.</summary>
     internal sealed class Registration

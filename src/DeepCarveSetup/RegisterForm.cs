@@ -95,7 +95,9 @@ namespace DeepCarve.Setup
         private TaskCompletionSource<Registration> _form;
         private string _pageUrl;
         private string _dataFolder;
-        private Task<CoreWebView2> _browser;
+        private StartOnce<CoreWebView2> _browser;
+        private CoreWebView2Environment _env;
+        private readonly List<string> _dataFolders = new List<string>();
         private HubSpotForm.Watch _watch = new HubSpotForm.Watch();   // one per page load: after "ready", a late "could not load" is dropped
         private readonly System.Windows.Forms.Timer _loadTimer = new System.Windows.Forms.Timer();
 
@@ -521,16 +523,25 @@ namespace DeepCarve.Setup
         /// <summary>Each signal of the form page, as judged (for the screenshots' check of the page bridge).</summary>
         internal event Action<HubSpotForm.Signal> Signalled;
 
-        /// <summary>The browser of the animation and the form, made once (its data folder a new temp folder). Window thread.</summary>
-        private Task<CoreWebView2> BrowserAsync() => _browser ?? (_browser = MakeBrowserAsync());
+        /// <summary>The browser of the animation and the form, made once and shared (its data folder a new temp folder).
+        /// A start that failed is not kept: the next page (Try again on the form) starts it again, as before the animation
+        /// (review, 2026-12-11). Window thread.</summary>
+        private Task<CoreWebView2> BrowserAsync() => (_browser ?? (_browser = new StartOnce<CoreWebView2>(MakeBrowserAsync))).Get();
 
         private async Task<CoreWebView2> MakeBrowserAsync()
         {
-            _dataFolder = Path.Combine(Path.GetTempPath(), "DeepCarveSetup-register-" + Guid.NewGuid().ToString("N"));
-            var env = await WebSetup.EnvironmentAsync(Path.Combine(_dataFolder, "browser"));
             if (IsDisposed) throw new ObjectDisposedException(nameof(RegisterForm));
-            await _web.EnsureCoreWebView2Async(env);
-            if (IsDisposed) throw new ObjectDisposedException(nameof(RegisterForm));
+            // WebView2 starts again after a failed start (EnsureCoreWebView2Async, its remarks), on a new environment and a
+            // new temp folder each try, as the form did before; every folder is taken out when the window closes
+            if (_web.CoreWebView2 == null)
+            {
+                _dataFolder = Path.Combine(Path.GetTempPath(), "DeepCarveSetup-register-" + Guid.NewGuid().ToString("N"));
+                _dataFolders.Add(_dataFolder);
+                _env = await WebSetup.EnvironmentAsync(Path.Combine(_dataFolder, "browser"));
+                if (IsDisposed) throw new ObjectDisposedException(nameof(RegisterForm));
+                await _web.EnsureCoreWebView2Async(_env);
+                if (IsDisposed) throw new ObjectDisposedException(nameof(RegisterForm));
+            }
             var core = _web.CoreWebView2;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
@@ -540,49 +551,70 @@ namespace DeepCarve.Setup
             core.Settings.IsPasswordAutosaveEnabled = false;
             // the form page on a white page, whatever the Windows colour mode (a dark scrollbar otherwise)
             core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
+            // the handlers are methods, taken off before they are put on, so a start made again never doubles them
+            core.WebResourceRequested -= OnPageRequested;
+            core.NavigationStarting -= OnNavigationStarting;
+            core.NavigationCompleted -= OnNavigationCompleted;
+            core.NewWindowRequested -= OnNewWindowRequested;
+            core.WebMessageReceived -= OnWebMessage;
+            core.ProcessFailed -= OnProcessFailed;
             // the pages come from memory (RegisterPage.For), never from a file: nothing on disk to swap
+            try { core.RemoveWebResourceRequestedFilter("https://" + Host + "/*", CoreWebView2WebResourceContext.All); } catch { /* not there yet */ }
             core.AddWebResourceRequestedFilter("https://" + Host + "/*", CoreWebView2WebResourceContext.All);
-            core.WebResourceRequested += (s, e) =>
-            {
-                var html = RegisterPage.For(e.Request.Uri, _picture);
-                e.Response = html == null
-                    ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
-                    : env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(html)), 200, "OK",
-                                                    "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
-            };
-            // only setup's own pages in this window; a link in the form (a privacy note) opens in the person's browser
-            core.NavigationStarting += (s, e) =>
-            {
-                if (e.Uri == PageUrl || e.Uri == IntroUrl || _picture && e.Uri == StandInUrl) return;
-                e.Cancel = true;
-            };
-            core.NavigationCompleted += (s, e) =>
-            {
-                // the animation's page did not open: the still welcome
-                if (!e.IsSuccess && Showing == RegisterScreen.Intro && !_introEnded && core.Source == IntroUrl) ShowIntroStill();
-            };
-            core.NewWindowRequested += (s, e) =>
-            {
-                e.Handled = true;
-                if (!_picture && Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
-                    try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch { /* no browser: nothing opens */ }
-            };
-            core.WebMessageReceived += (s, e) =>
-            {
-                string line;
-                try { line = e.TryGetWebMessageAsString(); } catch { return; }
-                // the animation's page says only that it ended, and Enter (never anything about the form)
-                if (e.Source == IntroUrl) { OnIntro(line); return; }
-                // only from setup's own form page in this window (never a page that got in some other way)
-                if (e.Source != _pageUrl) return;
-                OnSignal(_watch.Next(line));
-            };
-            core.ProcessFailed += (s, e) =>
-            {
-                if (Showing == RegisterScreen.Intro) ShowIntroStill();
-                EndForm(new Registration { Done = false, Message = FormFailedWords });
-            };
+            core.WebResourceRequested += OnPageRequested;
+            core.NavigationStarting += OnNavigationStarting;
+            core.NavigationCompleted += OnNavigationCompleted;
+            core.NewWindowRequested += OnNewWindowRequested;
+            core.WebMessageReceived += OnWebMessage;
+            core.ProcessFailed += OnProcessFailed;
             return core;
+        }
+
+        private void OnPageRequested(object sender, CoreWebView2WebResourceRequestedEventArgs e)
+        {
+            var env = _env ?? ((CoreWebView2)sender).Environment;
+            var html = RegisterPage.For(e.Request.Uri, _picture);
+            e.Response = html == null
+                ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
+                : env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(html)), 200, "OK",
+                                                "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
+        }
+
+        // only setup's own pages in this window; a link in the form (a privacy note) opens in the person's browser
+        private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
+        {
+            if (e.Uri == PageUrl || e.Uri == IntroUrl || _picture && e.Uri == StandInUrl) return;
+            e.Cancel = true;
+        }
+
+        private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            // the animation's page did not open: the still welcome
+            if (!e.IsSuccess && Showing == RegisterScreen.Intro && !_introEnded && ((CoreWebView2)sender).Source == IntroUrl) ShowIntroStill();
+        }
+
+        private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
+        {
+            e.Handled = true;
+            if (!_picture && Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
+                try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch { /* no browser: nothing opens */ }
+        }
+
+        private void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            string line;
+            try { line = e.TryGetWebMessageAsString(); } catch { return; }
+            // the animation's page says only that it ended, and Enter (never anything about the form)
+            if (e.Source == IntroUrl) { OnIntro(line); return; }
+            // only from setup's own form page in this window (never a page that got in some other way)
+            if (e.Source != _pageUrl) return;
+            OnSignal(_watch.Next(line));
+        }
+
+        private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
+        {
+            if (Showing == RegisterScreen.Intro) ShowIntroStill();
+            EndForm(new Registration { Done = false, Message = FormFailedWords });
         }
 
         private async void LoadPage(string url)
@@ -675,14 +707,17 @@ namespace DeepCarve.Setup
             _introTimer.Stop();
             _form?.TrySetResult(null);
             try { _web.Dispose(); } catch { /* best effort */ }
-            // the browser's data folder (HubSpot's cookies, nothing of setup's own): taken out once the browser has let go
-            var folder = _dataFolder;
-            if (folder != null)
+            // the browser's data folders (HubSpot's cookies, nothing of setup's own; one per start of the browser): taken
+            // out once the browser has let go
+            var folders = _dataFolders.ToArray();
+            if (folders.Length > 0)
                 Task.Run(async () =>
                 {
-                    for (int i = 0; i < 10 && Directory.Exists(folder); i++)
+                    for (int i = 0; i < 10 && Array.Exists(folders, Directory.Exists); i++)
                     {
-                        try { Directory.Delete(folder, true); } catch { await Task.Delay(300).ConfigureAwait(false); }
+                        foreach (var folder in folders)
+                            try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch { /* still in use */ }
+                        if (Array.Exists(folders, Directory.Exists)) await Task.Delay(300).ConfigureAwait(false);
                     }
                 }).Wait(3500);
             base.OnFormClosed(e);
@@ -691,7 +726,7 @@ namespace DeepCarve.Setup
 
     /// <summary>The still welcome of the registration setup (no WebView2 on this PC): the last frame of the owner's
     /// animation without its waves, drawn: the DeepCarve wave mark, the word DeepCarve and "Welcome. Let's get you set
-    /// up." with its sky-blue rule, on the film's ground colour, at the film's places (1920x1080 scaled to fit).</summary>
+    /// up." with its sky-blue rule, on the film's ground colour, at the film's places (1920x1080 scaled to fill, see Fit).</summary>
     internal sealed class IntroStill : Control
     {
         private static readonly Color Main = Color.FromArgb(0x01, 0x54, 0xA7), Second = Color.FromArgb(0x0B, 0x3B, 0x6F), Accent = Color.FromArgb(0x06, 0xC0, 0xFE);
@@ -704,12 +739,17 @@ namespace DeepCarve.Setup
             AccessibleName = "DeepCarve. " + RegisterForm.WelcomeWords;
         }
 
+        /// <summary>The scale of the film's 1920x1080 stage in a w x h window, the same rule as intro.html's fitScale: it
+        /// fills the window (the stage's sides cut off), but never so far that the middle 800x840, where all the art is,
+        /// does not fit (review, 2026-12-11: letterboxed, the film filled only about half of setup's tall window).</summary>
+        internal static float Fit(float w, float h) => Math.Min(Math.Max(w / 1920f, h / 1080f), Math.Min(w / 800f, h / 840f));
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.Clear(RegisterForm.Ground);
             if (Width < 10 || Height < 10) return;
-            float k = Math.Min(Width / 1920f, Height / 1080f), ox = (Width - 1920 * k) / 2f, oy = (Height - 1080 * k) / 2f;
+            float k = Fit(Width, Height), ox = (Width - 1920 * k) / 2f, oy = (Height - 1080 * k) / 2f;
             // the mark (the film's logo box: 280x245 at 820,160), the word (136 px, top 450) and the line (40 px) with the rule
             float markH = 245 * k * 0.96f, markW = (float)(markH * Brand.MarkWidth / Brand.MarkHeight);
             Brand.DrawAlone(g, false, ox + 960 * k - markW / 2f, oy + (160 + 245 / 2f) * k - markH / 2f, markH);

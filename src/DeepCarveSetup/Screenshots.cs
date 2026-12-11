@@ -102,6 +102,17 @@ namespace DeepCarve.Setup
                     await Snap(f, "register-1-intro-6.0s-end.png");
                     var font = await f.Browser.ExecuteScriptAsync("document.fonts.check('600 136px Geist') && getComputedStyle(document.querySelector('.wordmark')).fontFamily");
                     Seen.Add("note  the animation's word mark is set in: " + font);
+                    // review, 2026-12-11: the film fills the window (no flat bands above and below), its art whole inside it,
+                    // and the still welcome is laid out by the same rule
+                    var layout = (await f.Browser.ExecuteScriptAsync("intro.layout()")).Trim('"').Split(' ');
+                    float.TryParse(layout.Length == 5 ? layout[2] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lw);
+                    float.TryParse(layout.Length == 5 ? layout[3] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lh);
+                    float.TryParse(layout.Length == 5 ? layout[4] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lk);
+                    Check(layout.Length == 5 && layout[0] == "covers" && layout[1] == "inside",
+                          "the animation fills the setup window (" + string.Join(" ", layout) + "): no empty bands, the logo, the word, the line and the rule whole");
+                    Check(lw > 0 && Math.Abs(IntroStill.Fit(lw, lh) - lk) < 0.001f, "the still welcome is scaled by the same rule as the animation (" + IntroStill.Fit(lw, lh).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) + ")");
+                    Check(IntroStill.Fit(1920, 1080) == 1f && IntroStill.Fit(762, 791) > 0.73f && IntroStill.Fit(3000, 500) * 840 <= 500.01f && IntroStill.Fit(500, 3000) * 800 <= 500.01f,
+                          "the fit: a 16:9 window shows the whole stage; setup's tall window is filled from top to bottom; odd shapes keep the art whole");
                 }
                 // without WebView2: the still welcome, with Get started at once
                 f.ShowIntroStill();

@@ -403,6 +403,27 @@ namespace DeepCarve.Corel.Tools
                       && RegisterSteps.BarStep(RegisterScreen.Download) == 1 && RegisterSteps.BarStep(RegisterScreen.Install) == 2 && RegisterSteps.BarStep(RegisterScreen.Done) == 4
                       && string.Join(",", RegisterSteps.Bar) == "Register,Download,Install,Done", "registration: the step bar is Register, Download, Install, Done; the animation has none");
                 Check(RegisterSteps.AddWorkspace && RegisterSteps.AddShortcuts, "registration: no ticks, the DeepCarve workspace and the DeepCarve Files shortcuts are always installed");
+                // review, 2026-12-11: the form's browser is started once and shared, but a failed start is not kept, so Try
+                // again starts it again (a busy temp folder or a slow first start of WebView2 does not end the registration)
+                {
+                    int starts = 0;
+                    var pending = new TaskCompletionSource<int>();
+                    var outcomes = new Queue<Func<Task<int>>>(new Func<Task<int>>[]
+                    {
+                        () => { var f = new TaskCompletionSource<int>(); f.SetException(new IOException("busy temp folder")); return f.Task; },
+                        () => { var c = new TaskCompletionSource<int>(); c.SetCanceled(); return c.Task; },
+                        () => pending.Task,
+                    });
+                    var once = new StartOnce<int>(() => { starts++; return outcomes.Dequeue()(); });
+                    var first = once.Get();
+                    var second = once.Get();
+                    var third = once.Get();
+                    var shared = once.Get();
+                    pending.SetResult(7);
+                    var after = once.Get();
+                    Check(first.IsFaulted && second.IsCanceled && third == shared && shared == after && after.Result == 7 && starts == 3,
+                          "registration: a failed or cancelled browser start is made again on Try again; one under way or done is shared (" + starts + " starts)");
+                }
                 Check(r.Ok && SetupInstall.InstallAddon(r.Payload, corel2) == "4" && File.ReadAllText(Path.Combine(target2, "DeepCarve.dll")) == "two", "registration: the checked download installs into the temp CorelDRAW folder");
 
                 // DeepCarve Files: its program is in the add-on folder, its shortcuts go where they are told
