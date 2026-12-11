@@ -486,6 +486,7 @@ if (core) {
     const zArea = m => { let a = 0; for (let t = 0; t < m.idx.length; t += 3) { const P = i => [m.pos[i * 3], m.pos[i * 3 + 1]], A = P(m.idx[t]), B = P(m.idx[t + 1]), D = P(m.idx[t + 2]); a += Math.abs((B[0] - A[0]) * (D[1] - A[1]) - (B[1] - A[1]) * (D[0] - A[0])) / 2; } return a; };
     const inPoly = (poly, x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / ((b[1] - a[1]) || 1e-12) + a[0]) c = !c; } return c; };
     const toPoly = (poly, x, y) => { let d = 1e9; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, s = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0; d = Math.min(d, Math.hypot(x - a[0] - dx * s, y - a[1] - dy * s)); } return d; };
+    const RC = P => ['tl', 'tr'].forEach(k => { P.corners[k].type = 'corner:round'; P.corners[k].r = 3; }), OG = P => ['tl', 'tr'].forEach(k => { P.corners[k].type = 'corner:og'; });
     const cases = [
       // label, setup, the same stone polished with no band (its volume), the faces built polished (the rest of the builder's default is rock pitch)
       ['rock pitch tablet', tab(), tab(null, true)],
@@ -498,7 +499,12 @@ if (core) {
       ['shell rock along the top, rock pitch sides', tab(shell('top', 'front')), tab(null, true)],
       ['shell rock tablet (front, 1/4" below the polish)', C => { const P = C.newPiece('tablet'); shell('all', 'front', 'top:serp', 0.25)(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:serp'; }, true)],
       ['shell rock tablet (front, level with the face)', C => { const P = C.newPiece('tablet'); shell('all', 'front', 'top:oval', 0)(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:oval'; }, true)],
-      ['shell rock along the top, a notch, rock pitch sides', tab(P => { P.top = 'top:flat'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; shell('top', 'front', null)(P); P.border.band = 5; }), tab(P => { P.top = 'top:flat'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; }, true)]
+      ['shell rock along the top, a notch, rock pitch sides', tab(P => { P.top = 'top:flat'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; shell('top', 'front', null)(P); P.border.band = 5; }), tab(P => { P.top = 'top:flat'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; }, true)],
+      // review, 2026-12-10: the band's contour close to a curved outline (the plain Oval, round corners) gave a solid not
+      // valid, and a contour that leaves the outline along it (where OG corners start) cut nothing
+      ['shell rock along the top of an Oval (below the polish)', C => { const P = C.newPiece('tablet'); shell('top', 'front', 'top:oval')(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:oval'; }, true)],
+      ['shell rock all round, round corners (below the polish)', C => { const P = C.newPiece('tablet'); shell('all', 'front', 'top:flat')(P); RC(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:flat'; RC(P); }, true)],
+      ['shell rock along the top, OG corners (below the polish)', C => { const P = C.newPiece('tablet'); shell('top', 'front', 'top:flat')(P); OG(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:flat'; OG(P); }, true)]
     ];
     for (const [label, setup, polished] of cases) {
       const t0 = performance.now();

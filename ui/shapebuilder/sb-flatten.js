@@ -168,17 +168,20 @@ const d3=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
 function unroll(A,B){
   const a=[V(0,0)], b=[V(0,d3(A[0],B[0]))];
   /* the point r1 from p1 and r2 from p2, on the far side of the line p1-p2 from ref (or to the right when there is none) */
-  const place=(p1,p2,r1,r2,ref)=>{
+  /* refs: the points to go by, nearest first; one on the line itself is passed over (owner, 2026-12-10 (review): a step
+     across the strip, where a band below the polish ends, puts the point before on the line) */
+  const place=(p1,p2,r1,r2,refs)=>{
     const dd=dist(p1,p2); if(dd<1e-9) return V(p1.x+r1,p1.y);
     const x=(r1*r1-r2*r2+dd*dd)/(2*dd), hh=Math.sqrt(Math.max(0,r1*r1-x*x)), ux=(p2.x-p1.x)/dd, uy=(p2.y-p1.y)/dd;
     const c1=V(p1.x+ux*x-uy*hh,p1.y+uy*x+ux*hh), c2=V(p1.x+ux*x+uy*hh,p1.y+uy*x-ux*hh);
+    const sd=q=>ux*(q.y-p1.y)-uy*(q.x-p1.x), ref=(refs||[]).find(q=>q&&Math.abs(sd(q))>=1e-9);
     if(!ref) return c2;
-    const sd=q=>ux*(q.y-p1.y)-uy*(q.x-p1.x), sr=sd(ref);
-    return Math.abs(sr)<1e-9?c2:(sd(c1)*sr<=0?c1:c2);
+    return sd(c1)*sd(ref)<=0?c1:c2;
   };
+  const back=i=>{const o=[];for(let j=i;j>=0;j--)o.push(a[j],b[j]);return o;};
   for(let i=1;i<A.length;i++){
-    const ai=place(a[i-1],b[i-1],d3(A[i-1],A[i]),d3(B[i-1],A[i]),i>1?a[i-2]:null);
-    a.push(ai); b.push(place(b[i-1],ai,d3(B[i-1],B[i]),d3(A[i],B[i]),a[i-1]));
+    const ai=place(a[i-1],b[i-1],d3(A[i-1],A[i]),d3(B[i-1],A[i]),i>1?back(i-2):null);
+    a.push(ai); b.push(place(b[i-1],ai,d3(B[i-1],B[i]),d3(A[i],B[i]),[a[i-1]].concat(back(i-2))));
   }
   return {a,b};
 }
@@ -189,8 +192,10 @@ function flatStrip(A,B,centre,widen){
   const u=unroll(A,B); let a=u.a, b=u.b;
   if(widen&&Math.abs(widen-1)>1e-4) b=b.map((q,i)=>add(a[i],mul(sub(q,a[i]),widen)));
   /* how a direction on the stone maps onto the page, taken at the middle of the strip */
-  let m=Math.min(n-2,Math.floor((n-1)/2)), tries=0; while(tries++<n&&(d3(A[m],B[m])<1e-6||d3(A[m],A[m+1])<1e-6)) m=(m+1)%(n-1);
   const s3=(p,q)=>[p[0]-q[0],p[1]-q[1],p[2]-q[2]], dot3=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2], cr3=(p,q)=>[p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0]], nm3=p=>{const l=Math.hypot(p[0],p[1],p[2])||1;return [p[0]/l,p[1]/l,p[2]/l];};
+  /* (a quad with no area, a step across the strip, says nothing about the way it faces: passed over) */
+  const flatQuad=m=>d3(A[m],B[m])<1e-6||d3(A[m],A[m+1])<1e-6||Math.hypot(...cr3(s3(B[m],A[m]),s3(A[m+1],A[m])))<1e-9;
+  let m=Math.min(n-2,Math.floor((n-1)/2)), tries=0; while(tries++<n&&flatQuad(m)) m=(m+1)%(n-1);
   const e1=s3(B[m],A[m]), e2=s3(A[m+1],A[m]), f1=sub(b[m],a[m]), f2=sub(a[m+1],a[m]);
   let N=nm3(cr3(e1,e2)); const mid=[(A[m][0]+B[m][0])/2,(A[m][1]+B[m][1])/2,(A[m][2]+B[m][2])/2]; if(dot3(N,s3(mid,centre))<0) N=[-N[0],-N[1],-N[2]];
   const g11=dot3(e1,e1),g12=dot3(e1,e2),g22=dot3(e2,e2),det=g11*g22-g12*g12||1e-9;
@@ -336,9 +341,18 @@ function facetsOf(e,parts){
         put(surfaceInfo(e,pt,'back'),{poly:mirrorX(joinPts(...rB.map(x=>x.inner)),L),holes:holes.map(hh=>mirrorX(hh,L)),cap:capB,n:[0,0,-1]});
         /* the slopes start at the top's own edge (own). An edge on the side arrises only cuts the two corners of the top, not
            its length: the slopes stay their full size (they were set back by that edge's whole depth) */
-        /* owner, 2026-12-10: where a border's band lies below the polish (capRing: S) the side and the slopes start that far in */
-        const S=(r,k)=>r.S?r.S[k]||0:0, sk=r=>r.S?Math.max(0,...r.S):0;
-        rF.forEach((r,i)=>crownAt(r)?crownPut(crownAt(r),W/2-r.own-sk(r),-W/2+rB[i].own+sk(rB[i])):strip(r.tag,r.p.map((q,k)=>across(q,(S(r,k)+r.D[k])/W)),r.p.map((q,k)=>across(q,1-(S(rB[i],k)+rB[i].D[k])/W))));
+        /* owner, 2026-12-10: where a border's band lies below the polish (capRing: S) the side and the slopes start that far in.
+           (review, 2026-12-10) As the 3D view has it (sb-3d.js wallRuns): a stretch of the side is lowered whole where the
+           band has either end of it, with a step across the side where that changes (that point twice), not a slope */
+        const sk=r=>r&&r.S?Math.max(0,...r.S):0, low=(S,i)=>!!S&&(S[i]>0||S[i+1]>0);
+        const stepped=(r,rb)=>{const n=r.p.length-1, same=rb&&rb.p.length===r.p.length, seg=i=>[low(r.S,i)?sk(r):0,same&&low(rb.S,i)?sk(rb):0], out=[];
+          for(let k=0;k<=n;k++){const bf=k>0?seg(k-1):null, af=k<n?seg(k):null;
+            if(bf) out.push({k,f:bf[0],b:bf[1]});
+            if(af&&(!bf||af[0]!==bf[0]||af[1]!==bf[1])) out.push({k,f:af[0],b:af[1]});}
+          return out;};
+        rF.forEach((r,i)=>{if(crownAt(r)){crownPut(crownAt(r),W/2-r.own-sk(r),-W/2+rB[i].own+sk(rB[i]));return;}
+          const st=stepped(r,rB[i]);
+          strip(r.tag,st.map(o=>across(r.p[o.k],(o.f+r.D[o.k])/W)),st.map(o=>across(r.p[o.k],1-(o.b+rB[i].D[o.k])/W)));});
         runs(rF,'front',pF); runs(rB,'back',pB);
       }
     } else if(pt.lift){

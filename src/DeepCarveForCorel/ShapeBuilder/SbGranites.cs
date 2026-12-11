@@ -72,27 +72,52 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// As above; <paramref name="basePiece"/> (owner, 2026-12-10): the picture is for a base (true) or a top piece (false),
         /// which only matters for Rock Pitch (Horizontal.fil / Vertical.fil on a base, Rough.fil on a top piece). Null: either.
         /// </summary>
-        public static Granite Resolve(string keyOrName, GraniteFinish finish, out string note, out Granite owner, bool? basePiece)
+        public static Granite Resolve(string keyOrName, GraniteFinish finish, out string note, out Granite owner, bool? basePiece) =>
+            Resolve(keyOrName, finish, out note, out owner, basePiece, FillsLibrary.All(), FillsLibrary.Find);
+
+        /// <summary>
+        /// <see cref="Resolve(string, GraniteFinish, out string, out Granite, bool?)"/> among <paramref name="all"/> granites
+        /// (<paramref name="find"/>: a granite by its key). For the self-test.
+        /// </summary>
+        internal static Granite Resolve(string keyOrName, GraniteFinish finish, out string note, out Granite owner, bool? basePiece,
+                                        IReadOnlyList<Granite> all, Func<string, Granite> find)
+        {
+            // owner, 2026-12-10: Steeled and Dusted are made from a granite's Frost.fil. One made from Polish.fil only (the
+            // Gemstone photos, 256 px for some) comes out darker than Sawn and coarse, so a granite of the same name, or a
+            // twin, that has Frost.fil is taken first; the Polish.fil only picture is the last resort
+            if (FillsFinish.Picture(finish) == GraniteFinish.Frost)
+            {
+                var r = Pick(keyOrName, finish, x => FillsSteeled.HasFrost(x), all, find, out note, out owner, out var found);
+                if (r == null || found) return r;
+            }
+            return Pick(keyOrName, finish, x => HasFinish(x, finish, basePiece), all, find, out note, out owner, out _);
+        }
+
+        // the granite asked for, or the best of that name; when it has no picture (has false) another of that name, then a
+        // twin, that has one. found: a granite with a picture was returned (false: the one asked for, without a picture)
+        private static Granite Pick(string keyOrName, GraniteFinish finish, Func<Granite, bool> has, IReadOnlyList<Granite> all, Func<string, Granite> find,
+                                    out string note, out Granite owner, out bool found)
         {
             note = null;
             owner = null;
+            found = false;
             if (string.IsNullOrWhiteSpace(keyOrName)) return null;
-            var g = FillsLibrary.Find(keyOrName);
+            var g = find(keyOrName);
             var name = g?.Name ?? Words(keyOrName.Contains("/") ? keyOrName.Substring(keyOrName.LastIndexOf('/') + 1) : keyOrName);
-            var same = FillsLibrary.All().Where(x => Simple(x.Name) == Simple(name) || Simple(Path.GetFileName(x.Folder)) == Simple(name)).ToList();
+            var same = all.Where(x => Simple(x.Name) == Simple(name) || Simple(Path.GetFileName(x.Folder)) == Simple(name)).ToList();
             if (g == null && same.Count > 0) g = Best(same);
             if (g == null) return null;
             owner = g;
-            if (FillsFinish.IsPlain(finish) || HasFinish(g, finish, basePiece)) return g;
-            var other = same.Where(x => x != g).OrderBy(x => IsGemstone(x) ? 0 : x.Own ? 1 : 2).FirstOrDefault(x => HasFinish(x, finish, basePiece));
+            if (FillsFinish.IsPlain(finish) || has(g)) { found = true; return g; }
+            var other = same.Where(x => x != g).OrderBy(x => IsGemstone(x) ? 0 : x.Own ? 1 : 2).FirstOrDefault(has);
             if (other == null)
             {
                 // the same granite spelled another way (the Granite textures say Gray and add HD): only by the granites'
                 // names, never their folders (folder CatsEyeHD is "Cat's Eye Red", not "Cat's Eye Brown")
                 var twin = Twin(g.Name);
                 if (twin.Length > 0)
-                    other = FillsLibrary.All().Where(x => x != g && !same.Contains(x) && Twin(x.Name) == twin)
-                        .OrderBy(x => IsGemstone(x) ? 0 : x.Own ? 1 : 2).FirstOrDefault(x => HasFinish(x, finish, basePiece));
+                    other = all.Where(x => x != g && !same.Contains(x) && Twin(x.Name) == twin)
+                        .OrderBy(x => IsGemstone(x) ? 0 : x.Own ? 1 : 2).FirstOrDefault(has);
             }
             if (other != null)
             {
@@ -100,6 +125,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                 if (!twinned) owner = other;   // a copy of the same name: the piece takes it, as before 2026-12-06
                 var from = twinned ? other.Name + " in " : "";
                 note = g.Name + ": the " + FillsFinish.Words(finish) + " picture comes from " + from + (other.Own ? "DeepCarve's granite library." : "the Granite textures folder.");
+                found = true;
                 return other;
             }
             return g;

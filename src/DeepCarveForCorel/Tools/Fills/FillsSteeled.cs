@@ -86,6 +86,12 @@ namespace DeepCarve.Corel.Tools
         /// <summary>True when the granite has a picture its Steeled one can be made from (Frost.fil or Polish.fil). No file written.</summary>
         public static bool CanMake(Granite g) => g != null && (Source(g, "Frost.fil") != null || Source(g, "Polish.fil") != null);
 
+        /// <summary>
+        /// True when the granite has the Frost.fil its Steeled picture is best made from (owner, 2026-12-10: SbGranites.Resolve
+        /// takes such a granite of the same name before one with Polish.fil only). No file written.
+        /// </summary>
+        public static bool HasFrost(Granite g) => g != null && Source(g, "Frost.fil") != null;
+
         private static string Source(Granite g, string name)
         {
             try { var p = Path.Combine(g.Folder, name); return File.Exists(p) ? p : null; } catch { return null; }

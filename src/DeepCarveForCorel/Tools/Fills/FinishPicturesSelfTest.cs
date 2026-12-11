@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DeepCarve.Corel.ShapeBuilder;
@@ -99,6 +100,39 @@ namespace DeepCarve.Corel.Tools
                     Check(Serve("textures/GeorgiaGray/Steeled.fil") == null, "a Steeled.fil inside a granite folder is served as if DeepCarve had made it");
                     // the three-root form (an older caller) never serves the cache
                     Check(SbGranites.FillFile(SbGranites.FillsPrefix + "steeled-textures/GeorgiaGray/Steeled.fil", own, tex) == null, "the cache is served without being asked for");
+                }
+                finally { try { Directory.Delete(tmp, true); } catch { } }
+            });
+
+            Try("which granite gives the Steeled picture", () =>
+            {
+                // owner, 2026-12-10: a Gemstone granite has Polish.fil only; Steeled comes from the Frost.fil of the Granite
+                // Textures granite of the same name (or its twin), as Sawn does, and from Polish.fil only when none has one
+                var tmp = Path.Combine(Path.GetTempPath(), "deepcarve-finish-selftest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                try
+                {
+                    Granite G(bool own, string folder, string name, params string[] files)
+                    {
+                        var dir = Path.Combine(tmp, own ? "Fills" : "Granite Textures", folder);
+                        Directory.CreateDirectory(dir);
+                        foreach (var f in files) File.WriteAllText(Path.Combine(dir, f), "x");
+                        return new Granite { Key = (own ? "dc/" : "gt/") + folder, Folder = dir, Name = name, Own = own, Size = 12 };
+                    }
+                    var gemJet = G(true, "JetBlack", "Jet Black", SbGranites.Mark, "Polish.fil");
+                    var texJet = G(false, "JetBlack", "Jet Black", "Polish.fil", "Frost.fil", "Rough.fil");
+                    var gemGeo = G(true, "GeorgiaGrey", "Georgia Grey", SbGranites.Mark, "Polish.fil");
+                    var texGeo = G(false, "GeorgiaGray", "Georgia Gray", "Polish.fil", "Frost.fil");
+                    var lone = G(true, "OnlyMine", "Only Mine", SbGranites.Mark, "Polish.fil");
+                    var all = new List<Granite> { gemJet, texJet, gemGeo, texGeo, lone };
+                    Granite Find(string k) => all.FirstOrDefault(x => string.Equals(x.Key, k, StringComparison.OrdinalIgnoreCase));
+                    Granite R(string k, GraniteFinish f, out Granite owner) => SbGranites.Resolve(k, f, out _, out owner, null, all, Find);
+                    Check(R("dc/JetBlack", GraniteFinish.Frost, out var o1) == texJet && o1 == texJet, "Steeled of a Gemstone granite is not made from the Frost.fil of the same name");
+                    Check(R("dc/JetBlack", GraniteFinish.Dusted, out _) == texJet, "Dusted of a Gemstone granite is not made from the Frost.fil of the same name");
+                    Check(R("dc/JetBlack", GraniteFinish.Rough, out _) == texJet, "Sawn of a Gemstone granite is not the Frost.fil of the same name");
+                    Check(R("Jet Black", GraniteFinish.Frost, out _) == texJet, "Steeled by name does not come from the Frost.fil");
+                    Check(R("dc/JetBlack", GraniteFinish.Polish, out var o2) == gemJet && o2 == gemJet, "Polished is no longer the Gemstone photo");
+                    Check(R("dc/GeorgiaGrey", GraniteFinish.Frost, out var o3) == texGeo && o3 == gemGeo, "Steeled does not come from a twin's Frost.fil (the piece keeps its granite)");
+                    Check(R("dc/OnlyMine", GraniteFinish.Frost, out var o4) == lone && o4 == lone, "a granite with Polish.fil only and no other of its name gets no Steeled picture");
                 }
                 finally { try { Directory.Delete(tmp, true); } catch { } }
             });

@@ -29,7 +29,7 @@
  */
 (function (root) {
   'use strict';
-  const VERSION = 'occ-4';   // owner, 2026-12-10: occ-2, crown tops; occ-3, rock pitch and the band's contour; occ-4, the band below the polish (kept solids are built again)
+  const VERSION = 'occ-5';   // owner, 2026-12-10: occ-2, crown tops; occ-3, rock pitch and the band's contour; occ-4, the band below the polish; occ-5, its cut fixed on curves and OG corners (kept solids are built again)
   const N = (x, y, hi, ho) => { const n = { x, y }; if (hi) n.hi = hi; if (ho) n.ho = ho; return n; };
 
   /* The edge profiles. A section runs from (1, 0) (the width on the face the edge is cut from) to (0, 1) (the depth down
@@ -230,6 +230,7 @@
      the polish the band lies (0: a line on the face, as before); areas: each run's band as one loop [[x, y] ...] to cut
      down by depth (bandArea) */
   const BAND_OUT = 0.05;   // inches: how far past the stone's sides a band's cut reaches (no skin of stone is left on a curve)
+  const BAND_NUDGE = 0.001;   // inches: an end of the cut set toward the panel where the contour leaves the outline along it (bandArea)
   /* a run's band as a loop to cut: outer (the outline it takes) pushed out past the stone's sides, its ends carried on
      along the contour (or along the line that closes the band at that end), then the contour back */
   function bandArea(outer, line) {
@@ -243,7 +244,15 @@
     const E = BAND_OUT, same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6, n = O.length;
     const ext = (at, from) => { const d = unit([at[0] - from[0], at[1] - from[1]]); return [r6(at[0] + d[0] * E), r6(at[1] + d[1] * E)]; };
     const m0 = same(O[0], Lc[0]), m1 = same(O[n - 1], Lc[Lc.length - 1]);
-    const start = m0 ? ext(Lc[0], Lc[1]) : ext(O[0], Lc[0]), end = m1 ? ext(Lc[Lc.length - 1], Lc[Lc.length - 2]) : ext(O[n - 1], Lc[Lc.length - 1]);
+    let start = m0 ? ext(Lc[0], Lc[1]) : ext(O[0], Lc[0]), end = m1 ? ext(Lc[Lc.length - 1], Lc[Lc.length - 2]) : ext(O[n - 1], Lc[Lc.length - 1]);
+    /* review, 2026-12-10: where the contour leaves the outline along it (the band along the top ending where OG corners
+       start: the corner's curve sets off level, along the contour), the cut's wall would only touch the corner's face, and
+       OpenCascade then cut nothing. The end carried past the side is set BAND_NUDGE toward the panel, so the wall crosses
+       the stone's side just under that point instead of touching the curve there */
+    const tangent = (p, q, a2, b2) => { const u = unit([q[0] - p[0], q[1] - p[1]]), v = unit([b2[0] - a2[0], b2[1] - a2[1]]); return Math.abs(u[0] * v[1] - u[1] * v[0]) < 0.1 && u[0] * v[0] + u[1] * v[1] > 0; };
+    const nudge = (pt, p, q) => { const m = nOf(p, q); return [r6(pt[0] + m[0] * BAND_NUDGE), r6(pt[1] + m[1] * BAND_NUDGE)]; };
+    if (m0 && n > 1 && tangent(O[0], O[1], Lc[0], Lc[1])) start = nudge(start, Lc[1], Lc[0]);
+    if (m1 && n > 1 && tangent(O[n - 1], O[n - 2], Lc[Lc.length - 1], Lc[Lc.length - 2])) end = nudge(end, Lc[Lc.length - 1], Lc[Lc.length - 2]);
     const mid = [];
     for (let i = 1; i < n - 1; i++) {
       const a1 = nOf(O[i - 1], O[i]), b1 = nOf(O[i], O[i + 1]), v = unit([a1[0] + b1[0], a1[1] + b1[1]]), c = Math.max(0.35, v[0] * a1[0] + v[1] * a1[1]);

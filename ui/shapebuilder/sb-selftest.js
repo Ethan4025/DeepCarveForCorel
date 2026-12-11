@@ -747,6 +747,21 @@ if (B && B.LAST) {
         mk(T => { T.top = 'top:flat'; T.border = shell('all'); });
         const tp = face('top'), lf = face('left'), bt = face('bottom');
         check(tp && near(Math.min(tp.w, tp.h), 8 - 0.375, 1e-4) && lf && near(Math.min(lf.w, lf.h), 8 - 0.375, 1e-4) && bt && near(Math.min(bt.w, bt.h), 8, 1e-4), 'laid flat, the top, a side and the bottom are ' + [tp, lf, bt].map(f => f && f.w.toFixed(3) + ' x ' + f.h.toFixed(3)).join(', '));
+        // review, 2026-12-10: a band along the top only. The side laid flat steps out where the band ends, as the 3D view
+        // lowers that stretch whole (sb-3d.js wallRuns): no point of it slopes between 3/8" in and the full width
+        for (const [what, set] of [['flat, top', T => { T.top = 'top:flat'; T.border = shell('top'); }], ['serp, top', T => { T.top = 'top:serp'; T.border = shell('top'); }],
+          ['round corners, top', T => { T.top = 'top:flat'; ['tl', 'tr'].forEach(k => { T.corners[k].type = 'corner:round'; T.corners[k].r = 3; }); T.border = shell('top'); }]]) {
+          mk(set);
+          const fs2 = facets().filter(f => /^main\.(left|right|c_tl|c_tr)$/.test(f.key));
+          check(fs2.length >= 2, 'laid flat, ' + what + ': no side: ' + facets().map(f => f.key).join());
+          fs2.forEach(f => f.items.forEach(it => { const P = it.sh.poly;
+            // every edge of the outline that is not across the face runs straight along it (a slope changes its width)
+            const slope = P.some((q, i) => { const r = P[(i + 1) % P.length], dx = Math.abs(r.x - q.x), dy = Math.abs(r.y - q.y); return dx > 1e-4 && dy > 1e-4; });
+            check(!slope, 'laid flat, ' + what + ': the ' + f.key + ' slopes where the band ends instead of stepping: ' + P.map(q => q.x.toFixed(3) + ',' + q.y.toFixed(3)).join(' '));
+          }));
+          const lf2 = face('left'), xs2 = lf2 ? lf2.items[0].sh.poly.map(q => q.x) : [];
+          if (what === 'flat, top') check(lf2 && xs2.some(x => near(x, 8 - 0.375, 1e-4)) && xs2.some(x => near(x, 8, 1e-4)), 'laid flat, flat, top: the left side does not keep both its widths: ' + xs2.join());
+        }
       }
       // a type may have both: the outline is cut by its repeat AND the band comes onto the face from that outline
       {
@@ -2393,6 +2408,22 @@ if (B && B.LAST) {
     check(picOf(noBase, 36, 6, true) === null, 'finish pictures: a base whose granite has no Horizontal.fil does not show the finish shade');
     const saw = { finish: 'Rough', wide: pic('Frost'), tall: pic('Frost'), baseWide: pic('Frost'), baseTall: pic('Frost') };
     check(name(picOf(saw, 36, 6, true)) === 'Frost.fil' && name(picOf(saw, 6, 36, false)) === 'Frost.fil', 'finish pictures: Sawn does not take the same picture on a base and a top piece');
+  }
+  // a granite with the base strips but no Rough.fil (Granite Textures Bronze, Ground): a base shows the strip, a top piece the shade
+  {
+    const grab = n => { const i = corel.indexOf('function ' + n + '('); let d = 0; for (let k = corel.indexOf('{', i); k < corel.length; k++) { if (corel[k] === '{') d++; else if (corel[k] === '}' && !--d) return corel.slice(i, k + 1); } return ''; };
+    const R = { library: true, finishes: { rock: { finish: 'Pitched', k: 60, plain: false, stretch: true, wide: null, tall: null,
+      baseWide: { url: 'https://dcart.local/fills/textures/Bronze/Horizontal.fil', tileIn: 12, tileH: 3 }, baseTall: { url: 'https://dcart.local/fills/textures/Bronze/Vertical.fil', tileIn: 3, tileH: 12 } } } };
+    let lib = null;
+    try {
+      lib = new Function('R', 'const fillsOf = () => R, grayOf = (r, f) => ({ gray: true, k: f.k }), fillUrlOk = () => true, fillImg = u => ({ url: u, img: {} });\nconst picOf = ' + (m ? m[1] : 'null') + ';\n'
+        + grab('libInfo') + '\n' + grab('libFill') + '\nreturn { libInfo, libFill };')(R);
+    } catch (e) { check(false, 'finish pictures: libInfo / libFill could not be read from sb-corel.js: ' + e.message); }
+    if (lib) {
+      const info = lib.libInfo('bronze', 'rock'), onBase = lib.libFill('bronze', 'rock', 36, 8, true), onTop = lib.libFill('bronze', 'rock', 24, 30, false);
+      check(info && !info.gray && onBase && /Horizontal\.fil$/.test(onBase.url || ''), 'finish pictures: a base in Rock Pitch shows the shade when its granite has Horizontal.fil but no Rough.fil: ' + JSON.stringify(onBase));
+      check(onTop && onTop.gray && onTop.k === 60, 'finish pictures: a top piece in Rock Pitch without Rough.fil does not show the shade: ' + JSON.stringify(onTop));
+    }
   }
   check(/function libFill\(id, fin, w, h, base\)[\s\S]{0,300}picOf\(f, w, h, !!base\)/.test(corel) && /cover: !!\(f\.stretch && p\.cover\)/.test(corel),
     'finish pictures: sb-corel.js libFill does not pick by base / top piece, or loses the cover flag');

@@ -516,7 +516,9 @@
     const f = r.finishes[fin];
     if (r.library === false) return grayOf(r, f);
     if (!f) return null;
-    if (f.plain || (!f.wide && !f.tall)) return grayOf(r, f);
+    // owner, 2026-12-10: a granite with the base strips (Horizontal / Vertical.fil) but no Rough.fil still has pictures for
+    // its bases (libFill sends a face with no picture to the shade)
+    if (f.plain || (!f.wide && !f.tall && !f.baseWide && !f.baseTall)) return grayOf(r, f);
     return { stretch: !!f.stretch, finish: f.finish };
   }
   // a picture once it has loaded (so the 3D view never shows an empty texture); a picture that does not load is never used.
