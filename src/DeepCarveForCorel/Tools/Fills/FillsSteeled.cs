@@ -31,7 +31,7 @@ namespace DeepCarve.Corel.Tools
         /// <summary>The cache's sub-folders for the Granite Textures and for the shop's own granites.</summary>
         public const string TexturesSub = "gt", OwnSub = "dc";
         // raise when the way the picture is made changes: every granite's picture is then made again
-        private const int Version = 2;   // 2: owner, 2026-12-11, the textured Steeled (1 was too white)
+        private const int Version = 3;   // 2: owner, 2026-12-11, the textured Steeled (1 was too white); 3: lighter on dark granites, more texture
 
         private static readonly object Gate = new object();
         // a picture that failed with these sources is not tried again this session (the fallback is used meanwhile)
@@ -224,7 +224,8 @@ namespace DeepCarve.Corel.Tools
         /// steeled photo: the granite's own crystals from the Polish picture at 0.8 of their contrast, the frosted detail of
         /// the Frost picture (more of it on a granite whose polished picture is nearly flat, as a black is), a pitted surface
         /// lit from the upper right (bumps about 9 and 4 pixels across) and a very fine grain, the same on every repeat. Its
-        /// average is the Frost picture's plus 8 levels of 255 but never above 210, so the texture always shows (a light
+        /// average is the Frost picture's plus 8 levels of 255 but never above 210, and never below 204 (owner, 2026-12-11: it was
+        /// a little too dark on darker colors), so the texture always shows (a light
         /// granite's Steeled can come out a little darker than its Sawn on average; its crystals still read lighter).
         ///   With only a Polish picture: that one at 0.6 of its contrast, lifted half way to white, with the same surface.
         /// </summary>
@@ -246,15 +247,15 @@ namespace DeepCarve.Corel.Tools
                 pFlat = Math.Max(0, (18 - d) / 18);   // 1 for a polished picture with no crystals to speak of
             }
             bool fromFrost = frost != null;
-            double target = fromFrost ? Math.Min(bL + 8, 210) : bL + 0.5 * (255 - bL);
-            double kB = fromFrost ? 0.45 + 0.6 * pFlat : 0.6, kP = 0.8;
+            double target = fromFrost ? Math.Max(Math.Min(bL + 8, 210), 204) : bL + 0.5 * (255 - bL);
+            double kB = fromFrost ? 0.45 + 0.6 * pFlat : 0.6, kP = 0.95;
             uint s0 = Fnv(seed ?? "");
             // the pitted surface: a height field, lit across its diagonal
             var H = new double[w * h];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                     H[y * w + x] = 0.6 * Value(x, y, w, h, 9, s0 ^ 0x9e3779b9u) + 0.4 * Value(x, y, w, h, 4, s0 ^ 0x85ebca6bu);
-            const double relief = 42, fine = 8;
+            const double relief = 57, fine = 11;   // owner, 2026-12-11: a little more texture (was 42 and 8)
             var outp = new byte[w * h * 3];
             for (int y = 0; y < h; y++)
             {
