@@ -145,7 +145,8 @@ namespace DeepCarve.Corel.Tools
                 var made = FillsSteeled.Render(frost, polish, "gt/Test");
                 double mf = FillsSteeled.MeanLight(frost), ms = FillsSteeled.MeanLight(made);
                 Check(made.PixelWidth == 240 && made.PixelHeight == 200, "the Steeled picture is not the size of the Frost picture (" + made.PixelWidth + " x " + made.PixelHeight + ")");
-                Check(ms > mf + 6 && ms < mf + 30 && ms < 250, "the Steeled picture is not a little brighter than Sawn on average: " + Math.Round(mf) + " -> " + Math.Round(ms));
+                Check(ms > mf - 30 && ms <= Math.Min(mf + 9, 211), "the Steeled picture is not about as light as Sawn (owner, 2026-12-11: not white): " + Math.Round(mf) + " -> " + Math.Round(ms));
+                Check(FillsSteeled.Spread(made) > FillsSteeled.Spread(frost) + 4, "the Steeled picture shows no more texture than Sawn: " + Math.Round(FillsSteeled.Spread(frost)) + " -> " + Math.Round(FillsSteeled.Spread(made)));
                 var again = FillsSteeled.Render(frost, polish, "gt/Test");
                 Check(Same(made, again), "the Steeled picture is not the same every time it is made");
                 var dark = FillsSteeled.Render(null, Picture(64, 64, (x, y, n) => (12 + n * 8, 12 + n * 8, 12 + n * 8)), "gt/Black");
@@ -159,8 +160,8 @@ namespace DeepCarve.Corel.Tools
                     Jpeg(frost, fFile); Jpeg(polish, pFile);
                     FillsSteeled.Make(fFile, pFile, target, "gt/Test");
                     var back = FillsSteeled.Load(target);
-                    Check(back.PixelWidth == 240 && back.PixelHeight == 200 && FillsSteeled.MeanLight(back) > FillsSteeled.MeanLight(FillsSteeled.Load(fFile)) + 6,
-                        "the Steeled file is not a picture brighter than Sawn");
+                    Check(back.PixelWidth == 240 && back.PixelHeight == 200 && FillsSteeled.Spread(back) > FillsSteeled.Spread(FillsSteeled.Load(fFile)) + 4,
+                        "the Steeled file is not a picture with more texture than Sawn");
                     Check(Directory.GetFiles(Path.GetDirectoryName(target)).Length == 1, "a temporary file is left beside the Steeled picture");
                     FillsSteeled.Make(fFile, pFile, target, "gt/Test");   // made again over the old one
                     Check(File.Exists(target) && Directory.GetFiles(Path.GetDirectoryName(target)).Length == 1, "the Steeled picture is not replaced in place");

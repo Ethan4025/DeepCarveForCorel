@@ -1881,13 +1881,13 @@ const {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,re
 const P2=p=>`${p.x.toFixed(3)},${(-p.y).toFixed(3)}`;
 const pathD=(pts,close)=>'M'+pts.map(P2).join('L')+(close?'Z':'');
 const LOOK2D={polished:['#5d8fb0',1.8,''],steeled:['#a7adb2',2.6,'5 3'],sawn:['#7d8287',2.6,''],rock:['#6e6a64',1,''],starburst:['#9c9688',2.2,'2 2']};
-const BAND2D={polished:['#111c26',0.36],steeled:['#ffffff',0.44],sawn:['#d3d6d8',0.62],rock:['#b9b5ad',0.5],starburst:['#e6e2d8',0.5]};
+const BAND2D={polished:['#111c26',0.36],steeled:['#e2e4e6',0.5],sawn:['#d3d6d8',0.62],rock:['#b9b5ad',0.5],starburst:['#e6e2d8',0.5]};
 /* a face is drawn in its own finish: polished is the plain stone, steeled and sawn are lighter (steeled a little brighter than
    sawn, owner 2026-12-10), rock pitch is rough, starburst a warm light tint (in CorelDRAW it is its own library picture, Starburst.fil) */
 function lookOverlay(d,look,id){
   if(look==='starburst') return `<path d="${d}" fill-rule="evenodd" fill="#e6e2d8" fill-opacity=".5" pointer-events="none"/>`;
   if(look==='rock') return `<path d="${d}" fill-rule="evenodd" fill="#cfcbc3" filter="url(#rk${id})" pointer-events="none"/>`;
-  if(look==='steeled') return `<path d="${d}" fill-rule="evenodd" fill="#fff" fill-opacity=".5" pointer-events="none"/>`;
+  if(look==='steeled') return `<path d="${d}" fill-rule="evenodd" fill="#d9dcde" fill-opacity=".5" pointer-events="none"/>`;   /* owner, 2026-12-11: not white */
   if(look==='sawn') return `<path d="${d}" fill-rule="evenodd" fill="#c9cdd0" fill-opacity=".5" pointer-events="none"/>`;
   return `<path d="${d}" fill-rule="evenodd" fill="url(#sh${id})" pointer-events="none"/>`;
 }

@@ -525,7 +525,7 @@
   // bright (owner, 2026-12-10): the Steeled picture could not be made, so the Frost.fil picture (Sawn's) stands in for it:
   // shown a little brighter and flatter, so Steeled still reads a little brighter than Sawn. Kept as { img, url } of the
   // brightened copy (a canvas; its data address for the 2D view's <image>).
-  const BRIGHT = 'brightness(1.12) contrast(0.88)';
+  const BRIGHT = 'brightness(1.03) contrast(1.35)';   // owner, 2026-12-11: Steeled was too white with no texture: more contrast, hardly lighter
   function brightCopy(img, url) {
     try {
       const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;

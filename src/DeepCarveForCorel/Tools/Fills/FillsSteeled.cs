@@ -31,7 +31,7 @@ namespace DeepCarve.Corel.Tools
         /// <summary>The cache's sub-folders for the Granite Textures and for the shop's own granites.</summary>
         public const string TexturesSub = "gt", OwnSub = "dc";
         // raise when the way the picture is made changes: every granite's picture is then made again
-        private const int Version = 1;
+        private const int Version = 2;   // 2: owner, 2026-12-11, the textured Steeled (1 was too white)
 
         private static readonly object Gate = new object();
         // a picture that failed with these sources is not tried again this session (the fallback is used meanwhile)
@@ -219,11 +219,14 @@ namespace DeepCarve.Corel.Tools
 
         /// <summary>
         /// The Steeled picture from the Frost and Polish pictures (either may be null, not both), the size of the Frost one
-        /// (so it tiles at the same size as Sawn), as 24-bit BGR:
-        ///   the Frost picture, its contrast a little lower (0.85), lifted to a little brighter than it is on average (the
-        ///   lift is 40% of what is left up to white, at least 10 and at most 22 levels of 255); a trace (22%) of the
-        ///   polished crystals; a very fine even grain (about 3 pixels across, +-6 levels), the same on every repeat;
-        ///   with only a Polish picture: that one, its contrast halved, lifted half way to white.
+        /// (so it tiles at the same size as Sawn), as 24-bit BGR. Owner, 2026-12-11: the first Steeled ("a little brighter
+        /// than Sawn" by lifting the Frost picture) was "way too white and you can not see the texture". Now, like the shop's
+        /// steeled photo: the granite's own crystals from the Polish picture at 0.8 of their contrast, the frosted detail of
+        /// the Frost picture (more of it on a granite whose polished picture is nearly flat, as a black is), a pitted surface
+        /// lit from the upper right (bumps about 9 and 4 pixels across) and a very fine grain, the same on every repeat. Its
+        /// average is the Frost picture's plus 8 levels of 255 but never above 210, so the texture always shows (a light
+        /// granite's Steeled can come out a little darker than its Sawn on average; its crystals still read lighter).
+        ///   With only a Polish picture: that one at 0.6 of its contrast, lifted half way to white, with the same surface.
         /// </summary>
         internal static BitmapSource Render(BitmapSource frost, BitmapSource polish, string seed)
         {
@@ -234,31 +237,37 @@ namespace DeepCarve.Corel.Tools
             var P = frost != null && polish != null ? Pixels(polish, w, h) : null;
             Means(B, out double bL, out var bC);
             double[] pC = null;
-            if (P != null) Means(P, out _, out pC);
+            double pFlat = 0;
+            if (P != null)
+            {
+                Means(P, out _, out pC);
+                double d = 0; for (int i = 0; i < P.Length; i += 4) d += Math.Abs(P[i + 1] - pC[1]);
+                d /= (double)w * h;
+                pFlat = Math.Max(0, (18 - d) / 18);   // 1 for a polished picture with no crystals to speak of
+            }
             bool fromFrost = frost != null;
-            double k = fromFrost ? 0.85 : 0.5;
-            double target = fromFrost ? bL + Math.Max(10, Math.Min(22, 0.4 * (255 - bL))) : bL + 0.5 * (255 - bL);
-            double lift = target - bL;
+            double target = fromFrost ? Math.Min(bL + 8, 210) : bL + 0.5 * (255 - bL);
+            double kB = fromFrost ? 0.45 + 0.6 * pFlat : 0.6, kP = 0.8;
             uint s0 = Fnv(seed ?? "");
-            const double cell = 3, amp = 6, trace = 0.22;
-            int nx = Math.Max(1, (int)Math.Round(w / cell)), ny = Math.Max(1, (int)Math.Round(h / cell));
+            // the pitted surface: a height field, lit across its diagonal
+            var H = new double[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    H[y * w + x] = 0.6 * Value(x, y, w, h, 9, s0 ^ 0x9e3779b9u) + 0.4 * Value(x, y, w, h, 4, s0 ^ 0x85ebca6bu);
+            const double relief = 42, fine = 8;
             var outp = new byte[w * h * 3];
             for (int y = 0; y < h; y++)
             {
-                double gy = (double)y * ny / h;
-                int j0 = (int)gy; double ty = Smooth(gy - j0);
+                int ya = (y - 1 + h) % h, yb = (y + 1) % h;
                 for (int x = 0; x < w; x++)
                 {
-                    double gx = (double)x * nx / w;
-                    int i0 = (int)gx; double tx = Smooth(gx - i0);
-                    double n00 = Noise(i0 % nx, j0 % ny, s0), n10 = Noise((i0 + 1) % nx, j0 % ny, s0);
-                    double n01 = Noise(i0 % nx, (j0 + 1) % ny, s0), n11 = Noise((i0 + 1) % nx, (j0 + 1) % ny, s0);
-                    double grain = amp * ((n00 * (1 - tx) + n10 * tx) * (1 - ty) + (n01 * (1 - tx) + n11 * tx) * ty);
+                    int xa = (x + 1) % w, xb = (x - 1 + w) % w;
+                    double r = relief * (H[ya * w + xa] - H[yb * w + xb]) + fine * Value(x, y, w, h, 2.5, s0 ^ 0xc2b2ae35u);
                     int i = (y * w + x) * 4, o = (y * w + x) * 3;
                     for (int c = 0; c < 3; c++)
                     {
-                        double v = bC[c] + (B[i + c] - bC[c]) * k + lift + grain;
-                        if (P != null) v += (P[i + c] - pC[c]) * trace;
+                        double v = (fromFrost ? bC[c] * target / Math.Max(1, bL) : bC[c] + target - bL) + (B[i + c] - bC[c]) * kB + r;
+                        if (P != null) v += (P[i + c] - pC[c]) * kP;
                         outp[o + c] = (byte)(v < 0 ? 0 : v > 255 ? 255 : Math.Round(v));
                     }
                 }
@@ -267,6 +276,26 @@ namespace DeepCarve.Corel.Tools
             var made = BitmapSource.Create(w, h, dpiX, dpiY, PixelFormats.Bgr24, null, outp, w * 3);
             made.Freeze();
             return made;
+        }
+
+        // smooth value noise that repeats over the picture (cells about `cell` pixels across), -1..1
+        private static double Value(int x, int y, int w, int h, double cell, uint seed)
+        {
+            int nx = Math.Max(1, (int)Math.Round(w / cell)), ny = Math.Max(1, (int)Math.Round(h / cell));
+            double gx = (double)x * nx / w, gy = (double)y * ny / h;
+            int i0 = (int)gx, j0 = (int)gy; double tx = Smooth(gx - i0), ty = Smooth(gy - j0);
+            double n00 = Noise(i0 % nx, j0 % ny, seed), n10 = Noise((i0 + 1) % nx, j0 % ny, seed);
+            double n01 = Noise(i0 % nx, (j0 + 1) % ny, seed), n11 = Noise((i0 + 1) % nx, (j0 + 1) % ny, seed);
+            return (n00 * (1 - tx) + n10 * tx) * (1 - ty) + (n01 * (1 - tx) + n11 * tx) * ty;
+        }
+
+        /// <summary>How much a picture's lightness varies (its standard deviation, 0-255): how much texture shows (for checks).</summary>
+        internal static double Spread(BitmapSource src)
+        {
+            var px = Pixels(src, src.PixelWidth, src.PixelHeight);
+            double s = 0, s2 = 0; long n = px.Length / 4;
+            for (int i = 0; i < px.Length; i += 4) { double l = 0.114 * px[i] + 0.587 * px[i + 1] + 0.299 * px[i + 2]; s += l; s2 += l * l; }
+            double m = s / n; return Math.Sqrt(Math.Max(0, s2 / n - m * m));
         }
 
         // 32-bit BGR pixels of a picture at w x h (another size is scaled to it)

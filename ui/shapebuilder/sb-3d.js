@@ -108,9 +108,10 @@ function setMat(mesh){
   const m=mesh.material, look=mesh.userData.look, key=faceKey3(mesh.userData.key);
   m.flatShading=look==='rock';
   /* a polished face shows the stone as it is in its swatch; the other finishes are lighter and duller, as broken or frosted stone is.
-     Owner, 2026-12-10: Steeled is a little brighter than Sawn (it was the other way round) */
+     Owner, 2026-12-10: Steeled is a little brighter than Sawn (it was the other way round);
+     2026-12-11: only a little, it was too white */
   if(look==='polished'){m.roughness=0.3;m.color.set(0xffffff);m.emissive.set(0x000000);m.emissiveIntensity=0;}
-  else if(look==='steeled'){m.roughness=0.95;m.color.set(0xffffff);m.emissive.set(0xc4c7c9);m.emissiveIntensity=0.8;}
+  else if(look==='steeled'){m.roughness=0.95;m.color.set(0xffffff);m.emissive.set(0xb6babd);m.emissiveIntensity=0.68;}
   else if(look==='sawn'){m.roughness=1;m.color.set(0xffffff);m.emissive.set(0xaeb2b5);m.emissiveIntensity=0.66;}
   else if(look==='starburst'){m.roughness=0.8;m.color.set(0xffffff);m.emissive.set(0xb8b3a8);m.emissiveIntensity=0.55;}
   else{m.roughness=1;m.color.set(0xffffff);m.emissive.set(0x8f8d88);m.emissiveIntensity=0.3;}

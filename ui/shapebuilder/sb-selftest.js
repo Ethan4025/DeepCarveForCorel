@@ -2442,7 +2442,7 @@ if (B && B.LAST) {
   }
   // the builder's looks with no picture: Steeled a little brighter than Sawn (3D emissive, 2D overlay)
   const em = k => { const r = s3.match(new RegExp("look==='" + k + "'\\)\\{[^}]*emissive\\.set\\(0x([0-9a-f]{6})\\);m\\.emissiveIntensity=([0-9.]+)")); if (!r) return null; const v = parseInt(r[1], 16); return (((v >> 16) & 255) * 0.299 + ((v >> 8) & 255) * 0.587 + (v & 255) * 0.114) * +r[2]; };
-  check(em('steeled') != null && em('sawn') != null && em('steeled') > em('sawn') + 10, 'finish pictures: the 3D Steeled look is not a little brighter than Sawn: ' + em('steeled') + ' / ' + em('sawn'));
+  check(em('steeled') != null && em('sawn') != null && em('steeled') > em('sawn') + 5 && em('steeled') < em('sawn') + 20, 'finish pictures: the 3D Steeled look is not a little brighter than Sawn: ' + em('steeled') + ' / ' + em('sawn'));
   const ov = k => { const r = app.match(new RegExp("if\\(look==='" + k + "'\\) return `<path d=\"\\$\\{d\\}\" fill-rule=\"evenodd\" fill=\"#([0-9a-f]{3,6})\" fill-opacity=\"([0-9.]+)\"")); if (!r) return null; const hx = r[1].length === 3 ? r[1].replace(/./g, x => x + x) : r[1], v = parseInt(hx, 16), op = +r[2]; return [((v >> 16) & 255), op]; };
   const os = ov('steeled'), on = ov('sawn');
   check(os && on && [0, 100, 200].every(b => b * (1 - os[1]) + os[0] * os[1] > b * (1 - on[1]) + on[0] * on[1]), 'finish pictures: the 2D Steeled look is not brighter than Sawn on every stone: ' + JSON.stringify([os, on]));
