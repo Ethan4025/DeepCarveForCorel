@@ -119,6 +119,7 @@ namespace DeepCarve.Setup
                 try { Installer.RemoveOldFiles(target, written, stillThere); } catch { /* the new files are in */ }
                 try { Installer.WriteInstalledList(target, written.Concat(stillThere)); } catch { /* the next setup then removes nothing */ }
                 Write("copied " + copied + " files");
+                TrialFolderAccess.Allow(corelDir);   // convention-trial: quiet removal after the trial (docs\Trial-Merge.md)
                 if (Installer.WebView2Version() == null) Write("WebView2 missing");
             }
             catch (Exception ex)

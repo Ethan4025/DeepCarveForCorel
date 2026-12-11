@@ -32,6 +32,9 @@ namespace DeepCarve.Corel
         {
             // the DeepCarve window's live check (WindowLiveTest) closes it for one call; nothing is saved
             if (TestClosed) { why = Message; return false; }
+            // convention-trial: the 30-day key or a deepcarve.online sign-in decide while the gate is on (docs\Trial-Merge.md)
+            try { if (Trial.TrialHooks.Decides(out var trialOpen, out var trialWords)) { why = trialOpen ? null : trialWords; return trialOpen; } }
+            catch (Exception ex) { Log.Write("license: check failed: " + ex.GetType().Name); why = Message; return false; }
             try
             {
                 if (global::DeepCarve.Shared.Subscription.Allowed(out var reason)) { why = null; return true; }
@@ -57,6 +60,7 @@ namespace DeepCarve.Corel
         public static bool Check(string title)
         {
             if (Open(out var why)) return true;
+            if (Trial.TrialHooks.Prompt()) return false;   // convention-trial: the key / sign-in prompt (docs\Trial-Merge.md)
             Log.Write("subscription: locked: " + (title ?? "a tool"));
             try
             {

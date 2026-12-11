@@ -9,6 +9,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{1C5452BE-40A
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeepCarveFiles", "src\DeepCarveFiles\DeepCarveFiles.csproj", "{33DA3D52-CE06-457E-B720-0700F83AD1EB}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeepCarveLicense", "src\DeepCarveLicense\DeepCarveLicense.csproj", "{884CA940-3D8D-4A92-8BCF-D2B13791CECC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeepCarveLicenseHelper", "src\DeepCarveLicenseHelper\DeepCarveLicenseHelper.csproj", "{34DCBB39-C088-4491-B3C0-D9D10EBA8AE9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -23,11 +27,21 @@ Global
 		{33DA3D52-CE06-457E-B720-0700F83AD1EB}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{33DA3D52-CE06-457E-B720-0700F83AD1EB}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{33DA3D52-CE06-457E-B720-0700F83AD1EB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{884CA940-3D8D-4A92-8BCF-D2B13791CECC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{884CA940-3D8D-4A92-8BCF-D2B13791CECC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{884CA940-3D8D-4A92-8BCF-D2B13791CECC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{884CA940-3D8D-4A92-8BCF-D2B13791CECC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{34DCBB39-C088-4491-B3C0-D9D10EBA8AE9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{34DCBB39-C088-4491-B3C0-D9D10EBA8AE9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{34DCBB39-C088-4491-B3C0-D9D10EBA8AE9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{34DCBB39-C088-4491-B3C0-D9D10EBA8AE9}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{33DA3D52-CE06-457E-B720-0700F83AD1EB} = {1C5452BE-40A5-4DB0-BCE2-0F83BD9FEF34}
+		{884CA940-3D8D-4A92-8BCF-D2B13791CECC} = {1C5452BE-40A5-4DB0-BCE2-0F83BD9FEF34}
+		{34DCBB39-C088-4491-B3C0-D9D10EBA8AE9} = {1C5452BE-40A5-4DB0-BCE2-0F83BD9FEF34}
 	EndGlobalSection
 EndGlobal

@@ -56,6 +56,7 @@ namespace DeepCarve.Corel
             }
             // the update check (owner, 2026-12-09); only inside CorelDRAW, once per process, never blocking
             Updates.UpdateService.EnsureStarted();
+            Trial.TrialHooks.Start();   // convention-trial: the trial gate (docs\Trial-Merge.md)
         }
     }
 }
