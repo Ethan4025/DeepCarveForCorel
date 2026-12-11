@@ -80,11 +80,28 @@ namespace DeepCarve.Setup
             "Install the \"Evergreen\" WebView2 runtime from Microsoft (developer.microsoft.com/microsoft-edge/webview2), then start setup again. Nothing was downloaded.";
 
         private static Task<CoreWebView2Environment> _env;
+        private static bool _loaderReady;
 
         /// <summary>The browser on <see cref="SignInStore"/>, with the same options DeepCarve Files uses.</summary>
         public static Task<CoreWebView2Environment> EnvironmentAsync()
         {
             if (_env != null) return _env;
+            PrepareLoader();
+            return _env = CoreWebView2Environment.CreateAsync(null, SignInStore());
+        }
+
+        /// <summary>A browser on a data folder of its own (the registration setup's form: a fresh temp folder, so the
+        /// sign-in store of DeepCarve Files never gets HubSpot's cookies and nothing typed into the form is kept).</summary>
+        public static Task<CoreWebView2Environment> EnvironmentAsync(string dataFolder)
+        {
+            PrepareLoader();
+            return CoreWebView2Environment.CreateAsync(null, dataFolder);
+        }
+
+        private static void PrepareLoader()
+        {
+            if (_loaderReady) return;
+            _loaderReady = true;
             // setup is one file: WebView2's own small loader DLL is written into a folder of its own in the user's temp
             // folder (a new one each run, so nothing that lay there before is ever loaded)
             var loader = PayloadAssemblies.Library("WebView2Loader.dll");
@@ -96,7 +113,6 @@ namespace DeepCarve.Setup
                 CoreWebView2Environment.SetLoaderDllFolderPath(dir);
                 Application.ApplicationExit += (s, e) => { try { Directory.Delete(dir, true); } catch { /* still loaded: a small file in temp */ } };
             }
-            return _env = CoreWebView2Environment.CreateAsync(null, SignInStore());
         }
     }
 
@@ -114,7 +130,7 @@ namespace DeepCarve.Setup
         private readonly Label _status = new Label();
         private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer { Interval = 1500 };
         private readonly TaskCompletionSource<string> _done = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        private bool _closed, _checking;
+        private bool _closed, _checking, _picture;
         private string _lastAsked;
         private DateTime _lastAskedAt;
 
@@ -140,9 +156,15 @@ namespace DeepCarve.Setup
             return f._done.Task;
         }
 
+        /// <summary>Only for the screenshots (Screenshots.cs): the window as it opens, without its browser (nothing is
+        /// asked of DeepCarve).</summary>
+        internal static Form ForPicture() => new SignInForm { _picture = true };
+
         private SignInForm()
         {
+            SuspendLayout();   // so the sizes below scale with the display (100-200%), as the setup window does
             Text = "Sign in to DeepCarve";
+            Icon = Brand.AppIcon() ?? Icon;
             Font = new Font("Segoe UI", 9f);
             BackColor = Color.White;
             StartPosition = FormStartPosition.CenterParent;
@@ -164,7 +186,17 @@ namespace DeepCarve.Setup
             _web.Visible = false;      // shown once it is known that the sign-in has to be typed
             Controls.Add(_web);
             Controls.Add(_status);
+            Controls.Add(new BrandHeader("Sign in") { Height = 64 });   // the DeepCarve look (owner, 2026-12-11)
             _timer.Tick += (s, e) => Check();
+            ResumeLayout(false);
+            PerformLayout();
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            // after Windows Forms scaled the window: the status line, once (a docked label is scaled twice otherwise)
+            _status.Height = (int)Math.Round(52 * Brand.Scale(this));
         }
 
         protected override void OnShown(EventArgs e)
@@ -177,7 +209,7 @@ namespace DeepCarve.Setup
                 var area = Screen.FromControl(Owner).WorkingArea;
                 Location = new Point(Math.Max(area.Left, o.Left + (o.Width - Width) / 2), Math.Max(area.Top, Math.Min(o.Top + (o.Height - Height) / 2, area.Bottom - Height)));
             }
-            Start();
+            if (!_picture) Start();
         }
 
         private async void Start()

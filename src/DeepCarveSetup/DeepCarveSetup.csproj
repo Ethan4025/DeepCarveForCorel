@@ -6,7 +6,10 @@
          shows the DeepCarve sign-in, and only after DeepCarve confirms it downloads the newest release and installs it.
        - the full setup (-p:FullSetup=true; dist\DeepCarveSetup-Full.exe, and the DeepCarveSetup.exe of each release):
          carries payload.zip, which make-setup.ps1 -Full makes first. No sign-in, no internet needed. It is what the
-         add-on's updater and the small setup download. -->
+         add-on's updater and the small setup download.
+       - the registration setup (-p:RegisterSetup=true; dist\DeepCarveSetup-Register.exe, owner 2026-12-11): the small setup
+         with the marker "DeepCarve.register" inside, so it shows the owner's HubSpot form in place of the sign-in
+         (RegisterForm.cs). No add-on files inside; it downloads the newest release once HubSpot says the form was sent. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
@@ -21,6 +24,8 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- the DeepCarve wave mark (DeepCarve Files' own icon) on every setup program and its windows (owner, 2026-12-11) -->
+    <ApplicationIcon>..\DeepCarveFiles\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -50,6 +55,11 @@
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll" LogicalName="lib.Microsoft.Web.WebView2.WinForms.dll" Link="lib\Microsoft.Web.WebView2.WinForms.dll" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="lib.WebView2Loader.dll" Link="lib\WebView2Loader.dll" />
     <EmbeddedResource Include="obj\setup.key" LogicalName="DeepCarve.update.key" Link="setup.key" Condition="Exists('obj\setup.key')" />
+  </ItemGroup>
+
+  <!-- the registration setup (owner, 2026-12-11): only its marker differs from the small setup -->
+  <ItemGroup Condition="'$(RegisterSetup)' == 'true' And '$(FullSetup)' != 'true'">
+    <EmbeddedResource Include="register.txt" LogicalName="DeepCarve.register" />
   </ItemGroup>
 
   <!-- the update mode's command line (/waitpid /quiet /log), shared with the add-on (owner, 2026-12-09) -->

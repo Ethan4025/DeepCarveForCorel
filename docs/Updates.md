@@ -149,6 +149,59 @@ Nothing that is installed today changes until you publish. If the small setup do
 - The sign-in window and DeepCarve itself need Microsoft's WebView2 runtime; a PC without it is told so before anything is downloaded.
 - A PC without CorelDRAW 2026 can't install: DeepCarve Files lives inside the add-on folder, as before.
 
+## The registration setup (convention)
+
+Owner, 2026-12-11: "Update the installer menus to be branded for deepcarve. and can we include this [HubSpot form] in the code to have them register their copy of it", then "for now we just need the .exe to build an installer for the main version that is branded and collects emails and does not require a log in" and "make the installer that points to the main branch for now". Branch `convention-trial`. **Code only, not yet tried with a real submission** (on purpose: a real submission makes a real contact in HubSpot).
+
+### Build it
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-setup.ps1 -NoFonts -Register
+
+makes `dist\DeepCarveSetup-Register.exe` (about 1.7 MB) next to the small setup. It is the same project built with `-p:RegisterSetup=true`, which only adds a marker (`src\DeepCarveSetup\register.txt`, built in as `DeepCarve.register`); the program sees the marker and shows the registration window (`src\DeepCarveSetup\RegisterForm.cs`) instead of the sign-in. `make-setup.ps1` checks that it carries **no add-on files**, that the WebView2 DLLs and **WebView2Loader.dll** are inside, and that the marker is there.
+
+### What it does
+
+The steps are shown in a bar under the DeepCarve header: **Register, Download, Install, Done**.
+
+1. **Welcome.** Where CorelDRAW 2026 is (found as before, or Browse), and two ticks: the DeepCarve workspace, the DeepCarve Files shortcuts. **Register** is pressed only when CorelDRAW is found.
+2. **Register.** The owner's HubSpot form, the snippet exactly as given (`HubSpotForm.Snippet` in `src\Shared\SetupFlow.cs`: portal 246566616, form 85b016d9-..., region na2), in a browser inside the setup window. Setup serves the page itself at `https://setup.deepcarve.example/register.html` (a name that only exists inside this window), so HubSpot's embed script runs as on a web page. The person types first name, last name, company, phone and email into HubSpot's own form and sends it; **HubSpot keeps the contact**. There is no Download button and no way around the form.
+3. **Download.** When HubSpot reports the form as sent, the download starts by itself: the newest release in the releases repo (beta channel, as today), the same code as the small setup (`SetupFlow` with a Register step in place of the sign-in), size and SHA-256 checked against `release.json`.
+4. **Install.** If CorelDRAW or DeepCarve Files is open, setup asks to close it and press **Install** (it never closes them). Windows asks for administrator rights once. The same install steps as the other setups (`src\DeepCarveSetup\InstallSteps.cs`, moved out of the setup window for this): the add-on, DeepCarve Files and its shortcuts, the workspace, the Geist fonts. A newer DeepCarve on the PC is said first, with **Install anyway**, as in the small setup.
+5. **Done.** What is on the PC now, and "Restart CorelDRAW".
+
+No internet, or the form does not load (its script fails, or HubSpot does not say it is ready within 30 seconds): "The registration form could not be loaded. Check the internet connection, then press Try again. Nothing was downloaded." A download that fails after the form was sent: **Try again** downloads again without the form (only in the same run).
+
+### How setup knows the form was sent
+
+What this relies on (read 2026-12-11): HubSpot's developer docs, *Global form events* (developers.hubspot.com/docs/api-reference/latest/marketing/forms/global-form-events): forms of the updated editor raise `hs-form-event:on-ready`, `hs-form-event:on-submission:success` and `hs-form-event:on-submission:failed`, with `detail.formId` and `detail.instanceId`, listened for on `window`. HubSpot's own embed script for this portal (js-na2.hsforms.net/forms/embed/246566616.js, only read) raises them as bubbling DOM events on the form's frame element and talks to its frame through a private message channel, not `window.postMessage`. The legacy forms' `postMessage` `{ type: "hsFormCallback", eventName: "onFormSubmitted", id }` (*legacy forms* page) is listened for too, but only from HubSpot's own https origins (hsforms.com, hsforms.net, hubspot.com, hubspot.net).
+
+The page passes setup only the event's name, the form id and (for a message) the sender: never what was typed (a legacy "sent" message carries the fields; they are not passed on). Setup counts a submission only for the owner's form id, and a message only from a HubSpot origin, and only from its own page in that window (`HubSpotForm.Judge`). Checked here without a submission: the real form, loaded only to look at it (`--screenshot`), said `on-ready` for form 85b016d9-... through this path, so the event names, the form id and the page's host work; the "sent" event itself was only raised by the stand-in page.
+
+### What setup keeps
+
+Nothing about the registration: no name, email, "registered" mark or log of it. The form's browser data (HubSpot's cookies) is a new temp folder each run (`%TEMP%\DeepCarveSetup-register-<id>`), taken out when setup closes; browser autofill is off. The download lies in `%TEMP%\DeepCarveSetup-download` as for the small setup.
+
+### See the screens without installing
+
+    dist\DeepCarveSetup-Register.exe --screenshot <folder>
+
+(any of the three setup programs does it) opens each screen for a moment and writes PNGs: the registration setup's welcome, form (stand-in, filled, sent; and the real HubSpot form, only loaded), downloading, installing, done and two problems; the small setup and its sign-in window; the full setup. Nothing is downloaded, installed, signed in or sent; the stand-in page sends nothing. It also checks the page bridge with the stand-in (a "sent" for another form or from a page that is not HubSpot is ignored; the owner's form's "sent" ends the form) and writes what it saw to `check.txt`.
+
+### The other setups are branded too
+
+The small setup (sign in), its sign-in window and the full setup have the same DeepCarve header (the wave mark and wordmark, drawn as vectors from the toolbar's logo, so they are sharp at 100-200% display scale), the step bar (Sign in, Download, Install, Done; the full setup: Options, Install, Done), navy buttons and the DeepCarve icon on the window and the exe (all three exes now carry `src\DeepCarveFiles\app.ico`). What they do did not change.
+
+### Current limits
+
+- **Do not hand it out yet.** It carries the download key like the current small setup (accepted "for now"): anyone with the file can take the key out and download every release without the form. It must not be given to anyone until the key moves to the website (the download handed out by deepcarve.online) or the convention build gets its own public hosting. `make-setup.ps1 -Register` warns every time.
+- **Try one real submission yourself first** (a test contact you then delete in HubSpot): this was not done from here, on purpose. Check that the download starts by itself after the form says thank you. If HubSpot shows its thank-you but setup does not move on, the success event did not arrive: say so and it is looked at.
+- If the form in HubSpot is set to **redirect** after sending, the redirect is not followed (only setup's page opens in that window); the download still starts from the success event. Links in the form (a privacy note) open in the person's own browser.
+- The form is a soft gate, like the sign-in: the form decides when the download starts, but the key in the file does not depend on it.
+- No 30-day expiry, removal, subscription check or separate convention build yet (later, as the owner said). The PC clock is not looked at.
+- The download is whatever is newest in the releases repo (the main line, beta channel included), the same as the small setup.
+- Needs Microsoft's WebView2 runtime (Windows 11 has it); without it setup says so before anything is downloaded. Not code signed: SmartScreen warns ("unknown publisher").
+- The screens were made at 200% display scale on this PC only; 100% and 150% were not looked at.
+
 ## Merging this work
 
 The `updater` branch started from `f4a6ad7`; `main` has moved on (the Pricing work). Merge `main` into it before it goes in, never copy these files over `main`. In `tools\check-build.ps1` keep `PricingSelfTest` and the Pricing docker check from `main` and add `UpdateSelfTest` next to them, then run the build check again (7 OK lines).

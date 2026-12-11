@@ -38,8 +38,89 @@ namespace DeepCarve.Shared
         public static bool NeedsSignIn(SetupModeKind mode, bool hasOwnFiles) => mode == SetupModeKind.Window && !hasOwnFiles;
     }
 
-    /// <summary>The steps the small setup shows, in order.</summary>
-    internal enum SetupStep { SignIn, Checking, Finding, Downloading, Verifying, Ready }
+    /// <summary>The steps the small setup shows, in order. The registration setup (owner, 2026-12-11) has
+    /// <see cref="Register"/> in place of <see cref="SignIn"/> and <see cref="Checking"/>.</summary>
+    internal enum SetupStep { SignIn, Checking, Finding, Downloading, Verifying, Ready, Register }
+
+    /// <summary>How the registration form ended (the registration setup, owner 2026-12-11). Only whether HubSpot said the
+    /// form went in, and plain words when it did not: never a name, an email or anything else typed into the form.</summary>
+    internal sealed class Registration
+    {
+        /// <summary>HubSpot reported a successful submission of the owner's form.</summary>
+        public bool Done { get; set; }
+        /// <summary>Plain words for the window when it is not done (the form did not load, the window was closed).</summary>
+        public string Message { get; set; }
+    }
+
+    /// <summary>
+    /// The owner's HubSpot form (owner, 2026-12-11: "can we include this ... in the code to have them register their copy
+    /// of it"), exactly as the owner gave it, and the one judge of what the form page reports. The page
+    /// (src\DeepCarveSetup\RegisterForm.cs) passes only an event's name, the form id and the sender's origin to setup, never
+    /// what was typed. What this relies on (HubSpot's developer docs, read 2026-12-11, and HubSpot's own embed script
+    /// js-na2.hsforms.net/forms/embed/246566616.js): forms of the updated editor (the "hs-form-frame" embed) raise
+    /// "hs-form-event:on-ready", "hs-form-event:on-submission:success" and "hs-form-event:on-submission:failed" as DOM
+    /// events with detail { formId, instanceId }; the embed script raises them on the form's own frame element and they
+    /// bubble up to the window (Global form events, developers.hubspot.com/docs/api-reference/latest/marketing/forms/
+    /// global-form-events). Legacy forms post { type: "hsFormCallback", eventName: "onFormReady" | "onFormSubmitted", id }
+    /// with window.postMessage (developers.hubspot.com/docs/cms/start-building/features/forms/legacy-forms): listened for
+    /// too, but only from HubSpot's own https origins, because a message can come from any frame.
+    /// </summary>
+    internal static class HubSpotForm
+    {
+        public const string PortalId = "246566616";
+        public const string FormId = "85b016d9-74dc-4732-a666-a9c46a88a134";
+        public const string Region = "na2";
+        /// <summary>The owner's snippet, unchanged (owner, 2026-12-11).</summary>
+        public const string Snippet =
+            "<script src=\"https://js-na2.hsforms.net/forms/embed/246566616.js\" defer></script>\n" +
+            "<div class=\"hs-form-frame\" data-region=\"na2\" data-form-id=\"85b016d9-74dc-4732-a666-a9c46a88a134\" data-portal-id=\"246566616\"></div>";
+
+        public const string SuccessEvent = "hs-form-event:on-submission:success";
+        public const string FailedEvent = "hs-form-event:on-submission:failed";
+        public const string ReadyEvent = "hs-form-event:on-ready";
+
+        /// <summary>What a line from the form page means.</summary>
+        public enum Signal { None, Ready, Submitted, Refused, LoadFailed }
+
+        /// <summary>HubSpot's own https sites (the form frame is js-na2.hsforms.net, its server forms-na2.hsforms.com).</summary>
+        public static bool IsHubSpotOrigin(string origin)
+        {
+            if (string.IsNullOrEmpty(origin) || !Uri.TryCreate(origin, UriKind.Absolute, out var u)) return false;
+            if (u.Scheme != Uri.UriSchemeHttps || !u.IsDefaultPort && u.Port != 443) return false;
+            var host = u.Host.ToLowerInvariant();
+            foreach (var d in new[] { "hsforms.com", "hsforms.net", "hubspot.com", "hubspot.net" })
+                if (host == d || host.EndsWith("." + d, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        private static bool OurForm(string id) => string.Equals((id ?? "").Trim(), FormId, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// One line from the form page (pure; the page's script writes these):
+        ///   "event|&lt;event name&gt;|&lt;formId&gt;"                  a HubSpot form event raised in the page itself;
+        ///   "message|&lt;origin&gt;|&lt;eventName&gt;|&lt;form id&gt;"         a legacy hsFormCallback message and who sent it;
+        ///   "load-failed|&lt;what&gt;"                             the form could not be loaded (no internet, blocked).
+        /// Only the owner's form counts, and a message only from HubSpot's own origin. Anything else is <see cref="Signal.None"/>.
+        /// </summary>
+        public static Signal Judge(string line)
+        {
+            if (string.IsNullOrEmpty(line) || line.Length > 600) return Signal.None;
+            var p = line.Split('|');
+            switch (p[0])
+            {
+                case "event":
+                    if (p.Length != 3 || !OurForm(p[2])) return Signal.None;
+                    return p[1] == SuccessEvent ? Signal.Submitted : p[1] == ReadyEvent ? Signal.Ready : p[1] == FailedEvent ? Signal.Refused : Signal.None;
+                case "message":
+                    if (p.Length != 4 || !IsHubSpotOrigin(p[1]) || !OurForm(p[3])) return Signal.None;
+                    return p[2] == "onFormSubmitted" ? Signal.Submitted : p[2] == "onFormReady" ? Signal.Ready : Signal.None;
+                case "load-failed":
+                    return Signal.LoadFailed;
+                default:
+                    return Signal.None;
+            }
+        }
+    }
 
     /// <summary>
     /// The small setup's way to the add-on files (owner, 2026-12-10: "the download starts after a valid login, not just
@@ -63,6 +144,7 @@ namespace DeepCarve.Shared
         public const string NoReleaseWords = "No DeepCarve version to download was found, so nothing was downloaded. Press Try again in a while; if this stays, ask DeepCarve.";
         public const string MismatchWords = "The download did not match its check code, so it was deleted and nothing was installed. Try again.";
         public const string DownloadFailedWords = "The download did not finish. Nothing was installed. Check the internet connection, then try again.";
+        public const string NotRegisteredWords = "DeepCarve is downloaded only after the registration form is sent, so nothing was downloaded. Press Try again to fill in the form.";
 
         /// <summary>The web app the sign-in is checked with (production; the same as the add-on's).</summary>
         public string Web { get; set; } = SessionCheck.ProductionWeb;
@@ -70,6 +152,12 @@ namespace DeepCarve.Shared
         /// <summary>Shows the sign-in and gives the web app's cookies ("name=value; ..."); null or "" when the person
         /// closed the window without signing in.</summary>
         public Func<CancellationToken, Task<string>> SignIn { get; set; }
+        /// <summary>
+        /// The registration setup (owner, 2026-12-11: "collects emails and does not require a log in"): shows the owner's
+        /// HubSpot form and ends when HubSpot reports the form as sent. When this is set it takes the place of the
+        /// sign-in and its check; the download source is still not touched before it says <see cref="Registration.Done"/>.
+        /// </summary>
+        public Func<CancellationToken, Task<Registration>> Register { get; set; }
         /// <summary>The client the sign-in check is sent with (no cookie store of its own).</summary>
         public HttpClient Http { get; set; }
         /// <summary>Makes the download source; called only after the sign-in is confirmed. Null from it: this setup has no key.</summary>
@@ -104,6 +192,18 @@ namespace DeepCarve.Shared
 
         public async Task<Outcome> RunAsync(CancellationToken cancel)
         {
+            if (Register != null)
+            {
+                // 1-2. the registration setup: the form, until HubSpot says it went in (nothing else opens the way)
+                Say(SetupStep.Register, "Register your copy of DeepCarve");
+                Registration reg;
+                try { reg = await Register(cancel).ConfigureAwait(false); }
+                // the form window could not be shown at all (no WebView2 runtime): its own plain words
+                catch (InvalidOperationException ex) { return Stop(SetupStep.Register, ex.Message); }
+                if (reg == null || !reg.Done) return Stop(SetupStep.Register, string.IsNullOrWhiteSpace(reg?.Message) ? NotRegisteredWords : reg.Message);
+                return await DownloadAsync(cancel).ConfigureAwait(false);
+            }
+
             // 1. the sign-in
             Say(SetupStep.SignIn, "Sign in to DeepCarve");
             string cookie;
@@ -127,7 +227,12 @@ namespace DeepCarve.Shared
             finally { cookie = null; }
             if (state == SessionCheck.State.NoAnswer) return Stop(SetupStep.Checking, NoAnswerWords);
             if (state != SessionCheck.State.SignedIn) return Stop(SetupStep.Checking, RefusedWords);
+            return await DownloadAsync(cancel).ConfigureAwait(false);
+        }
 
+        /// <summary>Steps 3 to 6, once the sign-in (or the registration) is confirmed.</summary>
+        private async Task<Outcome> DownloadAsync(CancellationToken cancel)
+        {
             // 3. only now the download source
             Say(SetupStep.Finding, "Looking for the newest DeepCarve");
             IUpdateSource source = Source?.Invoke();

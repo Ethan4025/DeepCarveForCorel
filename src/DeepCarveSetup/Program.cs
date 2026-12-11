@@ -38,6 +38,10 @@ namespace DeepCarve.Setup
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // "--screenshot <folder>" (owner, 2026-12-11): every setup screen as a PNG, nothing installed (Screenshots.cs)
+            if (args.Length >= 1 && args[0] == "--screenshot") return Screenshots.Make(args.Length > 1 ? args[1] : null);
+            // the registration setup (tools\make-setup.ps1 -Register, owner 2026-12-11): the HubSpot form in place of the sign-in
+            if (Installer.IsRegisterSetup) { Application.Run(new RegisterForm()); return 0; }
             // A shop setup file (*.dcsetup) given on the command line, or lying next to this program
             Application.Run(new SetupForm(ShopSetupStep.Find(args)));
             return 0;
@@ -57,6 +61,9 @@ namespace DeepCarve.Setup
         internal static DeepCarve.Shared.SetupPayload Payload = DeepCarve.Shared.SetupPayload.FromAssembly(Assembly.GetExecutingAssembly());
         /// <summary>This program carries its own files (the full setup): no sign-in, no download.</summary>
         internal static readonly bool HasOwnFiles = Payload != null;
+        /// <summary>The registration setup (dist\DeepCarveSetup-Register.exe, owner 2026-12-11): built with the marker
+        /// "DeepCarve.register" inside (DeepCarveSetup.csproj, RegisterSetup=true) and no add-on files of its own.</summary>
+        internal static readonly bool IsRegisterSetup = !HasOwnFiles && Assembly.GetExecutingAssembly().GetManifestResourceInfo("DeepCarve.register") != null;
         /// <summary>The small setup's checked download and its SHA-256, for the copy step (null in the full setup).</summary>
         internal static string DownloadFile, DownloadSha256;
 
@@ -368,9 +375,8 @@ namespace DeepCarve.Setup
     /// <summary>The setup window: where CorelDRAW is, one Install button, and what happened.</summary>
     internal sealed class SetupForm : Form
     {
-        private static readonly Color Navy = Color.FromArgb(0x17, 0x3C, 0x79);
         private readonly TextBox _folder = new TextBox();
-        private readonly Button _browse = new Button();
+        private readonly BrandButton _browse = new BrandButton("Browse…", false);
         private readonly CheckBox _workspace = new CheckBox();
         private readonly CheckBox _shortcut = new CheckBox();
         private readonly CheckBox _fonts = new CheckBox();
@@ -378,25 +384,34 @@ namespace DeepCarve.Setup
         private Label _fontsHint;
         // The small setup from the website (no add-on files inside, 2026-12-10): the DeepCarve sign-in comes first, then
         // the download; Install works once that is checked. The full setup has its files and goes straight to Install.
-        private readonly bool _web = !Installer.HasOwnFiles;
+        private readonly bool _web;
+        private readonly bool _picture;      // made by Screenshots.cs: the sign-in window never opens by itself
         private bool _ready;                 // the small setup's files are downloaded and checked
         private bool _busy;
         private string _version;             // the DeepCarve version that was downloaded
         private string _askedFor;            // the CorelDRAW folder for which "Install anyway" was asked (InstalledBuild)
         private readonly Label _steps = new Label();
+        // the DeepCarve look (owner, 2026-12-11: "Update the installer menus to be branded for deepcarve"): SetupBrand.cs
+        private readonly StepBar _stepBar;
         private readonly ProgressBar _bar = new ProgressBar();
         private readonly string[] _stepNames = { "Sign in to DeepCarve", "Checking your sign-in", "Downloading DeepCarve", "Checking the download", "Installing" };
         private int _stepNow = -1;           // the row that is being worked on (5: all done)
         private string _stepNote = "";       // what the row being worked on says ("now", "43%", "stopped")
         private readonly CheckBox _shopSetup = new CheckBox();
         private readonly ShopSetupStep _shop;   // null when no shop setup file came with setup
-        private readonly Button _install = new Button();
+        private readonly BrandButton _install = new BrandButton("Install", true);
         private readonly TextBox _log = new TextBox();
 
-        public SetupForm(ShopSetupStep shop = null)
+        /// <param name="webLook">Only for the screenshots (Screenshots.cs): show the small setup's window (true) or the full
+        /// setup's (false) whatever this program carries. Null: as this program is.</param>
+        public SetupForm(ShopSetupStep shop = null, bool? webLook = null)
         {
             _shop = shop;
+            _web = webLook ?? !Installer.HasOwnFiles;
+            _picture = webLook != null;
+            _stepBar = _web ? new StepBar("Sign in", "Download", "Install", "Done") : new StepBar("Options", "Install", "Done");
             Text = "DeepCarve for CorelDRAW Setup";
+            Icon = Brand.AppIcon() ?? Icon;
             Font = new Font("Segoe UI", 10f);
             BackColor = Color.White;
             StartPosition = FormStartPosition.CenterScreen;
@@ -405,15 +420,17 @@ namespace DeepCarve.Setup
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(680, (shop != null ? 800 : 720) + (_web ? 150 : 0));
+            // the DeepCarve header and step bar add 146; never taller than the screen (the Progress box takes the difference)
+            var room = (int)(Screen.PrimaryScreen.WorkingArea.Height / Brand.Scale(this)) - 60;
+            ClientSize = new Size(680, Math.Max(620, Math.Min(room, (shop != null ? 800 : 720) + (_web ? 150 : 0) + 146)));
             MinimumSize = new Size(560, 620);
 
             var gray = Color.FromArgb(0x4b, 0x55, 0x63);
             var title = new Label
             {
-                Text = "DeepCarve for CorelDRAW",
-                Font = new Font("Segoe UI Semibold", 16f),
-                ForeColor = Navy, AutoSize = true, Margin = new Padding(0, 0, 0, 6)
+                Text = _web ? "Install DeepCarve" : "Install DeepCarve into CorelDRAW",
+                Font = new Font("Segoe UI Semibold", 14f),
+                ForeColor = Brand.Ink, AutoSize = true, Margin = new Padding(0, 0, 0, 6)
             };
             var version = Assembly.GetExecutingAssembly().GetName().Version;
             var sub = new Label
@@ -426,6 +443,8 @@ namespace DeepCarve.Setup
             // the small setup's steps, each with its state, and the download so far
             _steps.AutoSize = true;
             _steps.Margin = new Padding(0, 0, 0, 8);
+            _steps.ForeColor = Brand.Navy;
+            _steps.Font = Brand.Strong(10f);
             _bar.Dock = DockStyle.Fill;
             _bar.Height = 10;
             _bar.Margin = new Padding(0, 0, 0, 22);
@@ -440,10 +459,8 @@ namespace DeepCarve.Setup
             _folder.Dock = DockStyle.Fill;
             _folder.Margin = new Padding(0, 3, 10, 0);
             _folder.Text = Installer.FindCorel() ?? "";
-            _browse.Text = "Browse…";
-            _browse.AutoSize = true;
-            _browse.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             _browse.Padding = new Padding(12, 3, 12, 3);
+            _browse.MinimumSize = new Size(90, 30);
             _browse.Margin = new Padding(0);
             _browse.Click += (s, e) =>
             {
@@ -518,14 +535,8 @@ namespace DeepCarve.Setup
             }
 
             _install.Text = _web ? "Sign in" : "Install";
-            _install.AutoSize = true;
-            _install.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             _install.Padding = new Padding(28, 7, 28, 7);
             _install.Margin = new Padding(0, 0, 0, 24);
-            _install.FlatStyle = FlatStyle.Flat;
-            _install.FlatAppearance.BorderSize = 0;
-            _install.BackColor = Navy;
-            _install.ForeColor = Color.White;
             _install.Font = new Font("Segoe UI Semibold", 10.5f);
             _install.Click += async (s, e) =>
             {
@@ -565,6 +576,8 @@ namespace DeepCarve.Setup
                 page.Controls.Add(rows[i], 0, i);
             }
             Controls.Add(page);
+            Controls.Add(_stepBar);
+            Controls.Add(new BrandHeader(_web ? "Setup" : "Setup (full)"));
             ResumeLayout(false);
             PerformLayout();
             ActiveControl = _install;
@@ -602,16 +615,37 @@ namespace DeepCarve.Setup
         {
             base.OnShown(e);
             // the sign-in window opens by itself (owner, 2026-12-10: "they would run it. It would open a login window")
-            if (_web) BeginInvoke(new Action(async () => await GateAsync()));
+            if (_web && !_picture) BeginInvoke(new Action(async () => await GateAsync()));
         }
 
         /// <summary>The rows of <see cref="_steps"/>: done above the one being worked on, that one with its note.</summary>
         private void ShowSteps()
         {
-            var lines = new string[_stepNames.Length];
-            for (int i = 0; i < lines.Length; i++)
-                lines[i] = (i + 1) + ".  " + _stepNames[i] + (i < _stepNow ? ":  done" : i == _stepNow && _stepNote.Length > 0 ? ":  " + _stepNote : "");
-            _steps.Text = string.Join(Environment.NewLine, lines);
+            // the step bar shows Sign in, Download, Install, Done; the line under it says the row being worked on
+            if (_stepBar != null && _web)
+            {
+                _stepBar.Current = _stepNow < 0 ? 0 : _stepNow <= 1 ? 0 : _stepNow <= 3 ? 1 : _stepNow == 4 ? 2 : 3;
+                _stepBar.Stopped = _stepNote == "stopped";
+            }
+            _steps.Text = _stepNow < 0 ? "Step 1: " + _stepNames[0]
+                : _stepNow >= _stepNames.Length ? "All done"
+                : _stepNames[_stepNow] + (_stepNote.Length > 0 ? ":  " + _stepNote : "");
+        }
+
+        /// <summary>The full setup's step bar: Options before Install, Install while it runs, Done after a good install.</summary>
+        private void FullStep(int i, bool stopped = false)
+        {
+            if (_web || _stepBar == null) return;
+            if (InvokeRequired) { BeginInvoke(new Action(() => FullStep(i, stopped))); return; }
+            _stepBar.Current = i;
+            _stepBar.Stopped = stopped;
+        }
+
+        /// <summary>Only for the screenshots (Screenshots.cs): the window as it looks at a step, with a line in Progress.</summary>
+        internal void ShowForPicture(int row, string note, int percent, string line)
+        {
+            if (_web) Step(row, note, percent); else FullStep(row);
+            if (line != null) Say(line);
         }
 
         private void Step(int row, string note, int? percent = null)
@@ -749,7 +783,7 @@ namespace DeepCarve.Setup
                     return;
                 }
             }
-            if (_web) Step(4, "now");
+            if (_web) Step(4, "now"); else FullStep(1);
             // setup's own files, against their check code (owner, 2026-12-09)
             try { Installer.CheckPayload(); }
             catch (Exception ex) { Say(ex.Message); return; }
@@ -757,112 +791,12 @@ namespace DeepCarve.Setup
             _install.Enabled =_browse.Enabled = _folder.Enabled = _workspace.Enabled = _shortcut.Enabled = _fonts.Enabled = _shopSetup.Enabled = false;
             try
             {
-                bool failed = false, fontsReady = false, setupApplied = false;
-                await Task.Run(() =>
-                {
-                    bool addonOk = false;
-                    try
-                    {
-                        var parts = Installer.CopyAddonElevated(corel).Split('|');
-                        Say("Add-on installed: " + parts[0] + " files in " + Path.Combine(Installer.AddonsDir(corel), Installer.AddonFolder));
-                        if (parts.Length > 1)
-                            Say("Taken out: " + parts[1] + (parts[1] == "1" ? " file" : " files") + " of an older version that this version no longer uses.");
-                        addonOk = true;
-                    }
-                    catch (Exception ex) { failed = true; Say("Not installed. " + ex.Message); }
-
-                    if (addonOk)
-                    {
-                        var wv = Installer.WebView2Version();
-                        Say(wv != null ? "Microsoft WebView2 runtime: " + wv
-                                       : "Microsoft WebView2 runtime was not found. The docker stays empty without it: install the \"Evergreen\" runtime from Microsoft, then start CorelDRAW again.");
-                    }
-
-                    // The Geist fonts the proofs use (the proofs fall back to Arial without them): always, with the add-on.
-                    var withGeist = addonOk && FontInstaller.CountInPayload(FontInstaller.GeistFolder) > 0;
-
-                    // Fonts are per user and need no administrator rights: they go on even when the add-on copy failed.
-                    if (!(addonOk && (withWorkspace || withShortcut || withSetup || withGeist)) && !withFonts) return;
-                    if (Installer.OtherAccount(out var signedIn))
-                    {
-                        if (!(withWorkspace || withShortcut || withSetup || withFonts))
-                        {
-                            // only the Geist fonts were left to add: a note, not a problem (proofs use Arial until they are added)
-                            Say("The Geist fonts for the proofs were not added: setup is running as " + Environment.UserName + ", but " + signedIn +
-                                " is signed in. Proofs use Arial until they are added; start setup by double-clicking it (not Run as administrator) to add them.");
-                            return;
-                        }
-                        failed = true;
-                        Say("");
-                        Say((withSetup ? "The shop setup, workspace, shortcuts and fonts were not added" : "The workspace, shortcuts and fonts were not added") +
-                            ": setup is running as " + Environment.UserName + ", but " + signedIn +
-                            " is signed in, and they belong to one Windows user." + (addonOk ? " The add-on itself is installed." : "") + " " +
-                            "To add them for " + signedIn + ", start setup by double-clicking it (not Run as administrator) and press Install again.");
-                        return;
-                    }
-                    if (withFonts)
-                    {
-                        try
-                        {
-                            var r = FontInstaller.InstallFromPayload(Say);
-                            Say(r + (r.Installed > 0 ? " New fonts are in " + FontInstaller.UserFontsDir() + "." : ""));
-                            if (r.Failed > 0) failed = true; else fontsReady = true;
-                        }
-                        catch (Exception ex) { failed = true; Say("The MLC fonts were not installed. " + ex.Message); }
-                    }
-                    if (withGeist)
-                    {
-                        // Geist (SIL Open Font License, OFL.txt in Fonts\Geist of the add-on folder). Not a setup problem
-                        // when it fails: the proofs use Arial instead.
-                        try
-                        {
-                            var g = FontInstaller.InstallFromPayload(FontInstaller.GeistFolder, "Geist fonts for the proofs", Say);
-                            Say(g.ToString());
-                            if (g.Failed > 0) Say("Proofs use Arial until these are added.");
-                        }
-                        catch (Exception ex) { Say("The Geist fonts for the proofs were not installed (proofs use Arial instead). " + ex.Message); }
-                    }
-                    if (!addonOk) return;   // the shop setup, workspace and shortcuts need the add-on files
-                    if (withSetup)
-                    {
-                        // The shop's settings for this Windows user: a dated backup of the settings first, then the merge
-                        // (values in the file win, settings not in it are kept), the same code as Settings > Load shop setup.
-                        try
-                        {
-                            var backup = _shop.Apply();
-                            setupApplied = true;
-                            Say("Shop setup applied for " + Environment.UserName + " from " + _shop.FileName +
-                                (_shop.SavedText.Length > 0 ? " (saved " + _shop.SavedText + ")" : "") + "." +
-                                (_shop.Summary.Length > 0 ? " " + _shop.Summary.TrimEnd('.') + "." : ""));
-                            if (_shop.AppliedText.Length > 0) Say(_shop.AppliedText);
-                            if (_shop.ShopFolderNote.Length > 0) Say(_shop.ShopFolderNote);
-                            if (!string.IsNullOrEmpty(backup))
-                                Say("Your settings from before are saved in " + backup + ". To go back to them: Settings > Shop > Put back the settings from before.");
-                        }
-                        catch (Exception ex) { failed = true; Say("The shop setup was not applied. " + ex.Message); }
-                    }
-                    if (withShortcut)
-                    {
-                        try
-                        {
-                            Installer.AddFilesShortcuts(corel);
-                            Say("DeepCarve Files: shortcuts added to the desktop and the Start menu of " + Environment.UserName + ".");
-                        }
-                        catch (Exception ex) { failed = true; Say("The DeepCarve Files shortcuts were not added. " + ex.Message); }
-                    }
-                    if (!withWorkspace) return;
-                    try
-                    {
-                        Say("");
-                        Say("DeepCarve workspace for the Windows user " + Environment.UserName + ":");
-                        var text = Installer.MakeWorkspace(corel, out var ok);
-                        Say(text);
-                        if (!ok) { failed = true; Say("The add-on itself is installed; only the workspace was not added."); }
-                    }
-                    catch (Exception ex) { failed = true; Say("The workspace was not added. " + ex.Message); }
-                });
+                // the steps themselves: InstallSteps.cs (shared with the registration setup's window, 2026-12-11)
+                var choices = new InstallSteps.Choices { Workspace = withWorkspace, Shortcut = withShortcut, Fonts = withFonts, Shop = withSetup ? _shop : null };
+                var result = await Task.Run(() => InstallSteps.Run(corel, choices, Say));
+                bool failed = result.Failed, fontsReady = result.FontsReady, setupApplied = result.SetupApplied;
                 Say("");
-                if (_web) Step(failed ? 4 : 5, failed ? "stopped" : "");
+                if (_web) Step(failed ? 4 : 5, failed ? "stopped" : ""); else FullStep(failed ? 1 : 2, failed);
                 _install.Text = failed ? "Try again" : "Install";
                 Say(failed ? "Setup finished with a problem (see above). Close what may be using DeepCarve's files, then press Try again."
                            : (_web && _version != null ? "DeepCarve " + _version + " is installed. " : "Setup finished. ") + "Start CorelDRAW: the docker is under Window > Dockers > DeepCarve Orders" +

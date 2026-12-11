@@ -9,9 +9,14 @@
 #       also dist\DeepCarveSetup-Full.exe: the setup that carries the add-on files itself (what
 #       dist\DeepCarveSetup.exe was until 2026-12-10). No sign-in, no internet needed. tools\publish-release.ps1
 #       publishes it as the DeepCarveSetup.exe of a release: it is what the add-on's updater and the small setup download.
+#   powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1 -NoFonts -Register
+#       also dist\DeepCarveSetup-Register.exe: the registration setup (owner, 2026-12-11, for the convention): no add-on
+#       files inside, no DeepCarve sign-in. It shows the owner's HubSpot form; once HubSpot says the form was sent it
+#       downloads the newest release (as the small setup) and installs it. It carries the same download key as the small
+#       setup, so it must not be handed out until that key is replaced (docs\Updates.md, "The registration setup").
 #   (-MlcFonts <folder> takes the MLC monument fonts from another folder; -NoFonts builds without them on
 #   purpose. Without -NoFonts the build stops when no MLC fonts are found; see docs\Fonts.md)
-param([string]$MlcFonts = '', [switch]$NoFonts, [switch]$Full)
+param([string]$MlcFonts = '', [switch]$NoFonts, [switch]$Full, [switch]$Register)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $root   = Split-Path $PSScriptRoot -Parent
@@ -154,4 +159,26 @@ if ($inside -notcontains 'DeepCarve.update.key') {
 } else {
   'Small setup: download key embedded'
   Write-Warning "This small setup carries the add-on's update key (there is no tools\setup-key.txt with a key of its own). Fine for a test on your own PC. Do not put this one on the website: anyone can take the key out of a public file, and revoking it would stop the updates of every installed add-on. Make a second read-only key first (docs\Updates.md, 'What to do to put it on the website')."
+}
+
+# 5. the registration setup (owner, 2026-12-11): the small setup with the registration marker inside. Checked like the
+# small setup: no add-on files, the DLLs its form window needs (WebView2 and its loader), the marker.
+if ($Register) {
+  $regExe = Join-Path $root 'dist\DeepCarveSetup-Register.exe'
+  & $dotnet build $setup -c Release -o $out --nologo -v q --no-incremental -p:RegisterSetup=true
+  if ($LASTEXITCODE -ne 0) { throw 'The registration setup did not build.' }
+  Copy-Item (Join-Path $out 'DeepCarveSetup.exe') $regExe -Force
+  Remove-Item $out -Recurse -Force
+  $regInside = Get-SetupResources $regExe
+  if ($regInside -contains 'payload.zip') { throw "$regExe carries add-on files (payload.zip). The registration setup must not: nothing may be had from it without the form." }
+  foreach ($lib in 'lib.Newtonsoft.Json.dll', 'lib.Microsoft.Web.WebView2.Core.dll', 'lib.Microsoft.Web.WebView2.WinForms.dll', 'lib.WebView2Loader.dll') {
+    if ($regInside -notcontains $lib) { throw "$regExe lacks $lib, so its registration form could not open." }
+  }
+  if ($regInside -notcontains 'DeepCarve.register') { throw "$regExe lacks its registration marker, so it would show the sign-in instead of the form." }
+  "Made $regExe, the registration setup ($([Math]::Round((Get-Item $regExe).Length / 1MB, 1)) MB, no add-on files inside, the WebView2 loader inside)"
+  if ($regInside -notcontains 'DeepCarve.update.key') {
+    Write-Warning 'The registration setup was built without a download key, so it cannot download DeepCarve.'
+  } else {
+    Write-Warning 'The registration setup carries the download key, as the small setup does (accepted for now). Do not hand it out until the key moves to the website or the convention build gets its own public download (docs\Updates.md, "The registration setup").'
+  }
 }

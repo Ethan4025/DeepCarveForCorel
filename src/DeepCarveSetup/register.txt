@@ -1,0 +1,3 @@
+DeepCarve registration setup (owner, 2026-12-11). This marker is built into dist\DeepCarveSetup-Register.exe only
+(tools\make-setup.ps1 -Register, DeepCarveSetup.csproj RegisterSetup=true): that setup shows the owner's HubSpot form in
+place of the DeepCarve sign-in, then downloads, checks and installs the newest release (RegisterForm.cs).
