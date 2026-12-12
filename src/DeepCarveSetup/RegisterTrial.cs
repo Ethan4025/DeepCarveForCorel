@@ -420,10 +420,15 @@ namespace DeepCarve.Setup
             ? "A code was sent by email to " + email + ". " + TrialSignup.CodeWordsEmail
             : "A code was sent by text message to " + phone + ". " + TrialSignup.CodeWords;
 
-        /// <summary>The end of the registration when the site (or the block list) says so: not available, or the help.</summary>
+        /// <summary>The end of the registration when the site says so: help (no key), or — for a number-step block — a
+        /// return to the form so the user can resubmit. A block at /start, /phone or /verify (not_available) is NOT
+        /// terminal: the owner can allow the number (Admin → Allowed numbers), which clears the PC's phone flag, and the
+        /// server lets the next /start with that number through. So we go back to the form with the support words and the
+        /// user presses Send code again — no relaunch. The launch /api/trial/open block stays terminal; that is OpenSettled,
+        /// not here (the machine is flagged and only the owner's action, then a relaunch, clears it).</summary>
         private bool Ended(string words)
         {
-            if (_signup.NotAvailable) { _phoneDone?.TrySetResult(new Registration { Done = false, NotAvailable = true, Message = TrialSignup.NotAvailableWords }); return true; }
+            if (_signup.NotAvailable) { ShowRegistrationForm(TrialSignup.NotAvailableWords); return true; }
             if (_signup.NeedsHelp) { _phoneDone?.TrySetResult(new Registration { Done = false, NeedsHelp = true, Message = words }); return true; }
             return false;
         }
