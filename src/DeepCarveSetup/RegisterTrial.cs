@@ -103,7 +103,7 @@ namespace DeepCarve.Setup
             Field("email", "Email", true, _email, 0, 2, 2);
             // the phone is required and still sent, but it no longer promises it "gets the text message": the code may be
             // emailed instead (owner, 2026-12-12). The code step says per channel where the code went.
-            Field("phone", "Mobile phone (a contact number; we may text your code)", true, _phone, 0, 3, 2);
+            Field("phone", "Mobile phone", true, _phone, 0, 3, 2);
             _email.KeyPress += (s, e) => { if (e.KeyChar == ' ') e.Handled = true; };
             var intro = Para("Fill in your details to start your 30-day DeepCarve trial. DeepCarve sends you a code to check it, " +
                              "then the download starts. Fields marked * are needed.");
