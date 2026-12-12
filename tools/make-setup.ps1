@@ -11,9 +11,10 @@
 #       publishes it as the DeepCarveSetup.exe of a release: it is what the add-on's updater and the small setup download.
 #   powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1 -NoFonts -Register
 #       also dist\DeepCarveSetup-Trial-Register.exe: the registration setup (owner, 2026-12-11, for the convention): no add-on
-#       files inside, no DeepCarve sign-in. It shows the owner's HubSpot form; once HubSpot says the form was sent it
-#       downloads the newest release (as the small setup) and installs it. It carries the same download key as the small
-#       setup, so it must not be handed out until that key is replaced (docs\Updates.md, "The registration setup").
+#       files inside, no DeepCarve sign-in, and NO download key. It shows the owner's HubSpot form and the phone check;
+#       deepcarve.design then gives the trial key with a download link (size and SHA-256), which is the only thing it
+#       downloads. After the build tools\check-no-key.ps1 looks through the file for the download keys (never printed)
+#       and stops the build if one is inside.
 #   powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1 -Edition Trial -Full -NoFonts
 #       the Trial edition (src\Directory.Build.props, docs\Trial-Merge.md) from the same commit: dist\DeepCarve-Trial (the
 #       add-on with the trial gate DeepCarveLicense.dll and its helper) and dist\DeepCarveSetup-Trial-Full.exe, the setup that
@@ -193,9 +194,10 @@ if ($Register) {
   }
   if ($regInside -notcontains 'DeepCarve.register') { throw "$regExe lacks its registration marker, so it would show the sign-in instead of the form." }
   "Made $regExe, the registration setup ($([Math]::Round((Get-Item $regExe).Length / 1MB, 1)) MB, no add-on files inside, the WebView2 loader inside)"
-  if ($regInside -notcontains 'DeepCarve.update.key') {
-    Write-Warning 'The registration setup was built without a download key, so it cannot download DeepCarve.'
-  } else {
-    Write-Warning 'The registration setup carries the download key, as the small setup does (accepted for now). Do not hand it out until the key moves to the website or the convention build gets its own public download (docs\Updates.md, "The registration setup").'
-  }
+  # no download key inside (2026-12-11): its only download is deepcarve.design's link. The resource, and each key of
+  # tools\update-key.txt and tools\setup-key.txt in every form a build could hold it, looked for in the file's bytes.
+  if ($regInside -contains 'DeepCarve.update.key') { throw "$regExe carries a download key (the resource DeepCarve.update.key). The registration setup must not." }
+  $noKey = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-no-key.ps1') -Exe $regExe)
+  if ($LASTEXITCODE -ne 0) { $noKey; throw "$regExe carries a download key. Do not hand it out." }
+  $noKey
 }

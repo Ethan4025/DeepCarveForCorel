@@ -142,6 +142,20 @@ namespace DeepCarve.Licensing
             check(CheckIn(g1, false) == ActivateKind.Ok && site.Calls == calls + 1, "check-in: not asked after 7 hours");
             check(CheckIn(g1, true) == ActivateKind.Ok, "check-in: the start-up check-in (forced) did not ask");
 
+            // 429 slow_down with retryAfter (deepcarve.design lib\trial.js activate): no check-in before then, not even the
+            // forced one at CorelDRAW's start; the kept answer keeps working meanwhile
+            check(TrialClient.Judge(429, "{\"error\":\"slow_down\",\"retryAfter\":1200}").RetryAfter == 1200 && TrialClient.Judge(429, "{\"error\":\"slow_down\"}").RetryAfter == null,
+                "slow down: the website's retryAfter is not read");
+            site.Answer = body => Reply((HttpStatusCode)429, new JObject { ["error"] = "slow_down", ["retryAfter"] = 1200 });
+            calls = site.Calls;
+            check(CheckIn(g1, true) == ActivateKind.SlowDown && site.Calls == calls + 1 && g1.Decide().State == GateState.Trial, "slow down: the kept answer is not kept");
+            now = now.AddMinutes(10);
+            check(CheckIn(g1, true) == null && CheckIn(g1, false) == null && site.Calls == calls + 1, "slow down: checked in again before its retryAfter");
+            now = now.AddMinutes(11);
+            site.Answer = good;
+            check(CheckIn(g1, true) == ActivateKind.Ok && site.Calls == calls + 2, "slow down: no check-in at the start after its retryAfter");
+            check(CheckIn(g1, false) == null && site.Calls == calls + 2, "slow down: after it, the 6-hour schedule is not kept");
+
             // offline grace: no internet for 5 days still works, past the answer's expires it locks (no removal), back online it works
             var lastIssued = now;
             site.Answer = null;

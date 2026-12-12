@@ -181,6 +181,21 @@ namespace DeepCarve.Setup
                 f.ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code.");
                 Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Send code", "phone check: Use a different number lets a new number be typed and sent");
                 await Snap(f, "register-2e-change-number.png");
+                // 429 too_many_codes with retryAfter (25 minutes): the phone check stays, the minutes counted down, Send a
+                // new code held back until then; a code already texted can still be typed (Confirm)
+                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0100", "");
+                f.ShowTooManyCodes("phone", 25 * 60);
+                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm" && !f.NewCodeEnabled && f.PhoneMessage == "Too many codes were sent. Try again in 25 minutes.",
+                      "too many codes: the phone check stays with the minutes left and Send a new code held back (" + f.PhoneMessage + ")");
+                await Snap(f, "register-2f-too-many-codes.png");
+                f.ShowTooManyCodes("phone_changes", 7 * 60 + 5);
+                Check(f.PhoneMessage == "You've changed the number too many times today. Try again in 8 minutes." && f.NewCodeEnabled,
+                      "too many number changes: its own words (minutes rounded up), the same number can still get a new code (" + f.PhoneMessage + ")");
+                await Snap(f, "register-2g-number-changes.png");
+                // no retryAfter, or one over an hour: the help screen
+                f.ShowHelp(TrialSignup.TooManyCodesWords);
+                Check(f.Showing == RegisterScreen.Help && f.PrimaryText == "Try again", "too many codes for over an hour: the help screen");
+                await Snap(f, "register-6-help-too-many-codes.png");
                 f.ShowHelp(TrialSignup.HelpWords);
                 Check(f.Showing == RegisterScreen.Help && f.PrimaryText == "Try again" && TrialSignup.HelpWords.Contains("330 222 8060") && TrialSignup.HelpWords.Contains("support@deepcarve.online"),
                       "no trial key: the help screen with DeepCarve's phone and email, Try again and Close; nothing downloaded");

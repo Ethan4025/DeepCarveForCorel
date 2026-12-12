@@ -20,12 +20,16 @@ namespace DeepCarve.Licensing
     /// The registration setup's trial start (TrialSignup, TrialStartClient, SetupFlow with a registration), against a
     /// made-up deepcarve.design on 127.0.0.1 (a small HTTP server in this process; nothing leaves this PC, no text message
     /// is sent, no HubSpot form is touched) and a temp folder (run by tools\check-license.ps1). The made-up site answers as
-    /// the real one's code does (deepcarve.design lib\trial.js, lib\handler.js, lib\keys.js, 2026-12-11): the same status
+    /// the real one's code does (deepcarve.design lib\trial.js, lib\handler.js, lib\keys.js, lib\services.js, 2026-12-11 evening): the same status
     /// codes and error words, triesLeft, the same requestId back from /phone, 410 / 404 expired_code, trial_used,
     /// bad_request, server_error. start -> verify -> the key and its signed answer written where the add-on reads them; a
     /// wrong code with the tries left, 3 wrong tries then a new code; a code that ran out; a request over a day old; a
     /// different number; a number that can't get texts; the site closed, down or crashed, a PC that had its trial -> the
-    /// help screen and NO download; a download link from the site, checked by its SHA-256. Returns the failures.
+    /// help screen and NO download; 429 too_many_codes with limit and retryAfter (a wait with its minutes, nothing asked
+    /// meanwhile; none or over an hour: the help screen); resends to the same number not counted as number changes;
+    /// trial_used at /start before any text; closed at /verify; server_error on verify (no try used); the site's download
+    /// link (the only download: size and SHA-256 checked, installed only with the trial gate; wrong SHA-256, wrong size,
+    /// a Full build, null: the help screen, the file deleted; setup's own keyed download never asked). Returns the failures.
     /// </summary>
     public static class TrialSignupSelfTest
     {
@@ -61,11 +65,19 @@ namespace DeepCarve.Licensing
                 Check(TrialStartClient.Judge(500, "{\"error\":\"server_error\"}", true).Kind == TrialStartKind.ServerError && TrialStartClient.Judge(405, "{\"error\":\"bad_request\"}", false).Kind == TrialStartKind.BadRequest &&
                       TrialStartClient.Judge(429, "{\"error\":\"too_many_codes\"}", false).Kind == TrialStartKind.TooManyCodes && TrialStartClient.Judge(403, "{\"error\":\"closed\"}", false).Kind == TrialStartKind.Closed &&
                       TrialStartClient.Judge(308, "", false).Kind == TrialStartKind.BadAnswer, "answer: server_error / bad_request / too_many_codes / closed / a redirect");
-                // the website's download today: { url, sha256 (or null), version }, no size: not used as a link (setup's own download instead)
-                Check(TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = JValue.CreateNull(), ["version"] = "0.1.13" }) == null &&
+                // 429 too_many_codes says which limit and when (lib\trial.js over(): {limit, retryAfter} in seconds)
+                var tm = TrialStartClient.Judge(429, "{\"error\":\"too_many_codes\",\"limit\":\"phone\",\"retryAfter\":3420}", false);
+                Check(tm.Kind == TrialStartKind.TooManyCodes && tm.Limit == "phone" && tm.RetryAfter == 3420 && TrialStartClient.Judge(429, "{\"error\":\"too_many_codes\"}", false).RetryAfter == null,
+                      "answer: too_many_codes without its limit and retryAfter");
+                Check(TrialSignup.WaitWords("phone", 3420) == "Too many codes were sent. Try again in 57 minutes." && TrialSignup.WaitWords("ip", 61) == "Too many codes were sent. Try again in 2 minutes." &&
+                      TrialSignup.WaitWords("twilio", 30) == "Too many codes were sent. Try again in 1 minute." &&
+                      TrialSignup.WaitWords("phone_changes", 600) == "You've changed the number too many times today. Try again in 10 minutes.", "words: the wait is not said in minutes, rounded up");
+                // the website's download: { url, sha256, size, version } (lib\services.js); anything less is not used
+                Check(TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = JValue.CreateNull(), ["size"] = 10, ["version"] = "0.1.13" }) == null &&
                       TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = new string('a', 64), ["version"] = "0.1.13" }) == null &&
-                      TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = new string('a', 64), ["size"] = 10, ["version"] = "0.1.13" }) != null,
-                      "download: a link without a SHA-256 or a size is used, or a complete one is not");
+                      TrialStartClient.ReadDownload(new JObject { ["url"] = "http://example.invalid/a.exe", ["sha256"] = new string('a', 64), ["size"] = 10, ["version"] = "0.1.13" }) == null &&
+                      TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = new string('A', 64), ["size"] = 10, ["version"] = "0.1.13" })?.Sha256 == new string('a', 64),
+                      "download: a link without a SHA-256 or a size, or not https, is used, or a complete one is not");
                 using (var rsa = new RSACng(2048))
                 using (var site = new FakeSite(rsa))
                 {
@@ -207,40 +219,84 @@ namespace DeepCarve.Licensing
                     site.StartError = "phone_invalid";
                     Check(Run(s3b.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.PhoneInvalidWords && !s3b.NeedsHelp && site.LastStatus(TrialSite.StartPath) == 400, "phone_invalid: not said");
                     site.StartError = "too_many_codes";
-                    Check(Run(s3b.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.TooManyCodesWords && !s3b.NeedsHelp && site.LastStatus(TrialSite.StartPath) == 429, "too_many_codes (429): not said");
+                    Check(Run(s3b.SendCodeAsync(pat, CancellationToken.None)) == "Too many codes were sent. Try again in 10 minutes." && !s3b.NeedsHelp && s3b.WaitLimit == "twilio" &&
+                          site.LastStatus(TrialSite.StartPath) == 429, "too_many_codes from Twilio (429, limit twilio, retryAfter 600): the 10 minutes are not said");
                     site.StartError = null;
+                    var startsB = site.Count(TrialSite.StartPath);
+                    Check(Run(s3b.SendCodeAsync(pat, CancellationToken.None)) == "Too many codes were sent. Try again in 10 minutes." && site.Count(TrialSite.StartPath) == startsB,
+                          "too_many_codes: a code is asked for again before its retryAfter");
+                    s3b.Clock = () => DateTime.UtcNow.AddMinutes(11);
+                    Check(Run(s3b.SendCodeAsync(pat, CancellationToken.None)) == null && s3b.CodeSent && s3b.WaitUntilUtc == null, "too_many_codes: no code after its retryAfter has passed");
 
-                    // 3c. the website's limits (lib\trial.js): /phone allows 3 calls per request a day ("phone-change"), and
-                    // every Send a new code to the same number counts. After 3, /phone is 429 to every number; setup then
-                    // starts a new request through /start, which has no such count.
+                    // 3c. the website's limits (lib\trial.js): Send a new code to the same number is NOT a number change
+                    // (counted only under the code limits, no HubSpot update); 3 new numbers per request a day (phone_changes,
+                    // counted after a sent code); the 4th: 429 phone_changes with retryAfter about a day -> the help screen.
+                    // Setup no longer goes around it through /start (the website now counts only real changes).
                     site.Limits = true;
                     var s3c = New();
                     Run(s3c.SendCodeAsync(pat, CancellationToken.None));
                     var firstId = s3c.RequestId;
+                    var crm = site.CrmFromPhone;
+                    Check(Run(s3c.SendAgainAsync(CancellationToken.None)) == null && Run(s3c.SendAgainAsync(CancellationToken.None)) == null && site.CrmFromPhone == crm,
+                          "limits: Send a new code to the same number is counted as a number change, or updates HubSpot");
                     Check(Run(s3c.ChangeNumberAsync("330 555 0199", CancellationToken.None)) == null && Run(s3c.ChangeNumberAsync("330 555 0142", CancellationToken.None)) == null &&
-                          Run(s3c.ChangeNumberAsync("330 555 0100", CancellationToken.None)) == null && s3c.RequestId == firstId, "limits: 3 number changes are not allowed on one request");
+                          Run(s3c.ChangeNumberAsync("330 555 0143", CancellationToken.None)) == null && s3c.RequestId == firstId && site.CrmFromPhone == crm + 3,
+                          "limits: 3 number changes (after 2 resends to the same number) are not allowed on one request");
                     var startsC = site.Count(TrialSite.StartPath);
-                    Check(Run(s3c.SendAgainAsync(CancellationToken.None)) == null && site.LastStatus(TrialSite.PhonePath) == 429 && site.Count(TrialSite.StartPath) == startsC + 1 &&
-                          s3c.RequestId != firstId && s3c.CodeSent && !s3c.NeedsHelp, "limits: Send a new code after 3 changes is stuck on /phone's 429 (no new request through /start)");
-                    Check(Run(s3c.VerifyAsync(Code, CancellationToken.None)) == null && s3c.Done, "limits: the new request's code does not give the key");
-                    // the same number 3 times in the hour (the /start code counts): the 4th is refused by /phone and /start;
-                    // the request is kept (its last code can still be typed); a different number then goes on through /start
+                    var fourth = Run(s3c.ChangeNumberAsync("330 555 0144", CancellationToken.None));
+                    Check(fourth == TrialSignup.TooManyCodesWords && s3c.NeedsHelp && site.LastStatus(TrialSite.PhonePath) == 429 && site.Count(TrialSite.StartPath) == startsC,
+                          "limits: a 4th new number (phone_changes, retryAfter about a day) is not the help screen, or setup goes around it through /start");
+                    // the same number 3 times in the hour (lib\trial.js code:phone): the 4th is 429 limit phone, retryAfter about
+                    // an hour: the phone check stays (the minutes said, Send a new code held back, nothing asked meanwhile);
+                    // the request is kept (its last code can still be typed); after the wait a new code goes out
                     site.Limits = true;
                     var s3d = New();
+                    s3d.Clock = () => DateTime.UtcNow + site.Ahead;
                     Run(s3d.SendCodeAsync(pat, CancellationToken.None));
                     Check(Run(s3d.SendAgainAsync(CancellationToken.None)) == null && Run(s3d.SendAgainAsync(CancellationToken.None)) == null, "limits: 2 new codes to the same number are refused");
                     var keptId = s3d.RequestId;
-                    var startsD = site.Count(TrialSite.StartPath);
-                    Check(Run(s3d.SendAgainAsync(CancellationToken.None)) == TrialSignup.TooManyCodesWords && site.LastStatus(TrialSite.PhonePath) == 429 &&
-                          site.Count(TrialSite.StartPath) == startsD + 1 && site.LastStatus(TrialSite.StartPath) == 429 && s3d.RequestId == keptId && s3d.CodeSent && !s3d.NeedsHelp &&
-                          s3d.Contact.Phone == "330 555 0100", "limits: a 4th code to one number in the hour is not said, or the request with a code already texted is dropped");
-                    Check(Run(s3d.ChangeNumberAsync("330 555 0199", CancellationToken.None)) == null && site.LastStatus(TrialSite.PhonePath) == 429 && site.LastStatus(TrialSite.StartPath) == 200 &&
-                          s3d.RequestId != keptId && s3d.Contact.Phone == "330 555 0199" && (string)site.LastBody(TrialSite.StartPath)["phone"] == "330 555 0199",
-                          "limits: a different number after the changes are used up is stuck on /phone's 429");
-                    Check(Run(s3d.VerifyAsync(Code, CancellationToken.None)) == null && s3d.Done, "limits: the different number's code does not give the key");
+                    var waitWords = Run(s3d.SendAgainAsync(CancellationToken.None));
+                    var phones = site.Count(TrialSite.PhonePath);
+                    Check(waitWords == "Too many codes were sent. Try again in 60 minutes." && site.LastStatus(TrialSite.PhonePath) == 429 && s3d.WaitLimit == "phone" &&
+                          s3d.WaitSecondsLeft() > 3500 && s3d.Blocked(false) && s3d.Blocked(true) && !s3d.NeedsHelp && s3d.RequestId == keptId && s3d.CodeSent,
+                          "limits: a 4th code to one number in the hour is not a wait on the phone check (" + waitWords + ")");
+                    Check(Run(s3d.SendAgainAsync(CancellationToken.None)) == waitWords && Run(s3d.ChangeNumberAsync("330 555 0199", CancellationToken.None)) == waitWords &&
+                          site.Count(TrialSite.PhonePath) == phones, "limits: a code is asked for during the wait");
+                    Check(Run(s3d.VerifyAsync(Code, CancellationToken.None)) == null && s3d.Done, "limits: the code already texted can't be typed during the wait");
+                    site.Ahead = TimeSpan.FromMinutes(30);
+                    Check(s3d.WaitWordsNow() == "Too many codes were sent. Try again in 30 minutes.", "limits: the countdown does not count down (" + s3d.WaitWordsNow() + ")");
+                    var s3e = New();
+                    s3e.Clock = () => DateTime.UtcNow + site.Ahead;
+                    site.Ahead = TimeSpan.Zero;
+                    site.Limits = true;
+                    Run(s3e.SendCodeAsync(pat, CancellationToken.None));
+                    Run(s3e.SendAgainAsync(CancellationToken.None)); Run(s3e.SendAgainAsync(CancellationToken.None));
+                    Run(s3e.SendAgainAsync(CancellationToken.None));
+                    site.Ahead = TimeSpan.FromMinutes(61);
+                    Check(s3e.WaitSecondsLeft() == 0 && !s3e.Blocked(false) && Run(s3e.SendAgainAsync(CancellationToken.None)) == null && site.LastStatus(TrialSite.PhonePath) == 200 && s3e.WaitUntilUtc == null,
+                          "limits: after the wait a new code does not go out");
+                    Check(Run(s3e.VerifyAsync(Code, CancellationToken.None)) == null && s3e.Done, "limits: the code sent after the wait does not give the key");
+                    site.Ahead = TimeSpan.Zero;
+                    // no retryAfter (an answer setup can't time), or one over an hour: the help screen
+                    var s3f = New();
+                    site.OmitRetryAfter = true;
+                    site.StartError = "too_many_codes";
+                    Check(Run(s3f.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.TooManyCodesWords && s3f.NeedsHelp, "too_many_codes without a retryAfter: not the help screen");
+                    site.OmitRetryAfter = false;
+                    site.StartError = null;
                     site.Limits = false;
-                    Check(!TrialSignup.TooManyCodesWords.Contains("Use a different number,") && TrialSignup.TooManyCodesWords.Contains(LicenseWords.Phone),
-                          "words: too_many_codes promises a different number helps (the website's per-computer and per-address limits block it too)");
+                    Check(TrialSignup.TooManyCodesWords.Contains(LicenseWords.Phone) && TrialSignup.TooManyCodesWords.Contains(LicenseWords.Email), "words: too_many_codes' help lacks the support line");
+
+                    // 3g. Twilio or network trouble while checking the code: 500 server_error, no try used: the code screen stays
+                    var s3g = New();
+                    Run(s3g.SendCodeAsync(pat, CancellationToken.None));
+                    site.CheckTrouble = true;
+                    Check(Run(s3g.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.CheckTroubleWords && Run(s3g.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.CheckTroubleWords &&
+                          Run(s3g.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.CheckTroubleWords && !s3g.NeedsHelp && s3g.TriesLeft == null && site.LastStatus(TrialSite.VerifyPath) == 500,
+                          "server_error on verify: the help screen, or a try is counted");
+                    site.CheckTrouble = false;
+                    Check(Run(s3g.VerifyAsync("1111", CancellationToken.None)) == TrialSignup.WrongCodeTriesWords(2) && Run(s3g.VerifyAsync(Code, CancellationToken.None)) == null && s3g.Done,
+                          "server_error on verify: tries were used up by the trouble");
 
                     // 4. the site closed (403), down, crashed (500 server_error), a bug of ours (400 bad_request), this PC
                     // already had its trial (403 trial_used): help screen, no download
@@ -254,6 +310,20 @@ namespace DeepCarve.Licensing
                     site.Crash = false;
                     var badId = new TrialSignup(new TrialStartClient(http, site.Base), "NOT-A-PC-ID", "0.1.12");
                     Check(Run(badId.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.HelpWords && badId.NeedsHelp && site.LastStatus(TrialSite.StartPath) == 400, "bad_request: the help screen is not asked for");
+                    // trial_used at /start: answered before any text is sent
+                    var used = New();
+                    site.EndTrial(Pc);
+                    var texts = site.Texts;
+                    Check(Run(used.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.TrialUsedWords && used.NeedsHelp && !used.CodeSent && site.LastStatus(TrialSite.StartPath) == 403 && site.Texts == texts,
+                          "trial_used at /start: not the help screen, or a code was texted first");
+                    site.EndTrial(null);
+                    // closed at /verify (TRIAL_CLOSED after the code was sent): the help screen, no key
+                    var shut = New();
+                    Run(shut.SendCodeAsync(pat, CancellationToken.None));
+                    site.StartError = "closed";
+                    Check(Run(shut.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.HelpWords && shut.NeedsHelp && !shut.Done && site.LastStatus(TrialSite.VerifyPath) == 403,
+                          "closed at /verify: not the help screen, or a key was given");
+                    site.StartError = null;
                     var s5 = New();
                     Run(s5.SendCodeAsync(pat, CancellationToken.None));
                     site.EndTrial(Pc);
@@ -275,96 +345,111 @@ namespace DeepCarve.Licensing
                     Check(!o.Ok && o.Step == SetupStep.Register && o.NeedsHelp && o.Message == TrialSignup.HelpWords && sources == 0 && !Directory.Exists(flow.Folder),
                         "site down: something was looked for or downloaded, or the help screen is not asked for");
 
-                    // 5. a download link with the key: used instead of the releases repo, checked by its SHA-256, through
-                    // redirects (https only), and installed only when it is the Trial (it carries the trial gate)
+                    // 5. the website's download link (the registration setup's ONLY download: it carries no download key): its
+                    // size and SHA-256 checked, through redirects (https only), installed only when it is the Trial (the
+                    // trial gate inside); anything wrong -> the help screen and the file deleted; no link -> the help screen
                     var trialZip = Zip("DeepCarve/DeepCarve.dll", "DeepCarve/DeepCarveLicense.dll");
                     var fullZip = Zip("DeepCarve/DeepCarve.dll", "DeepCarve/DeepCarveFiles.exe");
                     var linkHttp = LinkReleaseSource.MakeHttp();   // as setup: no redirects followed by the client itself
-                    void Offer(byte[] file, string path = "/files/DeepCarveSetup-Trial.exe")
+                    void Offer(byte[] file, string path = "/files/DeepCarveSetup-Trial.exe", long? size = null, string sha = null)
                     {
                         site.File = file;
-                        site.Download = new JObject { ["url"] = site.Base + path, ["sha256"] = VerifiedDownload.Sha256Hex(file), ["size"] = file.Length, ["version"] = "0.1.12" };
+                        site.Download = new JObject { ["url"] = site.Base + path, ["sha256"] = sha ?? VerifiedDownload.Sha256Hex(file), ["size"] = size ?? file.Length, ["version"] = "0.1.12" };
                     }
                     var dl = Path.Combine(root, "download-link");
                     Directory.CreateDirectory(dl);
                     var got = Path.Combine(dl, "DeepCarveSetup-0.1.12.exe");
-                    SetupFlow.Outcome Linked(out int asked)
+                    bool Gone() => !File.Exists(got) && !Directory.EnumerateFiles(dl).Any();
+                    int sourcesAsked = 0;   // setup's own (key) download: never asked in the registration setup
+                    SetupFlow.Outcome Linked()
                     {
+                        if (File.Exists(got)) File.Delete(got);
                         var s6 = New();
                         Run(s6.SendCodeAsync(pat, CancellationToken.None));
                         Run(s6.VerifyAsync(Code, CancellationToken.None));
-                        int n6 = 0;
                         var linked = new SetupFlow
                         {
                             Folder = dl,
                             Register = c => Task.FromResult(s6.ToRegistration(linkHttp)),
-                            Source = () => { n6++; return null; },
+                            Source = () => { sourcesAsked++; return null; },
                             OpenDownload = f => SetupPayload.FromZipFile(f),
                         };
-                        var outcome = linked.RunAsync(CancellationToken.None).GetAwaiter().GetResult();
-                        asked = n6;
-                        return outcome;
+                        return linked.RunAsync(CancellationToken.None).GetAwaiter().GetResult();
                     }
+                    bool Help(SetupFlow.Outcome x, string words) => !x.Ok && x.NeedsHelp && x.Payload == null && (x.Message ?? "").StartsWith(words, StringComparison.Ordinal) &&
+                                                                   x.Message.Contains(LicenseWords.Phone) && x.Message.Contains(LicenseWords.Email);
                     Offer(trialZip);
-                    o = Linked(out sources);
-                    Check(o.Ok && sources == 0 && File.Exists(got) && File.ReadAllBytes(got).SequenceEqual(trialZip),
-                        "link: the linked Trial was not downloaded and checked, or the releases repo was asked (" + o.Message + ")");
-                    // Try again after a failed download (the key kept in this run): the website's link is GitHub's signed
-                    // address, which runs out within minutes, so setup's own download is used then when it has one
-                    var s10 = New();
-                    Run(s10.SendCodeAsync(pat, CancellationToken.None));
-                    Run(s10.VerifyAsync(Code, CancellationToken.None));
-                    var firstReg = s10.ToRegistration(linkHttp);
-                    var againReg = s10.ToRegistration(linkHttp);
-                    Check(firstReg.Download != null && againReg.Done && againReg.Download == null && againReg.RequiredFile == TrialSignup.GateFile,
-                          "link: Try again uses the website's link again (it runs out) though setup has its own download");
-                    var s11 = New();
-                    Run(s11.SendCodeAsync(pat, CancellationToken.None));
-                    Run(s11.VerifyAsync(Code, CancellationToken.None));
-                    Check(s11.ToRegistration(linkHttp, false).Download != null && s11.ToRegistration(linkHttp, false).Download != null,
-                          "link: Try again without a download of setup's own drops the website's link (the only way left)");
+                    o = Linked();
+                    Check(o.Ok && File.Exists(got) && File.ReadAllBytes(got).SequenceEqual(trialZip) && o.Sha256 == VerifiedDownload.Sha256Hex(trialZip),
+                        "link: the linked Trial was not downloaded and checked (" + o.Message + ")");
+                    // ... and installs (into a made-up CorelDRAW folder): the trial gate is in the add-on folder
+                    var corel = Path.Combine(root, "Corel");
+                    Directory.CreateDirectory(Path.Combine(corel, "Programs64"));
+                    File.WriteAllText(Path.Combine(corel, "Programs64", "CorelDRW.exe"), "not a program (self-test)");
+                    Check(o.Ok && SetupInstall.InstallAddon(o.Payload, corel) == "2" && File.Exists(Path.Combine(SetupInstall.AddonTarget(corel), "DeepCarveLicense.dll")),
+                        "link: the linked Trial does not install with its trial gate");
+                    var reg = New();
+                    Run(reg.SendCodeAsync(pat, CancellationToken.None));
+                    Run(reg.VerifyAsync(Code, CancellationToken.None));
+                    var r1 = reg.ToRegistration(linkHttp);
+                    Check(r1.Done && r1.Download is LinkReleaseSource && r1.RequiredFile == TrialSignup.GateFile && r1.HelpLine == TrialSignup.DownloadHelpLine &&
+                          reg.ToRegistration(linkHttp).Download is LinkReleaseSource, "link: the registration does not hand over the website's link (with the gate and the help line)");
                     // the website's link to a Full build: deleted, nothing installed, the help screen (review, 2026-12-11)
                     Offer(fullZip, "/files/DeepCarveSetup.exe");
-                    o = Linked(out sources);
-                    Check(!o.Ok && o.NeedsHelp && o.Message == TrialSignup.WrongBuildWords && o.Payload == null && !File.Exists(got) && sources == 0,
-                        "link: a download without the trial gate (a Full build) is installed (" + o.Message + ")");
-                    // a redirect first (GitHub release files, CDNs): followed, at most MaxRedirects, and only to https or this PC
+                    o = Linked();
+                    Check(!o.Ok && o.NeedsHelp && o.Message == TrialSignup.WrongBuildWords && o.Payload == null && Gone(), "link: a download without the trial gate (a Full build) is installed (" + o.Message + ")");
+                    // a redirect first (GitHub's asset links answer with one): followed, at most MaxRedirects, only to https or this PC
                     Offer(trialZip, "/go/2");
-                    o = Linked(out sources);
-                    Check(o.Ok && File.ReadAllBytes(got).SequenceEqual(trialZip) && site.Count("/go/0") == 1, "link: a link that redirects first does not download (" + o.Message + ")");
+                    o = Linked();
+                    Check(o.Ok && File.ReadAllBytes(got).SequenceEqual(trialZip) && site.Count("/go/0") >= 1, "link: a link that redirects first does not download (" + o.Message + ")");
+                    var loops = site.Count("/loop");
                     Offer(trialZip, "/loop");
-                    o = Linked(out sources);
-                    Check(!o.Ok && o.Message == SetupFlow.DownloadFailedWords && site.Count("/loop") == LinkReleaseSource.MaxRedirects + 1, "link: a link that redirects without end is followed (" + site.Count("/loop") + " times)");
+                    o = Linked();
+                    Check(Help(o, SetupFlow.DownloadFailedWords) && site.Count("/loop") - loops == LinkReleaseSource.MaxRedirects + 1 && Gone(),
+                        "link: a link that redirects without end is followed, or is not the help screen (" + o.Message + ")");
                     Offer(trialZip, "/away");
-                    o = Linked(out sources);
-                    Check(!o.Ok && o.Message == SetupFlow.DownloadFailedWords, "link: a redirect to a plain-http address off this PC is followed");
-                    // a file that does not match its SHA-256
-                    Offer(trialZip);
+                    o = Linked();
+                    Check(Help(o, SetupFlow.DownloadFailedWords) && Gone(), "link: a redirect to a plain-http address off this PC is followed, or is not the help screen");
+                    // a file that does not match its SHA-256: the help screen, the file deleted
                     var same = (byte[])trialZip.Clone(); same[same.Length - 1] ^= 0x55;
-                    site.Download = new JObject { ["url"] = site.Base + "/files/DeepCarveSetup-Trial.exe", ["sha256"] = VerifiedDownload.Sha256Hex(trialZip), ["size"] = trialZip.Length, ["version"] = "0.1.12" };
-                    site.File = same;
-                    o = Linked(out sources);
-                    Check(!o.Ok && o.Message == SetupFlow.MismatchWords, "link: a file that does not match its SHA-256 is taken");
-                    // no link: the trial releases (the setup's own source), and the gate is required there too
+                    Offer(same, sha: VerifiedDownload.Sha256Hex(trialZip));
+                    o = Linked();
+                    Check(Help(o, SetupFlow.MismatchWords) && Gone(), "link: a file that does not match its SHA-256 is taken, kept, or is not the help screen (" + o.Message + ")");
+                    // a size that does not match (the file shorter, or longer, than the website says): the help screen
+                    Offer(trialZip, size: trialZip.Length + 10);
+                    o = Linked();
+                    Check(Help(o, SetupFlow.MismatchWords) && Gone(), "link: a file shorter than its size is taken, or is not the help screen (" + o.Message + ")");
+                    Offer(trialZip, size: trialZip.Length - 10);
+                    o = Linked();
+                    Check(Help(o, SetupFlow.DownloadFailedWords) && Gone(), "link: a file longer than its size is taken, or is not the help screen (" + o.Message + ")");
+                    Check(sourcesAsked == 0, "link: setup's own download (a built-in key) was asked for");
+                    // download null (no trial-v release with a digest and a size): the help screen, nothing looked for or downloaded
                     site.Download = null;
                     var s8 = New();
                     Run(s8.SendCodeAsync(pat, CancellationToken.None));
                     Run(s8.VerifyAsync(Code, CancellationToken.None));
                     var noLink = s8.ToRegistration(linkHttp);
-                    Check(noLink.Done && noLink.Download == null && noLink.RequiredFile == TrialSignup.GateFile, "no link: the releases repo is not used, or the gate is not required");
-                    var noSource = s8.ToRegistration(linkHttp, false);
-                    Check(!noSource.Done && noSource.NeedsHelp && noSource.Message == TrialSignup.NoDownloadWords, "no link and no download of setup's own: the help screen is not asked for");
-                    // the website's link as it gives it today (no size): setup's own download, not the link
+                    Check(s8.Done && !noLink.Done && noLink.NeedsHelp && noLink.Message == TrialSignup.NoDownloadWords && noLink.Download == null, "no link: the help screen is not asked for");
+                    var noLinkFlow = new SetupFlow
+                    {
+                        Folder = Path.Combine(root, "download-nolink"),
+                        Register = c => Task.FromResult(s8.ToRegistration(linkHttp)),
+                        Source = () => { sourcesAsked++; return null; },
+                    };
+                    o = noLinkFlow.RunAsync(CancellationToken.None).GetAwaiter().GetResult();
+                    Check(!o.Ok && o.NeedsHelp && o.Message == TrialSignup.NoDownloadWords && sourcesAsked == 0 && !Directory.Exists(noLinkFlow.Folder),
+                        "no link: something was looked for or downloaded, or the help screen is not asked for");
+                    // a link setup can't use (no size; plain http off this PC): the same as none
                     site.Download = new JObject { ["url"] = site.Base + "/files/DeepCarveSetup-Trial.exe", ["sha256"] = VerifiedDownload.Sha256Hex(trialZip), ["version"] = "0.1.12" };
                     var s9 = New();
                     Run(s9.SendCodeAsync(pat, CancellationToken.None));
                     Run(s9.VerifyAsync(Code, CancellationToken.None));
-                    Check(s9.Done && s9.Download == null, "link: the website's link without a size is used");
+                    Check(s9.Done && s9.Download == null && s9.ToRegistration(linkHttp).NeedsHelp, "link: the website's link without a size is used");
                     site.Download = new JObject { ["url"] = "http://example.invalid/x.exe", ["sha256"] = VerifiedDownload.Sha256Hex(trialZip), ["size"] = trialZip.Length, ["version"] = "0.1.12" };
                     var s7 = New();
                     Run(s7.SendCodeAsync(pat, CancellationToken.None));
                     Run(s7.VerifyAsync(Code, CancellationToken.None));
-                    Check(s7.Done && s7.Download == null, "link: a plain-http link off this PC is used");
+                    Check(s7.Done && s7.Download == null && s7.ToRegistration(linkHttp).NeedsHelp, "link: a plain-http link off this PC is used");
                     Check(site.Twilio == 0, "nothing here may text anyone");
                 }
             }
@@ -410,6 +495,14 @@ namespace DeepCarve.Licensing
             /// <summary>Every trial call throws inside the site: 500 server_error (lib\handler.js).</summary>
             public volatile bool Crash, Forge;
             public volatile JObject Download;
+            /// <summary>Twilio or the network has trouble checking a code: verify answers 500 server_error, no try used.</summary>
+            public volatile bool CheckTrouble;
+            /// <summary>429 too_many_codes without its retryAfter (as an older site would answer).</summary>
+            public volatile bool OmitRetryAfter;
+            private int _texts, _crm;
+            /// <summary>The made-up texts "sent" (none leaves this PC) and the HubSpot updates /phone would make.</summary>
+            public int Texts => _texts;
+            public int CrmFromPhone => _crm;
             public volatile byte[] File;
             /// <summary>The code the made-up Twilio texts (4 digits by default; the Twilio service may be set to 4-10).</summary>
             public volatile string TextedCode = Code;
@@ -541,24 +634,47 @@ namespace DeepCarve.Licensing
             // what Twilio's send would say: "sent" or one of the start errors
             private string Texted() => StartError == null || StartError == "closed" ? "sent" : StartError;
 
-            // lib\trial.js limited(): at max events in the window -> limited (nothing added), else one event added
-            private bool Limited(string bucket, int max, TimeSpan window)
+            // lib\trial.js over(): null under the limit, else {limit, retryAfter} (seconds until the oldest counted event
+            // leaves the window); nothing is added here
+            private JObject Over(string bucket, int max, TimeSpan window, string limit)
             {
-                if (!_limits) return false;
+                if (!_limits) return null;
                 var t = Now;
-                if (!_events.TryGetValue(bucket, out var l)) _events[bucket] = l = new List<DateTime>();
-                if (l.Count(x => x >= t - window) >= max) return true;
-                l.Add(t);
-                return false;
+                if (!_events.TryGetValue(bucket, out var l)) return null;
+                var inWindow = l.Where(x => x > t - window).OrderBy(x => x).ToList();
+                if (inWindow.Count < max) return null;
+                var retry = Math.Max(1, (int)Math.Ceiling((inWindow[0] + window - t).TotalSeconds));
+                return TooMany(limit, retry);
             }
 
-            // lib\trial.js sendCode(): 3 per number an hour, 10 per IP an hour, 6 per PC a day, then Twilio
-            private string SendCode(string phone, string machineId)
+            private JObject TooMany(string limit, int retryAfter)
             {
-                if (Limited("code:phone:" + phone, 3, TimeSpan.FromHours(1))) return "too_many_codes";
-                if (Limited("code:ip:127.0.0.1", 10, TimeSpan.FromHours(1))) return "too_many_codes";
-                if (Limited("code:machine:" + machineId, 6, TimeSpan.FromDays(1))) return "too_many_codes";
-                return Texted();
+                var o = new JObject { ["error"] = "too_many_codes", ["limit"] = limit };
+                if (!OmitRetryAfter) o["retryAfter"] = retryAfter;
+                return o;
+            }
+
+            private void AddEvent(string bucket)
+            {
+                if (!_limits) return;
+                if (!_events.TryGetValue(bucket, out var l)) _events[bucket] = l = new List<DateTime>();
+                l.Add(Now);
+            }
+
+            // lib\trial.js sendCode(): every attempt counts under its phone (3 an hour), IP (10 an hour) and PC (6 a day)
+            // limits, then Twilio; Twilio's own "too many" is limit twilio, retryAfter 600. Null: sent; else the answer.
+            private JObject SendCode(string phone, string machineId, out int status)
+            {
+                status = 200;
+                var checks = new[] { Tuple.Create("code:phone:" + phone, 3, TimeSpan.FromHours(1), "phone"), Tuple.Create("code:ip:127.0.0.1", 10, TimeSpan.FromHours(1), "ip"),
+                                     Tuple.Create("code:machine:" + machineId, 6, TimeSpan.FromDays(1), "computer") };
+                foreach (var c in checks) { var hit = Over(c.Item1, c.Item2, c.Item3, c.Item4); if (hit != null) { status = 429; return hit; } }
+                foreach (var c in checks) AddEvent(c.Item1);
+                var sent = Texted();
+                if (sent == "sent") { Interlocked.Increment(ref _texts); return null; }
+                if (sent == "too_many_codes") { status = 429; return TooMany("twilio", 600); }
+                status = 400;
+                return Err(sent);
             }
 
             /// <summary>lib\trial.js start / phone / verify.</summary>
@@ -577,8 +693,10 @@ namespace DeepCarve.Licensing
                     { status = 400; return Err("bad_request"); }
                     var phone = Phone(body["phone"]);
                     if (phone == null) { status = 400; return Err("phone_invalid"); }
-                    var sent = SendCode(phone, machineId);
-                    if (sent != "sent") { status = sent == "too_many_codes" ? 429 : 400; return Err(sent); }
+                    // a PC whose trial ended or was stopped: answered before any text is sent
+                    if (_ended != null && _ended == machineId) { status = 403; return Err("trial_used"); }
+                    var refused = SendCode(phone, machineId, out status);
+                    if (refused != null) return refused;
                     var r = new Req { Id = "req-" + Interlocked.Increment(ref _ids), Phone = phone, MachineId = machineId, CreatedAt = now, CodeSentAt = now };
                     _requests[r.Id] = r;
                     return new JObject { ["requestId"] = r.Id };
@@ -590,10 +708,16 @@ namespace DeepCarve.Licensing
                     if (r == null || r.Verified || now - r.CreatedAt > RequestLife) { status = 404; return Err("expired_code"); }
                     var phone = Phone(body["phone"]);
                     if (phone == null) { status = 400; return Err("phone_invalid"); }
-                    // counted before the text is sent, as the website does (a send that fails still counts)
-                    if (Limited("phone-change:" + r.Id, 3, TimeSpan.FromDays(1))) { status = 429; return Err("too_many_codes"); }
-                    var sent = SendCode(phone, r.MachineId);
-                    if (sent != "sent") { status = sent == "too_many_codes" ? 429 : 400; return Err(sent); }
+                    // up to 3 new numbers a day; the same number again counts only under the code limits
+                    var changed = phone != r.Phone;
+                    if (changed)
+                    {
+                        var hit = Over("phone-change:" + r.Id, 3, TimeSpan.FromDays(1), "phone_changes");
+                        if (hit != null) { status = 429; return hit; }
+                    }
+                    var refused = SendCode(phone, r.MachineId, out status);
+                    if (refused != null) return refused;
+                    if (changed) { AddEvent("phone-change:" + r.Id); Interlocked.Increment(ref _crm); }   // counted after a sent code; HubSpot only for a new number
                     r.Phone = phone; r.CodeSentAt = now; r.Tries = 0;
                     return new JObject { ["requestId"] = r.Id };   // the same id
                 }
@@ -601,11 +725,14 @@ namespace DeepCarve.Licensing
                 {
                     _requests.TryGetValue(Str(body["requestId"], 64), out var r);
                     var code = Str(body["code"], 10);
+                    if (StartError == "closed") { status = 403; return Err("closed"); }
                     if (r == null || now - r.CodeSentAt > CodeLife) { status = 410; return Err("expired_code"); }
                     if (!r.Verified)
                     {
                         if (r.Tries >= CodeTries) { status = 403; return Err("wrong_code", 0); }
                         if (!System.Text.RegularExpressions.Regex.IsMatch(code, "^[0-9]{4,10}$")) { status = 400; return Err("wrong_code", CodeTries - r.Tries); }
+                        // Twilio or the network had trouble: 500 server_error, no try used
+                        if (CheckTrouble) { status = 500; return Err("server_error"); }
                         if (code != TextedCode) { r.Tries++; status = 403; return Err("wrong_code", Math.Max(0, CodeTries - r.Tries)); }
                         r.Verified = true;
                     }

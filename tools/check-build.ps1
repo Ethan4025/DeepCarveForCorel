@@ -601,6 +601,21 @@ try {
   if ((KeyRun $addonKey $addonKey 'twice.key') -notlike '*add-on*update key embedded*') { $bad += 'key script: the same key saved twice counts as a key of its own' }
   [IO.File]::WriteAllText((Join-Path $keys 'gone.key'), 'old')
   if ((KeyRun $none $none 'gone.key') -ne 'Setup key: not found, the small setup cannot download' -or (KeyHex 'gone.key')) { $bad += 'key script: without any key an old key file is left for the build' }
+  # tools\check-no-key.ps1 (make-setup.ps1 -Register runs it on the registration setup): finds a made-up key embedded the
+  # way the builds embed it (and as text), never prints it, and passes a file without it
+  $scan = Join-Path $Root 'tools\check-no-key.ps1'
+  $held = Join-Path $keys 'held.exe'; $clean = Join-Path $keys 'clean.exe'
+  $junk = [byte[]](1..200 | ForEach-Object { $_ % 251 })
+  [IO.File]::WriteAllBytes($held, [byte[]]($junk + [IO.File]::ReadAllBytes((Join-Path $keys 'plain.key')) + $junk))
+  [IO.File]::WriteAllBytes($clean, [byte[]]($junk + $junk))
+  $o1 = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $scan -Exe $held -KeyFile $addonKey)"; $c1 = $LASTEXITCODE
+  $o2 = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $scan -Exe $clean -KeyFile $addonKey)"; $c2 = $LASTEXITCODE
+  [IO.File]::WriteAllBytes($held, [byte[]]($junk + [Text.Encoding]::UTF8.GetBytes('x selftest-not-a-real-key-addon y')))
+  $o3 = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $scan -Exe $held -KeyFile $addonKey)"; $c3 = $LASTEXITCODE
+  if ($c1 -ne 1 -or $o1 -notlike '*download key is inside*embedded*') { $bad += 'no-key check: a key embedded as the builds embed it is not found' }
+  if ($c3 -ne 1 -or $o3 -notlike '*download key is inside*as text*') { $bad += 'no-key check: a key as text is not found' }
+  if ($c2 -ne 0 -or $o2 -notlike 'No download key in clean.exe (1 key looked for*') { $bad += 'no-key check: a file without the key is refused' }
+  if (($o1 + $o2 + $o3) -like '*selftest-not-a-real-key*') { $bad += 'no-key check: the key is printed' }
   Remove-Item -LiteralPath $keys -Recurse -Force
 } catch { $bad += "key script: stopped: $($_.Exception.Message)" }
 if ($bad.Count) { $bad | ForEach-Object { 'workspace script: ' + $_ } } else { 'workspace script OK' }

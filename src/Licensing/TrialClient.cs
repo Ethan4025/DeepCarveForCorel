@@ -17,6 +17,8 @@ namespace DeepCarve.Licensing
         /// <summary>The signed answer ({ payload, signature }) when <see cref="Kind"/> is Ok.</summary>
         public string SignedJson { get; internal set; }
         public int Status { get; internal set; }
+        /// <summary>With slow_down: the website's retryAfter in seconds (when a check-in may come again), or null.</summary>
+        public int? RetryAfter { get; internal set; }
     }
 
     /// <summary>
@@ -91,6 +93,15 @@ namespace DeepCarve.Licensing
                 case "bad_request": r.Kind = ActivateKind.BadRequest; break;
                 case "slow_down": r.Kind = ActivateKind.SlowDown; break;
                 default: r.Kind = status == 429 ? ActivateKind.SlowDown : ActivateKind.NoAnswer; break;
+            }
+            if (r.Kind == ActivateKind.SlowDown && o != null)
+            {
+                var ra = o["retryAfter"];
+                if (ra != null && (ra.Type == JTokenType.Integer || ra.Type == JTokenType.Float))
+                {
+                    var secs = (double)ra;
+                    if (secs > 0 && secs <= 24 * 3600) r.RetryAfter = (int)Math.Ceiling(secs);
+                }
             }
             return r;
         }

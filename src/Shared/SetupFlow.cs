@@ -135,6 +135,10 @@ namespace DeepCarve.Shared
         public string RequiredFile { get; set; }
         /// <summary>The words when <see cref="RequiredFile"/> is missing (null: <see cref="SetupFlow.WrongBuildWords"/>).</summary>
         public string WrongBuildWords { get; set; }
+        /// <summary>When set, a download that can't be found, finished or checked (the size or SHA-256 not matching) needs
+        /// DeepCarve's help: the help screen, with this line after the usual words (the registration setup, whose only
+        /// download is the website's link: there is nothing else to try, 2026-12-11). Null: Try again, as before.</summary>
+        public string HelpLine { get; set; }
     }
 
     /// <summary>
@@ -319,7 +323,13 @@ namespace DeepCarve.Shared
                     stop.NeedsHelp = reg?.NeedsHelp == true;
                     return stop;
                 }
-                return await DownloadAsync(cancel, reg.Download, reg).ConfigureAwait(false);
+                var got = await DownloadAsync(cancel, reg.Download, reg).ConfigureAwait(false);
+                if (!got.Ok && !string.IsNullOrWhiteSpace(reg.HelpLine) && !got.NeedsHelp)
+                {
+                    got.Message = (got.Message ?? "").TrimEnd() + " " + reg.HelpLine.Trim();
+                    got.NeedsHelp = true;
+                }
+                return got;
             }
 
             // 1. the sign-in

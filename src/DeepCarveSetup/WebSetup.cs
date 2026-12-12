@@ -68,11 +68,17 @@ namespace DeepCarve.Setup
             return dir;
         }
 
-        /// <summary>The releases repo with the read-only key built into this setup (tools\make-setup.ps1); null without one.</summary>
+        /// <summary>The releases repo with the read-only key built into this setup (tools\make-setup.ps1); null without one.
+        /// The registration setup has no key and none of this code (DEEPCARVE_REGISTER_SETUP): its only download is the
+        /// link deepcarve.design gives with the trial key.</summary>
         public static IUpdateSource Source()
         {
+#if DEEPCARVE_REGISTER_SETUP
+            return null;
+#else
             var key = UpdateKey.Read();
             return key == null ? null : new GitHubReleaseSource(key, UpdateVersion.Current());
+#endif
         }
 
         public const string NoBrowserWords =

@@ -54,7 +54,7 @@ Answers:
 | `403` | `{ "error": "too_many_computers" }` | The key is already used on the allowed number of PCs. Say so and give the support number. |
 | `404` | `{ "error": "unknown_key" }` | "That key was not found. Check it on your deepcarve.design account page." |
 | `400` | `{ "error": "bad_request" }` | A bug on our side; show the support number. |
-| `429` | `{ "error": "slow_down" }` | Try again later; keep the old answer meanwhile. (The website allows 30 check-ins per key and PC per hour.) |
+| `429` | `{ "error": "slow_down", "retryAfter": 1200 }` | Keep the kept answer; no check-in before `retryAfter` seconds have passed, not even the one at CorelDRAW's start (and never sooner than the 6-hour schedule). (The website allows 30 check-ins per key and PC per hour.) |
 | `500` | `{ "error": "server_error" }` | Same as no internet: keep the kept answer. |
 | anything else / no internet | | Keep using the kept answer until it runs out. |
 
@@ -124,8 +124,10 @@ These change or add to the page above. The website side must follow them too.
 
 ## Installer trial start
 
-**The website's code is the contract** (checked 2026-12-11 against deepcarve.design `lib\trial.js`, `lib\handler.js`,
-`lib\keys.js`, `lib\services.js`, `lib\config.js`, `test\trial.test.js`). The add-on side is built and tested against a
+**The website's code is the contract** (checked again 2026-12-11, evening, against deepcarve.design `lib\trial.js`, `lib\handler.js`,
+`lib\keys.js`, `lib\services.js`, `lib\config.js`, `test\trial.test.js`, after its change: `download` with size and sha256,
+`limit`/`retryAfter` on 429, number changes counted only for a new number, `trial_used` at `/start`, `closed` at `/verify`,
+`server_error` for Twilio trouble). The add-on side is built and tested against a
 made-up site on 127.0.0.1 that answers exactly as that code does (`src\Licensing\TrialSignupSelfTest.cs`); it has not
 been run against the deployed site (no text message sent, the real HubSpot form never submitted). Owner, 2026-12-11:
 "It should assign a key from the deepcarve.design site when the welcome launches, if a key can not be assigned the
@@ -136,7 +138,8 @@ added to hubspot ... We will keep count on deepcarve.design."
 
 The registration setup (`dist\DeepCarveSetup-Trial-Register.exe`) after the HubSpot form: **Check your phone number**
 (first name, last name, company, email and phone from the form when HubSpot hands them over, else typed there) ->
-**Send code** -> the code (4 digits asked of Twilio; setup takes 4 to 10, as the website does) -> the key and its signed answer -> download -> install -> the key and answer are
+**Send code** -> the code (4 digits asked of Twilio; setup takes 4 to 10, as the website does) -> the key and its signed answer -> download
+(**only** the website's `download` link: this setup carries no download key) -> install -> the key and answer are
 written to `Documents\DeepCarve\License\trial.json` (the add-on then never asks for a key). **Send a new code** (the same
 number) and **Use a different number** are on the code step. If no key can be had, **nothing is downloaded** and the
 help screen says "Contact DeepCarve: 330 222 8060, support@deepcarve.online" with Try again and Close.
@@ -161,42 +164,60 @@ POST {base}/api/trial/start
                                                                                setup: help screen (a bug on our side)
 -> 400 { "error": "phone_invalid" }    not a number (rule below), or Twilio refused it   setup: "That phone number was
                                                                                not accepted ..." (can change the number)
+-> 403 { "error": "trial_used" }       this PC (machineId) already had a trial that ended or was revoked; answered
+                                       BEFORE any text is sent   setup: help screen with its own words ("This computer
+                                       already had its 30-day DeepCarve trial ..."), nothing downloaded
 -> 400 { "error": "sms_failed" }       Twilio could not send                   setup: "A text message could not be
                                                                                sent ..." (can change the number)
--> 429 { "error": "too_many_codes" }   3 codes per number per hour, 10 per IP per hour, 6 per PC per day (one
-                                       answer for all three)   setup: "Too many codes were sent for now (to this
-                                       number, or from this computer or internet connection) ..." with the support
-                                       line; it does not promise that a different number helps
+-> 429 { "error": "too_many_codes", "limit": "phone" | "ip" | "computer" | "twilio", "retryAfter": <seconds> }
+                                       3 codes per number per hour, 10 per IP per hour, 6 per PC per day (every
+                                       attempt counts); twilio: Twilio's own limit, retryAfter 600
+                                       setup: see "Too many codes" below
 
 POST {base}/api/trial/verify
 { "requestId": "...", "code": "4821" }
 -> 200 { "key": "DCT-....", "payload": "<signed trial answer, as /api/license/activate>", "signature": "<base64>",
-         "download": { "url": "https://...", "sha256": "<64 hex>" | null, "version": "0.1.13" } | null }
--> 403 { "error": "wrong_code", "triesLeft": 2 }   setup: "That code is not right. 2 tries left ..." (type it again)
+         "download": { "url": "https://...", "sha256": "<64 lowercase hex>", "size": <bytes>, "version": "0.1.13" } | null }
+                                   download: the newest trial-v release BY VERSION whose DeepCarveSetup-Trial.exe has a
+                                   GitHub sha256 digest, a size and a working link (releases without them are skipped);
+                                   null when none qualifies. GitHub is asked only after the code was proven.
+-> 403 { "error": "wrong_code", "triesLeft": 2 }   only a real wrong code (Twilio said "not this code"): setup: "That
+                                                   code is not right. 2 tries left ..." (type it again)
 -> 400 { "error": "wrong_code", "triesLeft": n }   a code that is not 4-10 digits (setup never sends one: it takes the
                                                    same 4-10 digits; the length is the Twilio Verify service's setting)
 -> 403 { "error": "wrong_code", "triesLeft": 0 }   after 3 wrong tries, to EVERY code, also the right one: setup stops
                                                    sending codes and says "Press Send a new code" (/phone, same number)
--> 410 { "error": "expired_code" }   the code is over 10 minutes old (or no such request): "That code has run out
-                                     (a code lasts 10 minutes). Press Send a new code ..."
--> 403 { "error": "trial_used" }     this PC (machineId) already had a trial that ended or was revoked: help screen
-                                     with its own words ("This computer already had its 30-day DeepCarve trial ..."),
-                                     no second 30 days, nothing downloaded
--> 500 { "error": "server_error" }   help screen
+-> 410 { "error": "expired_code" }   the code is over 10 minutes old, no such request, or Twilio no longer knows the code
+                                     (its 404): "That code has run out (a code lasts 10 minutes). Press Send a new code ..."
+-> 403 { "error": "trial_used" }     this PC's trial ended or was revoked since /start: help screen, as above
+-> 403 { "error": "closed" }         TRIAL_CLOSED=1 (also for a request started before closing): help screen, no key
+-> 500 { "error": "server_error" }   Twilio or network trouble while checking the code: NO try is used. setup: "deepcarve.design
+                                     could not check the code just now (no try was used). Press Confirm to try again ..."
+                                     (the code screen stays, with the support line)
 
 POST {base}/api/trial/phone                Send a new code (same number) and Use a different number
 { "requestId": "...", "phone": "330 555 0142" }
--> 200 { "requestId": "<the SAME id>" }    a new code was texted; tries back to 3; HubSpot contact gets the number
+-> 200 { "requestId": "<the SAME id>" }    a new code was texted; tries back to 3; a NEW number goes to the HubSpot
+                                           contact (the same number again does not)
 -> 404 { "error": "expired_code" }         the request is over a day old, already verified, or unknown: setup starts
                                            a new request through /start with the same details and this number
--> 429 { "error": "too_many_codes" }      3 /phone calls per request a day ("phone-change"; every Send a new code to
-                                           the same number counts, and it is counted before the text is sent), or
-                                           the /start limits: setup then starts a new request through /start once
-                                           (no phone-change count there), and says the /start answer if that fails
-                                           too, keeping the request it had (a code already texted can still be typed)
+-> 429 { "error": "too_many_codes", "limit": "phone_changes", "retryAfter": <seconds> }
+                                           a NEW number: 3 a day per request, counted after a code was sent to it;
+                                           sending again to the SAME number counts only under the code limits below
+-> 429 too_many_codes (phone / ip / computer / twilio, as /start)
 -> 403 closed / 400 phone_invalid / 400 sms_failed
 -> 500 { "error": "server_error" }         help screen
 ```
+
+**Too many codes** (`429 too_many_codes`): setup reads `limit` and `retryAfter`. With a `retryAfter` of up to an hour
+the person stays on the phone check, which says "Too many codes were sent. Try again in N minutes." (N rounded up; for
+`phone_changes`: "You've changed the number too many times today. Try again in N minutes."), counting down,
+and holds back **Send a new code** until `retryAfter` has passed (for `phone_changes` only a new number is
+held back, the same number can still get a new code; a code already texted can always be typed). No code is asked of
+the website meanwhile. With no `retryAfter`, or one over an hour (a day for `phone_changes`, usually): the help screen
+("Too many codes were sent, so no new code can be sent for now ... Contact DeepCarve: 330 222 8060,
+support@deepcarve.online"). Setup no longer works around `/phone`'s count through `/start`: the website now counts only
+real number changes.
 
 A 3xx, no internet, or an answer setup can't read: the help screen, nothing downloaded. **No redirects**: setup does not
 follow a redirect on these calls. They must answer at exactly `https://deepcarve.design/api/trial/...`: no move to
@@ -229,45 +250,41 @@ What the add-on side does with the answer:
   install they are kept with the same check as the add-on's (`TrialStore.Accept`). Without the trial public key built
   in (the gate is off) there is nothing to check with: only the key is kept and the add-on activates it at its first
   start.
-- `download` is optional. Setup uses it only when it is complete: an https link, a 64-hex SHA-256, a `size` above 0 and
-  a version; it then downloads that file instead of the newest trial release and checks size and SHA-256 before
-  anything is installed. The website gives `null` when GitHub can't be reached, it has no token, or there is no
-  `trial-v` release with `DeepCarveSetup-Trial.exe`; and today it gives no `size` and `sha256: null` when GitHub has no
-  digest. Then setup downloads the newest `trial-v` release itself (release-trial.json gives size and SHA-256); a
-  setup built without its download key has nothing of its own, so: the help screen ("The trial key was given, but
-  deepcarve.design gave no download ...").
+- `download` is the **only** download of the registration setup (it carries no download key: `make-setup.ps1 -Register`
+  builds it without one and `tools\check-no-key.ps1` checks the built file). Setup uses it only when it is complete: an https
+  link, a 64-hex SHA-256, a `size` above 0 and a version; it checks size and SHA-256 before anything is installed (a file that
+  does not match is deleted). `download: null` (no `trial-v` release with `DeepCarveSetup-Trial.exe`, a digest and a size,
+  no GitHub token, GitHub not reached), or a link setup can't use: the help screen ("The trial key was given, but
+  deepcarve.design has no download ready ..."), nothing downloaded. A download that fails or does not match: the help
+  screen too, with the support line; its **Try again** goes back to the phone check (a new code), which gets a fresh link.
 - `download.url` may redirect (GitHub's asset links do): setup follows at most 5 redirects, each only to an https
   address. It sends no key or cookie with it. The website's link is GitHub's signed asset address, which runs out within
-  minutes: **Try again** after a failed download (the key kept in this run) uses setup's own download when it has one,
-  not the same link again.
-- Whichever way the download comes, it is installed only when its files carry the trial gate
+  minutes, so it is never kept for later.
+- The download is installed only when its files carry the trial gate
   `DeepCarve/DeepCarveLicense.dll`. `download` sits outside the signed payload, so a link to a Full build is deleted
   after the download, nothing is installed, and the help screen shows.
 
-### What the website still lacks (checked against its code, 2026-12-11)
+### What the website still lacks (checked against its code, 2026-12-11, evening)
 
-- **`download.size`**: `lib\services.js` `trialDownload` returns `{ url, sha256, version }`. Add the GitHub asset's
-  `size` (`a.size`), or setup never uses the link (it falls back to its own download). `sha256` is null for assets
-  without a GitHub digest; such a link can't be used either. Also: it returns null at the first release with no
-  `Location` instead of trying the next, picks by `published_at` (setup's own download picks by version and also needs
-  `release-trial.json`), and asks GitHub on every `/verify` for a link setup can't use today.
 - **The code length**: setup and the website take 4 to 10 digits, but how many Twilio texts is the Verify service's
   setting (the website's README asks for 4; Twilio's default is 6). Check the production service before going live:
-  the setup's words and the owner's "4 digit number" assume 4.
-- **`/phone`'s change count** (`phone-change:<id>`, 3 a day) counts every Send a new code to the same number, and is
-  counted before the text is sent (a failed send still uses one). Setup now goes on through `/start` after that 429,
-  but the site would read better counting only real number changes, and only sent ones.
+  the owner's "4 digit number" assumes 4.
 - **The trial public key** (not the website's gap, a release blocker): `src\Licensing\TrialPublicKey.cs` is empty
   until the owner pastes `npm run key:public` (from the production `TRIAL_SIGNING_KEY`); until then setup and the
   add-on check no signed answer. `tools\publish-release.ps1` refuses a Trial release without it.
+- **A trial release**: no `trial-v` release with `DeepCarveSetup-Trial.exe` is published, so `download` is `null` today and
+  the registration setup ends on the help screen after the key. The release's asset must have GitHub's `sha256` digest
+  (GitHub adds it to new uploads) and a size, or the website skips it.
 - **The deployment's domains**: the code has no redirects, but `deepcarve.design` must be the primary domain in Vercel
   (www redirecting to it, never the other way), or every call is a 3xx and setup shows the help screen.
-- **Its own copy of this page** (`docs\trial-key.md` in the website folder) still says "Default: 2 PCs per key" and has
-  no installer section; its code says 1 (`lib\config.js`).
-- Optional: `/start` texts a code before it knows the PC already had its trial; `trial_used` comes only at `verify`.
-  Answering `403 trial_used` from `/start` would save a text message (setup already shows the help screen for it there).
-- Optional: `/verify` does not look at `TRIAL_CLOSED`, so a request started before closing still gets a key.
+- **Its own copy of this page** (`docs\trial-key.md` in the website folder) is the older text of this page (it still says
+  /phone counts every resend, `download` without `size`, 429 without `limit`/`retryAfter`); bring it up to this one.
+- `/verify` answers `410 expired_code` (not 404) when Twilio no longer knows the code (`check` -> 'expired'); setup reads 410
+  and 404 alike, so either is fine.
 
-Done on the website (were asked, now in its code): HubSpot phone on every `/start` and `/phone`; the PC proven at
-`verify` is recorded against the key (counts as activated); one PC per key by default; no redirects in the routes
-(405 for a non-POST); `server_error` for a crash.
+Done on the website (were asked, now in its code): HubSpot phone on every `/start` and on `/phone` for a new number; the
+PC proven at `verify` is recorded against the key (counts as activated); one PC per key by default; no redirects in the
+routes (405 for a non-POST); `server_error` for a crash and for Twilio trouble on `verify` (no try used); `download` with
+`size` and `sha256`, picked by version, skipping releases without a digest, a size or a link; `limit` and `retryAfter` on
+`429 too_many_codes` and `retryAfter` on `429 slow_down`; number changes counted only for a new number, after a sent code;
+`trial_used` at `/start` before any text; `closed` at `/verify`.

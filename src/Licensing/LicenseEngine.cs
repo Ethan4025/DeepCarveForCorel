@@ -135,12 +135,15 @@ namespace DeepCarve.Licensing
             var key = Trial.KeptKey();
             if (key == null) return null;
             if (!force && !Trial.NeedsCheckIn(CheckInEvery)) return null;
+            // the website said slow_down with a retryAfter: not before then, not even the check-in at CorelDRAW's start
+            if (Trial.HeldBack()) return null;
             var r = await Client.ActivateAsync(key, MachineId, MachineName, AppVersion, CorelVersion, cancel).ConfigureAwait(false);
             switch (r.Kind)
             {
                 case ActivateKind.Ok:
                     if (Trial.Accept(r.SignedJson, key, out _) == null) Trial.NoteAsked();
                     break;
+                case ActivateKind.SlowDown: Trial.NoteAsked(r.RetryAfter.HasValue ? TimeSpan.FromSeconds(r.RetryAfter.Value) : (TimeSpan?)null); break;
                 case ActivateKind.Expired: Trial.NoteServer("expired"); break;
                 case ActivateKind.Revoked: Trial.NoteServer("revoked"); break;
                 default: Trial.NoteAsked(); break;

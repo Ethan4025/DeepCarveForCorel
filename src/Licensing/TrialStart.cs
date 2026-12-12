@@ -90,9 +90,9 @@ namespace DeepCarve.Licensing
         Ok, PhoneInvalid, TooManyCodes, SmsFailed, Closed, WrongCode, ExpiredCode, TrialUsed, TooManyComputers, BadRequest, ServerError, NoAnswer, BadAnswer
     }
 
-    /// <summary>A download link the website may give with the key: { url, sha256 (or null), size, version }. The website
-    /// (lib\services.js trialDownload) gives url, sha256 (null when GitHub has no digest for the file) and version; setup
-    /// uses the link only with a SHA-256 and a size (see <see cref="TrialStartClient.ReadDownload"/>).</summary>
+    /// <summary>The download link the website gives with the key: { url, sha256, size, version } (lib\services.js
+    /// trialDownload: the newest trial-v release by version whose DeepCarveSetup-Trial.exe has a GitHub sha256 digest and
+    /// a size; null when there is none). Setup checks every part (see <see cref="TrialStartClient.ReadDownload"/>).</summary>
     internal sealed class TrialDownload
     {
         public string Url { get; set; }
@@ -108,6 +108,10 @@ namespace DeepCarve.Licensing
         public string RequestId { get; internal set; }
         /// <summary>With wrong_code: the tries left for this code (the website's triesLeft); null when not given.</summary>
         public int? TriesLeft { get; internal set; }
+        /// <summary>With too_many_codes: which limit was hit (phone, ip, computer, phone_changes, twilio), or null.</summary>
+        public string Limit { get; internal set; }
+        /// <summary>With too_many_codes: seconds until a code may be sent again (the website's retryAfter), or null.</summary>
+        public int? RetryAfter { get; internal set; }
         public string Key { get; internal set; }
         /// <summary>{ payload, signature } exactly as the website signed it (the payload string is kept byte for byte).</summary>
         public string SignedJson { get; internal set; }
@@ -118,16 +122,19 @@ namespace DeepCarve.Licensing
     /// The three calls, as deepcarve.design's code answers them (lib\trial.js, lib\handler.js; docs\trial-key.md):
     ///   POST {base}/api/trial/start  {firstName,lastName,company,email,phone,machineId,appVersion} -> 200 {requestId}
     ///        | 400 bad_request (name, email or machineId missing or wrong) | 400 phone_invalid | 400 sms_failed
-    ///        | 429 too_many_codes | 403 closed
+    ///        | 429 too_many_codes {limit: phone|ip|computer|twilio, retryAfter: seconds} | 403 closed
+    ///        | 403 trial_used (this PC already had its trial: answered before any text is sent)
     ///        (the site writes the phone to the HubSpot contact on every start: a number changed after a failed first
     ///        start has no requestId yet and comes this way, not through /phone)
-    ///   POST {base}/api/trial/verify {requestId, code} -> 200 {key, payload, signature, download: {url,sha256|null,version} | null}
-    ///        | 403 wrong_code {triesLeft} (400 for a code that is not digits) | 410 expired_code (10 minutes, or no such
-    ///        request) | 403 trial_used (this PC already had its trial) | 500 server_error
+    ///   POST {base}/api/trial/verify {requestId, code} -> 200 {key, payload, signature, download: {url,sha256,size,version} | null}
+    ///        | 403 wrong_code {triesLeft} (only a real wrong code; 400 for a code that is not digits) | 410 expired_code
+    ///        (10 minutes, no such request, or Twilio no longer knows the code) | 403 trial_used | 403 closed |
+    ///        500 server_error (Twilio or network trouble: no try used)
     ///        After 3 wrong tries verify answers wrong_code triesLeft 0 even to the right code: the way on is /phone.
     ///   POST {base}/api/trial/phone  {requestId, phone} -> 200 {requestId} (the SAME id; a new code, tries back to 3;
-    ///        the site writes the number to HubSpot) | 404 expired_code (the request is over a day old or already used)
-    ///        | the errors of /start
+    ///        a NEW number goes to HubSpot) | 404 expired_code (the request is over a day old or already used)
+    ///        | 429 too_many_codes (limit phone_changes: 3 new numbers per request a day, counted after a sent code; the
+    ///        same number again counts only under the code limits) | the other errors of /start
     ///   Any route: 405 bad_request for a non-POST, 400 bad_request for a body that is not JSON, 500 server_error.
     /// The website texts the code through Twilio (4 to 10 digits; 4 is asked of the Twilio service); setup holds no Twilio (or HubSpot) credentials. No redirect is
     /// followed on these calls (the client has none): a 3xx is an answer setup can't use, so the help screen; the site
@@ -207,7 +214,16 @@ namespace DeepCarve.Licensing
             switch (o == null ? null : SignedAnswer.Text(o["error"]))
             {
                 case "phone_invalid": r.Kind = TrialStartKind.PhoneInvalid; break;
-                case "too_many_codes": r.Kind = TrialStartKind.TooManyCodes; break;
+                case "too_many_codes":
+                    r.Kind = TrialStartKind.TooManyCodes;
+                    r.Limit = SignedAnswer.Text(o["limit"]);
+                    var ra = o["retryAfter"];
+                    if (ra != null && (ra.Type == JTokenType.Integer || ra.Type == JTokenType.Float))
+                    {
+                        var secs = (double)ra;
+                        if (secs > 0 && secs <= 7 * 24 * 3600) r.RetryAfter = (int)Math.Ceiling(secs);
+                    }
+                    break;
                 case "sms_failed": r.Kind = TrialStartKind.SmsFailed; break;
                 case "closed": r.Kind = TrialStartKind.Closed; break;
                 case "wrong_code":
@@ -226,9 +242,8 @@ namespace DeepCarve.Licensing
         }
 
         /// <summary>The download link, only when every part is there and right (an https address, or one on this PC for
-        /// the tests; a 64-character SHA-256; a size; a version). Anything else: null (setup then uses its own download,
-        /// the newest trial release). The website today gives no size and may give sha256 null (lib\services.js), so its
-        /// link is not used until it adds the size (docs\trial-key.md, "What the website still lacks").</summary>
+        /// the tests; a 64-character SHA-256; a size; a version). Anything else: null, and the registration setup, which has
+        /// no download of its own, shows the help screen (nothing is downloaded).</summary>
         internal static TrialDownload ReadDownload(JObject d)
         {
             if (d == null) return null;
@@ -282,15 +297,30 @@ namespace DeepCarve.Licensing
             "This computer already had its 30-day DeepCarve trial, so there is no second trial and nothing was downloaded. " +
             "To keep using DeepCarve, contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public static readonly string NoDownloadWords =
-            "The trial key was given, but deepcarve.design gave no download and this setup has no download of its own, so nothing was " +
-            "downloaded. Contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
+            "The trial key was given, but deepcarve.design has no download ready, so nothing was downloaded. " +
+            "Contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
+        /// <summary>The line after the download's own words when the website's link can't be downloaded or checked (the
+        /// help screen: the registration setup has no other download).</summary>
+        public static readonly string DownloadHelpLine = "Contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string PhoneInvalidWords = "That phone number was not accepted. Check it, or use a different number.";
-        /// <summary>429 too_many_codes after setup also tried a new request (/start): the website allows 3 codes per number
-        /// an hour, 10 per internet address an hour and 6 per computer a day, and says only "too many" for all of them, so
-        /// the words do not promise that a different number helps.</summary>
+        /// <summary>The longest wait (the website's retryAfter, in seconds) the phone check waits out on its own screen; a
+        /// longer one, or none given, is the help screen.</summary>
+        public const int MaxWaitSeconds = 3600;
+        /// <summary>429 too_many_codes with no retryAfter, or one over an hour: the help screen.</summary>
         public static readonly string TooManyCodesWords =
-            "Too many codes were sent for now (to this number, or from this computer or internet connection). Wait an hour and press " +
-            NewCodeLink + ", or use a different number. If it still says this, try again tomorrow or contact DeepCarve: " +
+            "Too many codes were sent, so no new code can be sent for now and nothing was downloaded. Contact DeepCarve: " +
+            LicenseWords.Phone + ", " + LicenseWords.Email + ".";
+        /// <summary>429 too_many_codes with a retryAfter up to an hour: the words on the phone check, with the minutes left
+        /// (rounded up). phone_changes (3 new numbers a day on one request) has its own words.</summary>
+        public static string WaitWords(string limit, int secondsLeft)
+        {
+            var minutes = Math.Max(1, (secondsLeft + 59) / 60);
+            var when = "Try again in " + (minutes == 1 ? "1 minute." : minutes + " minutes.");
+            return limit == "phone_changes" ? "You've changed the number too many times today. " + when : "Too many codes were sent. " + when;
+        }
+        /// <summary>500 server_error from verify: Twilio or the network had trouble; the website used no try.</summary>
+        public static readonly string CheckTroubleWords =
+            "deepcarve.design could not check the code just now (no try was used). Press Confirm to try again. If this stays, contact DeepCarve: " +
             LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string SmsFailedWords = "A text message could not be sent to that number. Use a different number that can get text messages.";
 
@@ -317,20 +347,44 @@ namespace DeepCarve.Licensing
         /// <summary>The tries left for the code sent last (the website's triesLeft after a wrong code); null until a wrong
         /// code. 0: the code can't be used any more, only <see cref="NewCodeLink"/> (or a different number) goes on.</summary>
         public int? TriesLeft { get; private set; }
+        /// <summary>The clock the website's retryAfter is counted on (the self-test moves it on).</summary>
+        public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
+        /// <summary>After 429 too_many_codes with a retryAfter of up to an hour: when a code may be sent again (UTC); null:
+        /// no wait. Until then no code is asked for (<see cref="Blocked"/>), the phone check stays on screen.</summary>
+        public DateTime? WaitUntilUtc { get; private set; }
+        /// <summary>The limit that was hit (the website's "limit"): phone, ip, computer, phone_changes, twilio, or null.</summary>
+        public string WaitLimit { get; private set; }
+
+        /// <summary>Seconds left of the wait (0: none).</summary>
+        public int WaitSecondsLeft()
+        {
+            if (WaitUntilUtc == null) return 0;
+            var left = (WaitUntilUtc.Value - Clock()).TotalSeconds;
+            return left <= 0 ? 0 : (int)Math.Ceiling(left);
+        }
+
+        /// <summary>Whether a send is held back by the wait. phone_changes (3 new numbers a day on one request) holds back
+        /// only a new number: the same number again counts only under the code limits. Every other limit holds back every
+        /// send (the website does not say whether another number would pass).</summary>
+        public bool Blocked(bool newNumber) => WaitSecondsLeft() > 0 && (WaitLimit != "phone_changes" || newNumber);
+
+        /// <summary>The words for the wait now (the minutes left, rounded up), or null when there is none.</summary>
+        public string WaitWordsNow() { var s = WaitSecondsLeft(); return s > 0 ? WaitWords(WaitLimit, s) : null; }
 
         /// <summary>Sends the code to the contact's phone (the first time). Null when sent, else the words to show.</summary>
         public async Task<string> SendCodeAsync(TrialContact contact, CancellationToken cancel)
         {
             var problem = contact?.Problem();
             if (problem != null) return problem;
+            if (Blocked(false)) return WaitWordsNow();
             Contact = contact.Copy();
             var r = await _client.StartAsync(Contact, _machineId, _appVersion, cancel).ConfigureAwait(false);
-            if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; TriesLeft = null; return null; }
-            return Words(r.Kind);
+            if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; TriesLeft = null; WaitUntilUtc = null; WaitLimit = null; return null; }
+            return Words(r);
         }
 
         /// <summary>"Send a new code": a new code to the same number (/api/trial/phone with the same number; the tries start
-        /// again at 3).</summary>
+        /// again at 3; the website counts it only under the code limits, not as a number change).</summary>
         public Task<string> SendAgainAsync(CancellationToken cancel)
             => RequestId == null ? SendCodeAsync(Contact, cancel) : ChangeNumberAsync(Contact.Phone, cancel);
 
@@ -340,22 +394,19 @@ namespace DeepCarve.Licensing
             var problem = TrialContact.PhoneProblem(phone);
             if (problem != null) return problem;
             if (RequestId == null) { var c = (Contact ?? new TrialContact()).Copy(); c.Phone = phone; return await SendCodeAsync(c, cancel).ConfigureAwait(false); }
+            var newNumber = TrialContact.NormalizePhone(phone) != TrialContact.NormalizePhone(Contact?.Phone);
+            if (Blocked(newNumber)) return WaitWordsNow();
             var r = await _client.PhoneAsync(RequestId, phone, cancel).ConfigureAwait(false);
-            if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; Contact.Phone = phone.Trim(); TriesLeft = null; return null; }
-            // A new request through /start with the same details and this number when /phone can't go on with this one:
-            //  - 404 expired_code: the request is over a day old (or was used): the website takes no new code for it;
-            //  - 429 too_many_codes: /phone allows 3 calls per request a day (lib\trial.js "phone-change:<id>"), and every
-            //    Send a new code to the same number counts as one, even one whose text was never sent; after that every
-            //    /phone call, to any number, is 429 for the rest of the day. /start has no such count (only 3 codes per
-            //    number an hour, 10 per internet address an hour, 6 per computer a day), so a different number, or the same
-            //    one an hour later, goes on there. Once only: a 429 from /start too is said (TooManyCodesWords).
-            if (r.Kind == TrialStartKind.ExpiredCode || r.Kind == TrialStartKind.TooManyCodes)
+            if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; Contact.Phone = phone.Trim(); TriesLeft = null; WaitUntilUtc = null; WaitLimit = null; return null; }
+            // 404 expired_code: the request is over a day old (or was used): the website takes no new code for it, so a new
+            // request through /start with the same details and this number
+            if (r.Kind == TrialStartKind.ExpiredCode)
             {
                 var c = Contact.Copy();
                 c.Phone = phone;
                 return await StartAgainAsync(c, cancel).ConfigureAwait(false);
             }
-            return Words(r.Kind);
+            return Words(r);
         }
 
         /// <summary>A new request (/start) in place of the current one. When it fails, the current request is kept as it
@@ -386,7 +437,9 @@ namespace DeepCarve.Licensing
                 TriesLeft = r.TriesLeft;
                 return r.TriesLeft.HasValue ? WrongCodeTriesWords(r.TriesLeft.Value) : WrongCodeWords;
             }
-            if (r.Kind != TrialStartKind.Ok) return Words(r.Kind);
+            // Twilio or the network had trouble checking the code: the website used no try, so the same code can be sent again
+            if (r.Kind == TrialStartKind.ServerError) return CheckTroubleWords;
+            if (r.Kind != TrialStartKind.Ok) return Words(r);
             // the signed answer checked BEFORE the key counts (review, 2026-12-11): an answer that is not signed by
             // deepcarve.design, not a trial answer, or for another key or another computer never starts the download.
             // The same check the add-on makes (TrialStore.Verify). Without the trial public key built in (the gate is off)
@@ -400,28 +453,27 @@ namespace DeepCarve.Licensing
         }
 
         /// <summary>
-        /// What the setup flow gets once the key is had: done; the website's download link when it gave one (else the
-        /// trial releases, the setup's own source); and, whichever way it comes, the download must carry the trial gate
-        /// (<see cref="GateFile"/>): the link is outside what the website signs, and a Full build would run with no trial
-        /// and no sign-in (review, 2026-12-11). <paramref name="linkHttp"/>: LinkReleaseSource.MakeHttp().
+        /// What the setup flow gets once the key is had: the website's download link (the registration setup's ONLY
+        /// download: it carries no download key, 2026-12-11), checked by its size and SHA-256 (LinkReleaseSource,
+        /// VerifiedDownload), and it must carry the trial gate (<see cref="GateFile"/>): the link is outside what the website
+        /// signs, and a Full build would run with no trial and no sign-in (review, 2026-12-11). No link (download null, or
+        /// one setup can't use): the help screen, nothing downloaded. A download that fails or does not match: the help
+        /// screen too (<see cref="DeepCarve.Shared.Registration.HelpLine"/>); its Try again starts the phone check again,
+        /// which gets a fresh link (GitHub's signed address runs out within minutes). <paramref name="linkHttp"/>:
+        /// LinkReleaseSource.MakeHttp().
         /// </summary>
-        /// <paramref name="hasOwnSource"/>: setup can download the trial releases itself (its download key is built in);
-        /// without it and without a link from the website nothing can be downloaded: the help screen.
-        public DeepCarve.Shared.Registration ToRegistration(HttpClient linkHttp, bool hasOwnSource = true)
+        public DeepCarve.Shared.Registration ToRegistration(HttpClient linkHttp)
         {
             if (!Done) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = NeedsHelp, Message = HelpWords };
             var d = Download;
-            // the website's link is GitHub's signed address for the file (lib\services.js), which runs out within minutes:
-            // Try again after a failed download (the key kept in this run) uses setup's own download when it has one
-            if (d != null && _linkGiven && hasOwnSource) d = null;
-            if (d != null) _linkGiven = true;
-            if (d == null && !hasOwnSource) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = true, Message = NoDownloadWords };
+            if (d == null) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = true, Message = NoDownloadWords };
             return new DeepCarve.Shared.Registration
             {
                 Done = true,
-                Download = d == null ? null : new DeepCarve.Shared.LinkReleaseSource(linkHttp, d.Url, d.Sha256, d.Size, d.Version),
+                Download = new DeepCarve.Shared.LinkReleaseSource(linkHttp, d.Url, d.Sha256, d.Size, d.Version),
                 RequiredFile = GateFile,
                 WrongBuildWords = WrongBuildWords,
+                HelpLine = DownloadHelpLine,
             };
         }
 
@@ -435,7 +487,16 @@ namespace DeepCarve.Licensing
             return store.Verify(payload, signature, key, out var why) == null ? why ?? "the trial answer was refused" : null;
         }
 
-        private bool _linkGiven;
+        /// <summary>429 too_many_codes: with a retryAfter of up to an hour, a wait on the phone check (the minutes said, no
+        /// code asked for until it passes); without one, or a longer one, the help screen.</summary>
+        private string Words(TrialStartResult r)
+        {
+            if (r.Kind != TrialStartKind.TooManyCodes) return Words(r.Kind);
+            if (r.RetryAfter == null || r.RetryAfter.Value > MaxWaitSeconds) { NeedsHelp = true; return TooManyCodesWords; }
+            WaitLimit = r.Limit;
+            WaitUntilUtc = Clock().AddSeconds(r.RetryAfter.Value);
+            return WaitWordsNow();
+        }
 
         /// <summary>Why the last answer was refused (for setup's log), or null.</summary>
         public string Refused { get; private set; }
@@ -445,7 +506,7 @@ namespace DeepCarve.Licensing
             switch (k)
             {
                 case TrialStartKind.PhoneInvalid: return PhoneInvalidWords;
-                case TrialStartKind.TooManyCodes: return TooManyCodesWords;
+                case TrialStartKind.TooManyCodes: NeedsHelp = true; return TooManyCodesWords;
                 case TrialStartKind.SmsFailed: return SmsFailedWords;
                 case TrialStartKind.WrongCode: return WrongCodeWords;
                 case TrialStartKind.ExpiredCode: return ExpiredCodeWords;

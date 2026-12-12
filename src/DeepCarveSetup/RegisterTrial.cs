@@ -48,6 +48,12 @@ namespace DeepCarve.Setup
         private TrialSignup _signup;
         private PhoneStage _stage;
         private bool _phoneBusy;
+        /// <summary>429 too_many_codes with a retryAfter up to an hour (TrialSignup.WaitUntilUtc): the phone check stays,
+        /// says the minutes left (counted down once a second) and holds back the sends the wait is for.</summary>
+        private readonly System.Windows.Forms.Timer _waitTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        private DateTime? _waitUntil;
+        private string _waitLimit;
+        private bool _waitWordsShown;
         /// <summary>What the form page passed on (only first name, last name, company, phone and email; memory only).</summary>
         private readonly Dictionary<string, string> _formFields = new Dictionary<string, string>();
 
@@ -77,6 +83,8 @@ namespace DeepCarve.Setup
             _codeRow.Controls.Add(_again);
             _codeRow.Controls.Add(_other);
             _code.KeyPress += (s, e) => { if (!char.IsDigit(e.KeyChar) && !char.IsControl(e.KeyChar)) e.Handled = true; };
+            _waitTimer.Tick += (s, e) => ApplyWait();
+            FormClosed += (s, e) => _waitTimer.Stop();
             _again.LinkClicked += (s, e) => { if (!_picture) _ = SendAgainAsync(); };
             _other.LinkClicked += (s, e) => { if (!_picture) ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code."); };
             _phoneIntro.Text = "DeepCarve texts a code to your phone. Once the code is typed here, deepcarve.design gives this " +
@@ -126,9 +134,9 @@ namespace DeepCarve.Setup
             return _phoneDone.Task;
         }
 
-        /// <summary>The key is had: the website's link (checked, redirects https only) or the trial releases; either way the
-        /// download must carry the trial gate (TrialSignup.ToRegistration).</summary>
-        private Registration KeyRegistration() => _signup.ToRegistration(LinkReleaseSource.MakeHttp(), WebSetup.Source() != null);
+        /// <summary>The key is had: the website's link, the only download (checked by size and SHA-256, redirects https
+        /// only, the trial gate required; no link: the help screen; TrialSignup.ToRegistration).</summary>
+        private Registration KeyRegistration() => _signup.ToRegistration(LinkReleaseSource.MakeHttp());
 
         /// <summary>The phone check screen at one of its steps, with plain words under it (null: none).</summary>
         internal void ShowPhoneCheck(PhoneStage stage, string message, bool bad = true)
@@ -143,11 +151,77 @@ namespace DeepCarve.Setup
             _phoneMessage.Text = message ?? "";
             _phoneMessage.ForeColor = bad ? Brand.Bad : Brand.Good;
             _phoneMessage.Visible = !string.IsNullOrEmpty(message);
+            _waitWordsShown = false;
             _footNote.Text = "What you type here goes only to deepcarve.design. Message and data rates may apply.";
             if (code) Buttons("Confirm", () => _ = VerifyAsync(), "Cancel", Close);
             else Buttons("Send code", () => _ = SendAsync(), "Cancel", Close);
             (code ? _code : stage == PhoneStage.NewNumber ? _phone : _first.Text.Length == 0 ? _first : _phone).Focus();
+            ApplyWait();
         }
+
+        /// <summary>Takes the wait from the phone check's last answer (and its words, when they were the wait's).</summary>
+        private void TakeWait(string words)
+        {
+            if (_signup == null || IsDisposed) return;
+            _waitUntil = _signup.WaitUntilUtc;
+            _waitLimit = _signup.WaitLimit;
+            if (words != null && _signup.WaitSecondsLeft() > 0) _waitWordsShown = true;
+            ApplyWait();
+        }
+
+        /// <summary>
+        /// The wait on screen (every second while it lasts): "Too many codes were sent. Try again in N minutes." (N rounded
+        /// up; phone_changes: "You've changed the number too many times today ..."), with Send a new code held back, and
+        /// Use a different number and Send code for a new number. A code already texted can still be typed (Confirm). When
+        /// it has passed: everything back, "You can send a new code now."
+        /// </summary>
+        private void ApplyWait()
+        {
+            if (IsDisposed || Showing != RegisterScreen.PhoneCheck) { _waitTimer.Stop(); return; }
+            var left = _waitUntil == null ? 0 : (int)Math.Ceiling(Math.Max(0, (_waitUntil.Value - DateTime.UtcNow).TotalSeconds));
+            if (left <= 0)
+            {
+                _waitTimer.Stop();
+                _again.Enabled = _other.Enabled = true;
+                if (!_phoneBusy) _primary.Enabled = true;
+                if (_waitUntil != null && _waitWordsShown)
+                {
+                    _phoneMessage.Text = "You can send a new code now.";
+                    _phoneMessage.ForeColor = Brand.Good;
+                    _phoneMessage.Visible = true;
+                    _waitWordsShown = false;
+                }
+                _waitUntil = null;
+                return;
+            }
+            var changes = _waitLimit == "phone_changes";   // only a new number is held back; the same number is not
+            _again.Enabled = changes;
+            _other.Enabled = false;
+            if (_stage != PhoneStage.Code) _primary.Enabled = changes && _stage == PhoneStage.Details;
+            if (_waitWordsShown)
+            {
+                _phoneMessage.Text = TrialSignup.WaitWords(_waitLimit, left);
+                _phoneMessage.ForeColor = Brand.Bad;
+                _phoneMessage.Visible = true;
+            }
+            if (!_waitTimer.Enabled) _waitTimer.Start();
+        }
+
+        /// <summary>For the screenshots only: the phone check after 429 too_many_codes with this retryAfter (seconds).</summary>
+        internal void ShowTooManyCodes(string limit, int seconds)
+        {
+            ShowPhoneCheck(PhoneStage.Code, null);
+            _waitUntil = DateTime.UtcNow.AddSeconds(seconds);
+            _waitLimit = limit;
+            _waitWordsShown = true;
+            ApplyWait();
+        }
+
+        /// <summary>For the screenshots' check: whether Send a new code can be pressed now.</summary>
+        internal bool NewCodeEnabled => _again.Enabled;
+
+        /// <summary>For the screenshots' check: the words under the phone check.</summary>
+        internal string PhoneMessage => _phoneMessage.Visible ? _phoneMessage.Text : null;
 
         /// <summary>The fields as the screenshots fill them in (made-up words), and the code box.</summary>
         internal void FillPhoneCheck(string first, string last, string company, string email, string phone, string code)
@@ -160,6 +234,7 @@ namespace DeepCarve.Setup
             if (_phoneBusy || _signup == null) return;
             _phoneBusy = true;
             _primary.Enabled = false;
+            string waitWords = null;
             try
             {
                 var wasSent = _signup.CodeSent;
@@ -167,25 +242,27 @@ namespace DeepCarve.Setup
                                     : await _signup.SendCodeAsync(Typed(), CancellationToken.None);
                 if (IsDisposed) return;
                 if (_signup.NeedsHelp) { _phoneDone?.TrySetResult(new Registration { Done = false, NeedsHelp = true, Message = words }); return; }
-                if (words != null) { ShowPhoneCheck(_stage, words); return; }
+                if (words != null) { ShowPhoneCheck(_stage, words); waitWords = words; return; }
                 _code.Text = "";
                 ShowPhoneCheck(PhoneStage.Code, "A code was sent by text message to " + _signup.Contact.Phone + ". " + TrialSignup.CodeWords, bad: false);
             }
-            finally { _phoneBusy = false; if (!IsDisposed) _primary.Enabled = true; }
+            finally { _phoneBusy = false; if (!IsDisposed) { _primary.Enabled = true; TakeWait(waitWords); } }
         }
 
         private async Task SendAgainAsync()
         {
             if (_phoneBusy || _signup == null || !_signup.CodeSent) return;
             _phoneBusy = true;
+            string waitWords = null;
             try
             {
                 var words = await _signup.SendAgainAsync(CancellationToken.None);
                 if (IsDisposed) return;
                 if (_signup.NeedsHelp) { _phoneDone?.TrySetResult(new Registration { Done = false, NeedsHelp = true, Message = words }); return; }
                 ShowPhoneCheck(PhoneStage.Code, words ?? "A new code was sent to " + _signup.Contact.Phone + ".", bad: words != null);
+                waitWords = words;
             }
-            finally { _phoneBusy = false; }
+            finally { _phoneBusy = false; if (!IsDisposed) TakeWait(waitWords); }
         }
 
         private async Task VerifyAsync()
@@ -213,7 +290,8 @@ namespace DeepCarve.Setup
             ShowPage(_helpPage, RegisterSteps.BarStep(RegisterScreen.Help), true);
             _helpText.Text = string.IsNullOrWhiteSpace(words) ? TrialSignup.HelpWords : words;
             _footNote.Text = "Setup version " + Brand.Version + ". Nothing was downloaded or installed.";
-            Buttons("Try again", () => { _signup = null; StartFlow(); }, "Close", Close);
+            _waitTimer.Stop();
+            Buttons("Try again", () => { _signup = null; _waitUntil = null; StartFlow(); }, "Close", Close);
         }
 
         /// <summary>After the install: the key (and its signed answer) where the add-on reads it. Words for the done page.</summary>

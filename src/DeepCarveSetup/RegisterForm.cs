@@ -428,7 +428,12 @@ namespace DeepCarve.Setup
                     Channel = WebSetup.Channel,
                     // the form sent once in this run: Try again after a failed download does not ask for it again
                     Register = cancel => RegisterAsync(),
+#if DEEPCARVE_TRIAL
+                    // the Trial registration downloads only the link deepcarve.design gives with the key (RegisterTrial.cs)
+                    Source = () => null,
+#else
                     Source = WebSetup.Source,
+#endif
                     Tell = (step, line) =>
                     {
                         StepsSeen.Add(step);

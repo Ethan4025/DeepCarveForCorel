@@ -48,7 +48,7 @@ namespace DeepCarve.Licensing
     /// <summary>
     /// The kept trial answer: trial.json in the license folder, with the folder, the clock, the public key and this PC's
     /// id given in (the self-tests use a temp folder, their own clock, a throw-away key and a made-up PC). The file holds
-    /// { key, payload, signature, lastCheckUtc, lastSeenUtc, server, serverUtc }; only payload and signature are trusted.
+    /// { key, payload, signature, lastCheckUtc, lastSeenUtc, notBeforeUtc, server, serverUtc }; only payload and signature are trusted.
     /// "server" is what deepcarve.design said last ("expired" / "revoked"): editing it can only lock the trial.
     /// </summary>
     internal sealed class TrialStore
@@ -162,15 +162,31 @@ namespace DeepCarve.Licensing
             }
         }
 
-        /// <summary>A check-in that got no new answer (no internet, slow down) still counts as "asked" for the 6 hours.</summary>
-        public void NoteAsked()
+        /// <summary>A check-in that got no new answer (no internet, slow down) still counts as "asked" for the 6 hours.
+        /// <paramref name="retryAfter"/>: the website's slow_down retryAfter: no check-in before then, not even the one at
+        /// CorelDRAW's start (the kept answer is used meanwhile).</summary>
+        public void NoteAsked(TimeSpan? retryAfter = null)
         {
             lock (_gate)
             {
                 var state = SignedAnswer.ReadFile(FilePath);
                 if (state == null) return;
                 state["lastCheckUtc"] = SignedAnswer.Stamp(Now);
+                if (retryAfter.HasValue && retryAfter.Value > TimeSpan.Zero) state["notBeforeUtc"] = SignedAnswer.Stamp(Now + retryAfter.Value);
+                else state.Remove("notBeforeUtc");
                 Write(state);
+            }
+        }
+
+        /// <summary>True while the website's slow_down retryAfter has not passed (a time more than a day ahead, as after a
+        /// clock set back, is not trusted: it never holds check-ins back for longer than a day).</summary>
+        public bool HeldBack()
+        {
+            lock (_gate)
+            {
+                var state = SignedAnswer.ReadFile(FilePath);
+                if (state == null || !SignedAnswer.Time(state["notBeforeUtc"], out var notBefore)) return false;
+                return Now < notBefore && notBefore - Now <= TimeSpan.FromDays(1);
             }
         }
 

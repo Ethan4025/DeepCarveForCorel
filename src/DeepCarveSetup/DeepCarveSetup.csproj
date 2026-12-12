@@ -7,9 +7,11 @@
        - the full setup (-p:FullSetup=true; dist\DeepCarveSetup-Full.exe, and the DeepCarveSetup.exe of each release):
          carries payload.zip, which make-setup.ps1 -Full makes first. No sign-in, no internet needed. It is what the
          add-on's updater and the small setup download.
-       - the registration setup (-p:RegisterSetup=true; dist\DeepCarveSetup-Register.exe, owner 2026-12-11): the small setup
-         with the marker "DeepCarve.register" inside, so it shows the owner's HubSpot form in place of the sign-in
-         (RegisterForm.cs). No add-on files inside; it downloads the newest release once HubSpot says the form was sent. -->
+       - the registration setup (-p:RegisterSetup=true; dist\DeepCarveSetup-Trial-Register.exe, owner 2026-12-11): the small
+         setup with the marker "DeepCarve.register" inside, so it shows the owner's HubSpot form in place of the sign-in
+         (RegisterForm.cs). No add-on files inside and NO download key (2026-12-11): its only download is the link
+         deepcarve.design gives with the trial key (checked by size and SHA-256). DEEPCARVE_REGISTER_SETUP is set for it,
+         and the code that reads a built-in key (UpdateKey.cs, GitHubReleaseSource.cs) is not compiled into it. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
@@ -54,8 +56,13 @@
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll" LogicalName="lib.Microsoft.Web.WebView2.Core.dll" Link="lib\Microsoft.Web.WebView2.Core.dll" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll" LogicalName="lib.Microsoft.Web.WebView2.WinForms.dll" Link="lib\Microsoft.Web.WebView2.WinForms.dll" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="lib.WebView2Loader.dll" Link="lib\WebView2Loader.dll" />
-    <EmbeddedResource Include="obj\setup.key" LogicalName="DeepCarve.update.key" Link="setup.key" Condition="Exists('obj\setup.key')" />
+    <EmbeddedResource Include="obj\setup.key" LogicalName="DeepCarve.update.key" Link="setup.key" Condition="Exists('obj\setup.key') And '$(RegisterSetup)' != 'true'" />
   </ItemGroup>
+
+  <!-- the registration setup: no download key at all (tools\make-setup.ps1 -Register checks the built file for it) -->
+  <PropertyGroup Condition="'$(RegisterSetup)' == 'true' And '$(FullSetup)' != 'true'">
+    <DefineConstants>$(DefineConstants);DEEPCARVE_REGISTER_SETUP</DefineConstants>
+  </PropertyGroup>
 
   <!-- the registration setup (owner, 2026-12-11): only its marker differs from the small setup -->
   <ItemGroup Condition="'$(RegisterSetup)' == 'true' And '$(FullSetup)' != 'true'">
@@ -88,10 +95,10 @@
     <!-- the add-on's own update source (the releases repo, release.json, the key, version compare): the small setup
          finds and downloads a release through the very same code -->
     <Compile Include="..\DeepCarveForCorel\Updates\IUpdateSource.cs" Link="Updates\IUpdateSource.cs" />
-    <Compile Include="..\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" Link="Updates\GitHubReleaseSource.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" Link="Updates\GitHubReleaseSource.cs" Condition="'$(RegisterSetup)' != 'true'" />
     <Compile Include="..\DeepCarveForCorel\Updates\ReleaseInfo.cs" Link="Updates\ReleaseInfo.cs" />
     <Compile Include="..\DeepCarveForCorel\Policy\ReleaseNames.cs" Link="Updates\ReleaseNames.cs" />
-    <Compile Include="..\DeepCarveForCorel\Updates\UpdateKey.cs" Link="Updates\UpdateKey.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\UpdateKey.cs" Link="Updates\UpdateKey.cs" Condition="'$(RegisterSetup)' != 'true'" />
     <Compile Include="..\DeepCarveForCorel\Updates\UpdateVersion.cs" Link="Updates\UpdateVersion.cs" />
   </ItemGroup>
 
