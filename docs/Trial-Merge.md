@@ -115,7 +115,9 @@ wrong: when the kept answer came in while this PC's clock was over a day ahead o
 battery, a wrong year), the trial only locks (Clock back, "set the date and time") and nothing is removed until a
 check-in with the clock put right replaces that answer. A clock up to an hour behind the website is accepted (setup and
 check-in) and is not taken for a clock set back afterwards. After Ended the restore config and the settings copy in
-`Documents\DeepCarve\License` stay, so a confirmed deepcarve.online sign-in opens the tools and brings everything back.
+`Documents\DeepCarve\License` stay, so a confirmed deepcarve.online sign-in with an **active subscription** opens the
+tools and brings everything back (as the Full edition). A trial user has no paid account to sign in with: nothing in
+DeepCarve puts the trial files back, even when a later check-in says the trial is still running.
 
 Signing in from the prompt (any time, also during the trial) checks the sign-in, downloads the newest **Full**
 release (`ReleaseNames.Full`) from the releases repo, checks it, and puts it in place when CorelDRAW is closed ("a non
@@ -148,8 +150,12 @@ only with `DeepCarveEdition=Trial`), so it has no gate, no call to deepcarve.des
   was not tried with a real submission; when it does not, the person types them on the phone check.
 - Someone who stays offline and sets the PC clock back can keep the trial until the kept answer's `expires`.
 - Day 30 goes by this PC's clock (against the signed end date), with or without internet. A PC clock set ahead past
-  day 30 after the kept answer came in (not proven ahead) removes the files early; a deepcarve.online sign-in restores
-  them. A clock that was already over a day ahead when the answer came in only locks.
+  day 30 after the kept answer came in (not proven ahead, for example a CMOS reset mid-trial) removes the files early.
+  Only a deepcarve.online sign-in with an active (paid) subscription brings them back. A trial user has none: once the
+  clock is put right a check-in says the trial is on again, but nothing puts the trial files back, so CorelDRAW shows
+  only the locked prompt. A mid-trial clock jump past day 30 therefore ends the trial for good on that PC unless the
+  shop pays. Running the registration setup again is the likely way back, but it was never tried (nothing in it takes
+  the lock note `DeepCarve locked.txt` away). A clock that was already over a day ahead when the answer came in only locks.
 - The sign-in mark (DPAPI) is not a signed answer from deepcarve.online; it stops casual editing and copying only.
 - The restore uses the read-only download key built into DeepCarveLicense.dll (make-setup's `obj\update.key`).
   Anyone can take that key out (docs\Updates.md).
