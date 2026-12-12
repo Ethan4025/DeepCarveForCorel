@@ -279,7 +279,9 @@ What the add-on side does with the answer:
   self-tests never use it: they sign with a throw-away key (`TrialPublicKey.UseForTest`).
 - **A trial release**: no `trial-v` release with `DeepCarveSetup-Trial.exe` is published, so `download` is `null` today and
   the registration setup ends on the help screen after the key. The release's asset must have GitHub's `sha256` digest
-  (GitHub adds it to new uploads) and a size, or the website skips it.
+  (GitHub adds it to new uploads) and a size, or the website skips it. `tools\publish-release.ps1 -Edition Trial` now
+  publishes one (with the owner's `-Approved` each time), carrying `DeepCarveSetup-Trial.exe` and the registration setup
+  as `DeepCarveRegister.exe`, the file https://download.deepcarve.design/ hands the public (`docs\Trial-Merge.md`).
 - **The deployment's domains**: the code has no redirects, but `deepcarve.design` must be the primary domain in Vercel
   (www redirecting to it, never the other way), or every call is a 3xx and setup shows the help screen.
 - **Its own copy of this page** (`docs\trial-key.md` in the website folder) is the older text of this page (it still says

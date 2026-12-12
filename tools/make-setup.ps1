@@ -14,7 +14,8 @@
 #       files inside, no DeepCarve sign-in, and NO download key. It shows the owner's HubSpot form and the phone check;
 #       deepcarve.design then gives the trial key with a download link (size and SHA-256), which is the only thing it
 #       downloads. After the build tools\check-no-key.ps1 looks through the file for the download keys (never printed)
-#       and stops the build if one is inside.
+#       and stops the build if one is inside. tools\publish-release.ps1 -Edition Trial builds it from the same commit and
+#       publishes it as DeepCarveRegister.exe in the trial-v<version> release (the file download.deepcarve.design serves).
 #   powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1 -Edition Trial -Full -NoFonts
 #       the Trial edition (src\Directory.Build.props, docs\Trial-Merge.md) from the same commit: dist\DeepCarve-Trial (the
 #       add-on with the trial gate DeepCarveLicense.dll and its helper) and dist\DeepCarveSetup-Trial-Full.exe, the setup that

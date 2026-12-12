@@ -40,10 +40,27 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Both -NoFonts -Bump none -DryRun
 #
 # -Edition (2026-12-11, docs\Trial-Merge.md): Full (the default: tag v<version>, DeepCarveSetup.exe, release.json, as
-# before) or Trial (tag trial-v<version>, DeepCarveSetup-Trial.exe, release-trial.json, in the same releases repo; built
-# with tools\make-setup.ps1 -Edition Trial -Full from the same commit). Both = Full, then Trial, for -WhatIf / -DryRun only.
-# A Full add-on never takes a trial release and a Trial add-on takes only trial releases (Policy\ReleaseNames.cs). Trial
-# releases are not published yet: -DryRun and -WhatIf only until the website's calls are tried and the owner says so (the trial public key is built in since 2026-12-11).
+# before, unchanged) or Trial (tag trial-v<version> in the same releases repo; built with tools\make-setup.ps1 -Edition
+# Trial -Full -Register from the same commit). Both = Full, then Trial, for -WhatIf / -DryRun only.
+# A Trial release carries THREE assets (2026-12-11, owner: "sign-up happens inside the installer"):
+#   DeepCarveSetup-Trial.exe  the setup with the Trial add-on inside (dist\DeepCarveSetup-Trial-Full.exe): what the Trial
+#                             add-on's updater takes and what deepcarve.design's /api/trial/verify links to as `download`
+#   DeepCarveRegister.exe     the registration setup (dist\DeepCarveSetup-Trial-Register.exe, renamed): what
+#                             https://download.deepcarve.design/ hands the public from the newest trial-v release (GitHub's
+#                             sha256 digest required). Before anything is published it must pass tools\check-no-key.ps1
+#                             (no download key in its bytes) and be the Trial registration build of this version (its
+#                             marker DeepCarve.register, the trial start code, the trial public key, no add-on files).
+#   release-trial.json        version, channel, file, sha256, size of DeepCarveSetup-Trial.exe, and register: {file,
+#                             sha256, size} of DeepCarveRegister.exe
+# A Full add-on never takes a trial release and a Trial add-on takes only trial releases (Policy\ReleaseNames.cs).
+# Publishing a Trial release needs the trial public key built in (src\Licensing\TrialPublicKey.cs) and the owner's OK
+# for that release each time: -Approved (without it the script stops before anything is built or published).
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -Bump none -DryRun
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -WhatIf
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -Approved
+# The Trial dry run stamps dist\release-preview-trial\dryrun.json (only when all its checks passed); -FromPreview then
+# publishes exactly those files (tools\release-preview.ps1, Test-DcTrialPreview). There is no end-to-end install test of
+# the Trial release (tools\test-small-setup.ps1 is the Full edition's).
 param(
   [ValidateSet('Full', 'Trial', 'Both')][string]$Edition = 'Full',
   [ValidateSet('patch', 'none')][string]$Bump = 'patch',
@@ -86,22 +103,28 @@ $small = Join-Path $root 'dist\DeepCarveSetup.exe'
 $inPreview = $DryRun -or $FromPreview
 $outDir = if ($inPreview) { $preview } else { Join-Path $root $(if ($isTrial) { 'dist\release-trial' } else { 'dist\release' }) }
 $exe   = Join-Path $outDir $setupName
+# the Trial release's registration setup (the file https://download.deepcarve.design/ hands the public): built by
+# make-setup.ps1 -Register from the same commit as dist\DeepCarveSetup-Trial-Register.exe, published as DeepCarveRegister.exe
+$regName = 'DeepCarveRegister.exe'
+$regBuilt = Join-Path $root 'dist\DeepCarveSetup-Trial-Register.exe'
+$regExe = Join-Path $outDir $regName
 $json  = if ($inPreview) { Join-Path $preview $infoName } else { Join-Path $root ('dist\' + $infoName) }
 $payloadZip = Join-Path $root 'src\DeepCarveSetup\payload.zip'
 $keyFile = Join-Path $PSScriptRoot 'update-key.txt'
 . (Join-Path $PSScriptRoot 'release-preview.ps1')
-# Trial releases are built and dry-run here, never published yet: the website's trial calls (tried against the deployed site) and the
-# owner's OK come first (docs\Trial-Merge.md).
 # The trial public key (src\Licensing\TrialPublicKey.cs, from `npm run key:public` in the website folder; built in since
-# 2026-12-11): a build with it emptied would have the trial gate off and check no signed answer from deepcarve.design. This stays
-# when the line after it is lifted: a Trial release without the key is never published.
+# 2026-12-11): a build with it emptied would have the trial gate off and check no signed answer from deepcarve.design. A
+# Trial release without the key is never published.
 $trialKeyBuilt = $false
 if ($isTrial) {
   $tpk = [IO.File]::ReadAllText((Join-Path $root 'src\Licensing\TrialPublicKey.cs'))
-  $trialKeyBuilt = ($tpk -match 'BuiltModulus = "[A-Za-z0-9+/]{340,}={0,2}"') -and ($tpk -match 'BuiltExponent = "[A-Za-z0-9+/]+={0,2}"')
+  # (the modulus is on the line after "BuiltModulus =" since 2026-12-11: \s* takes the line break)
+  $trialKeyBuilt = ($tpk -match 'BuiltModulus\s*=\s*"[A-Za-z0-9+/]{340,}={0,2}"') -and ($tpk -match 'BuiltExponent\s*=\s*"[A-Za-z0-9+/]+={0,2}"')
 }
 if ($isTrial -and -not $trialKeyBuilt -and ($FromPreview -or -not ($WhatIf -or $DryRun))) { throw 'The trial public key is not built in (src\Licensing\TrialPublicKey.cs is empty): paste the modulus and exponent from `npm run key:public` in the website folder, then build again. Nothing was published.' }
-if ($isTrial -and ($FromPreview -or -not ($WhatIf -or $DryRun))) { throw 'Trial releases are not published yet (docs\Trial-Merge.md): use -DryRun or -WhatIf, without -FromPreview.' }
+# Trial releases may be published (2026-12-11: the website serves DeepCarveRegister.exe and links DeepCarveSetup-Trial.exe
+# from the newest trial-v release), but only with the owner's OK for that release each time: -Approved.
+if ($isTrial -and -not $Approved -and -not ($WhatIf -or $DryRun)) { throw 'A Trial release needs the owner''s OK each time: add -Approved once the owner has said yes to publishing this Trial release (dry run and -FromPreview -WhatIf first). Nothing was published.' }
 if ($FromPreview -and $DryRun) { throw '-FromPreview publishes the preview a dry run made; it cannot be a dry run itself.' }
 if ($FromPreview -and $PSBoundParameters.ContainsKey('Bump') -and $Bump -ne 'none') { throw '-FromPreview never changes the version: the preview was built with the version in src\Directory.Build.props. Leave out -Bump.' }
 
@@ -126,9 +149,11 @@ if ($Channel -eq 'stable' -and -not $Approved -and -not $WhatIf -and -not $DryRu
 
 # The notes go to gh in a file: Windows PowerShell 5.1 does not escape a " inside an argument to a program, so
 # -Notes 'Fixed the "Proof" button' would reach gh split into several arguments (owner, 2026-12-09).
-$ghArgs = @('release', 'create', $tag, $exe, $json, '--repo', $repo, '--title', $title, '--notes-file', $notesFile)
+$ghFiles = if ($isTrial) { @($exe, $regExe, $json) } else { @($exe, $json) }
+$ghArgs = @('release', 'create', $tag) + $ghFiles + @('--repo', $repo, '--title', $title, '--notes-file', $notesFile)
 if ($Channel -eq 'beta') { $ghArgs += '--prerelease' }
 $makeArgs = @('-Full', '-Edition', $Edition); if ($NoFonts) { $makeArgs += '-NoFonts' }
+if ($isTrial) { $makeArgs += '-Register' }   # the registration setup, from the same commit and version
 
 function Get-ReleaseJson([string]$file) {
   $o = [ordered]@{ version = $ver; channel = $Channel; file = $setupName }
@@ -136,6 +161,15 @@ function Get-ReleaseJson([string]$file) {
     $o.sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
     $o.size = (Get-Item -LiteralPath $file).Length
   } else { $o.sha256 = '(not built)'; $o.size = '(not built)' }
+  if ($isTrial) {
+    # the registration setup the website hands out (the add-on reads only "file" and does not use this)
+    $r = [ordered]@{ file = $regName }
+    if (Test-Path -LiteralPath $regExe) {
+      $r.sha256 = (Get-FileHash -LiteralPath $regExe -Algorithm SHA256).Hash.ToLowerInvariant()
+      $r.size = (Get-Item -LiteralPath $regExe).Length
+    } else { $r.sha256 = '(not built)'; $r.size = '(not built)' }
+    $o.register = $r
+  }
   $o.date = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
   $o.notes = $Notes
   return ($o | ConvertTo-Json)
@@ -145,15 +179,23 @@ function Get-GhLine { '& "' + $gh + '" ' + (($ghArgs | ForEach-Object { if ($_ -
 
 # -FromPreview: the checks before anything goes to GitHub (also with -WhatIf, which then only reports them)
 function Show-PreviewGate($gate) {
-  "From the tested preview ($preview), nothing rebuilt:"
+  if ($isTrial) { "From the dry run's preview ($preview), nothing rebuilt:" } else { "From the tested preview ($preview), nothing rebuilt:" }
   foreach ($l in $gate.Seen) { '  ' + $l }
   foreach ($p in $gate.Problems) { '  STOP  ' + $p }
+}
+# the Full edition: the files tools\test-small-setup.ps1 stamped; the Trial edition: the files its dry run stamped, with
+# the registration setup checked again (no key inside, the Trial registration build of this version)
+function Get-PreviewGate {
+  if ($isTrial) { return Test-DcTrialPreview -Preview $preview -Root $root -Version $ver -Channel $Channel -NoFonts:$NoFonts -AllowNoKey:$AllowNoKey }
+  return Test-DcPreview -Preview $preview -Small $small -Root $root -Version $ver -Channel $Channel -NoFonts:$NoFonts -AllowNoKey:$AllowNoKey
 }
 
 if ($WhatIf -and $FromPreview) {
   'What if (nothing is changed, built or published):'
   "  version: $ver (src\Directory.Build.props; -FromPreview never changes it)   channel: $Channel"
-  $gate = Test-DcPreview -Preview $preview -Small $small -Root $root -Version $ver -Channel $Channel -NoFonts:$NoFonts -AllowNoKey:$AllowNoKey
+  if ($isTrial) { '  trial public key: ' + $(if ($trialKeyBuilt) { 'built in (src\Licensing\TrialPublicKey.cs)' } else { 'NOT built in: the real run would stop here' }) }
+  if ($isTrial) { '  owner''s OK: ' + $(if ($Approved) { '-Approved given' } else { 'not given: the real run needs -Approved (the owner''s yes to this Trial release)' }) }
+  $gate = Get-PreviewGate
   Show-PreviewGate $gate
   if ($gate.Problems.Count) { '  The real run would stop here: nothing would be published.' } else { '  All checks pass. The real run would check that ' + $tag + ' is not in ' + $repo + ', then: ' + (Get-GhLine) }
   "  notes: $Notes"
@@ -167,16 +209,23 @@ if ($WhatIf) {
   '  update key: ' + $(if (Test-Path -LiteralPath $keyFile) { 'tools\update-key.txt found' } elseif ($AllowNoKey) { 'not found (-AllowNoKey: the setup will have updates off)' } else { 'not found: the real run would stop here' })
   if ($isTrial) { '  trial public key: ' + $(if ($trialKeyBuilt) { 'built in (src\Licensing\TrialPublicKey.cs)' } else { 'NOT built in: a real Trial release would stop here (npm run key:public in the website folder)' }) }
   "  1. set <Version>$ver</Version> in src\Directory.Build.props"
-  '  edition: ' + $Edition + '   tag ' + $tag + ', files ' + $setupName + ' and ' + $infoName
+  '  edition: ' + $Edition + '   tag ' + $tag + ', files ' + $setupName + $(if ($isTrial) { ', ' + $regName } else { '' }) + ' and ' + $infoName
+  if ($isTrial) { '  owner''s OK: ' + $(if ($Approved) { '-Approved given' } else { 'not given: the real run needs -Approved (the owner''s yes to this Trial release)' }) }
   '  2. powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-build.ps1 -Name release   (must print all its OK lines)'
   '  3. powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-setup.ps1 ' + ($makeArgs -join ' ')
   '     and copy ' + $full.Substring($root.Length + 1) + ' (the setup with the add-on files) to ' + $exe.Substring($root.Length + 1)
+  if ($isTrial) {
+    '     and copy ' + $regBuilt.Substring($root.Length + 1) + ' (the registration setup, the website''s file) to ' + $regExe.Substring($root.Length + 1)
+    '     then tools\check-no-key.ps1 on it (stops if a download key is inside) and check it is the Trial registration build of this version'
+    foreach ($f in @($exe, $regExe)) {
+      if (Test-Path -LiteralPath $f) { '     there now: {0,-26} {1,12:N0} bytes  sha256 {2}' -f (Split-Path $f -Leaf), (Get-Item -LiteralPath $f).Length, (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }
+    }
+  }
   "  4. check that $tag is not already in $repo (gh release view)"
   '  5. write ' + $json.Substring($root.Length + 1) + ':'
   (Get-ReleaseJson $exe) -split "`r?`n" | ForEach-Object { '       ' + $_ }
   if (Test-Path -LiteralPath $exe) { '     (sha256 and size above are of the ' + $exe.Substring($root.Length + 1) + ' there now; the real run rebuilds it first)' }
   '     and ' + $notesFile.Substring($root.Length + 1) + ': ' + $Notes
-  if ($isTrial) { '  6. (not for a Trial release yet: -DryRun only; it would be:)' }
   '  6. & "' + $gh + '" ' + (($ghArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
   return
 }
@@ -190,13 +239,15 @@ if (-not $DryRun -and -not (Test-Path -LiteralPath $gh)) { throw "GitHub CLI not
 $bumped = $false
 try {
  if ($FromPreview) {
-  # 2-5 were done by the dry run and checked by the end-to-end test: publish those bytes, or nothing
-  $gate = Test-DcPreview -Preview $preview -Small $small -Root $root -Version $ver -Channel $Channel -NoFonts:$NoFonts -AllowNoKey:$AllowNoKey
+  # 2-5 were done by the dry run (and, for the Full edition, checked by the end-to-end test): publish those bytes, or nothing
+  $gate = Get-PreviewGate
   Show-PreviewGate $gate
   if ($gate.Problems.Count) { throw "$($gate.Problems.Count) check(s) above failed. Nothing was published." }
  } else {
   # a new preview: the stamp of the last one no longer applies
-  if ($DryRun) { Remove-Item -LiteralPath (Join-Path $preview 'tested.json') -Force -ErrorAction SilentlyContinue }
+  if ($DryRun) { Remove-Item -LiteralPath (Join-Path $preview $(if ($isTrial) { 'dryrun.json' } else { 'tested.json' })) -Force -ErrorAction SilentlyContinue }
+  # the registration setup must come from this run's build, never one left in dist by an earlier build
+  if ($isTrial -and (Test-Path -LiteralPath $regBuilt)) { Remove-Item -LiteralPath $regBuilt -Force }
   if ($ver -ne $old) {
     [IO.File]::WriteAllText($props, $propsText.Replace($m.Value, "<Version>$ver</Version>"))
     $bumped = $true
@@ -242,6 +293,17 @@ try {
   if ($NoFonts -and $mlc -gt 0) { throw "-NoFonts, but the setup carries $mlc files in DeepCarve/Fonts/MLC. Nothing was published." }
   "Add-on in the setup: the $Edition edition, version $dllVer, $addonFiles files, " + $(if ($mlc) { "$mlc MLC font files" } else { 'no MLC fonts' })
 
+  # 4d. the Trial release's registration setup (the file the website hands the public), built above by -Register from this
+  # commit and version: copied as DeepCarveRegister.exe, then checked for a download key (tools\check-no-key.ps1) and that
+  # it is the Trial registration build of this version. Anything wrong stops the run before release-trial.json is written.
+  if ($isTrial) {
+    if (-not (Test-Path -LiteralPath $regBuilt)) { throw ($regBuilt.Substring($root.Length + 1) + ' was not made. Nothing was published.') }
+    Copy-Item -LiteralPath $regBuilt -Destination $regExe -Force
+    $reg = Test-DcRegisterSetup -Exe $regExe -Version $ver
+    foreach ($l in $reg.Seen) { "Registration setup ($regName): $l" }
+    if ($reg.Problems.Count) { $reg.Problems | ForEach-Object { '  STOP  ' + $_ }; throw "$regName did not pass its checks. Nothing was published." }
+  }
+
   # 5. release.json and the notes file
   [IO.File]::WriteAllText($json, (Get-ReleaseJson $exe), (New-Object Text.UTF8Encoding $false))
   [IO.File]::WriteAllText($notesFile, $Notes, (New-Object Text.UTF8Encoding $false))
@@ -257,16 +319,24 @@ try {
     "  tag:     $tag   title: $title"
     "  channel: $Channel" + $(if ($Channel -eq 'beta') { ' (a test release, --prerelease)' } else { ' (a full release)' })
     "  files (in $outDir):"
-    foreach ($f in @($exe, $json)) {
+    foreach ($f in $ghFiles) {
       $fi = Get-Item -LiteralPath $f
-      '    {0,-20} {1,12:N0} bytes  sha256 {2}' -f $fi.Name, $fi.Length, (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant()
+      '    {0,-26} {1,12:N0} bytes  sha256 {2}' -f $fi.Name, $fi.Length, (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant()
     }
-    "  release.json: version $($info.version), channel $($info.channel), file $($info.file), size $($info.size), sha256 $($info.sha256)"
+    "  ${infoName}: version $($info.version), channel $($info.channel), file $($info.file), size $($info.size), sha256 $($info.sha256)"
+    if ($isTrial) { "  ${infoName} register: file $($info.register.file), size $($info.register.size), sha256 $($info.register.sha256)" }
     "  notes:   $Notes"
     if ($isTrial) {
-      "  a trial release would be tagged $tag with $setupName and $infoName (the Full edition's add-ons never take it)"
-      '  Trial releases are not published yet (docs\Trial-Merge.md). The registration setup for the website: tools\make-setup.ps1 -NoFonts -Register'
-      if ($ver -ne $old) { "  (the version is put back to $old now)" }
+      "  a trial release would be tagged $tag with $setupName, $regName and $infoName (the Full edition's add-ons never take it)"
+      "  the website: https://download.deepcarve.design/ hands the public $regName of the newest trial-v release; /api/trial/verify links $setupName of it"
+      '  the real run (-FromPreview -Approved) would then: ' + (Get-GhLine)
+      if ($ver -eq $old) {
+        Write-DcTrialStamp -Preview $preview -Root $root -Version $ver
+        $src = Get-DcSource $root
+        "  Stamped $(Join-Path $preview 'dryrun.json') (commit $($src.commit), uncommitted changes: $($src.dirty))"
+        '  Next: powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial ' + $(if ($NoFonts) { '-NoFonts ' } else { '' }) + $(if ($Channel -ne 'beta') { "-Channel $Channel " } else { '' }) + '-FromPreview -WhatIf   (shows every check, publishes nothing)'
+        '  Then, only with the owner''s yes to this Trial release: the same with -Approved in place of -WhatIf (publishes exactly these files, or nothing)'
+      } else { "  (the version is put back to $old now, so no dryrun.json was written: for -FromPreview, commit <Version>$ver</Version> first, then dry run again with -Bump none)" }
       return
     }
     if (Test-Path -LiteralPath $small) {
@@ -302,7 +372,8 @@ try {
   }
   $bumped = $false
   "Published $title to $repo"
-  if ($FromPreview) { 'The small setup for the website (not published here) is the one the test checked: dist\DeepCarveSetup.exe sha256 ' + (Get-DcSha256 $small) }
+  if ($isTrial) { "The website (https://download.deepcarve.design/) now hands out $regName of $tag (sha256 $(Get-DcSha256 $regExe)), once GitHub shows its sha256 digest." }
+  elseif ($FromPreview) { 'The small setup for the website (not published here) is the one the test checked: dist\DeepCarveSetup.exe sha256 ' + (Get-DcSha256 $small) }
 }
 finally {
   if ($bumped) { [IO.File]::WriteAllText($props, $propsText); "Version put back to $old" }

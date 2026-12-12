@@ -15,9 +15,9 @@ only the license policy differs.
 | License policy | `FullPolicy`: today's behaviour, unchanged (the subscription check as it is, no lock) | `TrialPolicy`: the 30-day trial key, then a deepcarve.online subscription; the lock and the removal after it |
 | Add-on folder | no DeepCarveLicense.dll, no helper | DeepCarveLicense.dll and DeepCarveLicenseHelper.exe beside DeepCarve.dll |
 | Release tags | `v0.1.N` | `trial-v0.1.N` |
-| Release assets | `DeepCarveSetup.exe`, `release.json` | `DeepCarveSetup-Trial.exe`, `release-trial.json` |
+| Release assets | `DeepCarveSetup.exe`, `release.json` | `DeepCarveSetup-Trial.exe`, `DeepCarveRegister.exe`, `release-trial.json` |
 | The add-on's updates | take only `v` releases | take only `trial-v` releases |
-| Website file | `dist\DeepCarveSetup.exe` (sign in first) | `dist\DeepCarveSetup-Trial-Register.exe` (the registration setup: form, phone check, trial key) |
+| Website file | `dist\DeepCarveSetup.exe` (sign in first) | `DeepCarveRegister.exe` of the newest `trial-v` release (the registration setup, built as `dist\DeepCarveSetup-Trial-Register.exe`: form, phone check, trial key); https://download.deepcarve.design/ serves it |
 
 A feature fix is made once, on main, and both editions get it at their next build. Nothing in the auth has to be
 touched for that, and nothing has to be merged between branches.
@@ -32,9 +32,42 @@ touched for that, and nothing has to be merged between branches.
 `make-setup.ps1` checks that the Trial add-on carries DeepCarveLicense.dll and the helper and that the Full one
 carries neither. The registration setup is always the Trial edition (it gives out trial keys).
 
-Releases: `tools\publish-release.ps1 -Edition Full|Trial|Both`. Full publishes as before. **Trial (and Both) only
-runs with `-WhatIf` or `-DryRun`** for now: nothing for the Trial edition is published until the owner says so (the
-trial public key is built in since 2026-12-11, below). A dry run puts the files in `dist\release-preview-trial`.
+Releases: `tools\publish-release.ps1 -Edition Full|Trial|Both`. Full publishes as before (unchanged). Both is for
+`-WhatIf` and `-DryRun` only.
+
+### Publish a Trial release
+
+Owner, 2026-12-11: "sign-up happens inside the installer". The website (https://download.deepcarve.design/) hands the
+**public** the asset named exactly `DeepCarveRegister.exe` from the newest `trial-v` release (it needs GitHub's sha256
+digest on it), and `/api/trial/verify`'s `download` (after the phone check) links `DeepCarveSetup-Trial.exe` of the same
+release. So a Trial release carries three assets, all from one commit and one version:
+
+| Asset | Built as | Who takes it |
+|---|---|---|
+| `DeepCarveSetup-Trial.exe` | `make-setup.ps1 -Edition Trial -Full`: `dist\DeepCarveSetup-Trial-Full.exe` (the Trial add-on with the trial gate inside) | the registration setup's download, and the Trial add-on's updater |
+| `DeepCarveRegister.exe` | `make-setup.ps1 -Register`: `dist\DeepCarveSetup-Trial-Register.exe`, renamed (no add-on files, **no download key**) | the website's download button |
+| `release-trial.json` | written by the script: `version`, `channel`, `file`, `sha256`, `size` of `DeepCarveSetup-Trial.exe`, and `register: {file, sha256, size}` of `DeepCarveRegister.exe` | the Trial add-on's updater (it reads only `file`) |
+
+From the DeepCarve source folder, with everything committed, `tools\update-key.txt` there and GitHub CLI signed in:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -Bump none -DryRun -Notes "..."
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -WhatIf
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -Approved
+
+1. The **dry run** runs the build check, builds both setups (`make-setup.ps1 -Full -Edition Trial -NoFonts -Register`)
+   into `dist\release-preview-trial`, checks the Trial setup (add-on files, the trial gate, this version, the update key,
+   no MLC fonts) and the registration setup: `tools\check-no-key.ps1` (no download key in its bytes; the run stops if one
+   is inside) and that it is the Trial registration build of this version (its `DeepCarve.register` marker, the trial
+   start code, the trial public key, no add-on files, no key resource). It lists the three files with sizes and SHA-256
+   and, only when everything passed, stamps them in `dryrun.json` with the commit.
+2. **-FromPreview -WhatIf** shows every check on those files again (the same SHA-256, the same commit, no uncommitted
+   changes, `release-trial.json` matching both files, the two setups looked into again) and the `gh release create` line.
+   Nothing is published.
+3. **-FromPreview -Approved** publishes exactly those files, or nothing. **-Approved means the owner said yes to this
+   Trial release**; without it the script stops. A Trial release is also refused without the trial public key built in.
+
+There is no end-to-end install test for the Trial release (`tools\test-small-setup.ps1` is the Full edition's). After
+publishing, check on GitHub that both `.exe` assets show a sha256 digest; the website skips a release without one.
 
 ## The separate parts
 
