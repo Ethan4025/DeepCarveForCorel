@@ -11,9 +11,9 @@ using Newtonsoft.Json.Linq;
 namespace DeepCarve.Licensing
 {
     /// <summary>
-    /// Where the registration setup asks deepcarve.design for a trial key (docs\trial-key.md, "Installer trial start
-    /// (proposed)"): ONE place for the address and the three paths, so they are easy to change once the website session
-    /// confirms them. PROPOSED, not yet confirmed by the website.
+    /// Where the registration setup asks deepcarve.design for a trial key (docs\trial-key.md, "Installer trial start"):
+    /// ONE place for the address and the three paths. They are the website's routes (deepcarve.design api\trial\start.js,
+    /// verify.js, phone.js; confirmed against its code 2026-12-11).
     /// </summary>
     internal static class TrialSite
     {
@@ -62,9 +62,24 @@ namespace DeepCarve.Licensing
         }
 
         public static string PhoneProblem(string phone)
+            => NormalizePhone(phone) == null ? "Type a phone number that can get text messages, with its area code." : null;
+
+        /// <summary>
+        /// The number as the website reads it (deepcarve.design lib\keys.js normalizePhone, the same rule): with a leading
+        /// "+" every digit after it; else 10 digits are a US number (+1), 11 digits starting with 1 too; anything else is
+        /// not a number. The result must be "+", a first digit 1-9 and 8 to 15 digits in all. Null when it is not one.
+        /// </summary>
+        public static string NormalizePhone(string phone)
         {
-            var digits = Regex.Replace(phone ?? "", @"\D", "");
-            return digits.Length < 10 || digits.Length > 15 ? "Type a phone number that can get text messages, with its area code." : null;
+            if (phone == null) return null;
+            var plus = phone.Trim().StartsWith("+", StringComparison.Ordinal);
+            var digits = Regex.Replace(phone, @"[^0-9]", "");
+            string e164;
+            if (plus) e164 = "+" + digits;
+            else if (digits.Length == 10) e164 = "+1" + digits;
+            else if (digits.Length == 11 && digits[0] == '1') e164 = "+" + digits;
+            else return null;
+            return Regex.IsMatch(e164, @"^\+[1-9][0-9]{7,14}$") ? e164 : null;
         }
 
         public TrialContact Copy() => (TrialContact)MemberwiseClone();
@@ -72,10 +87,12 @@ namespace DeepCarve.Licensing
 
     internal enum TrialStartKind
     {
-        Ok, PhoneInvalid, TooManyCodes, SmsFailed, Closed, WrongCode, ExpiredCode, TooManyComputers, NoAnswer, BadAnswer
+        Ok, PhoneInvalid, TooManyCodes, SmsFailed, Closed, WrongCode, ExpiredCode, TrialUsed, TooManyComputers, BadRequest, ServerError, NoAnswer, BadAnswer
     }
 
-    /// <summary>A download link the website may give with the key: { url, sha256, size, version }.</summary>
+    /// <summary>A download link the website may give with the key: { url, sha256 (or null), size, version }. The website
+    /// (lib\services.js trialDownload) gives url, sha256 (null when GitHub has no digest for the file) and version; setup
+    /// uses the link only with a SHA-256 and a size (see <see cref="TrialStartClient.ReadDownload"/>).</summary>
     internal sealed class TrialDownload
     {
         public string Url { get; set; }
@@ -89,6 +106,8 @@ namespace DeepCarve.Licensing
         public TrialStartKind Kind { get; internal set; }
         public int Status { get; internal set; }
         public string RequestId { get; internal set; }
+        /// <summary>With wrong_code: the tries left for this code (the website's triesLeft); null when not given.</summary>
+        public int? TriesLeft { get; internal set; }
         public string Key { get; internal set; }
         /// <summary>{ payload, signature } exactly as the website signed it (the payload string is kept byte for byte).</summary>
         public string SignedJson { get; internal set; }
@@ -96,14 +115,20 @@ namespace DeepCarve.Licensing
     }
 
     /// <summary>
-    /// The three calls (PROPOSED contract, docs\trial-key.md):
+    /// The three calls, as deepcarve.design's code answers them (lib\trial.js, lib\handler.js; docs\trial-key.md):
     ///   POST {base}/api/trial/start  {firstName,lastName,company,email,phone,machineId,appVersion} -> 200 {requestId}
-    ///        | 4xx {error: phone_invalid | too_many_codes | sms_failed | closed}
+    ///        | 400 bad_request (name, email or machineId missing or wrong) | 400 phone_invalid | 400 sms_failed
+    ///        | 429 too_many_codes | 403 closed
     ///        (the site writes the phone to the HubSpot contact on every start: a number changed after a failed first
-    ///        start has no requestId yet and comes this way, not through /phone; review, 2026-12-11)
-    ///   POST {base}/api/trial/verify {requestId, code} -> 200 {key, payload, signature, download: {url,sha256,size,version} | null}
-    ///        | 4xx {error: wrong_code | expired_code | too_many_computers}
-    ///   POST {base}/api/trial/phone  {requestId, phone} -> 200 {requestId} (a new code is sent; the site adds the number to HubSpot)
+    ///        start has no requestId yet and comes this way, not through /phone)
+    ///   POST {base}/api/trial/verify {requestId, code} -> 200 {key, payload, signature, download: {url,sha256|null,version} | null}
+    ///        | 403 wrong_code {triesLeft} (400 for a code that is not digits) | 410 expired_code (10 minutes, or no such
+    ///        request) | 403 trial_used (this PC already had its trial) | 500 server_error
+    ///        After 3 wrong tries verify answers wrong_code triesLeft 0 even to the right code: the way on is /phone.
+    ///   POST {base}/api/trial/phone  {requestId, phone} -> 200 {requestId} (the SAME id; a new code, tries back to 3;
+    ///        the site writes the number to HubSpot) | 404 expired_code (the request is over a day old or already used)
+    ///        | the errors of /start
+    ///   Any route: 405 bad_request for a non-POST, 400 bad_request for a body that is not JSON, 500 server_error.
     /// The website texts the 4-digit code through Twilio; setup holds no Twilio (or HubSpot) credentials. No redirect is
     /// followed on these calls (the client has none): a 3xx is an answer setup can't use, so the help screen; the site
     /// must answer at exactly {base}{path}.
@@ -185,16 +210,25 @@ namespace DeepCarve.Licensing
                 case "too_many_codes": r.Kind = TrialStartKind.TooManyCodes; break;
                 case "sms_failed": r.Kind = TrialStartKind.SmsFailed; break;
                 case "closed": r.Kind = TrialStartKind.Closed; break;
-                case "wrong_code": r.Kind = TrialStartKind.WrongCode; break;
+                case "wrong_code":
+                    r.Kind = TrialStartKind.WrongCode;
+                    var t = o["triesLeft"];
+                    if (t != null && t.Type == JTokenType.Integer) r.TriesLeft = (int)Math.Max(0, Math.Min(99, (long)t));
+                    break;
                 case "expired_code": r.Kind = TrialStartKind.ExpiredCode; break;
-                case "too_many_computers": r.Kind = TrialStartKind.TooManyComputers; break;
+                case "trial_used": r.Kind = TrialStartKind.TrialUsed; break;
+                case "too_many_computers": r.Kind = TrialStartKind.TooManyComputers; break;   // not sent by verify today; kept
+                case "bad_request": r.Kind = TrialStartKind.BadRequest; break;
+                case "server_error": r.Kind = TrialStartKind.ServerError; break;
                 default: r.Kind = status >= 500 || status == 0 ? TrialStartKind.NoAnswer : TrialStartKind.BadAnswer; break;
             }
             return r;
         }
 
         /// <summary>The download link, only when every part is there and right (an https address, or one on this PC for
-        /// the tests; a 64-character SHA-256; a size; a version). Anything else: null (setup then uses its own download).</summary>
+        /// the tests; a 64-character SHA-256; a size; a version). Anything else: null (setup then uses its own download,
+        /// the newest trial release). The website today gives no size and may give sha256 null (lib\services.js), so its
+        /// link is not used until it adds the size (docs\trial-key.md, "What the website still lacks").</summary>
         internal static TrialDownload ReadDownload(JObject d)
         {
             if (d == null) return null;
@@ -232,7 +266,20 @@ namespace DeepCarve.Licensing
             LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string CodeWords = "Type the 4-digit code from the text message.";
         public const string WrongCodeWords = "That code is not right. Check the text message and type the 4 digits again.";
-        public const string ExpiredCodeWords = "That code has run out. Press Send again for a new one.";
+        /// <summary>The words for a wrong code with the tries left for it (the website allows 3 per code).</summary>
+        public static string WrongCodeTriesWords(int left)
+            => left <= 0 ? NoTriesWords
+                         : "That code is not right. " + (left == 1 ? "1 try left" : left + " tries left") + ": check the text message and type the 4 digits again.";
+        /// <summary>The name of the link that sends a new code to the same number (through /api/trial/phone).</summary>
+        public const string NewCodeLink = "Send a new code";
+        public const string NoTriesWords = "That code was typed wrong 3 times, so it can't be used any more. Press " + NewCodeLink + " to get a new one.";
+        public const string ExpiredCodeWords = "That code has run out (a code lasts 10 minutes). Press " + NewCodeLink + " for a new one.";
+        public static readonly string TrialUsedWords =
+            "This computer already had its 30-day DeepCarve trial, so there is no second trial and nothing was downloaded. " +
+            "To keep using DeepCarve, contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
+        public static readonly string NoDownloadWords =
+            "The trial key was given, but deepcarve.design gave no download and this setup has no download of its own, so nothing was " +
+            "downloaded. Contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string PhoneInvalidWords = "That phone number was not accepted. Check it, or use a different number.";
         public const string TooManyCodesWords = "Too many codes went to that number. Use a different number, or contact DeepCarve.";
         public const string SmsFailedWords = "A text message could not be sent to that number. Use a different number that can get text messages.";
@@ -257,6 +304,9 @@ namespace DeepCarve.Licensing
         public string SignedJson { get; private set; }
         public TrialDownload Download { get; private set; }
         public bool Done => Key != null;
+        /// <summary>The tries left for the code sent last (the website's triesLeft after a wrong code); null until a wrong
+        /// code. 0: the code can't be used any more, only <see cref="NewCodeLink"/> (or a different number) goes on.</summary>
+        public int? TriesLeft { get; private set; }
 
         /// <summary>Sends the code to the contact's phone (the first time). Null when sent, else the words to show.</summary>
         public async Task<string> SendCodeAsync(TrialContact contact, CancellationToken cancel)
@@ -265,11 +315,12 @@ namespace DeepCarve.Licensing
             if (problem != null) return problem;
             Contact = contact.Copy();
             var r = await _client.StartAsync(Contact, _machineId, _appVersion, cancel).ConfigureAwait(false);
-            if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; return null; }
+            if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; TriesLeft = null; return null; }
             return Words(r.Kind);
         }
 
-        /// <summary>A new code to the same number.</summary>
+        /// <summary>"Send a new code": a new code to the same number (/api/trial/phone with the same number; the tries start
+        /// again at 3).</summary>
         public Task<string> SendAgainAsync(CancellationToken cancel)
             => RequestId == null ? SendCodeAsync(Contact, cancel) : ChangeNumberAsync(Contact.Phone, cancel);
 
@@ -280,7 +331,17 @@ namespace DeepCarve.Licensing
             if (problem != null) return problem;
             if (RequestId == null) { var c = (Contact ?? new TrialContact()).Copy(); c.Phone = phone; return await SendCodeAsync(c, cancel).ConfigureAwait(false); }
             var r = await _client.PhoneAsync(RequestId, phone, cancel).ConfigureAwait(false);
-            if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; Contact.Phone = phone.Trim(); return null; }
+            if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; Contact.Phone = phone.Trim(); TriesLeft = null; return null; }
+            // 404 expired_code: the request is over a day old (or was used): the website takes no new code for it, so a
+            // new request through /start with the same details and this number
+            if (r.Kind == TrialStartKind.ExpiredCode)
+            {
+                var c = Contact.Copy();
+                c.Phone = phone;
+                RequestId = null;
+                TriesLeft = null;
+                return await SendCodeAsync(c, cancel).ConfigureAwait(false);
+            }
             return Words(r.Kind);
         }
 
@@ -290,7 +351,14 @@ namespace DeepCarve.Licensing
             code = Regex.Replace(code ?? "", @"\s", "");
             if (!Regex.IsMatch(code, "^[0-9]{4}$")) return CodeWords;
             if (RequestId == null) return CodeWords;
+            // 3 wrong tries: the website answers wrong_code to every code now, so it is not asked again
+            if (TriesLeft == 0) return NoTriesWords;
             var r = await _client.VerifyAsync(RequestId, code, cancel).ConfigureAwait(false);
+            if (r.Kind == TrialStartKind.WrongCode)
+            {
+                TriesLeft = r.TriesLeft;
+                return r.TriesLeft.HasValue ? WrongCodeTriesWords(r.TriesLeft.Value) : WrongCodeWords;
+            }
             if (r.Kind != TrialStartKind.Ok) return Words(r.Kind);
             // the signed answer checked BEFORE the key counts (review, 2026-12-11): an answer that is not signed by
             // deepcarve.design, not a trial answer, or for another key or another computer never starts the download.
@@ -310,10 +378,13 @@ namespace DeepCarve.Licensing
         /// (<see cref="GateFile"/>): the link is outside what the website signs, and a Full build would run with no trial
         /// and no sign-in (review, 2026-12-11). <paramref name="linkHttp"/>: LinkReleaseSource.MakeHttp().
         /// </summary>
-        public DeepCarve.Shared.Registration ToRegistration(HttpClient linkHttp)
+        /// <paramref name="hasOwnSource"/>: setup can download the trial releases itself (its download key is built in);
+        /// without it and without a link from the website nothing can be downloaded: the help screen.
+        public DeepCarve.Shared.Registration ToRegistration(HttpClient linkHttp, bool hasOwnSource = true)
         {
             if (!Done) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = NeedsHelp, Message = HelpWords };
             var d = Download;
+            if (d == null && !hasOwnSource) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = true, Message = NoDownloadWords };
             return new DeepCarve.Shared.Registration
             {
                 Done = true,
@@ -345,7 +416,9 @@ namespace DeepCarve.Licensing
                 case TrialStartKind.SmsFailed: return SmsFailedWords;
                 case TrialStartKind.WrongCode: return WrongCodeWords;
                 case TrialStartKind.ExpiredCode: return ExpiredCodeWords;
-                default: NeedsHelp = true; return HelpWords;   // closed, one PC per key, no answer, an answer setup can't use
+                case TrialStartKind.TrialUsed: NeedsHelp = true; return TrialUsedWords;   // no second 30 days on this PC
+                // closed, one PC per key, bad_request (a bug on our side), server_error, no answer, an answer setup can't use
+                default: NeedsHelp = true; return HelpWords;
             }
         }
 

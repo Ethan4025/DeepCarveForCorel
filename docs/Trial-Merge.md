@@ -123,9 +123,10 @@ answer), and the add-on checks it in at its first start.
 
 - **Not tried inside CorelDRAW yet**: the locked docker, the WebView2 sign-in window, and the helper started by
   packaged CorelDRAW were only built and self-tested, not run in CorelDRAW.
-- **The registration setup's trial start is a proposed contract** (`docs\trial-key.md`, "Installer trial start
-  (proposed)"): deepcarve.design does not have those three calls yet. It was tested only against a made-up site on
-  127.0.0.1. No text message was sent and the real HubSpot form was never submitted.
+- **The registration setup's trial start follows the website's code** (`docs\trial-key.md`, "Installer trial start",
+  checked against deepcarve.design's code 2026-12-11), but it was tested only against a made-up site on 127.0.0.1 that
+  answers as that code does, never against the deployed site. No text message was sent and the real HubSpot form was
+  never submitted. The website's download link is not used until it gives a `size` (setup's own download meanwhile).
 - Whether HubSpot's form hands its field values to the page (`HubSpotFormsV4.getFormFromEvent(e).getFormFieldValues()`)
   was not tried with a real submission; when it does not, the person types them on the phone check.
 - Someone who stays offline and sets the PC clock back can keep the trial until the kept answer's `expires`.

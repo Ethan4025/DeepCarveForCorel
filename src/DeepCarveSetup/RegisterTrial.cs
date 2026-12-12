@@ -23,7 +23,9 @@ namespace DeepCarve.Setup
     ///   after HubSpot says the form went in: "Check your phone number", with what was typed into the form (when the form
     ///   page could read it; else typed here), Send code; deepcarve.design texts a 4-digit code (through Twilio; setup has
     ///   no Twilio or HubSpot credentials) and gives this computer its trial key once the code is right (TrialSignup,
-    ///   src\Licensing\TrialStart.cs). Send again; Use a different number (the website adds it to HubSpot).
+    ///   src\Licensing\TrialStart.cs). A wrong code says the tries left (3 per code); Send a new code (same number);
+    ///   Use a different number (the website adds it to HubSpot). This PC already had its trial (trial_used): the help
+    ///   screen, no second 30 days.
     ///   No key (no internet, the website closed or refused, one computer per key): nothing is downloaded, the help screen
     ///   "Contact DeepCarve: 330 222 8060, support@deepcarve.online" with Try again and Close.
     ///   After the install: the key and its signed answer are written to Documents\DeepCarve\License (TrialStore), where
@@ -38,7 +40,7 @@ namespace DeepCarve.Setup
         private readonly TextBox _code = new TextBox { MaxLength = 4, Width = 110, Font = Brand.Strong(14f), TextAlign = HorizontalAlignment.Center, Margin = new Padding(0, 2, 0, 8) };
         private readonly Label _codeHeading = Heading("Code from the text message");
         private readonly FlowLayoutPanel _codeRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
-        private readonly LinkLabel _again = new LinkLabel { Text = "Send again", AutoSize = true, Margin = new Padding(18, 12, 0, 0) };
+        private readonly LinkLabel _again = new LinkLabel { Text = TrialSignup.NewCodeLink, AutoSize = true, Margin = new Padding(18, 12, 0, 0) };
         private readonly LinkLabel _other = new LinkLabel { Text = "Use a different number", AutoSize = true, Margin = new Padding(18, 12, 0, 0) };
         private readonly Label _phoneIntro = Para(""), _phoneMessage = Para("");
         private readonly Label _helpText = Para(TrialSignup.HelpWords);
@@ -126,7 +128,7 @@ namespace DeepCarve.Setup
 
         /// <summary>The key is had: the website's link (checked, redirects https only) or the trial releases; either way the
         /// download must carry the trial gate (TrialSignup.ToRegistration).</summary>
-        private Registration KeyRegistration() => _signup.ToRegistration(LinkReleaseSource.MakeHttp());
+        private Registration KeyRegistration() => _signup.ToRegistration(LinkReleaseSource.MakeHttp(), WebSetup.Source() != null);
 
         /// <summary>The phone check screen at one of its steps, with plain words under it (null: none).</summary>
         internal void ShowPhoneCheck(PhoneStage stage, string message, bool bad = true)

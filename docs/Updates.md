@@ -153,7 +153,7 @@ Nothing that is installed today changes until you publish. If the small setup do
 
 ## The registration setup (convention)
 
-Owner, 2026-12-11: "Update the installer menus to be branded for deepcarve. and can we include this [HubSpot form] in the code to have them register their copy of it", then "for now we just need the .exe to build an installer for the main version that is branded and collects emails and does not require a log in" and "make the installer that points to the main branch for now". It is the **Trial edition** (`docs\Trial-Merge.md`). **Code only, not yet tried with a real submission** (on purpose: a real submission makes a real contact in HubSpot), and the phone check's website calls are proposed only (`docs\trial-key.md`, "Installer trial start (proposed)").
+Owner, 2026-12-11: "Update the installer menus to be branded for deepcarve. and can we include this [HubSpot form] in the code to have them register their copy of it", then "for now we just need the .exe to build an installer for the main version that is branded and collects emails and does not require a log in" and "make the installer that points to the main branch for now". It is the **Trial edition** (`docs\Trial-Merge.md`). **Code only, not yet tried with a real submission** (on purpose: a real submission makes a real contact in HubSpot), and the phone check's website calls follow deepcarve.design's code but were tried only against a made-up local site (`docs\trial-key.md`, "Installer trial start").
 
 ### Build it
 

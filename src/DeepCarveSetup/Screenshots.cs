@@ -174,8 +174,8 @@ namespace DeepCarve.Setup
                 Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Send code", "phone check: the form's fields and the phone number, Send code");
                 await Snap(f, "register-2c-phone-check.png");
                 f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0100", "1111");
-                f.ShowPhoneCheck(PhoneStage.Code, TrialSignup.WrongCodeWords);
-                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm", "phone check: a wrong code is said, the code can be typed again (Send again, Use a different number)");
+                f.ShowPhoneCheck(PhoneStage.Code, TrialSignup.WrongCodeTriesWords(2));
+                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm", "phone check: a wrong code is said, the code can be typed again (Send a new code, Use a different number)");
                 await Snap(f, "register-2d-wrong-code.png");
                 f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0142", "");
                 f.ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code.");

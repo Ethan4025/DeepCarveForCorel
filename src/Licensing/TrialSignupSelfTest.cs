@@ -19,10 +19,13 @@ namespace DeepCarve.Licensing
     /// <summary>
     /// The registration setup's trial start (TrialSignup, TrialStartClient, SetupFlow with a registration), against a
     /// made-up deepcarve.design on 127.0.0.1 (a small HTTP server in this process; nothing leaves this PC, no text message
-    /// is sent, no HubSpot form is touched) and a temp folder (run by tools\check-license.ps1): start -> verify -> the key
-    /// and its signed answer written where the add-on reads them; a wrong code; a different number; a number that can't get
-    /// texts; the site closed or down -> the help screen and NO download; a download link from the site, checked by its
-    /// SHA-256. Returns the failures (empty = all good).
+    /// is sent, no HubSpot form is touched) and a temp folder (run by tools\check-license.ps1). The made-up site answers as
+    /// the real one's code does (deepcarve.design lib\trial.js, lib\handler.js, lib\keys.js, 2026-12-11): the same status
+    /// codes and error words, triesLeft, the same requestId back from /phone, 410 / 404 expired_code, trial_used,
+    /// bad_request, server_error. start -> verify -> the key and its signed answer written where the add-on reads them; a
+    /// wrong code with the tries left, 3 wrong tries then a new code; a code that ran out; a request over a day old; a
+    /// different number; a number that can't get texts; the site closed, down or crashed, a PC that had its trial -> the
+    /// help screen and NO download; a download link from the site, checked by its SHA-256. Returns the failures.
     /// </summary>
     public static class TrialSignupSelfTest
     {
@@ -41,6 +44,28 @@ namespace DeepCarve.Licensing
                       TrialSite.Pick("http://127.0.0.1:5050/x") == "http://127.0.0.1:5050" && TrialSite.Pick("http://localhost:7/") == "http://localhost:7",
                       "site: the address can be changed to something not on this PC, or a test server on this PC is not taken");
                 Check(TrialSite.FromArgs(new[] { "--trial-site", "http://127.0.0.1:9" }) == "http://127.0.0.1:9" && TrialSite.FromArgs(new string[0]) == null, "site: --trial-site is not read");
+                // the website's own rules, ported (deepcarve.design test\trial.test.js "keys and phones normalize")
+                Check(TrialContact.NormalizePhone("(330) 222-8060") == "+13302228060" && TrialContact.NormalizePhone("+44 20 7946 0958") == "+442079460958" &&
+                      TrialContact.NormalizePhone("12345") == null && TrialContact.NormalizePhone("1 330 555 0100") == "+13305550100" &&
+                      TrialContact.NormalizePhone("23305550100") == null && TrialContact.NormalizePhone("+0 330 555 0100") == null,
+                      "phone: not read as the website reads it (lib\\keys.js normalizePhone)");
+                Check(TrialKey.Normalize("dct 7k3p9qxm-2hfd") == Key && TrialKey.Normalize("DCT-7K3P-9QXM-2HF0") == null && TrialKey.Normalize("DCT\n7K3P\t9QXM 2HFD") == Key &&
+                      TrialKey.Normalize("DCT_7K3P_9QXM_2HFD") == null, "key: not read as the website reads it (lib\\keys.js normalizeKey)");
+                // the answers as the website gives them (lib\trial.js, lib\handler.js)
+                var wrong = TrialStartClient.Judge(403, "{\"error\":\"wrong_code\",\"triesLeft\":2}", true);
+                Check(wrong.Kind == TrialStartKind.WrongCode && wrong.TriesLeft == 2, "answer: wrong_code without its triesLeft");
+                Check(TrialStartClient.Judge(400, "{\"error\":\"wrong_code\",\"triesLeft\":3}", true).TriesLeft == 3, "answer: wrong_code 400 (a code not digits) without its triesLeft");
+                Check(TrialStartClient.Judge(410, "{\"error\":\"expired_code\"}", true).Kind == TrialStartKind.ExpiredCode && TrialStartClient.Judge(404, "{\"error\":\"expired_code\"}", false).Kind == TrialStartKind.ExpiredCode,
+                      "answer: expired_code (410 verify, 404 phone)");
+                Check(TrialStartClient.Judge(403, "{\"error\":\"trial_used\"}", true).Kind == TrialStartKind.TrialUsed, "answer: trial_used");
+                Check(TrialStartClient.Judge(500, "{\"error\":\"server_error\"}", true).Kind == TrialStartKind.ServerError && TrialStartClient.Judge(405, "{\"error\":\"bad_request\"}", false).Kind == TrialStartKind.BadRequest &&
+                      TrialStartClient.Judge(429, "{\"error\":\"too_many_codes\"}", false).Kind == TrialStartKind.TooManyCodes && TrialStartClient.Judge(403, "{\"error\":\"closed\"}", false).Kind == TrialStartKind.Closed &&
+                      TrialStartClient.Judge(308, "", false).Kind == TrialStartKind.BadAnswer, "answer: server_error / bad_request / too_many_codes / closed / a redirect");
+                // the website's download today: { url, sha256 (or null), version }, no size: not used as a link (setup's own download instead)
+                Check(TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = JValue.CreateNull(), ["version"] = "0.1.13" }) == null &&
+                      TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = new string('a', 64), ["version"] = "0.1.13" }) == null &&
+                      TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = new string('a', 64), ["size"] = 10, ["version"] = "0.1.13" }) != null,
+                      "download: a link without a SHA-256 or a size is used, or a complete one is not");
                 using (var rsa = new RSACng(2048))
                 using (var site = new FakeSite(rsa))
                 {
@@ -59,8 +84,8 @@ namespace DeepCarve.Licensing
                     var body = site.LastBody("/api/trial/start");
                     Check(body != null && (string)body["firstName"] == "Pat" && (string)body["lastName"] == "Sample" && (string)body["company"] == "Sample Monuments" &&
                           (string)body["email"] == "pat@example.invalid" && (string)body["phone"] == "330 555 0100" && (string)body["machineId"] == Pc && (string)body["appVersion"] == "0.1.12",
-                        "start: the call does not send the form's fields, this PC's id and the version as proposed");
-                    Check(body != null && body.Properties().All(x => new[] { "firstName", "lastName", "company", "email", "phone", "machineId", "appVersion" }.Contains(x.Name)), "start: the call sends more than proposed");
+                        "start: the call does not send the form's fields, this PC's id and the version as the website reads them");
+                    Check(body != null && body.Properties().All(x => new[] { "firstName", "lastName", "company", "email", "phone", "machineId", "appVersion" }.Contains(x.Name)), "start: the call sends more than the website reads");
                     Check(Run(s1.VerifyAsync("12a4", CancellationToken.None)) == TrialSignup.CodeWords && site.Count("/api/trial/verify") == 0, "verify: a code that is not 4 digits is sent");
                     var keyed = Path.Combine(root, "keyed");
                     var now = DateTime.UtcNow;
@@ -112,15 +137,45 @@ namespace DeepCarve.Licensing
                     var bare = Path.Combine(root, "bare");
                     Check(s1.Keep(bare, now) == null && new TrialStore(bare, () => now, "", "", Pc).KeptKey() == Key, "keep: without the public key the key is not kept");
 
-                    // 2. a wrong code, then the right one
+                    // 2. a wrong code (the tries left said), a code that ran out (410), a new code, then the right one
                     var s2 = New();
                     Run(s2.SendCodeAsync(pat, CancellationToken.None));
-                    Check(Run(s2.VerifyAsync("1111", CancellationToken.None)) == TrialSignup.WrongCodeWords && !s2.Done && !s2.NeedsHelp, "wrong code: not said, or it ends the registration");
-                    site.Expired = true;
-                    Check(Run(s2.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.ExpiredCodeWords && !s2.NeedsHelp, "expired code: not said");
-                    site.Expired = false;
-                    Check(Run(s2.SendAgainAsync(CancellationToken.None)) == null && site.Count("/api/trial/phone") == 1, "send again: no new code was asked for");
-                    Check(Run(s2.VerifyAsync(Code, CancellationToken.None)) == null && s2.Done, "wrong code: the right code after it does not give the key");
+                    Check(Run(s2.VerifyAsync("1111", CancellationToken.None)) == TrialSignup.WrongCodeTriesWords(2) && s2.TriesLeft == 2 && !s2.Done && !s2.NeedsHelp,
+                          "wrong code: the tries left are not said, or it ends the registration");
+                    site.Ahead = TimeSpan.FromMinutes(11);
+                    Check(Run(s2.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.ExpiredCodeWords && !s2.NeedsHelp && site.LastStatus(TrialSite.VerifyPath) == 410, "expired code (410): not said");
+                    var s2Id = s2.RequestId;
+                    Check(Run(s2.SendAgainAsync(CancellationToken.None)) == null && site.Count("/api/trial/phone") == 1 && s2.RequestId == s2Id &&
+                          (string)site.LastBody(TrialSite.PhonePath)["phone"] == "330 555 0100", "send a new code: not asked through /phone with the same number and request");
+                    Check(Run(s2.VerifyAsync(Code, CancellationToken.None)) == null && s2.Done, "wrong code: the right code after a new code does not give the key");
+                    site.Ahead = TimeSpan.Zero;
+
+                    // 2b. three wrong tries: triesLeft 2, 1, 0; then the website refuses every code (even the right one), so
+                    // setup does not ask again and offers Send a new code (/phone, same number): the tries start again
+                    var s2b = New();
+                    Run(s2b.SendCodeAsync(pat, CancellationToken.None));
+                    Check(Run(s2b.VerifyAsync("1111", CancellationToken.None)) == TrialSignup.WrongCodeTriesWords(2) &&
+                          Run(s2b.VerifyAsync("2222", CancellationToken.None)) == TrialSignup.WrongCodeTriesWords(1) &&
+                          Run(s2b.VerifyAsync("3333", CancellationToken.None)) == TrialSignup.NoTriesWords && s2b.TriesLeft == 0 && !s2b.NeedsHelp,
+                          "3 wrong tries: the tries left are not counted down to none");
+                    var verifies = site.Count(TrialSite.VerifyPath);
+                    Check(Run(s2b.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.NoTriesWords && site.Count(TrialSite.VerifyPath) == verifies, "no tries left: the code is still sent");
+                    var spent = new TrialStartClient(http, site.Base).VerifyAsync(s2b.RequestId, Code, CancellationToken.None).GetAwaiter().GetResult();
+                    Check(spent.Kind == TrialStartKind.WrongCode && spent.TriesLeft == 0 && spent.Status == 403, "made-up site: no tries left does not refuse the right code as the website does");
+                    Check(Run(s2b.SendAgainAsync(CancellationToken.None)) == null && s2b.TriesLeft == null && Run(s2b.VerifyAsync(Code, CancellationToken.None)) == null && s2b.Done,
+                          "no tries left: Send a new code does not start the tries again");
+                    Check(TrialSignup.NoTriesWords.Contains(TrialSignup.NewCodeLink) && TrialSignup.ExpiredCodeWords.Contains(TrialSignup.NewCodeLink), "words: Send a new code is not named");
+
+                    // 2c. a request over a day old: /phone answers 404 expired_code; setup starts a new request (/start)
+                    var s2c = New();
+                    Run(s2c.SendCodeAsync(pat, CancellationToken.None));
+                    var oldId = s2c.RequestId;
+                    var starts = site.Count(TrialSite.StartPath);
+                    site.Ahead = TimeSpan.FromHours(25);
+                    Check(Run(s2c.SendAgainAsync(CancellationToken.None)) == null && site.LastStatus(TrialSite.PhonePath) == 404 && site.Count(TrialSite.StartPath) == starts + 1 &&
+                          s2c.RequestId != oldId && s2c.CodeSent && !s2c.NeedsHelp, "a day-old request: /phone's 404 does not lead to a new /start");
+                    Check(Run(s2c.VerifyAsync(Code, CancellationToken.None)) == null && s2c.Done, "a day-old request: the new request's code does not give the key");
+                    site.Ahead = TimeSpan.Zero;
 
                     // 3. a number that can't get texts, then a different number
                     var s3 = New();
@@ -130,21 +185,38 @@ namespace DeepCarve.Licensing
                     Check(Run(s3.ChangeNumberAsync("330 555 0199", CancellationToken.None)) == null && s3.CodeSent && (string)site.LastBody("/api/trial/start")["phone"] == "330 555 0199",
                         "different number: the new number is not sent");
                     var before = s3.RequestId;
-                    Check(Run(s3.ChangeNumberAsync("330 555 0142", CancellationToken.None)) == null && s3.RequestId != before &&
+                    Check(Run(s3.ChangeNumberAsync("330 555 0142", CancellationToken.None)) == null && s3.RequestId == before &&
                           (string)site.LastBody("/api/trial/phone")["phone"] == "330 555 0142" && (string)site.LastBody("/api/trial/phone")["requestId"] == before,
-                        "different number: the change is not sent with the request, or the new request is not used");
+                        "different number: the change is not sent with the request, or the same request id is not kept");
                     Check(Run(s3.VerifyAsync(Code, CancellationToken.None)) == null && s3.Done && s3.Contact.Phone == "330 555 0142", "different number: the code for the new number does not give the key");
 
-                    // 4. the site closed or down: help screen, no download
+                    // 3b. the website's other start errors: phone_invalid (Twilio refused the number) and too_many_codes (429)
+                    var s3b = New();
+                    site.StartError = "phone_invalid";
+                    Check(Run(s3b.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.PhoneInvalidWords && !s3b.NeedsHelp && site.LastStatus(TrialSite.StartPath) == 400, "phone_invalid: not said");
+                    site.StartError = "too_many_codes";
+                    Check(Run(s3b.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.TooManyCodesWords && !s3b.NeedsHelp && site.LastStatus(TrialSite.StartPath) == 429, "too_many_codes (429): not said");
+                    site.StartError = null;
+
+                    // 4. the site closed (403), down, crashed (500 server_error), a bug of ours (400 bad_request), this PC
+                    // already had its trial (403 trial_used): help screen, no download
                     var s4 = New();
                     site.StartError = "closed";
-                    Check(Run(s4.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.HelpWords && s4.NeedsHelp, "closed: the help screen is not asked for");
+                    Check(Run(s4.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.HelpWords && s4.NeedsHelp && site.LastStatus(TrialSite.StartPath) == 403, "closed: the help screen is not asked for");
                     site.StartError = null;
+                    var crashed = New();
+                    site.Crash = true;
+                    Check(Run(crashed.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.HelpWords && crashed.NeedsHelp && site.LastStatus(TrialSite.StartPath) == 500, "server_error: the help screen is not asked for");
+                    site.Crash = false;
+                    var badId = new TrialSignup(new TrialStartClient(http, site.Base), "NOT-A-PC-ID", "0.1.12");
+                    Check(Run(badId.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.HelpWords && badId.NeedsHelp && site.LastStatus(TrialSite.StartPath) == 400, "bad_request: the help screen is not asked for");
                     var s5 = New();
                     Run(s5.SendCodeAsync(pat, CancellationToken.None));
-                    site.VerifyError = "too_many_computers";
-                    Check(Run(s5.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.HelpWords && s5.NeedsHelp && !s5.Done, "one PC per key: the help screen is not asked for");
-                    site.VerifyError = null;
+                    site.EndTrial(Pc);
+                    Check(Run(s5.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.TrialUsedWords && s5.NeedsHelp && !s5.Done && site.LastStatus(TrialSite.VerifyPath) == 403,
+                          "trial_used: the help screen is not asked for");
+                    Check(TrialSignup.TrialUsedWords.Contains(LicenseWords.Phone) && TrialSignup.TrialUsedWords.Contains(LicenseWords.Email), "trial_used: DeepCarve's phone and email are not in the words");
+                    site.EndTrial(null);
                     var down = new TrialSignup(new TrialStartClient(http, FakeSite.ClosedPort()), Pc, "0.1.12");
                     Check(Run(down.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.HelpWords && down.NeedsHelp, "site down: the help screen is not asked for");
                     Check(TrialSignup.HelpWords.Contains(LicenseWords.Phone) && TrialSignup.HelpWords.Contains(LicenseWords.Email), "help: DeepCarve's phone and email are not in the words");
@@ -222,6 +294,14 @@ namespace DeepCarve.Licensing
                     Run(s8.VerifyAsync(Code, CancellationToken.None));
                     var noLink = s8.ToRegistration(linkHttp);
                     Check(noLink.Done && noLink.Download == null && noLink.RequiredFile == TrialSignup.GateFile, "no link: the releases repo is not used, or the gate is not required");
+                    var noSource = s8.ToRegistration(linkHttp, false);
+                    Check(!noSource.Done && noSource.NeedsHelp && noSource.Message == TrialSignup.NoDownloadWords, "no link and no download of setup's own: the help screen is not asked for");
+                    // the website's link as it gives it today (no size): setup's own download, not the link
+                    site.Download = new JObject { ["url"] = site.Base + "/files/DeepCarveSetup-Trial.exe", ["sha256"] = VerifiedDownload.Sha256Hex(trialZip), ["version"] = "0.1.12" };
+                    var s9 = New();
+                    Run(s9.SendCodeAsync(pat, CancellationToken.None));
+                    Run(s9.VerifyAsync(Code, CancellationToken.None));
+                    Check(s9.Done && s9.Download == null, "link: the website's link without a size is used");
                     site.Download = new JObject { ["url"] = "http://example.invalid/x.exe", ["sha256"] = VerifiedDownload.Sha256Hex(trialZip), ["size"] = trialZip.Length, ["version"] = "0.1.12" };
                     var s7 = New();
                     Run(s7.SendCodeAsync(pat, CancellationToken.None));
@@ -247,19 +327,34 @@ namespace DeepCarve.Licensing
             }
         }
 
-        /// <summary>A made-up deepcarve.design: the three proposed trial calls and one download, on 127.0.0.1.</summary>
+        /// <summary>
+        /// A made-up deepcarve.design on 127.0.0.1: the three trial calls answered as the real site's code answers them
+        /// (deepcarve.design lib\trial.js, lib\handler.js, lib\keys.js), and one download. Its clock can be moved on
+        /// (<see cref="Ahead"/>) for codes that run out (10 minutes) and requests over a day old.
+        /// </summary>
         private sealed class FakeSite : IDisposable
         {
+            private sealed class Req { public string Id, Phone, MachineId; public DateTime CreatedAt, CodeSentAt; public int Tries; public bool Verified; }
+            private const int CodeTries = 3;
+            private static readonly TimeSpan CodeLife = TimeSpan.FromMinutes(10), RequestLife = TimeSpan.FromDays(1);
             private readonly TcpListener _listener = new TcpListener(IPAddress.Loopback, 0);
             private readonly RSA _rsa;
             private readonly List<KeyValuePair<string, JObject>> _calls = new List<KeyValuePair<string, JObject>>();
+            private readonly Dictionary<string, int> _lastStatus = new Dictionary<string, int>();
+            private readonly Dictionary<string, Req> _requests = new Dictionary<string, Req>();
             private volatile bool _stop;
+            private volatile string _ended;
             private int _ids;
             public string Base { get; }
-            public volatile string StartError, VerifyError, SignFor, SignKey;
-            public volatile bool Expired, Forge;
+            /// <summary>What Twilio would say on a send (phone_invalid, too_many_codes, sms_failed), or "closed" (TRIAL_CLOSED).</summary>
+            public volatile string StartError;
+            public volatile string SignFor, SignKey;
+            /// <summary>Every trial call throws inside the site: 500 server_error (lib\handler.js).</summary>
+            public volatile bool Crash, Forge;
             public volatile JObject Download;
             public volatile byte[] File;
+            /// <summary>How far the site's clock is ahead of this PC's.</summary>
+            public TimeSpan Ahead { get; set; }
             /// <summary>Always 0: this made-up site never texts (the real one does, through Twilio).</summary>
             public int Twilio => 0;
 
@@ -281,8 +376,14 @@ namespace DeepCarve.Licensing
                 return "http://127.0.0.1:" + port;
             }
 
+            /// <summary>This PC's trial ran out or was revoked (verify then answers trial_used); null: none.</summary>
+            public void EndTrial(string machineId) => _ended = machineId;
+
             public int Count(string path) { lock (_calls) return _calls.Count(c => c.Key == path); }
             public JObject LastBody(string path) { lock (_calls) return _calls.LastOrDefault(c => c.Key == path).Value; }
+            public int LastStatus(string path) { lock (_calls) return _lastStatus.TryGetValue(path, out var v) ? v : 0; }
+
+            private DateTime Now => DateTime.UtcNow + Ahead;
 
             private async Task Loop()
             {
@@ -293,6 +394,29 @@ namespace DeepCarve.Licensing
                     catch { return; }
                     _ = Task.Run(() => Serve(c));
                 }
+            }
+
+            // lib\keys.js normalizePhone, written again here from the website's code (not the client's copy)
+            private static string Phone(JToken t)
+            {
+                if (t == null || t.Type != JTokenType.String) return null;
+                var input = (string)t;
+                bool plus = input.Trim().StartsWith("+", StringComparison.Ordinal);
+                var digits = new string(input.Where(ch => ch >= '0' && ch <= '9').ToArray());
+                string e;
+                if (plus) e = "+" + digits;
+                else if (digits.Length == 10) e = "+1" + digits;
+                else if (digits.Length == 11 && digits[0] == '1') e = "+" + digits;
+                else return null;
+                return System.Text.RegularExpressions.Regex.IsMatch(e, @"^\+[1-9][0-9]{7,14}$") ? e : null;
+            }
+
+            // lib\trial.js str(): a string, trimmed, cut to max; anything else ""
+            private static string Str(JToken t, int max = 200)
+            {
+                if (t == null || t.Type != JTokenType.String) return "";
+                var v = ((string)t).Trim();
+                return v.Length > max ? v.Substring(0, max) : v;
             }
 
             private void Serve(TcpClient c)
@@ -330,36 +454,84 @@ namespace DeepCarve.Licensing
                     }
                     if (path == "/loop") { Redirect(s, "/loop"); return; }
                     if (path == "/away") { Redirect(s, "http://example.invalid/DeepCarveSetup-Trial.exe"); return; }
-                    if (parts[0] != "POST" || body == null) { Json(s, 404, new JObject { ["error"] = "not_found" }); return; }
-                    switch (path)
+                    if (path != TrialSite.StartPath && path != TrialSite.PhonePath && path != TrialSite.VerifyPath) { Json(s, 404, new JObject { ["error"] = "not_found" }); return; }
+                    // lib\handler.js: POST + a JSON object, else bad_request; a throw is 500 server_error
+                    int status; JObject answer;
+                    if (parts[0] != "POST") { status = 405; answer = Err("bad_request"); }
+                    else if (body == null) { status = 400; answer = Err("bad_request"); }
+                    else if (Crash) { status = 500; answer = Err("server_error"); }
+                    else lock (_requests) answer = Answer(path, body, out status);
+                    lock (_calls) _lastStatus[path] = status;
+                    Json(s, status, answer);
+                }
+            }
+
+            private static JObject Err(string error, int? triesLeft = null)
+            {
+                var o = new JObject { ["error"] = error };
+                if (triesLeft.HasValue) o["triesLeft"] = triesLeft.Value;
+                return o;
+            }
+
+            // what Twilio's send would say: "sent" or one of the start errors
+            private string Texted() => StartError == null || StartError == "closed" ? "sent" : StartError;
+
+            /// <summary>lib\trial.js start / phone / verify.</summary>
+            private JObject Answer(string path, JObject body, out int status)
+            {
+                var now = Now;
+                status = 200;
+                if (path == TrialSite.StartPath)
+                {
+                    if (StartError == "closed") { status = 403; return Err("closed"); }
+                    var email = Str(body["email"], 254).ToLowerInvariant();
+                    var machineId = body["machineId"]?.Type == JTokenType.String ? (string)body["machineId"] : null;
+                    if (Str(body["firstName"], 100).Length == 0 || Str(body["lastName"], 100).Length == 0 ||
+                        !System.Text.RegularExpressions.Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]+$") ||
+                        machineId == null || !System.Text.RegularExpressions.Regex.IsMatch(machineId, "^[0-9a-f]{64}$"))
+                    { status = 400; return Err("bad_request"); }
+                    var phone = Phone(body["phone"]);
+                    if (phone == null) { status = 400; return Err("phone_invalid"); }
+                    var sent = Texted();
+                    if (sent != "sent") { status = sent == "too_many_codes" ? 429 : 400; return Err(sent); }
+                    var r = new Req { Id = "req-" + Interlocked.Increment(ref _ids), Phone = phone, MachineId = machineId, CreatedAt = now, CodeSentAt = now };
+                    _requests[r.Id] = r;
+                    return new JObject { ["requestId"] = r.Id };
+                }
+                if (path == TrialSite.PhonePath)
+                {
+                    if (StartError == "closed") { status = 403; return Err("closed"); }
+                    _requests.TryGetValue(Str(body["requestId"], 64), out var r);
+                    if (r == null || r.Verified || now - r.CreatedAt > RequestLife) { status = 404; return Err("expired_code"); }
+                    var phone = Phone(body["phone"]);
+                    if (phone == null) { status = 400; return Err("phone_invalid"); }
+                    var sent = Texted();
+                    if (sent != "sent") { status = sent == "too_many_codes" ? 429 : 400; return Err(sent); }
+                    r.Phone = phone; r.CodeSentAt = now; r.Tries = 0;
+                    return new JObject { ["requestId"] = r.Id };   // the same id
+                }
+                // verify
+                {
+                    _requests.TryGetValue(Str(body["requestId"], 64), out var r);
+                    var code = Str(body["code"], 10);
+                    if (r == null || now - r.CodeSentAt > CodeLife) { status = 410; return Err("expired_code"); }
+                    if (!r.Verified)
                     {
-                        case TrialSite.StartPath:
-                            if (StartError != null) Json(s, 400, new JObject { ["error"] = StartError });
-                            else Json(s, 200, new JObject { ["requestId"] = "req-" + Interlocked.Increment(ref _ids), });
-                            return;
-                        case TrialSite.PhonePath:
-                            Json(s, 200, new JObject { ["requestId"] = "req-" + Interlocked.Increment(ref _ids) });
-                            return;
-                        case TrialSite.VerifyPath:
-                            if (VerifyError != null) { Json(s, 403, new JObject { ["error"] = VerifyError }); return; }
-                            if (Expired) { Json(s, 400, new JObject { ["error"] = "expired_code" }); return; }
-                            if ((string)body["code"] != Code) { Json(s, 400, new JObject { ["error"] = "wrong_code" }); return; }
-                            JObject start;
-                            lock (_calls) start = _calls.LastOrDefault(x => x.Key == TrialSite.StartPath).Value;
-                            var now = DateTime.UtcNow;
-                            var payload = new JObject
-                            {
-                                ["format"] = 1, ["kind"] = "trial", ["licenseKey"] = SignKey ?? Key, ["machineId"] = SignFor ?? (string)start?["machineId"],
-                                ["subscription"] = new JObject { ["active"] = true, ["ends"] = SignedAnswer.Stamp(now.AddDays(30)) },
-                                ["offlineDays"] = 7, ["issued"] = SignedAnswer.Stamp(now), ["expires"] = SignedAnswer.Stamp(now.AddDays(7)),
-                            }.ToString(Formatting.None);
-                            var sig = Convert.ToBase64String(_rsa.SignData(Encoding.UTF8.GetBytes(Forge ? payload + " " : payload), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
-                            Json(s, 200, new JObject { ["key"] = Key, ["payload"] = payload, ["signature"] = sig, ["download"] = Download == null ? JValue.CreateNull() : (JToken)Download });
-                            return;
-                        default:
-                            Json(s, 404, new JObject { ["error"] = "not_found" });
-                            return;
+                        if (r.Tries >= CodeTries) { status = 403; return Err("wrong_code", 0); }
+                        if (!System.Text.RegularExpressions.Regex.IsMatch(code, "^[0-9]{4,10}$")) { status = 400; return Err("wrong_code", CodeTries - r.Tries); }
+                        if (code != Code) { r.Tries++; status = 403; return Err("wrong_code", Math.Max(0, CodeTries - r.Tries)); }
+                        r.Verified = true;
                     }
+                    if (_ended != null && _ended == r.MachineId) { status = 403; return Err("trial_used"); }
+                    var t = DateTime.UtcNow;   // the signed answer on this PC's clock (TrialStore checks it against it)
+                    var payload = new JObject
+                    {
+                        ["format"] = 1, ["kind"] = "trial", ["licenseKey"] = SignKey ?? Key, ["machineId"] = SignFor ?? r.MachineId,
+                        ["subscription"] = new JObject { ["active"] = true, ["ends"] = SignedAnswer.Stamp(t.AddDays(30)) },
+                        ["offlineDays"] = 7, ["issued"] = SignedAnswer.Stamp(t), ["expires"] = SignedAnswer.Stamp(t.AddDays(7)),
+                    }.ToString(Formatting.None);
+                    var sig = Convert.ToBase64String(_rsa.SignData(Encoding.UTF8.GetBytes(Forge ? payload + " " : payload), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+                    return new JObject { ["key"] = Key, ["payload"] = payload, ["signature"] = sig, ["download"] = Download == null ? JValue.CreateNull() : (JToken)Download };
                 }
             }
 

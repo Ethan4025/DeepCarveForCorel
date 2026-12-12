@@ -10,15 +10,16 @@ namespace DeepCarve.Licensing
 
         /// <summary>
         /// "DCT-7K3P-9QXM-2HFD" from what was typed (any case, with or without dashes or spaces), or null when it is not a
-        /// key. The "DCT" may be left out.
+        /// key. The "DCT" may be left out. The website's rule exactly (deepcarve.design lib\keys.js normalizeKey: upper
+        /// case, every dash and white space taken out, a leading DCT taken off, then 12 of <see cref="Letters"/>).
         /// </summary>
         public static string Normalize(string typed)
         {
             if (string.IsNullOrWhiteSpace(typed)) return null;
             var sb = new StringBuilder();
-            foreach (var c in typed.Trim().ToUpperInvariant())
+            foreach (var c in typed.ToUpperInvariant())
             {
-                if (c == '-' || c == ' ' || c == '\t' || c == '_') continue;
+                if (c == '-' || char.IsWhiteSpace(c)) continue;
                 sb.Append(c);
             }
             var s = sb.ToString();
