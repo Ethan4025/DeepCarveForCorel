@@ -173,11 +173,61 @@ namespace DeepCarve.Licensing
             check(g1.Decide().State == GateState.ClockBack, "clock: a clock set back is not noticed");
             now = now.AddDays(2);
 
-            // expired by the signed end date (no internet): Ended, files removed
+            // past the 30 days with no internet: the kept answer ran out, so only this PC's clock says so: a lock, not a
+            // removal; back online deepcarve.design's "expired" ends it (files removed)
+            // (its own folder: the "good" one is copied to another PC below)
             site.Answer = null;
             now = ends.AddMinutes(1);
             d = g1.Decide();
-            check(d.State == GateState.Ended && d.RemoveFiles && d.Words == LicenseWords.Ended, "expired: after the 30 days the trial still works");
+            check(d.State == GateState.Offline && !d.Open && !d.RemoveFiles, "expired offline: after the 30 days the trial still works, or the PC clock alone removes the files");
+            now = start.AddDays(25);
+            var gOff = Engine(Path.Combine(folder, "expired-offline"));
+            site.Answer = good;
+            Run(gOff.ActivateAsync(Key, CancellationToken.None));   // its expires is the end of the 30 days
+            site.Answer = null;
+            now = ends.AddMinutes(1);
+            check(gOff.Decide().State == GateState.Offline && !gOff.Decide().RemoveFiles, "expired offline: an answer that runs out with the 30 days removes the files by the PC clock alone");
+            site.Answer = body => Reply((HttpStatusCode)403, new JObject { ["error"] = "expired" });
+            check(CheckIn(gOff, true) == ActivateKind.Expired, "expired offline: back online the check-in does not get \"expired\"");
+            d = gOff.Decide();
+            check(d.State == GateState.Ended && d.RemoveFiles && d.Words == LicenseWords.Ended, "expired: after the 30 days and the website's \"expired\" the trial still works");
+
+            // a signed answer still inside its validity that says the trial is over (not active): Ended, files removed
+            now = start.AddDays(2);
+            var gEnd = Engine(Path.Combine(folder, "signed-ended"));
+            site.Answer = body => { var p = Payload((string)body["key"], (string)body["machineId"], now, ends); p["subscription"]["active"] = false; return Reply(HttpStatusCode.OK, Signed(rsa, p)); };
+            Run(gEnd.ActivateAsync(Key, CancellationToken.None));
+            d = gEnd.Decide();
+            check(d.State == GateState.Ended && d.RemoveFiles, "signed ended: a signed answer saying not active does not end the trial");
+
+            // a PC clock more than 30 days ahead (dead CMOS battery, wrong year): online, the website answers Ok, but the
+            // fresh answer has run out by this clock: locked (clock), never removed, on the first start or later
+            now = start;
+            var fast = start.AddDays(45);
+            var gFast = new LicenseEngine(Path.Combine(folder, "clock-ahead"), () => fast, n, e, Pc, new TrialClient(new HttpClient(site), "https://site.invalid/api/license/activate"));
+            site.Answer = good;
+            check(Run(gFast.ActivateAsync(Key, CancellationToken.None)) == null, "clock ahead: the answer was not kept");
+            d = gFast.Decide();
+            check(d.State == GateState.ClockBack && !d.RemoveFiles && d.Words == LicenseWords.ClockAhead, "clock ahead: a fast PC clock removes the files or is not told to fix the clock (" + d.State + ")");
+            check(CheckIn(gFast, true) == ActivateKind.Ok && !gFast.Decide().RemoveFiles && gFast.Decide().State == GateState.ClockBack, "clock ahead: online the fast clock removes the files");
+            fast = start.AddDays(10);   // a week+ fast: also past the answer's expires
+            check(CheckIn(gFast, true) == ActivateKind.Ok && gFast.Decide().State == GateState.ClockBack && !gFast.Decide().RemoveFiles, "clock ahead (10 days): not a clock lock");
+            fast = start.AddHours(2);    // the clock put right (the next start checks in): works again
+            check(CheckIn(gFast, true) == ActivateKind.Ok && gFast.Decide().State == GateState.Trial, "clock ahead: with the clock put right the trial does not work again");
+
+            // a PC clock 10 to 60 minutes slow: the answer is kept (setup says "in place"), and it is not a clock set back
+            foreach (var slowBy in new[] { 11, 30, 59 })
+            {
+                var slow = start.AddMinutes(-slowBy);
+                var gSlow = new LicenseEngine(Path.Combine(folder, "clock-slow-" + slowBy), () => slow, n, e, Pc, new TrialClient(new HttpClient(site), "https://site.invalid/api/license/activate"));
+                now = start;
+                check(Run(gSlow.ActivateAsync(Key, CancellationToken.None)) == null, "clock slow " + slowBy + " min: the answer was not kept");
+                check(gSlow.Decide().State == GateState.Trial, "clock slow " + slowBy + " min: locked as a clock set back (" + gSlow.Decide().State + ")");
+                slow = slow.AddMinutes(3);
+                check(gSlow.Decide().State == GateState.Trial, "clock slow " + slowBy + " min: locked a few minutes later");
+                slow = slow.AddMinutes(-15);
+                check(gSlow.Decide().State == GateState.ClockBack, "clock slow " + slowBy + " min: set back further is not noticed");
+            }
 
             // expired / revoked said by the website
             now = start.AddDays(3);

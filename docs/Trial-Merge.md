@@ -104,9 +104,14 @@ The shop settings, the sign-in (browser data), the drawings and CorelDRAW itself
 | Subscription (deepcarve.online sign-in confirmed in the last 14 days) | work | kept |
 | Needs key (first run without a key from the registration setup) | locked; the key prompt shows | kept |
 | Needs sign-in (on a subscription, not confirmed lately, no sign-out seen) | locked | kept |
-| Offline (trial answer ran out without a check-in) | locked: connect to the internet | kept |
-| Clock back | locked: set the date and time | kept |
-| **Ended** (30 days over, key stopped, or the subscription signed out after its 14 days) | locked | **removed once CorelDRAW is closed** |
+| Offline (trial answer ran out without a check-in, also when the 30 days look over by this PC's clock only) | locked: connect to the internet | kept |
+| Clock back (set back, or well ahead when the kept answer came in) | locked: set the date and time | kept |
+| **Ended** (30 days over by an answer still inside its signed validity or by deepcarve.design's `expired`, key stopped, or the subscription signed out after its 14 days) | locked | **removed once CorelDRAW is closed** |
+
+The PC clock alone never removes the files: a kept answer that ran out only locks (Offline / Clock back), so a PC whose
+clock is far ahead (a dead CMOS battery, a wrong year) is locked, not wiped. After the 30 days the removal comes with
+deepcarve.design's `expired` at the next check-in. A clock up to an hour behind the website is accepted (setup and
+check-in) and is not taken for a clock set back afterwards.
 
 Signing in from the prompt (any time, also during the trial) checks the sign-in, downloads the newest **Full**
 release (`ReleaseNames.Full`) from the releases repo, checks it, and puts it in place when CorelDRAW is closed ("a non
@@ -138,6 +143,8 @@ only with `DeepCarveEdition=Trial`), so it has no gate, no call to deepcarve.des
 - Whether HubSpot's form hands its field values to the page (`HubSpotFormsV4.getFormFromEvent(e).getFormFieldValues()`)
   was not tried with a real submission; when it does not, the person types them on the phone check.
 - Someone who stays offline and sets the PC clock back can keep the trial until the kept answer's `expires`.
+- A trial PC that never goes online again after the 30 days stays locked (Offline) but keeps its files: only
+  deepcarve.design's `expired` (or a signed answer still in its validity saying so) removes them.
 - The sign-in mark (DPAPI) is not a signed answer from deepcarve.online; it stops casual editing and copying only.
 - The restore uses the read-only download key built into DeepCarveLicense.dll (make-setup's `obj\update.key`).
   Anyone can take that key out (docs\Updates.md).

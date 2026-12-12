@@ -29,10 +29,14 @@ namespace DeepCarve.Licensing
         Active,
         /// <summary>The 30 days are not over, but the answer ran out without a check-in: connect to the internet.</summary>
         Offline,
-        /// <summary>The 30 days are over, or deepcarve.design said the key ended or was stopped.</summary>
+        /// <summary>The 30 days are over (by an answer still inside its signed validity), or deepcarve.design said the key
+        /// ended or was stopped. The only kind that removes the files.</summary>
         Ended,
         /// <summary>The PC clock was set back.</summary>
         ClockBack,
+        /// <summary>The kept answer ran out, and the PC clock was well ahead when deepcarve.design gave it: the clock is
+        /// wrong (a lock only, never a removal).</summary>
+        ClockAhead,
     }
 
     public sealed class TrialStatus
@@ -48,8 +52,11 @@ namespace DeepCarve.Licensing
     /// <summary>
     /// The kept trial answer: trial.json in the license folder, with the folder, the clock, the public key and this PC's
     /// id given in (the self-tests use a temp folder, their own clock, a throw-away key and a made-up PC). The file holds
-    /// { key, payload, signature, lastCheckUtc, lastSeenUtc, notBeforeUtc, server, serverUtc }; only payload and signature are trusted.
-    /// "server" is what deepcarve.design said last ("expired" / "revoked"): editing it can only lock the trial.
+    /// { key, payload, signature, acceptedUtc, lastCheckUtc, lastSeenUtc, notBeforeUtc, server, serverUtc }; only payload and
+    /// signature are trusted. "server" is what deepcarve.design said last ("expired" / "revoked"): editing it can only lock the trial.
+    /// The PC clock alone never removes the files: past the 30 days, Ended needs an answer still inside its signed validity
+    /// (issued..expires) or deepcarve.design's "expired"/"revoked"; an answer that ran out only locks (Offline, ClockAhead).
+    /// The *Utc stamps are this PC's clock; the answer's issued time is the website's, so it gets IssuedSlack, not ClockSlack.
     /// </summary>
     internal sealed class TrialStore
     {
@@ -59,6 +66,9 @@ namespace DeepCarve.Licensing
         public static string DefaultFolder => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DeepCarve", "License");
         internal static readonly TimeSpan ClockSlack = TimeSpan.FromMinutes(10);
         internal static readonly TimeSpan IssuedSlack = TimeSpan.FromHours(1);
+        /// <summary>How far ahead of the website's issued time this PC's clock may be when an answer comes in before a
+        /// run-out answer is taken for a wrong clock (ClockAhead) rather than for no check-in (Offline).</summary>
+        internal static readonly TimeSpan AheadSlack = TimeSpan.FromDays(1);
 
         private readonly string _folder;
         private readonly Func<DateTime> _now;
@@ -130,8 +140,11 @@ namespace DeepCarve.Licensing
                     ["key"] = key,
                     ["payload"] = payload,
                     ["signature"] = signature,
+                    // this PC's clock only: a clock up to IssuedSlack behind the website is accepted above, so lastSeenUtc
+                    // must not be the website's issued time (Evaluate would then see a clock set back)
+                    ["acceptedUtc"] = SignedAnswer.Stamp(now),
                     ["lastCheckUtc"] = SignedAnswer.Stamp(now),
-                    ["lastSeenUtc"] = SignedAnswer.Stamp(Max(now, a.IssuedUtc)),
+                    ["lastSeenUtc"] = SignedAnswer.Stamp(now),
                 });
                 return a;
             }
@@ -222,13 +235,26 @@ namespace DeepCarve.Licensing
                 var a = KeptAnswer(state);
                 if (a == null) { s.Why = "no good trial answer is kept"; return s; }
                 s.Answer = a;
-                var lastSeen = a.IssuedUtc;
+                // the latest time this PC's clock showed (its own stamps), and the website's issued time with its own slack
+                var lastSeen = DateTime.MinValue;
                 if (SignedAnswer.Time(state["lastSeenUtc"], out var ls) && ls > lastSeen) lastSeen = ls;
                 if (SignedAnswer.Time(state["lastCheckUtc"], out var lc) && lc > lastSeen) lastSeen = lc;
-                if (now < lastSeen - ClockSlack) { s.Kind = TrialKind.ClockBack; s.Why = "the PC clock was set back"; return s; }
-                if (!a.Active || now >= a.Ends) { s.Kind = TrialKind.Ended; s.Why = "the 30 days are over"; return s; }
-                if (now >= a.ExpiresUtc || now > a.IssuedUtc.AddDays(a.OfflineDays)) { s.Kind = TrialKind.Offline; s.Why = "the trial answer ran out without a check-in"; return s; }
-                if (now > lastSeen + TimeSpan.FromMinutes(5))
+                if (now < a.IssuedUtc - IssuedSlack || (lastSeen != DateTime.MinValue && now < lastSeen - ClockSlack))
+                { s.Kind = TrialKind.ClockBack; s.Why = "the PC clock was set back"; return s; }
+                // the answer is still inside its signed validity: its "not active" / end date can be trusted
+                bool inWindow = now < a.ExpiresUtc && now <= a.IssuedUtc.AddDays(a.OfflineDays);
+                if (inWindow && (!a.Active || now >= a.Ends)) { s.Kind = TrialKind.Ended; s.Why = "the 30 days are over"; return s; }
+                if (!inWindow)
+                {
+                    // ran out: only a lock. The PC clock alone (a dead CMOS battery, a wrong year) never removes the files;
+                    // after the 30 days deepcarve.design's "expired" at the next check-in does.
+                    if (SignedAnswer.Time(state["acceptedUtc"], out var acc) && acc > a.IssuedUtc + AheadSlack)
+                    { s.Kind = TrialKind.ClockAhead; s.Why = "the PC clock was ahead when deepcarve.design answered"; return s; }
+                    s.Kind = TrialKind.Offline;
+                    s.Why = now >= a.Ends ? "the 30 days look over, but only by this PC's clock: deepcarve.design has to say so" : "the trial answer ran out without a check-in";
+                    return s;
+                }
+                if (lastSeen == DateTime.MinValue || now > lastSeen + TimeSpan.FromMinutes(5))
                 {
                     try { state["lastSeenUtc"] = SignedAnswer.Stamp(now); Write(state); }
                     catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -255,6 +281,5 @@ namespace DeepCarve.Licensing
 
         private void Write(JObject o) => SignedAnswer.ReplaceFile(FilePath, o.ToString(Formatting.Indented));
 
-        private static DateTime Max(DateTime a, DateTime b) => a >= b ? a : b;
     }
 }

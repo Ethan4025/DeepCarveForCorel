@@ -28,6 +28,8 @@ namespace DeepCarve.Licensing
             "DeepCarve could not check your trial key for too long. Connect to the internet, then start CorelDRAW again.";
         public const string ClockBack =
             "The PC clock was set back. Set the right date and time in Windows, then start CorelDRAW again.";
+        public const string ClockAhead =
+            "The PC date and time are wrong (ahead). Set the right date and time in Windows, then start CorelDRAW again.";
         public const string NotAKey = "That is not a DeepCarve trial key. A key looks like DCT-7K3P-9QXM-2HFD.";
         public const string UnknownKey = "That key was not found. Check it on your deepcarve.design account page.";
         public const string TooMany = "That key is already used on another computer. A trial key works on one computer only. " + Support;

@@ -18,7 +18,7 @@ namespace DeepCarve.Licensing
         NeedsSignIn,
         /// <summary>The trial answer ran out without a check-in: connect to the internet. Nothing removed.</summary>
         Offline,
-        /// <summary>The PC clock was set back. Nothing removed.</summary>
+        /// <summary>The PC clock was set back, or was well ahead when the kept answer came in. Nothing removed.</summary>
         ClockBack,
         /// <summary>The trial is over (or the key stopped, or the subscription ended) and nothing else lets the tools run:
         /// the working files are removed once CorelDRAW is closed.</summary>
@@ -92,6 +92,7 @@ namespace DeepCarve.Licensing
                 case TrialKind.Ended: return Locked(GateState.Ended, LicenseWords.Ended, t.Why);
                 case TrialKind.Offline: return Locked(GateState.Offline, LicenseWords.Offline, t.Why);
                 case TrialKind.ClockBack: return Locked(GateState.ClockBack, LicenseWords.ClockBack, t.Why);
+                case TrialKind.ClockAhead: return Locked(GateState.ClockBack, LicenseWords.ClockAhead, t.Why);   // a lock only
                 default: return Locked(GateState.NeedsKey, LicenseWords.NeedsKey, t.Why);
             }
         }
