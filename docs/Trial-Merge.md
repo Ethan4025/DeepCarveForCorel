@@ -215,7 +215,9 @@ only with `DeepCarveEdition=Trial`), so it has no gate, no call to deepcarve.des
   support; no temp file, no network. The page is `Intro\intro-video.html`. WebView2 blocks autoplay-with-audio by
   default, so `WebSetup.Options` adds `--autoplay-policy=no-user-gesture-required` wherever the environment is created.
   Get started is gated on the film's `intro|end` message (its natural end, Skip, or the fallback), not a fixed timer;
-  the old ~6 s length no longer gates it. Fallbacks, logo always with the wordmark: if the video errors / cannot load
+  the old ~6 s length no longer gates it. On an early Skip the page seeks the film to its end (`end()` sets
+  `currentTime = duration`) before pausing, so the window lands on the clean solid `#F0F7FF` tail instead of freezing
+  on a mid-animation frame. Fallbacks, logo always with the wordmark: if the video errors / cannot load
   or `prefers-reduced-motion` is set, the page falls back to the hand-built recreation (`Intro\intro.html`) held on its
   end frame (`recreation.html#end`); if WebView2 is absent or the pages cannot open, the drawn `IntroStill` welcome
   shows. The setup `.exe` grows ~10 MB (owner accepted). Only the intro was swapped: the licensing / download flow,

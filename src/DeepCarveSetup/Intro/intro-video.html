@@ -57,10 +57,14 @@ body { -webkit-user-select: none; user-select: none; cursor: default; }
   var skip = document.getElementById('skip');
   var ended = false, gone = false;
   // the clean end state: the film's solid tail (#F0F7FF). Hold it, stop the sound, let Get started be pressed.
+  // On a natural end the film already sits on the solid tail; on an early Skip seek to the end first so the window
+  // lands on that clean #F0F7FF tail (where Get started / the form belong) instead of freezing on a mid-animation
+  // frame. The seek is async, but #film's own background is already #F0F7FF, so the ground is solid the whole time.
   function end() {
     if (ended) return;
     ended = true;
     skip.hidden = true;
+    try { var d = film.duration; if (d && isFinite(d) && film.currentTime < d) film.currentTime = d; } catch (e) { }
     try { film.pause(); } catch (e) { }
     tell('intro|end');
   }
