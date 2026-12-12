@@ -32,7 +32,7 @@ namespace DeepCarve.Setup
     ///      and email into HubSpot's own form; HubSpot keeps the contact. The page passes the name of HubSpot's events, the
     ///      form id and who sent them, judged by HubSpotForm.Judge; in the Trial edition also, once the form is sent, those
     ///      five fields for the phone check (kept in memory, never logged or written, sent only to deepcarve.design);
-    ///   2b. Trial edition (RegisterTrial.cs): the phone check, a 4-digit code by text message, then this computer's trial
+    ///   2b. Trial edition (RegisterTrial.cs): the phone check, a code by text message, then this computer's trial
     ///      key from deepcarve.design. No key: the help screen with DeepCarve's phone and email, and nothing downloads;
     ///   3. when HubSpot reports the form as sent, the download starts by itself: the same flow, download, SHA-256 check
     ///      and install as the small setup (src\Shared\SetupFlow.cs with Register in place of the sign-in; InstallSteps.cs),

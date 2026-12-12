@@ -136,7 +136,7 @@ added to hubspot ... We will keep count on deepcarve.design."
 
 The registration setup (`dist\DeepCarveSetup-Trial-Register.exe`) after the HubSpot form: **Check your phone number**
 (first name, last name, company, email and phone from the form when HubSpot hands them over, else typed there) ->
-**Send code** -> the 4-digit code -> the key and its signed answer -> download -> install -> the key and answer are
+**Send code** -> the code (4 digits asked of Twilio; setup takes 4 to 10, as the website does) -> the key and its signed answer -> download -> install -> the key and answer are
 written to `Documents\DeepCarve\License\trial.json` (the add-on then never asks for a key). **Send a new code** (the same
 number) and **Use a different number** are on the code step. If no key can be had, **nothing is downloaded** and the
 help screen says "Contact DeepCarve: 330 222 8060, support@deepcarve.online" with Try again and Close.
@@ -154,7 +154,7 @@ inside the site: `500 { "error": "server_error" }`.
 POST {base}/api/trial/start
 { "firstName": "...", "lastName": "...", "company": "...", "email": "...", "phone": "330 555 0100",
   "machineId": "<64 lowercase hex>", "appVersion": "0.1.12" }
--> 200 { "requestId": "<uuid>" }       a 4-digit code was texted (Twilio Verify); the HubSpot contact (by email) gets
+-> 200 { "requestId": "<uuid>" }       a code was texted (Twilio Verify); the HubSpot contact (by email) gets
                                        this phone on EVERY /start
 -> 403 { "error": "closed" }           TRIAL_CLOSED=1                          setup: help screen
 -> 400 { "error": "bad_request" }      no first or last name, an email that is not one, machineId not ^[0-9a-f]{64}$
@@ -163,15 +163,18 @@ POST {base}/api/trial/start
                                                                                not accepted ..." (can change the number)
 -> 400 { "error": "sms_failed" }       Twilio could not send                   setup: "A text message could not be
                                                                                sent ..." (can change the number)
--> 429 { "error": "too_many_codes" }   3 codes per number per hour, 10 per IP per hour, 6 per PC per day
-                                                                               setup: "Too many codes ..." (can change)
+-> 429 { "error": "too_many_codes" }   3 codes per number per hour, 10 per IP per hour, 6 per PC per day (one
+                                       answer for all three)   setup: "Too many codes were sent for now (to this
+                                       number, or from this computer or internet connection) ..." with the support
+                                       line; it does not promise that a different number helps
 
 POST {base}/api/trial/verify
 { "requestId": "...", "code": "4821" }
 -> 200 { "key": "DCT-....", "payload": "<signed trial answer, as /api/license/activate>", "signature": "<base64>",
          "download": { "url": "https://...", "sha256": "<64 hex>" | null, "version": "0.1.13" } | null }
 -> 403 { "error": "wrong_code", "triesLeft": 2 }   setup: "That code is not right. 2 tries left ..." (type it again)
--> 400 { "error": "wrong_code", "triesLeft": n }   a code that is not 4-10 digits (setup never sends one)
+-> 400 { "error": "wrong_code", "triesLeft": n }   a code that is not 4-10 digits (setup never sends one: it takes the
+                                                   same 4-10 digits; the length is the Twilio Verify service's setting)
 -> 403 { "error": "wrong_code", "triesLeft": 0 }   after 3 wrong tries, to EVERY code, also the right one: setup stops
                                                    sending codes and says "Press Send a new code" (/phone, same number)
 -> 410 { "error": "expired_code" }   the code is over 10 minutes old (or no such request): "That code has run out
@@ -186,7 +189,12 @@ POST {base}/api/trial/phone                Send a new code (same number) and Use
 -> 200 { "requestId": "<the SAME id>" }    a new code was texted; tries back to 3; HubSpot contact gets the number
 -> 404 { "error": "expired_code" }         the request is over a day old, already verified, or unknown: setup starts
                                            a new request through /start with the same details and this number
--> 403 closed / 400 phone_invalid / 400 sms_failed / 429 too_many_codes (also 3 number changes per request per day)
+-> 429 { "error": "too_many_codes" }      3 /phone calls per request a day ("phone-change"; every Send a new code to
+                                           the same number counts, and it is counted before the text is sent), or
+                                           the /start limits: setup then starts a new request through /start once
+                                           (no phone-change count there), and says the /start answer if that fails
+                                           too, keeping the request it had (a code already texted can still be typed)
+-> 403 closed / 400 phone_invalid / 400 sms_failed
 -> 500 { "error": "server_error" }         help screen
 ```
 
@@ -229,7 +237,9 @@ What the add-on side does with the answer:
   setup built without its download key has nothing of its own, so: the help screen ("The trial key was given, but
   deepcarve.design gave no download ...").
 - `download.url` may redirect (GitHub's asset links do): setup follows at most 5 redirects, each only to an https
-  address. It sends no key or cookie with it.
+  address. It sends no key or cookie with it. The website's link is GitHub's signed asset address, which runs out within
+  minutes: **Try again** after a failed download (the key kept in this run) uses setup's own download when it has one,
+  not the same link again.
 - Whichever way the download comes, it is installed only when its files carry the trial gate
   `DeepCarve/DeepCarveLicense.dll`. `download` sits outside the signed payload, so a link to a Full build is deleted
   after the download, nothing is installed, and the help screen shows.
@@ -238,7 +248,18 @@ What the add-on side does with the answer:
 
 - **`download.size`**: `lib\services.js` `trialDownload` returns `{ url, sha256, version }`. Add the GitHub asset's
   `size` (`a.size`), or setup never uses the link (it falls back to its own download). `sha256` is null for assets
-  without a GitHub digest; such a link can't be used either.
+  without a GitHub digest; such a link can't be used either. Also: it returns null at the first release with no
+  `Location` instead of trying the next, picks by `published_at` (setup's own download picks by version and also needs
+  `release-trial.json`), and asks GitHub on every `/verify` for a link setup can't use today.
+- **The code length**: setup and the website take 4 to 10 digits, but how many Twilio texts is the Verify service's
+  setting (the website's README asks for 4; Twilio's default is 6). Check the production service before going live:
+  the setup's words and the owner's "4 digit number" assume 4.
+- **`/phone`'s change count** (`phone-change:<id>`, 3 a day) counts every Send a new code to the same number, and is
+  counted before the text is sent (a failed send still uses one). Setup now goes on through `/start` after that 429,
+  but the site would read better counting only real number changes, and only sent ones.
+- **The trial public key** (not the website's gap, a release blocker): `src\Licensing\TrialPublicKey.cs` is empty
+  until the owner pastes `npm run key:public` (from the production `TRIAL_SIGNING_KEY`); until then setup and the
+  add-on check no signed answer. `tools\publish-release.ps1` refuses a Trial release without it.
 - **The deployment's domains**: the code has no redirects, but `deepcarve.design` must be the primary domain in Vercel
   (www redirecting to it, never the other way), or every call is a 3xx and setup shows the help screen.
 - **Its own copy of this page** (`docs\trial-key.md` in the website folder) still says "Default: 2 PCs per key" and has

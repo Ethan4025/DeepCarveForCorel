@@ -129,7 +129,7 @@ namespace DeepCarve.Licensing
     ///        the site writes the number to HubSpot) | 404 expired_code (the request is over a day old or already used)
     ///        | the errors of /start
     ///   Any route: 405 bad_request for a non-POST, 400 bad_request for a body that is not JSON, 500 server_error.
-    /// The website texts the 4-digit code through Twilio; setup holds no Twilio (or HubSpot) credentials. No redirect is
+    /// The website texts the code through Twilio (4 to 10 digits; 4 is asked of the Twilio service); setup holds no Twilio (or HubSpot) credentials. No redirect is
     /// followed on these calls (the client has none): a 3xx is an answer setup can't use, so the help screen; the site
     /// must answer at exactly {base}{path}.
     /// </summary>
@@ -247,7 +247,7 @@ namespace DeepCarve.Licensing
 
     /// <summary>
     /// The phone check of the registration setup, without a window (src\DeepCarveSetup\RegisterForm.cs shows it; the
-    /// self-test drives it against a local fake website): send the code, type the 4 digits, send again, use a different
+    /// self-test drives it against a local fake website): send the code, type the digits, send again, use a different
     /// number; then the key and its signed answer, kept in memory until the install is done, then written where the
     /// add-on's trial gate reads them (TrialStore, Documents\DeepCarve\License\trial.json), so the add-on never asks for a
     /// key. <see cref="NeedsHelp"/>: the key can't be had (no internet, the website closed or refused, one PC per key):
@@ -264,12 +264,16 @@ namespace DeepCarve.Licensing
         public static readonly string WrongBuildWords =
             "The download is not the DeepCarve trial, so it was deleted and nothing was installed. Contact DeepCarve: " +
             LicenseWords.Phone + ", " + LicenseWords.Email + ".";
-        public const string CodeWords = "Type the 4-digit code from the text message.";
-        public const string WrongCodeWords = "That code is not right. Check the text message and type the 4 digits again.";
+        /// <summary>The digits a code may have: the website takes 4 to 10 (lib\trial.js verify, ^\d{4,10}$). The length
+        /// itself is the Twilio Verify service's setting (4 asked for, deepcarve.design README; Twilio's default is 6), so
+        /// setup takes whatever the website takes and never refuses a code the text message really gave.</summary>
+        public const int CodeMinDigits = 4, CodeMaxDigits = 10;
+        public const string CodeWords = "Type the code from the text message.";
+        public const string WrongCodeWords = "That code is not right. Check the text message and type the code again.";
         /// <summary>The words for a wrong code with the tries left for it (the website allows 3 per code).</summary>
         public static string WrongCodeTriesWords(int left)
             => left <= 0 ? NoTriesWords
-                         : "That code is not right. " + (left == 1 ? "1 try left" : left + " tries left") + ": check the text message and type the 4 digits again.";
+                         : "That code is not right. " + (left == 1 ? "1 try left" : left + " tries left") + ": check the text message and type the code again.";
         /// <summary>The name of the link that sends a new code to the same number (through /api/trial/phone).</summary>
         public const string NewCodeLink = "Send a new code";
         public const string NoTriesWords = "That code was typed wrong 3 times, so it can't be used any more. Press " + NewCodeLink + " to get a new one.";
@@ -281,7 +285,13 @@ namespace DeepCarve.Licensing
             "The trial key was given, but deepcarve.design gave no download and this setup has no download of its own, so nothing was " +
             "downloaded. Contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string PhoneInvalidWords = "That phone number was not accepted. Check it, or use a different number.";
-        public const string TooManyCodesWords = "Too many codes went to that number. Use a different number, or contact DeepCarve.";
+        /// <summary>429 too_many_codes after setup also tried a new request (/start): the website allows 3 codes per number
+        /// an hour, 10 per internet address an hour and 6 per computer a day, and says only "too many" for all of them, so
+        /// the words do not promise that a different number helps.</summary>
+        public static readonly string TooManyCodesWords =
+            "Too many codes were sent for now (to this number, or from this computer or internet connection). Wait an hour and press " +
+            NewCodeLink + ", or use a different number. If it still says this, try again tomorrow or contact DeepCarve: " +
+            LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string SmsFailedWords = "A text message could not be sent to that number. Use a different number that can get text messages.";
 
         private readonly TrialStartClient _client;
@@ -296,7 +306,7 @@ namespace DeepCarve.Licensing
 
         public TrialContact Contact { get; private set; }
         public string RequestId { get; private set; }
-        /// <summary>The code was sent: the 4 digits can be typed.</summary>
+        /// <summary>The code was sent: its digits can be typed.</summary>
         public bool CodeSent => RequestId != null;
         /// <summary>The key can't be had: show the help screen, download nothing.</summary>
         public bool NeedsHelp { get; private set; }
@@ -332,24 +342,41 @@ namespace DeepCarve.Licensing
             if (RequestId == null) { var c = (Contact ?? new TrialContact()).Copy(); c.Phone = phone; return await SendCodeAsync(c, cancel).ConfigureAwait(false); }
             var r = await _client.PhoneAsync(RequestId, phone, cancel).ConfigureAwait(false);
             if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; Contact.Phone = phone.Trim(); TriesLeft = null; return null; }
-            // 404 expired_code: the request is over a day old (or was used): the website takes no new code for it, so a
-            // new request through /start with the same details and this number
-            if (r.Kind == TrialStartKind.ExpiredCode)
+            // A new request through /start with the same details and this number when /phone can't go on with this one:
+            //  - 404 expired_code: the request is over a day old (or was used): the website takes no new code for it;
+            //  - 429 too_many_codes: /phone allows 3 calls per request a day (lib\trial.js "phone-change:<id>"), and every
+            //    Send a new code to the same number counts as one, even one whose text was never sent; after that every
+            //    /phone call, to any number, is 429 for the rest of the day. /start has no such count (only 3 codes per
+            //    number an hour, 10 per internet address an hour, 6 per computer a day), so a different number, or the same
+            //    one an hour later, goes on there. Once only: a 429 from /start too is said (TooManyCodesWords).
+            if (r.Kind == TrialStartKind.ExpiredCode || r.Kind == TrialStartKind.TooManyCodes)
             {
                 var c = Contact.Copy();
                 c.Phone = phone;
-                RequestId = null;
-                TriesLeft = null;
-                return await SendCodeAsync(c, cancel).ConfigureAwait(false);
+                return await StartAgainAsync(c, cancel).ConfigureAwait(false);
             }
             return Words(r.Kind);
         }
 
-        /// <summary>The 4 digits typed. Null when the key is had, else the words to show.</summary>
+        /// <summary>A new request (/start) in place of the current one. When it fails, the current request is kept as it
+        /// was: a code already texted for it can still be typed.</summary>
+        private async Task<string> StartAgainAsync(TrialContact c, CancellationToken cancel)
+        {
+            var oldId = RequestId;
+            var oldTries = TriesLeft;
+            var oldContact = Contact;
+            RequestId = null;
+            TriesLeft = null;
+            var words = await SendCodeAsync(c, cancel).ConfigureAwait(false);
+            if (words != null && RequestId == null) { RequestId = oldId; TriesLeft = oldTries; Contact = oldContact; }
+            return words;
+        }
+
+        /// <summary>The code typed (4 to 10 digits, as the website takes). Null when the key is had, else the words to show.</summary>
         public async Task<string> VerifyAsync(string code, CancellationToken cancel)
         {
             code = Regex.Replace(code ?? "", @"\s", "");
-            if (!Regex.IsMatch(code, "^[0-9]{4}$")) return CodeWords;
+            if (!Regex.IsMatch(code, "^[0-9]{" + CodeMinDigits + "," + CodeMaxDigits + "}$")) return CodeWords;
             if (RequestId == null) return CodeWords;
             // 3 wrong tries: the website answers wrong_code to every code now, so it is not asked again
             if (TriesLeft == 0) return NoTriesWords;
@@ -384,6 +411,10 @@ namespace DeepCarve.Licensing
         {
             if (!Done) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = NeedsHelp, Message = HelpWords };
             var d = Download;
+            // the website's link is GitHub's signed address for the file (lib\services.js), which runs out within minutes:
+            // Try again after a failed download (the key kept in this run) uses setup's own download when it has one
+            if (d != null && _linkGiven && hasOwnSource) d = null;
+            if (d != null) _linkGiven = true;
             if (d == null && !hasOwnSource) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = true, Message = NoDownloadWords };
             return new DeepCarve.Shared.Registration
             {
@@ -403,6 +434,8 @@ namespace DeepCarve.Licensing
             var store = new TrialStore(TrialStore.DefaultFolder, null, TrialPublicKey.Modulus, TrialPublicKey.Exponent, _machineId);
             return store.Verify(payload, signature, key, out var why) == null ? why ?? "the trial answer was refused" : null;
         }
+
+        private bool _linkGiven;
 
         /// <summary>Why the last answer was refused (for setup's log), or null.</summary>
         public string Refused { get; private set; }

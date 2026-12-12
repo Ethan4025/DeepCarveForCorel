@@ -86,7 +86,9 @@ namespace DeepCarve.Licensing
                           (string)body["email"] == "pat@example.invalid" && (string)body["phone"] == "330 555 0100" && (string)body["machineId"] == Pc && (string)body["appVersion"] == "0.1.12",
                         "start: the call does not send the form's fields, this PC's id and the version as the website reads them");
                     Check(body != null && body.Properties().All(x => new[] { "firstName", "lastName", "company", "email", "phone", "machineId", "appVersion" }.Contains(x.Name)), "start: the call sends more than the website reads");
-                    Check(Run(s1.VerifyAsync("12a4", CancellationToken.None)) == TrialSignup.CodeWords && site.Count("/api/trial/verify") == 0, "verify: a code that is not 4 digits is sent");
+                    Check(Run(s1.VerifyAsync("12a4", CancellationToken.None)) == TrialSignup.CodeWords && Run(s1.VerifyAsync("123", CancellationToken.None)) == TrialSignup.CodeWords &&
+                          Run(s1.VerifyAsync("12345678901", CancellationToken.None)) == TrialSignup.CodeWords && site.Count("/api/trial/verify") == 0,
+                          "verify: a code that is not 4 to 10 digits is sent");
                     var keyed = Path.Combine(root, "keyed");
                     var now = DateTime.UtcNow;
                     TrialPublicKey.UseForTest(n, e);
@@ -177,6 +179,16 @@ namespace DeepCarve.Licensing
                     Check(Run(s2c.VerifyAsync(Code, CancellationToken.None)) == null && s2c.Done, "a day-old request: the new request's code does not give the key");
                     site.Ahead = TimeSpan.Zero;
 
+                    // 2d. the code's length is the Twilio Verify service's setting (the website's README asks for 4; Twilio's
+                    // default is 6) and the website takes 4 to 10 digits: setup takes what the website takes
+                    site.TextedCode = "482193";
+                    var s2d = New();
+                    Run(s2d.SendCodeAsync(pat, CancellationToken.None));
+                    Check(Run(s2d.VerifyAsync("482 193", CancellationToken.None)) == null && s2d.Done && (string)site.LastBody(TrialSite.VerifyPath)["code"] == "482193",
+                          "a 6-digit code (Twilio's default length) can't be typed into setup");
+                    site.TextedCode = Code;
+                    Check(!TrialSignup.CodeWords.Contains("4") && !TrialSignup.WrongCodeTriesWords(2).Contains("4 digits"), "words: a code length is promised that the Twilio setting decides");
+
                     // 3. a number that can't get texts, then a different number
                     var s3 = New();
                     site.StartError = "sms_failed";
@@ -197,6 +209,38 @@ namespace DeepCarve.Licensing
                     site.StartError = "too_many_codes";
                     Check(Run(s3b.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.TooManyCodesWords && !s3b.NeedsHelp && site.LastStatus(TrialSite.StartPath) == 429, "too_many_codes (429): not said");
                     site.StartError = null;
+
+                    // 3c. the website's limits (lib\trial.js): /phone allows 3 calls per request a day ("phone-change"), and
+                    // every Send a new code to the same number counts. After 3, /phone is 429 to every number; setup then
+                    // starts a new request through /start, which has no such count.
+                    site.Limits = true;
+                    var s3c = New();
+                    Run(s3c.SendCodeAsync(pat, CancellationToken.None));
+                    var firstId = s3c.RequestId;
+                    Check(Run(s3c.ChangeNumberAsync("330 555 0199", CancellationToken.None)) == null && Run(s3c.ChangeNumberAsync("330 555 0142", CancellationToken.None)) == null &&
+                          Run(s3c.ChangeNumberAsync("330 555 0100", CancellationToken.None)) == null && s3c.RequestId == firstId, "limits: 3 number changes are not allowed on one request");
+                    var startsC = site.Count(TrialSite.StartPath);
+                    Check(Run(s3c.SendAgainAsync(CancellationToken.None)) == null && site.LastStatus(TrialSite.PhonePath) == 429 && site.Count(TrialSite.StartPath) == startsC + 1 &&
+                          s3c.RequestId != firstId && s3c.CodeSent && !s3c.NeedsHelp, "limits: Send a new code after 3 changes is stuck on /phone's 429 (no new request through /start)");
+                    Check(Run(s3c.VerifyAsync(Code, CancellationToken.None)) == null && s3c.Done, "limits: the new request's code does not give the key");
+                    // the same number 3 times in the hour (the /start code counts): the 4th is refused by /phone and /start;
+                    // the request is kept (its last code can still be typed); a different number then goes on through /start
+                    site.Limits = true;
+                    var s3d = New();
+                    Run(s3d.SendCodeAsync(pat, CancellationToken.None));
+                    Check(Run(s3d.SendAgainAsync(CancellationToken.None)) == null && Run(s3d.SendAgainAsync(CancellationToken.None)) == null, "limits: 2 new codes to the same number are refused");
+                    var keptId = s3d.RequestId;
+                    var startsD = site.Count(TrialSite.StartPath);
+                    Check(Run(s3d.SendAgainAsync(CancellationToken.None)) == TrialSignup.TooManyCodesWords && site.LastStatus(TrialSite.PhonePath) == 429 &&
+                          site.Count(TrialSite.StartPath) == startsD + 1 && site.LastStatus(TrialSite.StartPath) == 429 && s3d.RequestId == keptId && s3d.CodeSent && !s3d.NeedsHelp &&
+                          s3d.Contact.Phone == "330 555 0100", "limits: a 4th code to one number in the hour is not said, or the request with a code already texted is dropped");
+                    Check(Run(s3d.ChangeNumberAsync("330 555 0199", CancellationToken.None)) == null && site.LastStatus(TrialSite.PhonePath) == 429 && site.LastStatus(TrialSite.StartPath) == 200 &&
+                          s3d.RequestId != keptId && s3d.Contact.Phone == "330 555 0199" && (string)site.LastBody(TrialSite.StartPath)["phone"] == "330 555 0199",
+                          "limits: a different number after the changes are used up is stuck on /phone's 429");
+                    Check(Run(s3d.VerifyAsync(Code, CancellationToken.None)) == null && s3d.Done, "limits: the different number's code does not give the key");
+                    site.Limits = false;
+                    Check(!TrialSignup.TooManyCodesWords.Contains("Use a different number,") && TrialSignup.TooManyCodesWords.Contains(LicenseWords.Phone),
+                          "words: too_many_codes promises a different number helps (the website's per-computer and per-address limits block it too)");
 
                     // 4. the site closed (403), down, crashed (500 server_error), a bug of ours (400 bad_request), this PC
                     // already had its trial (403 trial_used): help screen, no download
@@ -265,6 +309,20 @@ namespace DeepCarve.Licensing
                     o = Linked(out sources);
                     Check(o.Ok && sources == 0 && File.Exists(got) && File.ReadAllBytes(got).SequenceEqual(trialZip),
                         "link: the linked Trial was not downloaded and checked, or the releases repo was asked (" + o.Message + ")");
+                    // Try again after a failed download (the key kept in this run): the website's link is GitHub's signed
+                    // address, which runs out within minutes, so setup's own download is used then when it has one
+                    var s10 = New();
+                    Run(s10.SendCodeAsync(pat, CancellationToken.None));
+                    Run(s10.VerifyAsync(Code, CancellationToken.None));
+                    var firstReg = s10.ToRegistration(linkHttp);
+                    var againReg = s10.ToRegistration(linkHttp);
+                    Check(firstReg.Download != null && againReg.Done && againReg.Download == null && againReg.RequiredFile == TrialSignup.GateFile,
+                          "link: Try again uses the website's link again (it runs out) though setup has its own download");
+                    var s11 = New();
+                    Run(s11.SendCodeAsync(pat, CancellationToken.None));
+                    Run(s11.VerifyAsync(Code, CancellationToken.None));
+                    Check(s11.ToRegistration(linkHttp, false).Download != null && s11.ToRegistration(linkHttp, false).Download != null,
+                          "link: Try again without a download of setup's own drops the website's link (the only way left)");
                     // the website's link to a Full build: deleted, nothing installed, the help screen (review, 2026-12-11)
                     Offer(fullZip, "/files/DeepCarveSetup.exe");
                     o = Linked(out sources);
@@ -353,6 +411,13 @@ namespace DeepCarve.Licensing
             public volatile bool Crash, Forge;
             public volatile JObject Download;
             public volatile byte[] File;
+            /// <summary>The code the made-up Twilio texts (4 digits by default; the Twilio service may be set to 4-10).</summary>
+            public volatile string TextedCode = Code;
+            private readonly Dictionary<string, List<DateTime>> _events = new Dictionary<string, List<DateTime>>();
+            private bool _limits;
+            /// <summary>The website's rate limits (lib\trial.js limited / sendCode / phone): off by default, since the other
+            /// cases start many requests from this one PC; set it to start them from none counted.</summary>
+            public bool Limits { get { lock (_requests) return _limits; } set { lock (_requests) { _limits = value; _events.Clear(); } } }
             /// <summary>How far the site's clock is ahead of this PC's.</summary>
             public TimeSpan Ahead { get; set; }
             /// <summary>Always 0: this made-up site never texts (the real one does, through Twilio).</summary>
@@ -476,6 +541,26 @@ namespace DeepCarve.Licensing
             // what Twilio's send would say: "sent" or one of the start errors
             private string Texted() => StartError == null || StartError == "closed" ? "sent" : StartError;
 
+            // lib\trial.js limited(): at max events in the window -> limited (nothing added), else one event added
+            private bool Limited(string bucket, int max, TimeSpan window)
+            {
+                if (!_limits) return false;
+                var t = Now;
+                if (!_events.TryGetValue(bucket, out var l)) _events[bucket] = l = new List<DateTime>();
+                if (l.Count(x => x >= t - window) >= max) return true;
+                l.Add(t);
+                return false;
+            }
+
+            // lib\trial.js sendCode(): 3 per number an hour, 10 per IP an hour, 6 per PC a day, then Twilio
+            private string SendCode(string phone, string machineId)
+            {
+                if (Limited("code:phone:" + phone, 3, TimeSpan.FromHours(1))) return "too_many_codes";
+                if (Limited("code:ip:127.0.0.1", 10, TimeSpan.FromHours(1))) return "too_many_codes";
+                if (Limited("code:machine:" + machineId, 6, TimeSpan.FromDays(1))) return "too_many_codes";
+                return Texted();
+            }
+
             /// <summary>lib\trial.js start / phone / verify.</summary>
             private JObject Answer(string path, JObject body, out int status)
             {
@@ -492,7 +577,7 @@ namespace DeepCarve.Licensing
                     { status = 400; return Err("bad_request"); }
                     var phone = Phone(body["phone"]);
                     if (phone == null) { status = 400; return Err("phone_invalid"); }
-                    var sent = Texted();
+                    var sent = SendCode(phone, machineId);
                     if (sent != "sent") { status = sent == "too_many_codes" ? 429 : 400; return Err(sent); }
                     var r = new Req { Id = "req-" + Interlocked.Increment(ref _ids), Phone = phone, MachineId = machineId, CreatedAt = now, CodeSentAt = now };
                     _requests[r.Id] = r;
@@ -505,7 +590,9 @@ namespace DeepCarve.Licensing
                     if (r == null || r.Verified || now - r.CreatedAt > RequestLife) { status = 404; return Err("expired_code"); }
                     var phone = Phone(body["phone"]);
                     if (phone == null) { status = 400; return Err("phone_invalid"); }
-                    var sent = Texted();
+                    // counted before the text is sent, as the website does (a send that fails still counts)
+                    if (Limited("phone-change:" + r.Id, 3, TimeSpan.FromDays(1))) { status = 429; return Err("too_many_codes"); }
+                    var sent = SendCode(phone, r.MachineId);
                     if (sent != "sent") { status = sent == "too_many_codes" ? 429 : 400; return Err(sent); }
                     r.Phone = phone; r.CodeSentAt = now; r.Tries = 0;
                     return new JObject { ["requestId"] = r.Id };   // the same id
@@ -519,7 +606,7 @@ namespace DeepCarve.Licensing
                     {
                         if (r.Tries >= CodeTries) { status = 403; return Err("wrong_code", 0); }
                         if (!System.Text.RegularExpressions.Regex.IsMatch(code, "^[0-9]{4,10}$")) { status = 400; return Err("wrong_code", CodeTries - r.Tries); }
-                        if (code != Code) { r.Tries++; status = 403; return Err("wrong_code", Math.Max(0, CodeTries - r.Tries)); }
+                        if (code != TextedCode) { r.Tries++; status = 403; return Err("wrong_code", Math.Max(0, CodeTries - r.Tries)); }
                         r.Verified = true;
                     }
                     if (_ended != null && _ended == r.MachineId) { status = 403; return Err("trial_used"); }

@@ -21,7 +21,7 @@ namespace DeepCarve.Setup
     /// allowed to go back and set a new phone number ... after they have set their phone number the download will start
     /// and the license key for the demo version will be applied"):
     ///   after HubSpot says the form went in: "Check your phone number", with what was typed into the form (when the form
-    ///   page could read it; else typed here), Send code; deepcarve.design texts a 4-digit code (through Twilio; setup has
+    ///   page could read it; else typed here), Send code; deepcarve.design texts a code (4 digits asked of Twilio; setup takes 4 to 10, as the website does; setup has
     ///   no Twilio or HubSpot credentials) and gives this computer its trial key once the code is right (TrialSignup,
     ///   src\Licensing\TrialStart.cs). A wrong code says the tries left (3 per code); Send a new code (same number);
     ///   Use a different number (the website adds it to HubSpot). This PC already had its trial (trial_used): the help
@@ -37,7 +37,7 @@ namespace DeepCarve.Setup
     {
         private TableLayoutPanel _phonePage, _helpPage;
         private readonly TextBox _first = Box(), _last = Box(), _company = Box(), _email = Box(), _phone = Box();
-        private readonly TextBox _code = new TextBox { MaxLength = 4, Width = 110, Font = Brand.Strong(14f), TextAlign = HorizontalAlignment.Center, Margin = new Padding(0, 2, 0, 8) };
+        private readonly TextBox _code = new TextBox { MaxLength = TrialSignup.CodeMaxDigits, Width = 150, Font = Brand.Strong(14f), TextAlign = HorizontalAlignment.Center, Margin = new Padding(0, 2, 0, 8) };
         private readonly Label _codeHeading = Heading("Code from the text message");
         private readonly FlowLayoutPanel _codeRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
         private readonly LinkLabel _again = new LinkLabel { Text = TrialSignup.NewCodeLink, AutoSize = true, Margin = new Padding(18, 12, 0, 0) };
@@ -79,7 +79,7 @@ namespace DeepCarve.Setup
             _code.KeyPress += (s, e) => { if (!char.IsDigit(e.KeyChar) && !char.IsControl(e.KeyChar)) e.Handled = true; };
             _again.LinkClicked += (s, e) => { if (!_picture) _ = SendAgainAsync(); };
             _other.LinkClicked += (s, e) => { if (!_picture) ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code."); };
-            _phoneIntro.Text = "DeepCarve texts a 4-digit code to your phone. Once the code is typed here, deepcarve.design gives this " +
+            _phoneIntro.Text = "DeepCarve texts a code to your phone. Once the code is typed here, deepcarve.design gives this " +
                                "computer its 30-day trial key, and the download starts.";
             _phonePage = Page(Title("Check your phone number"), _phoneIntro, grid, _codeHeading, _codeRow, _phoneMessage);
 

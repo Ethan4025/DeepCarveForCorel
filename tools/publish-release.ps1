@@ -92,6 +92,15 @@ $keyFile = Join-Path $PSScriptRoot 'update-key.txt'
 . (Join-Path $PSScriptRoot 'release-preview.ps1')
 # Trial releases are built and dry-run here, never published yet: the trial public key, the website's trial calls and the
 # owner's OK come first (docs\Trial-Merge.md).
+# The trial public key first of all (src\Licensing\TrialPublicKey.cs, pasted from `npm run key:public` in the website
+# folder): without it the add-on's trial gate is off and setup checks no signed answer from deepcarve.design. This stays
+# when the line after it is lifted: a Trial release without the key is never published.
+$trialKeyBuilt = $false
+if ($isTrial) {
+  $tpk = [IO.File]::ReadAllText((Join-Path $root 'src\Licensing\TrialPublicKey.cs'))
+  $trialKeyBuilt = ($tpk -match 'BuiltModulus = "[A-Za-z0-9+/]{340,}={0,2}"') -and ($tpk -match 'BuiltExponent = "[A-Za-z0-9+/]+={0,2}"')
+}
+if ($isTrial -and -not $trialKeyBuilt -and ($FromPreview -or -not ($WhatIf -or $DryRun))) { throw 'The trial public key is not built in (src\Licensing\TrialPublicKey.cs is empty): paste the modulus and exponent from `npm run key:public` in the website folder, then build again. Nothing was published.' }
 if ($isTrial -and ($FromPreview -or -not ($WhatIf -or $DryRun))) { throw 'Trial releases are not published yet (docs\Trial-Merge.md): use -DryRun or -WhatIf, without -FromPreview.' }
 if ($FromPreview -and $DryRun) { throw '-FromPreview publishes the preview a dry run made; it cannot be a dry run itself.' }
 if ($FromPreview -and $PSBoundParameters.ContainsKey('Bump') -and $Bump -ne 'none') { throw '-FromPreview never changes the version: the preview was built with the version in src\Directory.Build.props. Leave out -Bump.' }
@@ -156,6 +165,7 @@ if ($WhatIf) {
   "  version: $old -> $ver" + $(if ($Bump -eq 'none') { ' (not bumped)' } else { '' })
   "  channel: $Channel" + $(if ($Channel -eq 'beta') { ' (a test release, --prerelease)' } else { ' (a full release; needs -Approved)' })
   '  update key: ' + $(if (Test-Path -LiteralPath $keyFile) { 'tools\update-key.txt found' } elseif ($AllowNoKey) { 'not found (-AllowNoKey: the setup will have updates off)' } else { 'not found: the real run would stop here' })
+  if ($isTrial) { '  trial public key: ' + $(if ($trialKeyBuilt) { 'built in (src\Licensing\TrialPublicKey.cs)' } else { 'NOT built in: a real Trial release would stop here (npm run key:public in the website folder)' }) }
   "  1. set <Version>$ver</Version> in src\Directory.Build.props"
   '  edition: ' + $Edition + '   tag ' + $tag + ', files ' + $setupName + ' and ' + $infoName
   '  2. powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-build.ps1 -Name release   (must print all its OK lines)'
