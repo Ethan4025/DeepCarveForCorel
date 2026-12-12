@@ -178,10 +178,19 @@ namespace DeepCarve.Setup
                 Check(ok && f.FieldErrors.Count == 0, "the form filled in: every box right, ready for Send code (not pressed: nothing is sent)");
                 f.ShowRegistrationForm(null);
                 await Snap(f, "register-2b-form-filled.png");
-                // the phone check after a code was sent (made-up number)
+                // the phone check after a code was texted (SMS channel, missing/"" also behaves this way): the number the
+                // code went to, the 4-box code entry, Confirm
                 f.ShowCodeSent("(330) 555-0100", "");
-                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm" && f.CodeBoxShown && f.PhoneText == "(330) 555-0100", "the phone check: the number the code went to, the code box, Confirm");
+                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm" && f.CodeBoxShown && f.PhoneText == "(330) 555-0100" && !f.EmailMode, "the phone check (SMS): the number the code went to, the 4-box code entry, Confirm");
                 await Snap(f, "register-2c-phone-check.png");
+                // the same step when the code was emailed (email channel): "code from the email", the email named, the 4-box entry
+                f.ShowCodeSentEmail("pat@example.invalid", "");
+                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm" && f.CodeBoxShown && f.EmailMode, "the phone check (email): the 4-box code entry, Confirm, the email wording");
+                await Snap(f, "register-2c-email-code.png");
+                // typed into the boxes: the combined value is the code the verify call needs
+                f.ShowCodeSentEmail("pat@example.invalid", "4821");
+                Check(f.CodeBoxShown, "the email code step holds the four typed digits");
+                await Snap(f, "register-2c-email-code-typed.png");
                 f.ShowCodeSent("(330) 555-0100", "1111");
                 f.ShowPhoneCheck(PhoneStage.Code, TrialSignup.WrongCodeTriesWords(2));
                 Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm", "phone check: a wrong code is said, the code can be typed again (Send a new code, Use a different number)");
