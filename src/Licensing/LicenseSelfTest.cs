@@ -267,8 +267,11 @@ namespace DeepCarve.Licensing
             var root = Path.Combine(Path.GetTempPath(), "deepcarve-policy-selftest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             try
             {
+                // a build without any trial public key (empty strings, whatever is built in; no engine, so the real
+                // License folder is not read): the policy decides nothing
+                LicenseGate.UseForTest(null, "", "");
                 var built = decides();
-                Check(LicenseGate.HasKey || (built.Length == 2 && !built[0]), "policy: without the trial public key the policy still decides");
+                Check(!LicenseGate.HasKey && built.Length == 2 && !built[0] && built[1], "policy: without the trial public key the policy still decides, or the tools are not open");
                 using (var rsa = new RSACng(2048))
                 {
                     var p = rsa.ExportParameters(false);

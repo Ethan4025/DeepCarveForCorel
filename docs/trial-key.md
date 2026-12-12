@@ -250,9 +250,9 @@ What the add-on side does with the answer:
 - `payload` and `signature` are checked the moment `verify` answers, **before the download starts**
   (`TrialSignup.VerifyAsync` -> `TrialStore.Verify`: the trial public key, kind `trial`, the key, this PC's
   machineId). An answer that fails any of these is refused: no key, the help screen, nothing downloaded. After the
-  install they are kept with the same check as the add-on's (`TrialStore.Accept`). Without the trial public key built
-  in (the gate is off) there is nothing to check with: only the key is kept and the add-on activates it at its first
-  start.
+  install they are kept with the same check as the add-on's (`TrialStore.Accept`). The trial public key is built in
+  (2026-12-11), so every answer is checked; only a build with that key emptied would keep just the key (the add-on
+  would activate it at its first start).
 - `download` is the **only** download of the registration setup (it carries no download key: `make-setup.ps1 -Register`
   builds it without one and `tools\check-no-key.ps1` checks the built file). Setup uses it only when it is complete: an https
   link, a 64-hex SHA-256, a `size` above 0 and a version; it checks size and SHA-256 before anything is installed (a file that
@@ -272,9 +272,11 @@ What the add-on side does with the answer:
 - **The code length**: setup and the website take 4 to 10 digits, but how many Twilio texts is the Verify service's
   setting (the website's README asks for 4; Twilio's default is 6). Check the production service before going live:
   the owner's "4 digit number" assumes 4.
-- **The trial public key** (not the website's gap, a release blocker): `src\Licensing\TrialPublicKey.cs` is empty
-  until the owner pastes `npm run key:public` (from the production `TRIAL_SIGNING_KEY`); until then setup and the
-  add-on check no signed answer. `tools\publish-release.ps1` refuses a Trial release without it.
+- **The trial public key** (not the website's gap): **built in** since 2026-12-11. `src\Licensing\TrialPublicKey.cs`
+  holds deepcarve.design's trial public key (from `npm run key:public`, checked against the production
+  `TRIAL_SIGNING_KEY`), so setup and the add-on check every signed answer and Trial builds lock after the 30 days.
+  Code only: not yet tried in CorelDRAW. `tools\publish-release.ps1` still refuses a Trial release without it. The
+  self-tests never use it: they sign with a throw-away key (`TrialPublicKey.UseForTest`).
 - **A trial release**: no `trial-v` release with `DeepCarveSetup-Trial.exe` is published, so `download` is `null` today and
   the registration setup ends on the help screen after the key. The release's asset must have GitHub's `sha256` digest
   (GitHub adds it to new uploads) and a size, or the website skips it.

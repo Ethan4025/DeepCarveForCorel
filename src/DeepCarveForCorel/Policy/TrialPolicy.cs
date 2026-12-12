@@ -8,8 +8,9 @@ namespace DeepCarve.Corel.Policy
 {
     /// <summary>
     /// The Trial edition's policy (docs\Trial-Merge.md): the only file of DeepCarve.dll that talks to the trial gate
-    /// (DeepCarveLicense.dll, src\Licensing). Compiled only with DEEPCARVE_TRIAL (src\Directory.Build.props). While the
-    /// gate is off (no trial public key built in) it decides nothing and the add-on behaves as the Full edition.
+    /// (DeepCarveLicense.dll, src\Licensing). Compiled only with DEEPCARVE_TRIAL (src\Directory.Build.props). The trial
+    /// public key is built in (2026-12-11), so the gate is on and decides; only a build with that key emptied would
+    /// decide nothing and behave as the Full edition.
     /// </summary>
     internal sealed class TrialPolicy : ILicensePolicy
     {

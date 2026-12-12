@@ -43,7 +43,7 @@
 # before) or Trial (tag trial-v<version>, DeepCarveSetup-Trial.exe, release-trial.json, in the same releases repo; built
 # with tools\make-setup.ps1 -Edition Trial -Full from the same commit). Both = Full, then Trial, for -WhatIf / -DryRun only.
 # A Full add-on never takes a trial release and a Trial add-on takes only trial releases (Policy\ReleaseNames.cs). Trial
-# releases are not published yet: -DryRun and -WhatIf only until the trial public key and the website's calls are in.
+# releases are not published yet: -DryRun and -WhatIf only until the website's calls are tried and the owner says so (the trial public key is built in since 2026-12-11).
 param(
   [ValidateSet('Full', 'Trial', 'Both')][string]$Edition = 'Full',
   [ValidateSet('patch', 'none')][string]$Bump = 'patch',
@@ -90,10 +90,10 @@ $json  = if ($inPreview) { Join-Path $preview $infoName } else { Join-Path $root
 $payloadZip = Join-Path $root 'src\DeepCarveSetup\payload.zip'
 $keyFile = Join-Path $PSScriptRoot 'update-key.txt'
 . (Join-Path $PSScriptRoot 'release-preview.ps1')
-# Trial releases are built and dry-run here, never published yet: the trial public key, the website's trial calls and the
+# Trial releases are built and dry-run here, never published yet: the website's trial calls (tried against the deployed site) and the
 # owner's OK come first (docs\Trial-Merge.md).
-# The trial public key first of all (src\Licensing\TrialPublicKey.cs, pasted from `npm run key:public` in the website
-# folder): without it the add-on's trial gate is off and setup checks no signed answer from deepcarve.design. This stays
+# The trial public key (src\Licensing\TrialPublicKey.cs, from `npm run key:public` in the website folder; built in since
+# 2026-12-11): a build with it emptied would have the trial gate off and check no signed answer from deepcarve.design. This stays
 # when the line after it is lifted: a Trial release without the key is never published.
 $trialKeyBuilt = $false
 if ($isTrial) {

@@ -35,7 +35,7 @@ try {
   if (-not $asm.GetType('DeepCarve.Licensing.LockedDocker')) { $bad += 'license check: the prompt docker DeepCarve.Licensing.LockedDocker is missing' }
   $gate = $asm.GetType('DeepCarve.Licensing.LicenseGate', $true)
   $hasKey = $gate.GetProperty('HasKey').GetValue($null)
-  "license gate: " + $(if ($hasKey) { 'ON (trial public key built in)' } else { 'off in this build (no trial public key yet: nothing is locked or removed)' })
+  "license gate: " + $(if ($hasKey) { 'ON (trial public key built in)' } else { 'OFF in this build (src\Licensing\TrialPublicKey.cs has no trial public key built in: nothing is locked or removed)' })
 } catch { $bad += 'license self-test not run: ' + $(if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }) }
 # the prompt's workspace files: well-formed, hosting the prompt in the DeepCarve Orders docker's place
 try {

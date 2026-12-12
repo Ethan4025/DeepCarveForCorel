@@ -33,8 +33,8 @@ touched for that, and nothing has to be merged between branches.
 carries neither. The registration setup is always the Trial edition (it gives out trial keys).
 
 Releases: `tools\publish-release.ps1 -Edition Full|Trial|Both`. Full publishes as before. **Trial (and Both) only
-runs with `-WhatIf` or `-DryRun`** for now: nothing for the Trial edition is published until the owner says so and the
-trial public key is in (below). A dry run puts the files in `dist\release-preview-trial`.
+runs with `-WhatIf` or `-DryRun`** for now: nothing for the Trial edition is published until the owner says so (the
+trial public key is built in since 2026-12-11, below). A dry run puts the files in `dist\release-preview-trial`.
 
 ## The separate parts
 
@@ -114,10 +114,18 @@ release (`ReleaseNames.Full`) from the releases repo, checks it, and puts it in 
 
 ## Turning it on
 
-The trial gate stays **off** until the trial public key is filled in: `BuiltModulus` and `BuiltExponent` in
-`src\Licensing\TrialPublicKey.cs`. Get them with `npm run key:public` in the deepcarve-design folder. A build without
-the key locks nothing, removes nothing and calls nothing; the registration setup then keeps only the key (no signed
-answer), and the add-on checks it in at its first start.
+The trial gate is **on** (2026-12-11): the trial public key is built in (`BuiltModulus` and `BuiltExponent` in
+`src\Licensing\TrialPublicKey.cs`, from `npm run key:public` in the deepcarve-design folder, checked against the site's
+signing key). Trial builds now lock after 30 days. Code only: not yet tried in CorelDRAW. A new key pair means pasting
+the new values there and a new release. (A build with the key emptied would lock nothing, remove nothing and call
+nothing, and the registration setup would keep only the key.) The self-tests never rely on the built-in key: they sign
+with a throw-away key through `TrialPublicKey.UseForTest` / `LicenseGate.UseForTest` and put it back afterwards.
+
+The Full edition is not touched by any of this: it compiles no `src\Licensing` file (`tools\check-build.ps1` adds them
+only with `DeepCarveEdition=Trial`), so it has no gate, no call to deepcarve.design and no removal. Proved by
+`src\DeepCarveForCorel\Policy\LicensePolicySelfTest.cs` (Full branch: the Full policy decides nothing, no
+`DeepCarve.Licensing` type is in DeepCarve.dll, the tools open without a sign-in), run by `tools\check-build.ps1`, and by
+`tools\make-setup.ps1`, which stops when a Full add-on carries trial files.
 
 ## Honest limits
 

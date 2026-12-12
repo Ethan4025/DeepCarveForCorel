@@ -454,8 +454,8 @@ namespace DeepCarve.Licensing
             if (r.Kind != TrialStartKind.Ok) return Words(r);
             // the signed answer checked BEFORE the key counts (review, 2026-12-11): an answer that is not signed by
             // deepcarve.design, not a trial answer, or for another key or another computer never starts the download.
-            // The same check the add-on makes (TrialStore.Verify). Without the trial public key built in (the gate is off)
-            // there is nothing to check it with; the add-on then checks the key in at its first start.
+            // The same check the add-on makes (TrialStore.Verify), with the trial public key built in (since 2026-12-11).
+            // Only a build with that key emptied would have nothing to check it with (the add-on would check the key in at its first start).
             var refused = CheckAnswer(r.Key, r.SignedJson);
             if (refused != null) { Refused = refused; return Words(TrialStartKind.BadAnswer); }
             Key = r.Key;
@@ -540,8 +540,8 @@ namespace DeepCarve.Licensing
         /// <summary>
         /// Writes the key and its signed answer where the add-on's trial gate reads them (<paramref name="licenseFolder"/>,
         /// normally TrialStore.DefaultFolder), checked the same way the add-on checks them (TrialStore.Accept: signature,
-        /// kind, key, this PC). Without the trial public key built in (the gate is off) only the key is kept: the add-on
-        /// then checks it in at its first start. Also restore.json { mode: trial, key }. Null when kept, else why not.
+        /// kind, key, this PC; the trial public key is built in since 2026-12-11). Only a build with that key emptied would
+        /// keep just the key (the add-on would check it in at its first start). Also restore.json { mode: trial, key }. Null when kept, else why not.
         /// </summary>
         public string Keep(string licenseFolder, DateTime nowUtc)
         {
