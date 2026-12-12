@@ -3,6 +3,7 @@ using System.Collections;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 
 namespace DeepCarve.Licensing
 {
@@ -23,16 +24,48 @@ namespace DeepCarve.Licensing
         /// <summary>The most characters a serial is sent as (the website's field cap).</summary>
         public const int Max = 128;
 
+        /// <summary>The longest the WMI/CIM read is given before it is abandoned and "" (no serial) is used. The read is
+        /// bounded so a wedged Winmgmt service, a corrupt WMI repository or a stalled disk driver — which can make
+        /// ExecQuery/iteration block forever — degrades to an empty serial and a normal open, never a launcher stuck on
+        /// the welcome screen with Get started greyed and no help/contact path (owner, 2026-12-12).</summary>
+        public const int ReadTimeoutMs = 4000;
+
         private static string _current;
         private static bool _made;
 
         /// <summary>The normalised serial for this PC's system drive; "" when there is none or it is junk/filler. Worked
-        /// out once per run.</summary>
+        /// out once per run. The hardware read is time-bounded (<see cref="ReadTimeoutMs"/>): a read that hangs is
+        /// abandoned and "" is used, so this never holds up the launcher's /open check.</summary>
         public static string Current()
         {
             if (_made) return _current;
             _made = true;
-            return _current = Normalize(Raw());
+            return _current = Normalize(BoundedRead(Raw, ReadTimeoutMs));
+        }
+
+        /// <summary>
+        /// Runs <paramref name="read"/> on a background thread and waits at most <paramref name="timeoutMs"/>. A read
+        /// that does not finish in time is abandoned (the thread is left to die on its own) and "" is returned; a read
+        /// that throws or a null <paramref name="read"/> is "" as well. <see cref="Normalize"/> then treats "" as no
+        /// serial. The WMI read (<see cref="Raw"/>) has no timeout of its own and can block forever on a broken WMI
+        /// service, so bounding it here is what keeps a stalled read from wedging the open-check. Pure enough that the
+        /// self-test drives it with a deliberately slow and a throwing reader.
+        /// </summary>
+        internal static string BoundedRead(Func<string> read, int timeoutMs)
+        {
+            if (read == null) return "";
+            try
+            {
+                string got = null;
+                var t = new Thread(() => { try { got = read(); } catch (Exception) { /* no serial */ } })
+                {
+                    IsBackground = true,
+                    Name = "disk-serial-read",
+                };
+                t.Start();
+                return t.Join(timeoutMs < 0 ? 0 : timeoutMs) ? (got ?? "") : "";   // timed out: abandon it, send ""
+            }
+            catch (Exception) { return ""; }
         }
 
         /// <summary>

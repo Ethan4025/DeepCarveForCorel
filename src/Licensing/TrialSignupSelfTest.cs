@@ -141,6 +141,18 @@ namespace DeepCarve.Licensing
                       DiskSerial.Normalize("To Be Filled By O.E.M.") == "" && DiskSerial.Normalize("0123456789") == "" && DiskSerial.Normalize("null") == "" &&
                       DiskSerial.Normalize("Serial Number") == "" && DiskSerial.Normalize(string.Concat(Enumerable.Repeat("AB3D", 50))).Length == 128,
                       "disk serial: a filler value (NONE/NULL/N/A/UNKNOWN/Default string/To Be Filled By O.E.M./0123456789) is sent, or 128 is not the cap");
+                // DiskSerial.BoundedRead (owner, 2026-12-12): the WMI read is time-bounded, so a hung read is abandoned
+                // and "" (no serial) sent, never leaving the launcher's /open check stuck. A stalled read returns "" at
+                // the bound, not after the full sleep; a prompt read is passed straight through; a throwing or null read
+                // is "".
+                var slowStart = DateTime.UtcNow;
+                var bounded = DiskSerial.BoundedRead(() => { Thread.Sleep(5000); return "LATE-SERIAL"; }, 150);
+                Check(bounded == "" && (DateTime.UtcNow - slowStart).TotalSeconds < 3,
+                      "disk serial: a stalled read is not abandoned to \"\" at the time bound");
+                Check(DiskSerial.BoundedRead(() => " ok-serial ", 2000) == " ok-serial " &&
+                      DiskSerial.BoundedRead(() => { throw new InvalidOperationException("boom"); }, 500) == "" &&
+                      DiskSerial.BoundedRead(null, 500) == "",
+                      "disk serial: a prompt read is not returned unchanged, or a throwing/null read is not \"\"");
 
                 using (var rsa = new RSACng(2048))
                 using (var site = new FakeSite(rsa))
