@@ -62,7 +62,7 @@ if ($Edition -eq 'Trial') { 'Update key: not used (the Trial edition carries no 
 # 0c. the small setup's key (2026-12-10): tools\setup-key.txt -> src\DeepCarveSetup\obj\setup.key, a key of its own,
 # because the small setup is a public file and its key can be taken out of it. Without tools\setup-key.txt it gets the
 # add-on's key (said below: fine for a test, not for the website); without either it says it can't download.
-$setupKey = "$(& (Join-Path $PSScriptRoot 'make-update-key.ps1') -Setup)"
+$setupKey = if ($Edition -eq 'Trial') { 'Setup key: not used (the Trial edition carries no GitHub key)' } else { "$(& (Join-Path $PSScriptRoot 'make-update-key.ps1') -Setup)" }
 $setupKey
 
 # 1. the add-on (of this edition: -p:DeepCarveEdition), as it is in the source now, and DeepCarve Files (DeepCarveFiles.exe) beside it
