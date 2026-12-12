@@ -168,6 +168,15 @@ namespace DeepCarve.Shared
             _checked = true;
         }
 
+        /// <summary>True when the zip (after <see cref="Check"/>) holds the file <paramref name="entry"/> ("DeepCarve/x.dll").</summary>
+        public bool Has(string entry)
+        {
+            using (var zip = Open())
+                foreach (var e in zip.Entries)
+                    if (string.Equals(e.FullName.Replace('\\', '/'), entry, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
         /// <summary>The zip, after <see cref="Check"/>.</summary>
         public ZipArchive Open(bool requireHash = false)
         {

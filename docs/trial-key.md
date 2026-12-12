@@ -147,6 +147,8 @@ POST {base}/api/trial/start
 { "firstName": "...", "lastName": "...", "company": "...", "email": "...", "phone": "330 555 0100",
   "machineId": "<64 hex, as above>", "appVersion": "0.1.12" }
 -> 200 { "requestId": "..." }                       a 4-digit code was texted to the phone (Twilio)
+                                                    the website writes this phone to the HubSpot contact (by email)
+                                                    on EVERY /start, also when it differs from the form's
 -> 4xx { "error": "phone_invalid" }                 setup: "That phone number was not accepted ..." (can change the number)
 -> 4xx { "error": "too_many_codes" }                setup: "Too many codes went to that number ..." (can change the number)
 -> 4xx { "error": "sms_failed" }                    setup: "A text message could not be sent ..." (can change the number)
@@ -167,17 +169,35 @@ POST {base}/api/trial/phone                         "Use a different number" and
 -> 4xx as for /start
 ```
 
-Anything else (no internet, a 5xx, an answer setup can't read) shows the help screen and downloads nothing.
+Anything else (no internet, a 5xx, an answer setup can't read) shows the help screen and downloads nothing. **No
+redirects** (review, 2026-12-11): setup does not follow a redirect on these three calls (a 301/302/307/308 is "an answer
+setup can't read", so the help screen). They must answer at exactly `https://deepcarve.design/api/trial/...`: no move
+to `www.`, no added or removed trailing slash.
+
+**A new number after a failed first /start** (review, 2026-12-11): when the first `/start` ends in `sms_failed`,
+`phone_invalid` or `too_many_codes` there is no `requestId` yet, so the edited number goes out as a new `/start`
+(not `/phone`). That is why `/start` updates the HubSpot contact's phone every time: the owner's "a new phone number
+that will also be added to hubspot" holds on both paths.
 
 What the add-on side does with the answer:
 
-- `payload` and `signature` are checked exactly as the add-on checks an activate answer (`TrialStore.Accept`: the
-  trial public key, kind `trial`, the key, this PC's machineId) before they are kept. Without the trial public key
-  built in (the gate is off) only the key is kept and the add-on activates it at its first start.
+- `payload` and `signature` are checked the moment `verify` answers, **before the download starts**
+  (`TrialSignup.VerifyAsync` -> `TrialStore.Verify`: the trial public key, kind `trial`, the key, this PC's
+  machineId; review, 2026-12-11). An answer that fails any of these is refused: no key, the help screen, nothing
+  downloaded. After the install they are kept with the same check as the add-on's (`TrialStore.Accept`). Without the
+  trial public key built in (the gate is off) there is nothing to check with: only the key is kept and the add-on
+  activates it at its first start.
 - `download` is optional. When it is there and complete (an https link, a 64-hex SHA-256, a size above 0, a version)
   setup downloads that file instead of the newest trial release and checks its size and SHA-256 before anything is
   installed. `size` is an addition to the first proposal: setup checks size and SHA-256 together, as for releases.
   `null` (or anything incomplete): the newest `trial-v` release from the releases repo.
+- `download.url` may redirect (GitHub release files and CDNs do): setup follows at most 5 redirects, each only to an
+  https address. It sends no key or cookie with it.
+- Whichever way the download comes (the link or the trial releases), it is installed only when its files carry the
+  trial gate `DeepCarve/DeepCarveLicense.dll` (the test `tools\publish-release.ps1` makes on `payload.zip`).
+  `download` sits outside the signed payload, so a link to a Full build (`DeepCarveSetup.exe` of a `v` release,
+  which has no trial and no sign-in) is deleted after the download, nothing is installed, and the help screen shows
+  (review, 2026-12-11). The link must point at a `DeepCarveSetup-Trial.exe`.
 
 What the website must do (proposed):
 
@@ -186,5 +206,9 @@ What the website must do (proposed):
 - On `verify`: make the key (or give back the key this machineId already has), start its 30 days, count this PC
   against it (one computer per key), and sign the answer as for `/api/license/activate`, so the add-on's first
   check-in with that key is not refused as `too_many_computers`.
+- On `start`: write the phone to the HubSpot contact (by email) every time, also when it differs from the form's
+  (a number changed after a failed first `start` arrives this way).
 - On `phone`: send a new code to the new number and add the number to the HubSpot contact.
+- Answer the three calls at exactly `https://deepcarve.design` with no redirect; give `download.url` only for a
+  `DeepCarveSetup-Trial.exe`, over https.
 - Keep the count (keys given, PCs, check-ins with IP) on deepcarve.design.

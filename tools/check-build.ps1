@@ -251,6 +251,8 @@ $setupProj = @"
     <Compile Include="$root\src\Shared\SessionCheck.cs" />
     <Compile Include="$root\src\Shared\VerifiedDownload.cs" />
     <Compile Include="$root\src\Shared\LinkReleaseSource.cs" />
+    <Compile Include="$root\src\Shared\AddonFolderAccess.cs" />
+    <Compile Remove="$root\src\DeepCarveSetup\TrialFolderAccess.cs" Condition="'`$(DeepCarveEdition)' != 'Trial'" />
     <!-- the Trial setup only: the phone check and the trial key (as src\DeepCarveSetup\DeepCarveSetup.csproj) -->
     <Compile Include="$root\src\Licensing\TrialStart.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\Licensing\TrialStore.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />

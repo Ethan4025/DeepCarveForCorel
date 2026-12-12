@@ -62,23 +62,50 @@ namespace DeepCarve.Licensing
                         "start: the call does not send the form's fields, this PC's id and the version as proposed");
                     Check(body != null && body.Properties().All(x => new[] { "firstName", "lastName", "company", "email", "phone", "machineId", "appVersion" }.Contains(x.Name)), "start: the call sends more than proposed");
                     Check(Run(s1.VerifyAsync("12a4", CancellationToken.None)) == TrialSignup.CodeWords && site.Count("/api/trial/verify") == 0, "verify: a code that is not 4 digits is sent");
-                    Check(Run(s1.VerifyAsync(Code, CancellationToken.None)) == null && s1.Done && s1.Key == Key && !s1.NeedsHelp, "verify: the right code does not give the key");
                     var keyed = Path.Combine(root, "keyed");
                     var now = DateTime.UtcNow;
                     TrialPublicKey.UseForTest(n, e);
                     try
                     {
+                        // the signed answer is checked when it comes, before the key counts (and so before any download)
+                        Check(Run(s1.VerifyAsync(Code, CancellationToken.None)) == null && s1.Done && s1.Key == Key && !s1.NeedsHelp && s1.Refused == null,
+                              "verify: the right code with a good signed answer does not give the key (" + s1.Refused + ")");
                         Check(s1.Keep(keyed, now) == null, "keep: the signed answer was not kept");
                         var st = new TrialStore(keyed, () => now, n, e, Pc).Evaluate();
                         Check(st.Kind == TrialKind.Active && st.Key == Key, "keep: the add-on's trial store does not read the kept answer as an active trial (" + st.Kind + ", " + st.Why + ")");
                         Check(RestoreConfig.Load(keyed).Key == Key && RestoreConfig.Load(keyed).Mode == RestoreConfig.ModeTrial, "keep: restore.json does not say trial with the key");
-                        // an answer for another PC is refused by the same check the add-on makes
+                        // an answer for another PC, for another key, or not signed by the site: refused when it comes (the
+                        // same check the add-on makes), so no key, the help screen and NO download (review, 2026-12-11)
                         var other = new TrialSignup(new TrialStartClient(http, site.Base), MachineId.Compute("another", "PC"), "0.1.12");
                         Run(other.SendCodeAsync(pat, CancellationToken.None));
                         site.SignFor = Pc;
-                        Run(other.VerifyAsync(Code, CancellationToken.None));
+                        var otherWords = Run(other.VerifyAsync(Code, CancellationToken.None));
                         site.SignFor = null;
-                        Check(other.Keep(Path.Combine(root, "other"), now) != null, "keep: an answer signed for another PC is kept");
+                        Check(otherWords == TrialSignup.HelpWords && other.NeedsHelp && !other.Done && other.Key == null && (other.Refused ?? "").Contains("another computer"),
+                              "verify: an answer signed for another PC gives the key (the download would start): " + other.Refused);
+                        Check(other.Keep(Path.Combine(root, "other"), now) != null && !File.Exists(Path.Combine(root, "other", TrialStore.FileName)), "keep: an answer signed for another PC is kept");
+                        var otherKey = New();
+                        Run(otherKey.SendCodeAsync(pat, CancellationToken.None));
+                        site.SignKey = "DCT-AAAA-BBBB-CCCC";
+                        Run(otherKey.VerifyAsync(Code, CancellationToken.None));
+                        site.SignKey = null;
+                        Check(otherKey.NeedsHelp && !otherKey.Done && (otherKey.Refused ?? "").Contains("another key"), "verify: an answer signed for another key gives the key: " + otherKey.Refused);
+                        var forged = New();
+                        Run(forged.SendCodeAsync(pat, CancellationToken.None));
+                        site.Forge = true;
+                        Run(forged.VerifyAsync(Code, CancellationToken.None));
+                        site.Forge = false;
+                        Check(forged.NeedsHelp && !forged.Done && (forged.Refused ?? "").Contains("signature"), "verify: an answer not signed by the site gives the key: " + forged.Refused);
+                        // the whole window flow with such an answer: the help screen, nothing looked for or downloaded
+                        int asked = 0;
+                        var refusedFlow = new SetupFlow
+                        {
+                            Folder = Path.Combine(root, "download-refused"),
+                            Register = c => Task.FromResult(other.Done ? new Registration { Done = true } : new Registration { Done = false, NeedsHelp = other.NeedsHelp, Message = otherWords }),
+                            Source = () => { asked++; return null; },
+                        };
+                        var ro = refusedFlow.RunAsync(CancellationToken.None).GetAwaiter().GetResult();
+                        Check(!ro.Ok && ro.NeedsHelp && asked == 0 && !Directory.Exists(refusedFlow.Folder), "verify: a refused answer still looks for or downloads something");
                     }
                     finally { TrialPublicKey.UseForTest(null, null); }
                     // without the trial public key (the gate is off): only the key is kept
@@ -132,32 +159,70 @@ namespace DeepCarve.Licensing
                     Check(!o.Ok && o.Step == SetupStep.Register && o.NeedsHelp && o.Message == TrialSignup.HelpWords && sources == 0 && !Directory.Exists(flow.Folder),
                         "site down: something was looked for or downloaded, or the help screen is not asked for");
 
-                    // 5. a download link with the key: used instead of the releases repo, checked by its SHA-256
-                    var exe = Encoding.ASCII.GetBytes("MZ made-up setup for the self-test " + Guid.NewGuid());
-                    site.File = exe;
-                    site.Download = new JObject { ["url"] = site.Base + "/files/DeepCarveSetup-Trial.exe", ["sha256"] = VerifiedDownload.Sha256Hex(exe), ["size"] = exe.Length, ["version"] = "0.1.12" };
-                    var s6 = New();
-                    Run(s6.SendCodeAsync(pat, CancellationToken.None));
-                    Run(s6.VerifyAsync(Code, CancellationToken.None));
-                    Check(s6.Download != null && s6.Download.Size == exe.Length, "link: the download link is not read");
+                    // 5. a download link with the key: used instead of the releases repo, checked by its SHA-256, through
+                    // redirects (https only), and installed only when it is the Trial (it carries the trial gate)
+                    var trialZip = Zip("DeepCarve/DeepCarve.dll", "DeepCarve/DeepCarveLicense.dll");
+                    var fullZip = Zip("DeepCarve/DeepCarve.dll", "DeepCarve/DeepCarveFiles.exe");
+                    var linkHttp = LinkReleaseSource.MakeHttp();   // as setup: no redirects followed by the client itself
+                    void Offer(byte[] file, string path = "/files/DeepCarveSetup-Trial.exe")
+                    {
+                        site.File = file;
+                        site.Download = new JObject { ["url"] = site.Base + path, ["sha256"] = VerifiedDownload.Sha256Hex(file), ["size"] = file.Length, ["version"] = "0.1.12" };
+                    }
                     var dl = Path.Combine(root, "download-link");
                     Directory.CreateDirectory(dl);
-                    sources = 0;
-                    var linked = new SetupFlow
-                    {
-                        Folder = dl,
-                        Register = c => Task.FromResult(new Registration { Done = true, Download = new LinkReleaseSource(http, s6.Download.Url, s6.Download.Sha256, s6.Download.Size, s6.Download.Version) }),
-                        Source = () => { sources++; return null; },
-                        OpenDownload = f => throw new InvalidOperationException("self-test: downloaded and checked"),
-                    };
-                    o = linked.RunAsync(CancellationToken.None).GetAwaiter().GetResult();
                     var got = Path.Combine(dl, "DeepCarveSetup-0.1.12.exe");
-                    Check(o.Message == "self-test: downloaded and checked" && sources == 0 && File.Exists(got) && File.ReadAllBytes(got).SequenceEqual(exe),
-                        "link: the linked file was not downloaded and checked, or the releases repo was asked (" + o.Message + ")");
-                    site.File = Encoding.ASCII.GetBytes("MZ something else, same length".PadRight(exe.Length).Substring(0, exe.Length));
-                    o = linked.RunAsync(CancellationToken.None).GetAwaiter().GetResult();
+                    SetupFlow.Outcome Linked(out int asked)
+                    {
+                        var s6 = New();
+                        Run(s6.SendCodeAsync(pat, CancellationToken.None));
+                        Run(s6.VerifyAsync(Code, CancellationToken.None));
+                        int n6 = 0;
+                        var linked = new SetupFlow
+                        {
+                            Folder = dl,
+                            Register = c => Task.FromResult(s6.ToRegistration(linkHttp)),
+                            Source = () => { n6++; return null; },
+                            OpenDownload = f => SetupPayload.FromZipFile(f),
+                        };
+                        var outcome = linked.RunAsync(CancellationToken.None).GetAwaiter().GetResult();
+                        asked = n6;
+                        return outcome;
+                    }
+                    Offer(trialZip);
+                    o = Linked(out sources);
+                    Check(o.Ok && sources == 0 && File.Exists(got) && File.ReadAllBytes(got).SequenceEqual(trialZip),
+                        "link: the linked Trial was not downloaded and checked, or the releases repo was asked (" + o.Message + ")");
+                    // the website's link to a Full build: deleted, nothing installed, the help screen (review, 2026-12-11)
+                    Offer(fullZip, "/files/DeepCarveSetup.exe");
+                    o = Linked(out sources);
+                    Check(!o.Ok && o.NeedsHelp && o.Message == TrialSignup.WrongBuildWords && o.Payload == null && !File.Exists(got) && sources == 0,
+                        "link: a download without the trial gate (a Full build) is installed (" + o.Message + ")");
+                    // a redirect first (GitHub release files, CDNs): followed, at most MaxRedirects, and only to https or this PC
+                    Offer(trialZip, "/go/2");
+                    o = Linked(out sources);
+                    Check(o.Ok && File.ReadAllBytes(got).SequenceEqual(trialZip) && site.Count("/go/0") == 1, "link: a link that redirects first does not download (" + o.Message + ")");
+                    Offer(trialZip, "/loop");
+                    o = Linked(out sources);
+                    Check(!o.Ok && o.Message == SetupFlow.DownloadFailedWords && site.Count("/loop") == LinkReleaseSource.MaxRedirects + 1, "link: a link that redirects without end is followed (" + site.Count("/loop") + " times)");
+                    Offer(trialZip, "/away");
+                    o = Linked(out sources);
+                    Check(!o.Ok && o.Message == SetupFlow.DownloadFailedWords, "link: a redirect to a plain-http address off this PC is followed");
+                    // a file that does not match its SHA-256
+                    Offer(trialZip);
+                    var same = (byte[])trialZip.Clone(); same[same.Length - 1] ^= 0x55;
+                    site.Download = new JObject { ["url"] = site.Base + "/files/DeepCarveSetup-Trial.exe", ["sha256"] = VerifiedDownload.Sha256Hex(trialZip), ["size"] = trialZip.Length, ["version"] = "0.1.12" };
+                    site.File = same;
+                    o = Linked(out sources);
                     Check(!o.Ok && o.Message == SetupFlow.MismatchWords, "link: a file that does not match its SHA-256 is taken");
-                    site.Download = new JObject { ["url"] = "http://example.invalid/x.exe", ["sha256"] = VerifiedDownload.Sha256Hex(exe), ["size"] = exe.Length, ["version"] = "0.1.12" };
+                    // no link: the trial releases (the setup's own source), and the gate is required there too
+                    site.Download = null;
+                    var s8 = New();
+                    Run(s8.SendCodeAsync(pat, CancellationToken.None));
+                    Run(s8.VerifyAsync(Code, CancellationToken.None));
+                    var noLink = s8.ToRegistration(linkHttp);
+                    Check(noLink.Done && noLink.Download == null && noLink.RequiredFile == TrialSignup.GateFile, "no link: the releases repo is not used, or the gate is not required");
+                    site.Download = new JObject { ["url"] = "http://example.invalid/x.exe", ["sha256"] = VerifiedDownload.Sha256Hex(trialZip), ["size"] = trialZip.Length, ["version"] = "0.1.12" };
                     var s7 = New();
                     Run(s7.SendCodeAsync(pat, CancellationToken.None));
                     Run(s7.VerifyAsync(Code, CancellationToken.None));
@@ -170,6 +235,18 @@ namespace DeepCarve.Licensing
             return fails.ToArray();
         }
 
+        /// <summary>A payload.zip stand-in with these files (each holds its own name).</summary>
+        private static byte[] Zip(params string[] names)
+        {
+            using (var ms = new MemoryStream())
+            {
+                using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+                    foreach (var name in names)
+                        using (var w = new StreamWriter(zip.CreateEntry(name).Open())) w.Write(name);
+                return ms.ToArray();
+            }
+        }
+
         /// <summary>A made-up deepcarve.design: the three proposed trial calls and one download, on 127.0.0.1.</summary>
         private sealed class FakeSite : IDisposable
         {
@@ -179,8 +256,8 @@ namespace DeepCarve.Licensing
             private volatile bool _stop;
             private int _ids;
             public string Base { get; }
-            public volatile string StartError, VerifyError, SignFor;
-            public volatile bool Expired;
+            public volatile string StartError, VerifyError, SignFor, SignKey;
+            public volatile bool Expired, Forge;
             public volatile JObject Download;
             public volatile byte[] File;
             /// <summary>Always 0: this made-up site never texts (the real one does, through Twilio).</summary>
@@ -243,7 +320,16 @@ namespace DeepCarve.Licensing
                     try { if (length > 0) body = JObject.Parse(Encoding.UTF8.GetString(bytes)); } catch (JsonException) { }
                     lock (_calls) _calls.Add(new KeyValuePair<string, JObject>(path, body));
 
-                    if (path == "/files/DeepCarveSetup-Trial.exe" && File != null) { Send(s, 200, "application/octet-stream", File); return; }
+                    if (path.StartsWith("/files/", StringComparison.Ordinal) && File != null) { Send(s, 200, "application/octet-stream", File); return; }
+                    // redirects: /go/2 -> /go/1 -> /go/0 -> the file; /loop -> /loop; /away -> plain http off this PC
+                    if (path.StartsWith("/go/", StringComparison.Ordinal))
+                    {
+                        int.TryParse(path.Substring(4), out var left);
+                        Redirect(s, left > 0 ? "/go/" + (left - 1) : Base + "/files/DeepCarveSetup-Trial.exe");
+                        return;
+                    }
+                    if (path == "/loop") { Redirect(s, "/loop"); return; }
+                    if (path == "/away") { Redirect(s, "http://example.invalid/DeepCarveSetup-Trial.exe"); return; }
                     if (parts[0] != "POST" || body == null) { Json(s, 404, new JObject { ["error"] = "not_found" }); return; }
                     switch (path)
                     {
@@ -263,11 +349,11 @@ namespace DeepCarve.Licensing
                             var now = DateTime.UtcNow;
                             var payload = new JObject
                             {
-                                ["format"] = 1, ["kind"] = "trial", ["licenseKey"] = Key, ["machineId"] = SignFor ?? (string)start?["machineId"],
+                                ["format"] = 1, ["kind"] = "trial", ["licenseKey"] = SignKey ?? Key, ["machineId"] = SignFor ?? (string)start?["machineId"],
                                 ["subscription"] = new JObject { ["active"] = true, ["ends"] = SignedAnswer.Stamp(now.AddDays(30)) },
                                 ["offlineDays"] = 7, ["issued"] = SignedAnswer.Stamp(now), ["expires"] = SignedAnswer.Stamp(now.AddDays(7)),
                             }.ToString(Formatting.None);
-                            var sig = Convert.ToBase64String(_rsa.SignData(Encoding.UTF8.GetBytes(payload), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+                            var sig = Convert.ToBase64String(_rsa.SignData(Encoding.UTF8.GetBytes(Forge ? payload + " " : payload), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
                             Json(s, 200, new JObject { ["key"] = Key, ["payload"] = payload, ["signature"] = sig, ["download"] = Download == null ? JValue.CreateNull() : (JToken)Download });
                             return;
                         default:
@@ -275,6 +361,12 @@ namespace DeepCarve.Licensing
                             return;
                     }
                 }
+            }
+
+            private static void Redirect(Stream s, string location)
+            {
+                var head = Encoding.ASCII.GetBytes("HTTP/1.1 302 Found\r\nLocation: " + location + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                try { s.Write(head, 0, head.Length); s.Flush(); } catch { /* the client went away */ }
             }
 
             private static void Json(Stream s, int status, JObject o) => Send(s, status, "application/json", Encoding.UTF8.GetBytes(o.ToString(Formatting.None)));

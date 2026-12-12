@@ -48,6 +48,10 @@ namespace DeepCarve.Licensing.Helper
                     var payload = DeepCarve.Shared.SetupPayload.FromSetupFile(file, sha);
                     var n = AddonFiles.Restore(addon, payload, license, config, DateTime.UtcNow);
                     Write("restore: " + n + " files put in place");
+                    // the Full add-on needs no "Users: Modify" on its folder: taken away when this PC lets it (it usually needs
+                    // administrator rights; else the next Full setup or Full update takes it away, review 2026-12-11)
+                    var access = DeepCarve.Shared.AddonFolderAccess.RemoveUsersModify(addon);
+                    Write(access == null ? "restore: the Users: Modify rule is off the add-on folder" : "restore: the add-on folder still lets Users change it until the next update (" + access + ")");
                     try { File.Delete(file); } catch { }
                 }
                 return 0;

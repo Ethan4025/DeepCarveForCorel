@@ -1,7 +1,5 @@
 using System;
 using System.IO;
-using System.Security.AccessControl;
-using System.Security.Principal;
 
 namespace DeepCarve.Setup
 {
@@ -10,7 +8,9 @@ namespace DeepCarve.Setup
     /// runs with administrator rights, lets the Windows users of this PC change the add-on folder
     /// (&lt;CorelDRAW&gt;\Programs64\Addons\DeepCarve), so DeepCarve can take its working files out after the trial, and put
     /// them back after a sign-in, without the Windows "allow changes" box. Only that one folder; nothing above it.
-    /// Honest limit: other programs run by a user of this PC could then change DeepCarve's files too.
+    /// Honest limit: other programs run by a user of this PC could then change DeepCarve's files too. The Full setup and
+    /// the Full updater take the rule away again (src\Shared\AddonFolderAccess.cs, review 2026-12-11). Compiled only into
+    /// the Trial setup (DeepCarveSetup.csproj).
     /// </summary>
     internal static class TrialFolderAccess
     {
@@ -21,11 +21,9 @@ namespace DeepCarve.Setup
             {
                 var dir = DeepCarve.Shared.SetupInstall.AddonTarget(DeepCarve.Shared.SetupInstall.Clean(corel));
                 if (!Directory.Exists(dir)) return;
-                var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
                 var info = new DirectoryInfo(dir);
                 var acl = info.GetAccessControl();
-                acl.AddAccessRule(new FileSystemAccessRule(users, FileSystemRights.Modify,
-                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+                acl.AddAccessRule(DeepCarve.Shared.AddonFolderAccess.UsersModifyRule());
                 info.SetAccessControl(acl);
             }
             catch (Exception) { /* without it the removal only waits; the tools are locked either way */ }

@@ -41,6 +41,8 @@ namespace DeepCarve.Corel.Tools
             public byte[] Served;
             public string Version = "9.9.9";
             public bool KeyLeft, CookieLeft;   // the key or the cookie went to a host it must never reach
+            /// <summary>The release names of this build (Policy\ReleaseNames.cs): the same test runs in every build.</summary>
+            private static readonly ReleaseNames Names = ReleaseNames.Current;
 
             public int AskedOf(string host) => Asked.Count(a => new Uri(a).Host == host);
 
@@ -56,10 +58,10 @@ namespace DeepCarve.Corel.Tools
                     return Text(SessionStatus, Session);
                 bool repo = u.Host == "releases.test" && u.AbsolutePath.StartsWith("/repos/");
                 if (repo && u.AbsolutePath.EndsWith("/releases"))
-                    return Text(HttpStatusCode.OK, "[{\"tag_name\":\"v" + Version + "\",\"prerelease\":true,\"draft\":false,\"assets\":[" +
-                        "{\"id\":1,\"name\":\"DeepCarveSetup.exe\",\"size\":" + Setup.Length + "},{\"id\":2,\"name\":\"release.json\",\"size\":200}]}]");
+                    return Text(HttpStatusCode.OK, "[{\"tag_name\":\"" + Names.TagPrefix + Version + "\",\"prerelease\":true,\"draft\":false,\"assets\":[" +
+                        "{\"id\":1,\"name\":\"" + Names.SetupFile + "\",\"size\":" + Setup.Length + "},{\"id\":2,\"name\":\"" + Names.InfoFile + "\",\"size\":200}]}]");
                 if (repo && u.AbsolutePath.EndsWith("/releases/assets/2"))
-                    return Text(HttpStatusCode.OK, "{\"version\":\"" + Version + "\",\"channel\":\"beta\",\"file\":\"DeepCarveSetup.exe\",\"sha256\":\"" +
+                    return Text(HttpStatusCode.OK, "{\"version\":\"" + Version + "\",\"channel\":\"beta\",\"file\":\"" + Names.SetupFile + "\",\"sha256\":\"" +
                         VerifiedDownload.Sha256Hex(Setup) + "\",\"size\":" + Setup.Length + ",\"date\":\"2026-12-10T00:00:00Z\",\"notes\":\"Self-test.\"}");
                 if (repo && u.AbsolutePath.EndsWith("/releases/assets/1"))
                 {
@@ -433,6 +435,33 @@ namespace DeepCarve.Corel.Tools
                           "registration: a failed or cancelled browser start is made again on Try again; one under way or done is shared (" + starts + " starts)");
                 }
                 Check(r.Ok && SetupInstall.InstallAddon(r.Payload, corel2) == "4" && File.ReadAllText(Path.Combine(target2, "DeepCarve.dll")) == "two", "registration: the checked download installs into the temp CorelDRAW folder");
+
+                // a registration that names a file the download must carry (review, 2026-12-11): a download without it is
+                // deleted, nothing is installed, and the help screen shows; with it, the download is used as before
+                SetupFlow Needs(string file) { var f = RegFlow(() => HubSpotForm.Signal.None); f.Register = c => Task.FromResult(new Registration { Done = true, RequiredFile = file, WrongBuildWords = "not this build" }); return f; }
+                var wrongBuild = Run(Needs("DeepCarve/NotInThisDownload.dll"));
+                Check(!wrongBuild.Ok && wrongBuild.NeedsHelp && wrongBuild.Step == SetupStep.Verifying && wrongBuild.Message == "not this build" && wrongBuild.Payload == null
+                      && !File.Exists(Path.Combine(down2, "DeepCarveSetup-9.9.9.exe")), "registration: a download without the file it must carry is kept or installed (" + wrongBuild.Message + ")");
+                var rightBuild = Run(Needs("DeepCarve/DeepCarve.dll"));
+                Check(rightBuild.Ok && rightBuild.Payload != null && File.Exists(rightBuild.File), "registration: a download with the file it must carry is refused (" + rightBuild.Message + ")");
+                var plain = RegFlow(() => HubSpotForm.Signal.None); plain.Register = c => Task.FromResult(new Registration { Done = true });
+                Check(Run(plain).Ok, "registration: a registration that names no file refuses the download");
+
+                // the add-on folder's "Users: Modify" rule (src\Shared\AddonFolderAccess.cs): added on a temp folder as a setup
+                // adds it, then taken away; the folder's other rules stay
+                var aclDir = Path.Combine(temp, "AclFolder");
+                Directory.CreateDirectory(aclDir);
+                Check(!AddonFolderAccess.HasUsersModify(aclDir) && AddonFolderAccess.RemoveUsersModify(aclDir) == null, "folder rule: a folder without it is left as it is");
+                var aclInfo = new DirectoryInfo(aclDir);
+                int RuleCount() => aclInfo.GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count;
+                int rulesBefore = RuleCount();
+                var acl = aclInfo.GetAccessControl();
+                acl.AddAccessRule(AddonFolderAccess.UsersModifyRule());
+                aclInfo.SetAccessControl(acl);
+                Check(AddonFolderAccess.HasUsersModify(aclDir), "folder rule: the rule a setup adds is not seen");
+                var removed = AddonFolderAccess.RemoveUsersModify(aclDir);
+                Check(removed == null && !AddonFolderAccess.HasUsersModify(aclDir) && RuleCount() == rulesBefore, "folder rule: not taken away, or other rules changed (" + removed + ")");
+                Check(AddonFolderAccess.RemoveUsersModify(Path.Combine(temp, "NoSuchFolder")) == null, "folder rule: a missing folder is an error");
 
                 // DeepCarve Files: its program is in the add-on folder, its shortcuts go where they are told
                 var made = new List<string>();

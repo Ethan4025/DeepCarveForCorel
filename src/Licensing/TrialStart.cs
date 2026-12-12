@@ -99,10 +99,14 @@ namespace DeepCarve.Licensing
     /// The three calls (PROPOSED contract, docs\trial-key.md):
     ///   POST {base}/api/trial/start  {firstName,lastName,company,email,phone,machineId,appVersion} -> 200 {requestId}
     ///        | 4xx {error: phone_invalid | too_many_codes | sms_failed | closed}
+    ///        (the site writes the phone to the HubSpot contact on every start: a number changed after a failed first
+    ///        start has no requestId yet and comes this way, not through /phone; review, 2026-12-11)
     ///   POST {base}/api/trial/verify {requestId, code} -> 200 {key, payload, signature, download: {url,sha256,size,version} | null}
     ///        | 4xx {error: wrong_code | expired_code | too_many_computers}
     ///   POST {base}/api/trial/phone  {requestId, phone} -> 200 {requestId} (a new code is sent; the site adds the number to HubSpot)
-    /// The website texts the 4-digit code through Twilio; setup holds no Twilio (or HubSpot) credentials.
+    /// The website texts the 4-digit code through Twilio; setup holds no Twilio (or HubSpot) credentials. No redirect is
+    /// followed on these calls (the client has none): a 3xx is an answer setup can't use, so the help screen; the site
+    /// must answer at exactly {base}{path}.
     /// </summary>
     internal sealed class TrialStartClient
     {
@@ -220,6 +224,12 @@ namespace DeepCarve.Licensing
         public static readonly string HelpWords =
             "DeepCarve could not give this computer a trial key, so nothing was downloaded. Contact DeepCarve: " +
             LicenseWords.Phone + ", " + LicenseWords.Email + ".";
+        /// <summary>The file every Trial download carries (the trial gate, inside payload.zip): the registration setup installs
+        /// nothing without it (Registration.RequiredFile), the same test tools\publish-release.ps1 makes on payload.zip.</summary>
+        public const string GateFile = "DeepCarve/DeepCarveLicense.dll";
+        public static readonly string WrongBuildWords =
+            "The download is not the DeepCarve trial, so it was deleted and nothing was installed. Contact DeepCarve: " +
+            LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string CodeWords = "Type the 4-digit code from the text message.";
         public const string WrongCodeWords = "That code is not right. Check the text message and type the 4 digits again.";
         public const string ExpiredCodeWords = "That code has run out. Press Send again for a new one.";
@@ -282,11 +292,49 @@ namespace DeepCarve.Licensing
             if (RequestId == null) return CodeWords;
             var r = await _client.VerifyAsync(RequestId, code, cancel).ConfigureAwait(false);
             if (r.Kind != TrialStartKind.Ok) return Words(r.Kind);
+            // the signed answer checked BEFORE the key counts (review, 2026-12-11): an answer that is not signed by
+            // deepcarve.design, not a trial answer, or for another key or another computer never starts the download.
+            // The same check the add-on makes (TrialStore.Verify). Without the trial public key built in (the gate is off)
+            // there is nothing to check it with; the add-on then checks the key in at its first start.
+            var refused = CheckAnswer(r.Key, r.SignedJson);
+            if (refused != null) { Refused = refused; return Words(TrialStartKind.BadAnswer); }
             Key = r.Key;
             SignedJson = r.SignedJson;
             Download = r.Download;
             return null;
         }
+
+        /// <summary>
+        /// What the setup flow gets once the key is had: done; the website's download link when it gave one (else the
+        /// trial releases, the setup's own source); and, whichever way it comes, the download must carry the trial gate
+        /// (<see cref="GateFile"/>): the link is outside what the website signs, and a Full build would run with no trial
+        /// and no sign-in (review, 2026-12-11). <paramref name="linkHttp"/>: LinkReleaseSource.MakeHttp().
+        /// </summary>
+        public DeepCarve.Shared.Registration ToRegistration(HttpClient linkHttp)
+        {
+            if (!Done) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = NeedsHelp, Message = HelpWords };
+            var d = Download;
+            return new DeepCarve.Shared.Registration
+            {
+                Done = true,
+                Download = d == null ? null : new DeepCarve.Shared.LinkReleaseSource(linkHttp, d.Url, d.Sha256, d.Size, d.Version),
+                RequiredFile = GateFile,
+                WrongBuildWords = WrongBuildWords,
+            };
+        }
+
+        /// <summary>Why the signed answer is not good for <paramref name="key"/> on this computer (signature, kind, key,
+        /// computer: TrialStore.Verify), or null when it is, or when no trial public key is built in.</summary>
+        internal string CheckAnswer(string key, string signedJson)
+        {
+            if (!TrialPublicKey.HasKey) return null;
+            if (!SignedAnswer.Split(signedJson, out var payload, out var signature)) return "the trial answer is not complete";
+            var store = new TrialStore(TrialStore.DefaultFolder, null, TrialPublicKey.Modulus, TrialPublicKey.Exponent, _machineId);
+            return store.Verify(payload, signature, key, out var why) == null ? why ?? "the trial answer was refused" : null;
+        }
+
+        /// <summary>Why the last answer was refused (for setup's log), or null.</summary>
+        public string Refused { get; private set; }
 
         private string Words(TrialStartKind k)
         {

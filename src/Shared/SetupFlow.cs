@@ -128,6 +128,13 @@ namespace DeepCarve.Shared
         public bool Done { get; set; }
         /// <summary>Plain words for the window when it is not done (the form did not load, the window was closed).</summary>
         public string Message { get; set; }
+        /// <summary>A file the download must carry ("DeepCarve/x.dll", a path inside payload.zip), whichever way it came
+        /// (the link or the releases repo); null: none. Without it the download is deleted, nothing is installed, and
+        /// <see cref="WrongBuildWords"/> show with the help screen (review, 2026-12-11: a link the registration's answer
+        /// hands over is outside what the website signs, so its files are what decides).</summary>
+        public string RequiredFile { get; set; }
+        /// <summary>The words when <see cref="RequiredFile"/> is missing (null: <see cref="SetupFlow.WrongBuildWords"/>).</summary>
+        public string WrongBuildWords { get; set; }
     }
 
     /// <summary>
@@ -247,6 +254,7 @@ namespace DeepCarve.Shared
         public const string NoReleaseWords = "No DeepCarve version to download was found, so nothing was downloaded. Press Try again in a while; if this stays, ask DeepCarve.";
         public const string MismatchWords = "The download did not match its check code, so it was deleted and nothing was installed. Try again.";
         public const string DownloadFailedWords = "The download did not finish. Nothing was installed. Check the internet connection, then try again.";
+        public const string WrongBuildWords = "The download is not the DeepCarve this setup installs, so it was deleted and nothing was installed.";
         public const string NotRegisteredWords = "DeepCarve is downloaded only after the registration form is sent, so nothing was downloaded. Press Try again to fill in the form.";
 
         /// <summary>The web app the sign-in is checked with (production; the same as the add-on's).</summary>
@@ -311,7 +319,7 @@ namespace DeepCarve.Shared
                     stop.NeedsHelp = reg?.NeedsHelp == true;
                     return stop;
                 }
-                return await DownloadAsync(cancel, reg.Download).ConfigureAwait(false);
+                return await DownloadAsync(cancel, reg.Download, reg).ConfigureAwait(false);
             }
 
             // 1. the sign-in
@@ -341,7 +349,7 @@ namespace DeepCarve.Shared
         }
 
         /// <summary>Steps 3 to 6, once the sign-in (or the registration) is confirmed.</summary>
-        private async Task<Outcome> DownloadAsync(CancellationToken cancel, IUpdateSource handed = null)
+        private async Task<Outcome> DownloadAsync(CancellationToken cancel, IUpdateSource handed = null, Registration reg = null)
         {
             // 3. only now the download source
             Say(SetupStep.Finding, "Looking for the newest DeepCarve");
@@ -384,12 +392,26 @@ namespace DeepCarve.Shared
             {
                 return Stop(SetupStep.Verifying, ex is InvalidOperationException ? ex.Message : SetupPayload.DamagedWords, version);
             }
+            // 7. a registration's own requirement (Registration.RequiredFile): the download must carry that file
+            if (!string.IsNullOrEmpty(reg?.RequiredFile) && !HasFile(payload, reg.RequiredFile))
+            {
+                try { File.Delete(file); } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { /* setup's temp folder is cleaned later */ }
+                var wrong = Stop(SetupStep.Verifying, string.IsNullOrWhiteSpace(reg.WrongBuildWords) ? WrongBuildWords : reg.WrongBuildWords, version);
+                wrong.NeedsHelp = true;
+                return wrong;
+            }
             Say(SetupStep.Ready, "DeepCarve " + version + " is downloaded and checked");
             return new Outcome
             {
                 Ok = true, Step = SetupStep.Ready, Version = version, Notes = found.Info.Notes ?? "",
                 File = file, Sha256 = found.Info.Sha256, Payload = payload
             };
+        }
+
+        private static bool HasFile(SetupPayload payload, string entry)
+        {
+            try { return payload != null && payload.Has(entry); }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException) { return false; }
         }
 
         private void Say(SetupStep step, string line)

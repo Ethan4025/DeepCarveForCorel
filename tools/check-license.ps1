@@ -60,9 +60,11 @@ $script = Join-Path $dir 'licensetest.ps1'
 
 # ---- the two editions (docs\Trial-Merge.md, "Two editions on main") -------------------------------------------------
 # 1. The add-on built as the Trial edition: the same private project check-build.ps1 wrote (deepcarve-check-<Name>\
-#    check.csproj), copied to its own folder and built with -p:DeepCarveEdition=Trial, then its policy self-test
-#    (LicensePolicySelfTest: the Trial policy through the trial gate on a throw-away key) and the update self-test (a
-#    Trial build takes only trial releases). The Full build's own policy self-test runs in check-build.ps1.
+#    check.csproj), copied to its own folder and built with -p:DeepCarveEdition=Trial, then its self-tests:
+#    LicensePolicySelfTest (the Trial policy through the trial gate on a throw-away key), UpdateSelfTest (release.json,
+#    tags and assets under the Trial names: trial-v, DeepCarveSetup-Trial.exe, release-trial.json) and SetupFlowSelfTest
+#    (the whole download from a made-up releases server under the Trial names, the checks of size, SHA-256 and the files
+#    inside, the install into temp folders). The Full build runs the same three in check-build.ps1.
 $checkProj = Join-Path ([IO.Path]::GetTempPath()) ("deepcarve-check-" + $Name + '\check.csproj')
 $trialDir = Join-Path $dir 'addon'
 if (-not (Test-Path -LiteralPath $checkProj)) { 'trial add-on build not run: check-build.ps1 did not write its project' }
@@ -93,13 +95,13 @@ param([string]$Dll)
 $ErrorActionPreference = 'Stop'
 $asm = [Reflection.Assembly]::LoadFrom($Dll)
 $bad = @()
-foreach ($n in 'LicensePolicySelfTest') {
+foreach ($n in 'LicensePolicySelfTest', 'UpdateSelfTest', 'SetupFlowSelfTest') {
   try {
     $m = $asm.GetType('DeepCarve.Corel.Tools.' + $n, $true).GetMethod('SelfTest', [Reflection.BindingFlags]'Public,NonPublic,Static', $null, [Type[]]@(), $null)
     $bad += @($m.Invoke($null, @())) | ForEach-Object { "trial self-test $n FAILED: $_" }
   } catch { $bad += "trial self-test $n not run: " + $(if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }) }
 }
-if ($bad.Count) { $bad } else { 'trial policy self-test OK' }
+if ($bad.Count) { $bad } else { 'trial policy, update and setup self-tests OK' }
 '@
     $trialScript = Join-Path $dir 'trialtest.ps1'
     [IO.File]::WriteAllText($trialScript, $trialTest)

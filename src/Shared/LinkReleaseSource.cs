@@ -11,11 +11,15 @@ namespace DeepCarve.Shared
     /// One download given as a link with its check code, size and version (a registration may hand one over,
     /// docs\Updates.md): the same IUpdateSource the setup flow downloads from, so the download is checked exactly like a
     /// release (size and SHA-256 first, then the add-on files inside, SetupFlow / VerifiedDownload). Only an https link,
-    /// or one on this PC for the tests. No key or cookie is sent with it.
+    /// or one on this PC for the tests. No key or cookie is sent with it. Redirects (GitHub release files, CDNs and
+    /// signed storage links answer with one first) are followed here, at most <see cref="MaxRedirects"/>, and only to
+    /// https addresses (review, 2026-12-11): the client given in should not follow them itself (<see cref="MakeHttp"/>).
     /// </summary>
     internal sealed class LinkReleaseSource : IUpdateSource
     {
         private static readonly TimeSpan FileTimeout = TimeSpan.FromMinutes(15);
+        /// <summary>The most redirects followed for one download.</summary>
+        public const int MaxRedirects = 5;
         private readonly HttpClient _http;
         private readonly Uri _url;
         private readonly ReleaseInfo _info;
@@ -33,11 +37,21 @@ namespace DeepCarve.Shared
 
         public string Name => "link";
 
+        /// <summary>A client for the link: no cookies, redirects left to <see cref="DownloadAsync"/> (https only), no
+        /// time limit of its own (the download has <see cref="FileTimeout"/>).</summary>
+        public static HttpClient MakeHttp()
+        {
+            try { System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12; } catch { /* keep the defaults */ }
+            return new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        }
+
+        /// <summary>An address a download may come from: https, or http on this PC (the tests).</summary>
+        public static bool SafeAddress(Uri u) => u != null && u.IsAbsoluteUri && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp && u.IsLoopback);
+
         /// <summary>An https address (or http on this PC), a 64-character SHA-256, a size and a version.</summary>
         public static bool Usable(string url, string sha256, long size, string version)
         {
-            if (!Uri.TryCreate(url ?? "", UriKind.Absolute, out var u)) return false;
-            if (!(u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp && u.IsLoopback)) return false;
+            if (!Uri.TryCreate(url ?? "", UriKind.Absolute, out var u) || !SafeAddress(u)) return false;
             return ReleaseInfo.IsSha256(sha256) && size > 0 && UpdateVersion.IsVersion(version);
         }
 
@@ -50,7 +64,19 @@ namespace DeepCarve.Shared
             using (var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
                 cts.CancelAfter(FileTimeout);
-                using (var res = await _http.GetAsync(_url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false))
+                var url = _url;
+                var res = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+                for (int hops = 0; (int)res.StatusCode >= 300 && (int)res.StatusCode < 400 && res.Headers.Location != null; hops++)
+                {
+                    var location = res.Headers.Location;
+                    res.Dispose();
+                    if (hops >= MaxRedirects) throw new UpdateCheckException("the download link redirects too often");
+                    url = location.IsAbsoluteUri ? location : new Uri(url, location);
+                    // http on this PC only when the link itself was on this PC (the tests)
+                    if (!SafeAddress(url) || url.Scheme != Uri.UriSchemeHttps && !_url.IsLoopback) throw new UpdateCheckException("the download link redirects to an address that is not https");
+                    res = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+                }
+                using (res)
                 {
                     if (!res.IsSuccessStatusCode) throw new UpdateCheckException("HTTP " + (int)res.StatusCode);
                     using (var s = await res.Content.ReadAsStreamAsync().ConfigureAwait(false))

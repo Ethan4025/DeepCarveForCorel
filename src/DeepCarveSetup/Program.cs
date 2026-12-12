@@ -227,6 +227,9 @@ namespace DeepCarve.Setup
                 File.WriteAllText(resultFile, "ok " + DeepCarve.Shared.SetupInstall.InstallAddon(Payload, corel, Busy));
 #if DEEPCARVE_TRIAL
                 TrialFolderAccess.Allow(corel);   // the Trial edition only: quiet removal after the trial (docs\Trial-Merge.md)
+#else
+                // a PC that once had the Trial: the Full add-on never runs from a folder every user can change
+                DeepCarve.Shared.AddonFolderAccess.RemoveUsersModify(DeepCarve.Shared.SetupInstall.AddonTarget(DeepCarve.Shared.SetupInstall.Clean(corel)));
 #endif
                 return 0;
             }

@@ -124,11 +124,9 @@ namespace DeepCarve.Setup
             return _phoneDone.Task;
         }
 
-        private Registration KeyRegistration()
-        {
-            var d = _signup.Download;
-            return new Registration { Done = true, Download = d == null ? null : new LinkReleaseSource(WebSetup.Http, d.Url, d.Sha256, d.Size, d.Version) };
-        }
+        /// <summary>The key is had: the website's link (checked, redirects https only) or the trial releases; either way the
+        /// download must carry the trial gate (TrialSignup.ToRegistration).</summary>
+        private Registration KeyRegistration() => _signup.ToRegistration(LinkReleaseSource.MakeHttp());
 
         /// <summary>The phone check screen at one of its steps, with plain words under it (null: none).</summary>
         internal void ShowPhoneCheck(PhoneStage stage, string message, bool bad = true)
@@ -197,6 +195,7 @@ namespace DeepCarve.Setup
             {
                 var words = await _signup.VerifyAsync(_code.Text, CancellationToken.None);
                 if (IsDisposed) return;
+                if (_signup.Refused != null) Say("The answer from deepcarve.design was refused: " + _signup.Refused + ". Nothing was downloaded.");
                 if (_signup.NeedsHelp) { _phoneDone?.TrySetResult(new Registration { Done = false, NeedsHelp = true, Message = words }); return; }
                 if (words != null) { ShowPhoneCheck(PhoneStage.Code, words); return; }
                 _phoneDone?.TrySetResult(KeyRegistration());

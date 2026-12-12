@@ -50,7 +50,8 @@ trial public key is in (below). A dry run puts the files in `dist\release-previe
 | `src\DeepCarveLicenseHelper\` | **DeepCarveLicenseHelper.exe** (Trial only): started from a temp copy, waits until CorelDRAW is closed, then removes the working files or puts a download back. |
 | `src\DeepCarveLicense\Locked\*.xslt` | The prompt's workspace files, shipped in the Trial add-on folder. A removal copies them over AppUI.xslt / UserUI.xslt. |
 | `src\DeepCarveSetup\RegisterTrial.cs` | The registration setup's phone check and help screen (Trial only). |
-| `src\DeepCarveSetup\TrialFolderAccess.cs` | Setup gives the Windows **Users** group Modify on `Addons\DeepCarve` (Trial only), so the removal and restore need no Windows "allow changes" box. |
+| `src\DeepCarveSetup\TrialFolderAccess.cs` | Setup gives the Windows **Users** group Modify on `Addons\DeepCarve` (Trial only, compiled only into the Trial setup), so the removal and restore need no Windows "allow changes" box. |
+| `src\Shared\AddonFolderAccess.cs` | The Full setup and the Full updater take that rule away again (review, 2026-12-11), so a PC that once had the Trial never runs Full from a folder every user can change. The restore tries too, but usually lacks the rights; then the next Full update does it. |
 | `tools\check-license.ps1` | Builds the Trial parts, runs the license self-test, the registration setup's trial start against a made-up site, the Trial add-on and setup builds, the Trial policy self-test, and the edition source check. Run at the end of `tools\check-build.ps1`. |
 
 ## The hook lines in feature files
@@ -74,7 +75,9 @@ need nothing extra, since every tool already asks `SubscriptionLock`.
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-build.ps1 -Name ed
 
 must print the usual OK lines and then: `license build OK`, `license gate: ...`, `license self-test OK`,
-`installer trial flow OK`, `trial add-on build OK`, `trial policy self-test OK`, `edition source check OK`.
+`installer trial flow OK`, `trial add-on build OK`, `trial policy, update and setup self-tests OK`, `edition source check OK`.
+The Trial add-on build runs LicensePolicySelfTest, UpdateSelfTest and SetupFlowSelfTest (the update and setup tests
+use `ReleaseNames.Current`, so the same tests check the Full names in the Full build and the Trial names here).
 `publish-release.ps1` asks for each of these lines by name.
 
 ## What lives where on the PC (Trial edition)
@@ -129,6 +132,8 @@ answer), and the add-on checks it in at its first start.
 - The sign-in mark (DPAPI) is not a signed answer from deepcarve.online; it stops casual editing and copying only.
 - The restore uses the read-only download key built into DeepCarveLicense.dll (make-setup's `obj\update.key`).
   Anyone can take that key out (docs\Updates.md).
-- Giving Users Modify on the add-on folder means other programs on that PC could change DeepCarve's files too.
+- Giving Users Modify on the add-on folder means other programs on that PC could change DeepCarve's files too. After a
+  restore to Full (sign-in) the rule usually stays until the next Full update or Full setup takes it away (the restore
+  runs without administrator rights).
 - While locked, the DeepCarve Files shortcuts point to a file that is gone.
 - A new network card gives a new machine id: the dashboard must reset the key for that shop.

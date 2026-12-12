@@ -82,6 +82,9 @@
     <Compile Include="..\Shared\SessionCheck.cs" Link="Shared\SessionCheck.cs" />
     <Compile Include="..\Shared\VerifiedDownload.cs" Link="Shared\VerifiedDownload.cs" />
     <Compile Include="..\Shared\LinkReleaseSource.cs" Link="Shared\LinkReleaseSource.cs" />
+    <!-- the add-on folder's "Users: Modify" rule: the Trial setup adds it (TrialFolderAccess.cs), the Full setup takes it
+         away again (review, 2026-12-11) -->
+    <Compile Include="..\Shared\AddonFolderAccess.cs" Link="Shared\AddonFolderAccess.cs" />
     <!-- the add-on's own update source (the releases repo, release.json, the key, version compare): the small setup
          finds and downloads a release through the very same code -->
     <Compile Include="..\DeepCarveForCorel\Updates\IUpdateSource.cs" Link="Updates\IUpdateSource.cs" />
@@ -95,6 +98,9 @@
   <!-- The Trial edition only (-p:DeepCarveEdition=Trial; the registration setup is always built so): the phone check
        that gets the trial key from deepcarve.design (src\Licensing\TrialStart.cs) and the code that writes the key where
        the add-on reads it. The Full setup has none of it. -->
+  <ItemGroup Condition="'$(DeepCarveEdition)' != 'Trial'">
+    <Compile Remove="TrialFolderAccess.cs" />
+  </ItemGroup>
   <ItemGroup Condition="'$(DeepCarveEdition)' == 'Trial'">
     <Compile Include="..\Licensing\TrialStart.cs" Link="Licensing\TrialStart.cs" />
     <Compile Include="..\Licensing\TrialStore.cs" Link="Licensing\TrialStore.cs" />

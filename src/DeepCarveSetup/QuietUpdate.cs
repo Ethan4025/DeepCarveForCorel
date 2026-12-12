@@ -121,6 +121,10 @@ namespace DeepCarve.Setup
                 Write("copied " + copied + " files");
 #if DEEPCARVE_TRIAL
                 TrialFolderAccess.Allow(corelDir);   // the Trial edition only: quiet removal after the trial (docs\Trial-Merge.md)
+#else
+                // a PC that once had the Trial: the Full add-on never runs from a folder every user can change
+                var access = DeepCarve.Shared.AddonFolderAccess.RemoveUsersModify(target);
+                if (access != null) Write("note: the add-on folder still lets Users change it: " + access);
 #endif
                 if (Installer.WebView2Version() == null) Write("WebView2 missing");
             }

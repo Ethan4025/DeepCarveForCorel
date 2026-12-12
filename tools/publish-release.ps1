@@ -199,7 +199,7 @@ try {
   $check
   # every line of the check must be one of its OK lines (or the gate's note); all of them must be there
   $need = @('check build OK', 'DeepCarve Files and Setup build OK', 'self-tests OK', 'window page OK', 'shape builder ids OK', '3D Proof page OK',
-    'workspace script OK', 'license build OK', 'license self-test OK', 'trial add-on build OK', 'trial policy self-test OK', 'edition source check OK', 'installer trial flow OK')
+    'workspace script OK', 'license build OK', 'license self-test OK', 'trial add-on build OK', 'trial policy, update and setup self-tests OK', 'edition source check OK', 'installer trial flow OK')
   $other = @($check | Where-Object { $_ -and $need -notcontains $_ -and $_ -notlike 'license gate:*' })
   $missing = @($need | Where-Object { $check -notcontains $_ })
   if ($other.Count -or $missing.Count) { throw "The build check did not pass (missing: $($missing -join ', '); not an OK line: $($other -join ' | ')). Nothing was published." }

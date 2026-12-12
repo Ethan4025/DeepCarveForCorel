@@ -52,6 +52,7 @@
     <Compile Include="..\Shared\VerifiedDownload.cs" Link="Shared\VerifiedDownload.cs" />
     <Compile Include="..\Shared\SetupPayload.cs" Link="Shared\SetupPayload.cs" />
     <Compile Include="..\Shared\SetupFlow.cs" Link="Shared\SetupFlow.cs" />
+    <Compile Include="..\Shared\AddonFolderAccess.cs" Link="Shared\AddonFolderAccess.cs" />
     <!-- part of .NET Framework 4.8 (adds no files): the zip of add-on files that Shared\SetupPayload.cs reads -->
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
