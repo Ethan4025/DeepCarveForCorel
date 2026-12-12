@@ -67,7 +67,7 @@ namespace DeepCarve.Corel.Updates
             _linkHttp = linkHttp;
         }
 
-        public string Name => "deepcarve.design";
+        public string Name => "download.deepcarve.design";
 
         internal const string EndedWords = "This trial has ended, so it gets no more updates.";
         internal const string RevokedWords = "This trial key is no longer active, so it gets no updates.";
@@ -75,6 +75,12 @@ namespace DeepCarve.Corel.Updates
         internal const string UnknownKeyWords = "The update server does not know this trial key, so no update was looked for.";
         internal const string NoKeyWords = "No trial key is kept on this computer, so no update was looked for.";
         internal const string BadAnswerWords = "The update server gave an answer DeepCarve could not use. Nothing was downloaded.";
+        /// <summary>403 not_available (owner, 2026-12-12): no download; nothing is removed and the lock does not change.</summary>
+        internal const string NotAvailableWords = "No update is available for this install.";
+        /// <summary>403 not_activated still after the one activation and the one second ask (TrialUpdates.AskAsync).</summary>
+        internal const string NotActivatedWords = "This trial key is not active on this computer yet, so no update was looked for. Start CorelDRAW again with an internet connection.";
+        /// <summary>400 bad_request: the check was not right (a bug on our side).</summary>
+        internal const string BadRequestWords = "DeepCarve could not ask for updates, so no update was looked for. If this stays, call DeepCarve at 330 222 8060.";
         /// <summary>A 429 (or the wait it set, still running): when the next check may ask, in this PC's time.</summary>
         internal static string HeldWords(int? retryAfter, DateTime now)
         {
@@ -83,7 +89,7 @@ namespace DeepCarve.Corel.Updates
                    + when.ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + ".";
         }
 
-        /// <summary>What deepcarve.design said last (for the log and the self-test).</summary>
+        /// <summary>What download.deepcarve.design said last (for the log and the self-test).</summary>
         public TrialUpdateKind? Last { get; private set; }
 
         public async Task<FoundRelease> FindNewestAsync(string channel, CancellationToken cancel)
@@ -93,19 +99,19 @@ namespace DeepCarve.Corel.Updates
             switch (a?.Kind)
             {
                 case TrialUpdateKind.Newer:
-                    _link = new LinkReleaseSource(_linkHttp ?? LinkReleaseSource.MakeHttp(), a.Url, a.Sha256, a.Size, a.Version);
+                    _link = new LinkReleaseSource(_linkHttp ?? LinkReleaseSource.MakeHttp(), a.Url, a.Sha256, a.Size, a.Version, DeepCarve.Licensing.TrialUpdates.IsDownloadHost);
                     return await _link.FindNewestAsync(channel, cancel).ConfigureAwait(false);
                 case TrialUpdateKind.UpToDate:
                     return null;
                 case TrialUpdateKind.NoAnswer:
                 case TrialUpdateKind.ServerError:
-                    throw new HttpRequestException("deepcarve.design: " + a.Kind);
+                    throw new HttpRequestException("download.deepcarve.design: " + a.Kind);
                 case TrialUpdateKind.SlowDown:
                 case TrialUpdateKind.Waiting:
-                    throw new UpdateCheckException("deepcarve.design asked to wait " + (a.RetryAfter ?? 0) + " s", HeldWords(a.RetryAfter, DateTime.Now));
+                    throw new UpdateCheckException("download.deepcarve.design asked to wait " + (a.RetryAfter ?? 0) + " s", HeldWords(a.RetryAfter, DateTime.Now));
                 default:
                     // the kind only: never the key, the PC id or the link
-                    throw new UpdateCheckException("deepcarve.design: " + (a == null ? "no answer" : a.Kind + (a.Status > 0 ? " (HTTP " + a.Status + ")" : "")), Words(a));
+                    throw new UpdateCheckException("download.deepcarve.design: " + (a == null ? "no answer" : a.Kind + (a.Status > 0 ? " (HTTP " + a.Status + ")" : "")), Words(a));
             }
         }
 
@@ -118,6 +124,9 @@ namespace DeepCarve.Corel.Updates
                 case TrialUpdateKind.TooManyComputers: return TooManyComputersWords;
                 case TrialUpdateKind.UnknownKey: return UnknownKeyWords;
                 case TrialUpdateKind.NoKey: return NoKeyWords;
+                case TrialUpdateKind.NotAvailable: return NotAvailableWords;
+                case TrialUpdateKind.NotActivated: return NotActivatedWords;
+                case TrialUpdateKind.BadRequest: return BadRequestWords;
                 default: return BadAnswerWords;
             }
         }

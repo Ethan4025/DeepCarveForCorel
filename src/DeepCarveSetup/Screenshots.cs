@@ -17,11 +17,10 @@ namespace DeepCarve.Setup
     /// <summary>
     /// "DeepCarveSetup.exe --screenshot &lt;folder&gt;" (owner, 2026-12-11: see the installer screens without running an
     /// install): opens each screen of the registration setup and of the small and full setups for a moment, writes it as a
-    /// PNG into the folder, and closes. Nothing is downloaded, installed, signed in or sent: the windows are made in their
-    /// picture mode (no flow behind the buttons), the form screen uses the stand-in page, and the real HubSpot form is
-    /// only loaded to be looked at (never filled or sent). Also checks the form page's bridge with the stand-in: a "sent"
-    /// for another form or from setup's own page as a legacy message is ignored, a "sent" for the owner's form ends the
-    /// form. What it saw goes to check.txt in the folder.
+    /// PNG into the folder, and closes. Nothing is downloaded, installed, signed in or sent, and nothing is asked of the
+    /// network: the windows are made in their picture mode (no flow behind the buttons), the registration form is setup's
+    /// own (filled with made-up words and checked here, never sent), and the only browser page is the animation, served
+    /// from memory. What it saw goes to check.txt in the folder.
     /// </summary>
     internal static class Screenshots
     {
@@ -64,16 +63,16 @@ namespace DeepCarve.Setup
             // screen pixels and display scale of common screens; a title bar of about 32 px at 100%)
             foreach (var (area, scale) in new[] { (1040, 1f), (1032, 1.5f), (1008, 1.5f), (728, 1.25f), (1392, 1.5f), (1392, 1.75f), (1904, 2f), (2112, 2.25f) })
             {
-                int reg = Brand.FitHeight(860, 520, area, scale, 80), sign = Brand.FitHeight(720, 420, area, scale, 120);
+                int reg = Brand.FitHeight(760, 520, area, scale, 80), sign = Brand.FitHeight(720, 420, area, scale, 120);
                 Check(reg * scale + 32 * scale <= area && sign * scale + 32 * scale <= area,
                       "work area " + area + " px at " + (int)(scale * 100) + "%: registration window " + (int)(reg * scale) + " px, sign-in window " + (int)(sign * scale) + " px tall, both fit");
             }
-            Check(RegisterPage.For(RegisterForm.StandInUrl, false) == null && RegisterPage.For(RegisterForm.StandInUrl, true) != null
-                  && RegisterPage.For(RegisterForm.PageUrl, false) == RegisterPage.Real() && RegisterPage.For("https://" + RegisterForm.Host + "/other.html", true) == null,
-                  "setup serves only the real form page; the stand-in only to the screenshots");
+            Check(RegisterPage.For("https://" + RegisterForm.Host + "/register.html") == null && RegisterPage.For("https://" + RegisterForm.Host + "/stand-in.html") == null
+                  && RegisterPage.For("https://" + RegisterForm.Host + "/other.html") == null,
+                  "setup's browser serves only the animation (no form page, no stand-in: the form is setup's own window)");
 
             // ---- the registration setup
-            Check(RegisterPage.Intro() != null && RegisterPage.For(RegisterForm.IntroUrl, false) == RegisterPage.Intro() && !RegisterPage.Intro().Contains("%LOGO_SVG%")
+            Check(RegisterPage.Intro() != null && RegisterPage.For(RegisterForm.IntroUrl) == RegisterPage.Intro() && !RegisterPage.Intro().Contains("%LOGO_SVG%")
                   && !RegisterPage.Intro().Contains("http://") && !RegisterPage.Intro().Contains("https://") && !RegisterPage.Intro().Contains("<audio"),
                   "the intro animation's page is inside setup, with the logo; it asks nothing of the network and plays no sound");
             Seen.Add((RegisterPage.HasGeist ? "ok    the animation's words are in Geist (built in from ui\\fonts\\Geist-Variable.woff2, its OFL text beside it: "
@@ -129,75 +128,41 @@ namespace DeepCarve.Setup
                 await Snap(f, "register-1b-where-is-coreldraw.png");
                 f.CorelFolder = found;
 
-                var signals = new List<HubSpotForm.Signal>();
-                f.Signalled += s => signals.Add(s);
-                if (webOk)
-                {
-                    var form = f.ShowForm(RegisterForm.StandInUrl);
-                    Check(await Until(() => signals.Contains(HubSpotForm.Signal.Ready), 20000), "stand-in form: on-ready reaches setup through the page bridge");
-                    Check(!f.FormStatusShown, "no heads up under the form once it is ready (all the room is the form)");
-                    await Task.Delay(500);
-                    await Snap(f, "register-2-form-stand-in.png");
-                    // the bridge: a "sent" for another form, and a legacy "sent" from setup's own page (not HubSpot), are ignored
-                    await f.Browser.ExecuteScriptAsync("standIn.raise('hs-form-event:on-submission:success', '00000000-0000-0000-0000-000000000000')");
-                    await f.Browser.ExecuteScriptAsync("window.postMessage({ type: 'hsFormCallback', eventName: 'onFormSubmitted', id: standIn.formId, data: {} }, '*')");
-                    await Task.Delay(1200);
-                    Check(!form.IsCompleted && !signals.Contains(HubSpotForm.Signal.Submitted), "a 'sent' for another form, or a legacy 'sent' from a page that is not HubSpot, does not open the download");
-                    // the person fills in the stand-in and sends it (made-up words; the stand-in sends nothing anywhere)
-                    await f.Browser.ExecuteScriptAsync(
-                        "(function(){var v={firstname:'Pat',lastname:'Sample',company:'Sample Monuments',phone:'555 0100',email:'pat@example.invalid'};" +
-                        "for (var k in v) document.querySelector('[name='+k+']').value=v[k];})()");
-                    await Task.Delay(300);
-                    await Snap(f, "register-2a-form-filled.png");
-                    // owner, 2026-12-11 (review): after on-ready, a script of the page that does not load (as HubSpot's reCAPTCHA
-                    // from google.com where that is blocked; it falls back to recaptcha.net itself) does not end the form
-                    await f.Browser.ExecuteScriptAsync("(function(){window.addEventListener('error',function(e){if(e.target&&e.target.tagName==='SCRIPT')window.scriptErrors=(window.scriptErrors||0)+1;},true);" +
-                        "var s=document.createElement('script');s.src='https://recaptcha.invalid/recaptcha/enterprise.js';s.onerror=function(){};document.head.appendChild(s);})()");
-                    await Task.Delay(2500);
-                    var errors = await f.Browser.ExecuteScriptAsync("window.scriptErrors || 0");
-                    Check(errors != "0" && !form.IsCompleted && !signals.Contains(HubSpotForm.Signal.LoadFailed),
-                          "after on-ready, another script that does not load (" + errors + " seen by the page) leaves the form open");
-                    Check(f.DataFolder != null && !Directory.EnumerateFiles(f.DataFolder, "*.html", SearchOption.AllDirectories).Any(), "no page file is written to the temp folder (the pages come from memory)");
-                    await f.Browser.ExecuteScriptAsync("document.querySelector('button[type=submit]').click()");
-                    Check(await Until(() => form.IsCompleted, 5000) && form.Result != null && form.Result.Done, "the stand-in's 'sent' for the owner's form ends the form as registered");
-                    await Task.Delay(300);
-                    await Snap(f, "register-2b-form-sent.png");
+                Check(f.DataFolder == null || !Directory.EnumerateFiles(f.DataFolder, "*.html", SearchOption.AllDirectories).Any(), "no page file is written to the temp folder (the animation comes from memory)");
 #if DEEPCARVE_TRIAL
-                    Check(await Until(() => f.FormFields.Count == 5, 3000) && f.FormFields["firstname"] == "Pat" && f.FormFields["phone"] == "555 0100" && f.FormFields["email"] == "pat@example.invalid",
-                          "the sent form's five fields reach the phone check (in memory only): " + string.Join(", ", f.FormFields.Keys));
-#endif
-                }
-#if DEEPCARVE_TRIAL
-                // the phone check (made-up words; nothing is sent: picture mode has no flow behind the buttons)
-                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0100", "");
-                f.ShowPhoneCheck(PhoneStage.Details, null);
-                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Send code", "phone check: the form's fields and the phone number, Send code");
+                // ---- the registration form (owner, 2026-12-12: setup's own branded form; made-up words, never sent)
+                f.FillForm("", "", "", "", "");
+                f.ShowRegistrationForm(null);
+                Check(f.Showing == RegisterScreen.Form && f.PrimaryText == "Send code" && f.FieldErrors.Count == 0 && f.FormMessage == null,
+                      "the form: First name, Last name, Company (optional), Email, Mobile phone, Send code; no words under it yet");
+                await Snap(f, "register-2-form-empty.png");
+                f.FillForm("", "Sample", "", "pat@example", "555 0100");
+                var ok = f.CheckForm();
+                var errs = f.FieldErrors;
+                Check(!ok && errs.Count == 3 && errs["first"] == TrialContact.FirstNameWords && errs["email"] == TrialContact.EmailWords && errs["phone"] == TrialContact.PhoneWords && !errs.ContainsKey("last") && !errs.ContainsKey("company"),
+                      "the form with errors: the words under each box that is not right (" + string.Join(", ", errs.Keys) + "); nothing is sent");
+                await Snap(f, "register-2a-form-errors.png");
+                f.FillForm("Pat", "Sample", "Sample Monuments", "Pat@Example.invalid", "(330) 555-0100");
+                ok = f.CheckForm();
+                Check(ok && f.FieldErrors.Count == 0, "the form filled in: every box right, ready for Send code (not pressed: nothing is sent)");
+                f.ShowRegistrationForm(null);
+                await Snap(f, "register-2b-form-filled.png");
+                // the phone check after a code was sent (made-up number)
+                f.ShowCodeSent("(330) 555-0100", "");
+                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm" && f.CodeBoxShown && f.PhoneText == "(330) 555-0100", "the phone check: the number the code went to, the code box, Confirm");
                 await Snap(f, "register-2c-phone-check.png");
-                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0100", "1111");
+                f.ShowCodeSent("(330) 555-0100", "1111");
                 f.ShowPhoneCheck(PhoneStage.Code, TrialSignup.WrongCodeTriesWords(2));
                 Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm", "phone check: a wrong code is said, the code can be typed again (Send a new code, Use a different number)");
                 await Snap(f, "register-2d-wrong-code.png");
-                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0142", "");
                 f.ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code.");
-                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Send code", "phone check: Use a different number lets a new number be typed and sent");
+                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Send code" && !f.CodeBoxShown, "phone check: Use a different number lets a new number be typed and sent");
                 await Snap(f, "register-2e-change-number.png");
-                // 429 too_many_codes with retryAfter (25 minutes): the phone check stays, the minutes counted down, Send a
-                // new code held back until then; a code already texted can still be typed (Confirm)
-                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0100", "");
-                f.ShowTooManyCodes("phone", 25 * 60);
-                Check(f.Stage == PhoneStage.Code && f.CodeBoxShown && !f.OtherNumberEnabled, "too many codes: the code box is not shown during the wait");
-                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm" && !f.NewCodeEnabled && f.PhoneMessage == "Too many codes were sent. Try again in 25 minutes.",
-                      "too many codes: the phone check stays with the minutes left and Send a new code held back (" + f.PhoneMessage + ")");
-                await Snap(f, "register-2f-too-many-codes.png");
-                // a wait answered to Use a different number (here phone_changes, about a day): back to the code step with the
-                // number the code went to, the code box, Confirm and Send a new code (review 2026-12-11)
-                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0142", "");
-                f.ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code.");
-                f.ShowTooManyCodes("phone_changes", 23 * 3600 - 30, PhoneStage.NewNumber, "330 555 0100");
-                Check(f.Stage == PhoneStage.Code && f.CodeBoxShown && f.PrimaryText == "Confirm" && f.PhoneText == "330 555 0100" && f.NewCodeEnabled && !f.OtherNumberEnabled &&
-                      f.PhoneMessage == "You've changed the number too many times today. A different number can be used in 23 hours. The code already sent can still be typed, or press Send a new code for the same number.",
-                      "too many number changes: not back on the code step with the old number, Confirm and Send a new code, or not its own words (" + f.PhoneMessage + ")");
-                await Snap(f, "register-2g-number-changes.png");
+                // not available (the block list or the site's 403 not_available): the owner's words, Close only
+                f.ShowNotAvailable(TrialSignup.NotAvailableWords);
+                Check(f.Showing == RegisterScreen.NotAvailable && f.PrimaryText == "Close" && f.NotAvailableText == "The DeepCarve trial install is not available. Please contact DeepCarve support at 330-222-8060 or support@deepcarve.online.",
+                      "not available: the owner's words, Close only (no Try again, no download)");
+                await Snap(f, "register-2n-not-available.png");
                 // no retryAfter, or one over an hour: the help screen
                 f.ShowHelp(TrialSignup.TooManyCodesWords);
                 Check(f.Showing == RegisterScreen.Help && f.PrimaryText == "Try again", "too many codes for over an hour: the help screen");
@@ -225,29 +190,13 @@ namespace DeepCarve.Setup
 #endif
                 );
                 await Snap(f, "register-5-done.png");
-                f.ShowProblem(RegisterForm.FormFailedWords, 0, "Try again", null);
-                await Snap(f, "register-6-problem-no-form.png");
                 f.ShowProblem(SetupFlow.DownloadFailedWords, 1, "Try again", null);
                 await Snap(f, "register-6-problem-download.png");
                 f.Close();
             }
 
-            // ---- a setup window (not picture mode) never shows the stand-in: the address is refused and nothing says ready
-            if (Installer.WebView2Version() != null)
-                using (var f = new RegisterForm())
-                {
-                    var signals = new List<HubSpotForm.Signal>();
-                    f.Signalled += s => signals.Add(s);
-                    await Open(f);
-                    var form = f.ShowForm(RegisterForm.StandInUrl);
-                    await Task.Delay(4000);
-                    var page = f.Browser == null ? "" : await f.Browser.ExecuteScriptAsync("location.href");
-                    Check(!form.IsCompleted && signals.Count == 0 && !page.Contains("stand-in"), "setup itself never opens the stand-in page (only the screenshots do)");
-                    f.Close();
-                }
-
-            // ---- a setup window (not picture mode): Get started leads to the form, and nothing is looked for or downloaded
-            // while the form is not sent (the real HubSpot form is only loaded, never filled or sent)
+            // ---- a setup window (not picture mode): Get started leads to the form, and nothing is looked for, sent or
+            // downloaded while the form is not sent (Send code is never pressed here)
             Check(RegisterForm.InstallPlan(false).Workspace && RegisterForm.InstallPlan(false).Shortcut && RegisterForm.InstallPlan(true).Fonts,
                   "no \"Also add\" ticks: the install plan always has the DeepCarve workspace and the DeepCarve Files shortcuts");
             if (Installer.WebView2Version() != null)
@@ -259,33 +208,18 @@ namespace DeepCarve.Setup
                     Check(await Until(() => f.PrimaryEnabled, 15000), "the animation ends by itself and Get started can be pressed");
                     var corel = f.CorelFolder.Length > 0 && Installer.IsCorel(Installer.Clean(f.CorelFolder));
                     f.PressPrimary();
+#if DEEPCARVE_TRIAL
                     var next = corel ? RegisterScreen.Form : RegisterScreen.CorelFolder;
+#else
+                    var next = corel ? RegisterScreen.Problem : RegisterScreen.CorelFolder;   // registration is the Trial edition's
+#endif
                     Check(await Until(() => f.Showing == next, 3000), "Get started leads to " + (corel ? "the form (CorelDRAW 2026 found at " + f.CorelFolder + ")" : "\"Where is CorelDRAW?\" (CorelDRAW 2026 not found on this PC)"));
                     if (corel)
                     {
-                        Check(await Until(() => f.Browser?.Source == RegisterForm.PageUrl, 10000), "the form page is setup's real HubSpot page (" + f.Browser?.Source + ")");
-                        await Task.Delay(2000);
+                        await Task.Delay(1500);
                         Check(f.StepsSeen.SequenceEqual(new[] { SetupStep.Register }), "while the form is not sent nothing is looked for or downloaded (steps so far: " + string.Join(" ", f.StepsSeen) + ")");
+                        Check(f.Browser == null || f.Browser.Source == RegisterForm.IntroUrl, "the form is not a web page: the browser still holds only the animation (" + f.Browser?.Source + ")");
                     }
-                    f.Close();
-                }
-
-            // ---- the real HubSpot form, only looked at (never filled or sent)
-            if (Installer.WebView2Version() != null)
-                using (var f = new RegisterForm(picture: true))
-                {
-                    var signals = new List<HubSpotForm.Signal>();
-                    f.Signalled += s => signals.Add(s);
-                    await Open(f);
-                    Fits(f, Check);
-                    var form = f.ShowForm(RegisterForm.PageUrl);
-                    var ready = await Until(() => signals.Contains(HubSpotForm.Signal.Ready) || form.IsCompleted, 30000);
-                    await Task.Delay(2500);   // HubSpot's frame sizes itself after it is ready
-                    await Snap(f, "register-2-form-hubspot.png");
-                    Seen.Add((signals.Contains(HubSpotForm.Signal.Ready) ? "ok    " : "note  ") + "the real HubSpot form " +
-                             (signals.Contains(HubSpotForm.Signal.Ready) ? "said on-ready for form " + HubSpotForm.FormId + " (the event name and form id setup listens for)"
-                              : form.IsCompleted ? "did not load: " + form.Result?.Message
-                              : ready ? "answered, but not on-ready" : "did not say on-ready within 30 s (no internet?)") + "; it was not filled or sent");
                     f.Close();
                 }
 

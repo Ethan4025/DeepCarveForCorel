@@ -22,13 +22,13 @@ namespace DeepCarve.Licensing
     }
 
     /// <summary>
-    /// POST https://download.deepcarve.design/api/license/activate (docs\trial-key.md): the same call activates a key and checks it
+    /// POST {TrialSite.Base}/api/license/activate (download.deepcarve.design; docs\trial-key.md): the same call activates a key and checks it
     /// in later. Sends only the key, the hashed PC id, the PC name and the two version numbers. The website records the
     /// IP address it comes from (owner, 2026-12-11: "log the IP addresses ... when they open the tool").
     /// </summary>
     internal sealed class TrialClient
     {
-        public const string ActivateUrl = "https://download.deepcarve.design/api/license/activate";
+        public const string ActivateUrl = TrialSite.Base + TrialSite.ActivatePath;
 
         private readonly HttpClient _http;
         private readonly string _url;

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -19,52 +18,34 @@ namespace DeepCarve.Setup
     /// <summary>
     /// The registration setup's window (owner, 2026-12-11: "for now we just need the .exe to build an installer for the main
     /// version that is branded and collects emails and does not require a log in"; dist\DeepCarveSetup-Trial-Register.exe, built
-    /// by tools\make-setup.ps1 -Register). The order (owner, 2026-12-11: "Remove the also add, and the heads up about the
-    /// form, and move the form to be the second thing that opens this animation is first"; RegisterSteps in SetupFlow.cs):
+    /// by tools\make-setup.ps1 -Register). The order (RegisterSteps in SetupFlow.cs):
     ///   1. the owner's intro animation (Intro\intro.html, 6 s, no sound), filling the window without the header and the
     ///      step bar; then it holds on its last frame and Get started can be pressed (or Enter). Without WebView2: a still
-    ///      welcome (the logo and "Welcome. Let's get you set up.") with Get started;
+    ///      welcome (the logo and "Welcome. Let's get you set up.") with Get started. The animation is the ONLY page in a
+    ///      browser (served from memory at https://setup.deepcarve.example, a name that never resolves; it loads nothing
+    ///      from the network);
     ///   (only when CorelDRAW 2026 was not found in its usual place: "Where is CorelDRAW?", the folder box and Browse;)
-    ///   2. the owner's HubSpot form, unchanged (HubSpotForm.Snippet), in a browser inside this window, on a page of its own
-    ///      that setup serves from memory at https://setup.deepcarve.example (so HubSpot's embed script runs as on a web
-    ///      page). No page file is written to disk (owner, 2026-12-11, after a review: a page file in the temp folder could
-    ///      be swapped for one that says "sent" without HubSpot). The person types first name, last name, company, phone
-    ///      and email into HubSpot's own form; HubSpot keeps the contact. The page passes the name of HubSpot's events, the
-    ///      form id and who sent them, judged by HubSpotForm.Judge; in the Trial edition also, once the form is sent, those
-    ///      five fields for the phone check (kept in memory, never logged or written, sent only to deepcarve.design);
-    ///   2b. Trial edition (RegisterTrial.cs): the phone check, a code by text message, then this computer's trial
-    ///      key from deepcarve.design. No key: the help screen with DeepCarve's phone and email, and nothing downloads;
-    ///   3. when HubSpot reports the form as sent, the download starts by itself: the same flow, download, SHA-256 check
-    ///      and install as the small setup (src\Shared\SetupFlow.cs with Register in place of the sign-in; InstallSteps.cs),
-    ///      always with the DeepCarve workspace and the DeepCarve Files shortcuts (no "Also add" ticks any more);
+    ///   2. setup's own registration form (owner, 2026-12-12: no embedded third-party form; RegisterTrial.cs): first name, last
+    ///      name, company (optional), email and mobile phone, checked here with the website's own rules, then sent only to
+    ///      download.deepcarve.design (POST /api/trial/start; the site keeps the lead). Then the phone check (a code by text
+    ///      message) and this computer's trial key. No key: the help screen with DeepCarve's phone and email. Not available
+    ///      (the owner's block list): its own screen, Close only;
+    ///   3. once the key is had, the download starts by itself: the website's link, checked by size and SHA-256 (SetupFlow
+    ///      with Register in place of the sign-in; InstallSteps.cs), always with the DeepCarve workspace and the DeepCarve
+    ///      Files shortcuts;
     ///   4. what was installed, and "restart CorelDRAW".
-    /// No internet, or the form does not load: plain words and Try again. Nothing is downloaded or installed before HubSpot
-    /// says the form went in (and, in the Trial edition, the trial key was given); there is no way around the form (owner:
-    /// registration first). Nothing is stored on this PC about the registration (no "registered" mark either) except, in
-    /// the Trial edition, the trial key and its signed answer after the install (Documents\DeepCarve\License). The browser's data folder is a new temp folder each run,
-    /// deleted when setup closes.
+    /// Nothing is downloaded or installed before the key is had. Nothing is stored on this PC about the registration except
+    /// the trial key and its signed answer after the install (Documents\DeepCarve\License). The browser's data folder is a
+    /// new temp folder each run, deleted when setup closes.
     /// </summary>
     internal sealed partial class RegisterForm : Form
     {
         internal const string Host = "setup.deepcarve.example";
-        internal const string PageUrl = "https://" + Host + "/register.html";
-        /// <summary>The intro animation (Intro\intro.html), served from memory like the form page.</summary>
+        /// <summary>The intro animation (Intro\intro.html), served from memory (never from a file or the network).</summary>
         internal const string IntroUrl = "https://" + Host + "/intro.html";
-        /// <summary>The stand-in page, only ever loaded by the screenshots (Screenshots.cs): HubSpot's own fields as plain
-        /// inputs, raising the same events. Served only to a window in picture mode (RegisterPage.For), never by setup
-        /// itself, so it can't be a way around the real form.</summary>
-        internal const string StandInUrl = "https://" + Host + "/stand-in.html";
-
-        internal const string FormFailedWords =
-            "The registration form could not be loaded. Check the internet connection, then press Try again. Nothing was downloaded.";
-        internal const string NoBrowserWords =
-            "The Microsoft WebView2 runtime was not found on this PC. The registration form needs it, and so does DeepCarve itself. " +
-            "Install the \"Evergreen\" WebView2 runtime from Microsoft (developer.microsoft.com/microsoft-edge/webview2), then start setup again. Nothing was downloaded.";
-        internal const string RefusedWords =
-            "The form was not sent. Check the fields the form marks, then send it again.";
         internal const string WelcomeWords = "Welcome. Let’s get you set up.";
-        /// <summary>How long the form may take to show before setup says it could not be loaded.</summary>
-        internal static TimeSpan LoadLimit = TimeSpan.FromSeconds(30);
+        /// <summary>The registration is the Trial edition's (the registration setup is always built as Trial).</summary>
+        internal const string NotTrialWords = "This registration setup was not built as the DeepCarve trial, so it can't register. Ask DeepCarve for a new setup.";
         /// <summary>Get started can be pressed this long after the animation opened even when its page never said it ended
         /// (the animation itself is 6 s).</summary>
         internal static TimeSpan IntroLimit = TimeSpan.FromSeconds(10);
@@ -80,7 +61,7 @@ namespace DeepCarve.Setup
         private readonly BrandButton _primary = new BrandButton("Get started", true);
         private readonly BrandButton _secondary = new BrandButton("Cancel", false);
 
-        // the animation (in the browser of the form page) and, without WebView2, the still welcome
+        // the animation (the window's only browser) and, without WebView2, the still welcome
         private readonly IntroStill _still = new IntroStill { Dock = DockStyle.Fill };
         private readonly System.Windows.Forms.Timer _introTimer = new System.Windows.Forms.Timer();
         private bool _introEnded;
@@ -91,19 +72,13 @@ namespace DeepCarve.Setup
         private readonly BrandButton _browse = new BrandButton("Browse…", false);
         private readonly Label _folderNote = new Label { AutoSize = true, ForeColor = Brand.Muted, Margin = new Padding(0, 4, 0, 16) };
 
-        // the form
-        private readonly Panel _formPage = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+        // the animation's page
+        private readonly Panel _introPage = new Panel { Dock = DockStyle.Fill, BackColor = Ground };
         private readonly WebView2 _web = new WebView2 { Dock = DockStyle.Fill };
-        private readonly Label _formStatus = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = StatusHeight, Padding = new Padding(28, 2, 28, 2), ForeColor = Brand.Muted, BackColor = Brand.Soft, TextAlign = ContentAlignment.MiddleLeft };
-        private const int StatusHeight = 64;   // two lines (a refused form's words); shown only while loading, refused or sent
-        private TaskCompletionSource<Registration> _form;
-        private string _pageUrl;
         private string _dataFolder;
         private StartOnce<CoreWebView2> _browser;
         private CoreWebView2Environment _env;
         private readonly List<string> _dataFolders = new List<string>();
-        private HubSpotForm.Watch _watch = new HubSpotForm.Watch();   // one per page load: after "ready", a late "could not load" is dropped
-        private readonly System.Windows.Forms.Timer _loadTimer = new System.Windows.Forms.Timer();
 
         // download, install, done, problem
         private readonly TableLayoutPanel _progressPage, _donePage, _problemPage;
@@ -112,7 +87,7 @@ namespace DeepCarve.Setup
         private readonly ProgressBar _bar = new ProgressBar { Dock = DockStyle.Fill, Height = 12, Minimum = 0, Maximum = 100, Margin = new Padding(0, 6, 0, 18) };
         private readonly TextBox _log = new TextBox { Multiline = true, ReadOnly = true, TabStop = false, ScrollBars = ScrollBars.Vertical, BackColor = Brand.Soft, BorderStyle = BorderStyle.FixedSingle, Dock = DockStyle.Fill };
 
-        private bool _busy, _formSent, _installing;
+        private bool _busy, _installing;
         private string _version;
         private Action _primaryAction, _secondaryAction;
 
@@ -130,9 +105,9 @@ namespace DeepCarve.Setup
             AutoScaleMode = AutoScaleMode.Dpi;
             // owner, 2026-12-11 (review): never taller than the screen at 125-200%. Sizes here are at 96 dpi and Windows Forms
             // scales them up (DeviceDpi stays 96: setup is DPI-aware per system), so the room is the work area divided by the
-            // display scale, as the small setup does (Program.cs). 860 tall when there is room, so HubSpot's form and its
-            // Submit button fit on a 1080p screen at 100%; lower screens scroll inside the form.
-            ClientSize = new Size(760, Brand.FitHeight(860, 520, Screen.PrimaryScreen.WorkingArea.Height, Brand.Scale(this), 80));
+            // display scale, as the small setup does (Program.cs). 760 tall when there is room, so the form and the phone
+            // check fit without scrolling on a 1080p screen at 100%.
+            ClientSize = new Size(760, Brand.FitHeight(760, 520, Screen.PrimaryScreen.WorkingArea.Height, Brand.Scale(this), 80));
             MinimumSize = new Size(620, 520);
 
             // the footer: a short note at the left, the buttons at the right
@@ -150,7 +125,7 @@ namespace DeepCarve.Setup
             _secondary.Click += (s, e) => _secondaryAction?.Invoke();
             AcceptButton = _primary;
 
-            // 1. the animation: in the form page's browser, without the status line; the still welcome without WebView2
+            // 1. the animation: in the window's one browser; the still welcome without WebView2
             _introTimer.Tick += (s, e) => { _introTimer.Stop(); IntroEnded(); };
             _web.DefaultBackgroundColor = Ground;
 
@@ -178,11 +153,8 @@ namespace DeepCarve.Setup
                      "Graphics Suite folder, the one that holds Programs64."),
                 Heading("CorelDRAW folder"), folderRow, _folderNote);
 
-            // 2. the form
             _web.Visible = false;
-            _formPage.Controls.Add(_web);
-            _formPage.Controls.Add(_formStatus);
-            _loadTimer.Tick += (s, e) => { _loadTimer.Stop(); EndForm(new Registration { Done = false, Message = FormFailedWords }); };
+            _introPage.Controls.Add(_web);
 
             // 3. download and install
             _progressPage = Page(_progressTitle, _progressLine, _bar, Heading("Details"), _log);
@@ -193,9 +165,9 @@ namespace DeepCarve.Setup
             _problemText.ForeColor = Brand.Ink;
 
             // every page is in the window from the start (hidden), so Windows Forms scales them all with the display
-            var pages = new List<Control> { _still, _folderPage, _formPage, _progressPage, _donePage, _problemPage };
+            var pages = new List<Control> { _still, _folderPage, _introPage, _progressPage, _donePage, _problemPage };
 #if DEEPCARVE_TRIAL
-            pages.AddRange(MakeTrialPages());   // the phone check and the help screen (RegisterTrial.cs)
+            pages.AddRange(MakeTrialPages());   // the form, the phone check, the help screen and "not available" (RegisterTrial.cs)
 #endif
             foreach (var page in pages)
             {
@@ -210,8 +182,7 @@ namespace DeepCarve.Setup
             PerformLayout();
             // the animation's screen at once (its page opens when the window is shown)
             Showing = RegisterScreen.Intro;
-            _formStatus.Visible = false;
-            ShowPage(_formPage, RegisterSteps.BarStep(RegisterScreen.Intro));
+            ShowPage(_introPage, RegisterSteps.BarStep(RegisterScreen.Intro));
             _footNote.Text = "Setup version " + Brand.Version + ".";
             Buttons("Get started", GetStarted, "Cancel", Close, primaryEnabled: false);
         }
@@ -229,7 +200,7 @@ namespace DeepCarve.Setup
             page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             for (int i = 0; i < rows.Length; i++)
             {
-                page.RowStyles.Add(rows[i] is TextBox ? new RowStyle(SizeType.Percent, 100f) : new RowStyle(SizeType.AutoSize));
+                page.RowStyles.Add(rows[i] is TextBox tb && tb.Multiline ? new RowStyle(SizeType.Percent, 100f) : new RowStyle(SizeType.AutoSize));
                 page.Controls.Add(rows[i], 0, i);
             }
             return page;
@@ -268,8 +239,6 @@ namespace DeepCarve.Setup
         internal string PrimaryText => _primary.Visible ? _primary.Text : null;
         internal bool PrimaryEnabled => _primary.Visible && _primary.Enabled;
         internal void PressPrimary() => _primary.PerformClick();
-        /// <summary>The line under the form is shown (only while it loads, when it was refused and when it was sent).</summary>
-        internal bool FormStatusShown => _formStatus.Visible;
         /// <summary>The CorelDRAW folder (the screenshots empty it to show "Where is CorelDRAW?").</summary>
         internal string CorelFolder { get => _folder.Text; set => _folder.Text = value ?? ""; }
         /// <summary>The steps the flow reported in this window, in order (for the screenshots' check that nothing is looked
@@ -283,9 +252,8 @@ namespace DeepCarve.Setup
         {
             Showing = RegisterScreen.Intro;
             _introEnded = false;
-            _formStatus.Visible = false;
             _web.DefaultBackgroundColor = Ground;
-            ShowPage(_formPage, RegisterSteps.BarStep(RegisterScreen.Intro));
+            ShowPage(_introPage, RegisterSteps.BarStep(RegisterScreen.Intro));
             _footNote.Text = "Setup version " + Brand.Version + ".";
             Buttons("Get started", GetStarted, "Cancel", Close, primaryEnabled: false);
             _introTimer.Stop();
@@ -426,7 +394,7 @@ namespace DeepCarve.Setup
                     Http = WebSetup.Http,
                     Folder = WebSetup.DownloadFolder(),
                     Channel = WebSetup.Channel,
-                    // the form sent once in this run: Try again after a failed download does not ask for it again
+                    // the key had once in this run: Try again after a failed download does not ask for it again
                     Register = cancel => RegisterAsync(),
 #if DEEPCARVE_TRIAL
                     // the Trial registration downloads only the link deepcarve.design gives with the key (RegisterTrial.cs)
@@ -450,6 +418,8 @@ namespace DeepCarve.Setup
                 {
                     Say(r.Message);
 #if DEEPCARVE_TRIAL
+                    // not available (the owner's block list): its own screen, Close only, nothing downloaded (RegisterTrial.cs)
+                    if (r.NotAvailable) { ShowNotAvailable(r.Message); return; }
                     // no trial key for this computer: nothing was downloaded; DeepCarve's phone and email (RegisterTrial.cs)
                     if (r.NeedsHelp) { ShowHelp(r.Message); return; }
 #endif
@@ -510,69 +480,34 @@ namespace DeepCarve.Setup
             finally { _busy = false; }
         }
 
-        // ---- the form
+        // ---- the registration
 
-        /// <summary>The registration: the form (once per run), then in the Trial edition the phone check that gets this
-        /// computer its trial key (RegisterTrial.cs). Window thread.</summary>
-        private async Task<Registration> RegisterAsync()
+        /// <summary>The registration: setup's own form, then the phone check that gets this computer its trial key
+        /// (RegisterTrial.cs). Window thread.</summary>
+        private Task<Registration> RegisterAsync()
         {
-            if (!_formSent)
-            {
-                var form = await AskFormAsync();
-                if (form == null || !form.Done) return form;
-            }
 #if DEEPCARVE_TRIAL
-            return await AskPhoneAsync();
+            return AskRegistrationAsync();
 #else
-            return new Registration { Done = true };
+            return Task.FromResult(new Registration { Done = false, Message = NotTrialWords });
 #endif
         }
 
-        /// <summary>Shows the form and waits for HubSpot to say it went in (or for the form to fail to load). Window thread.</summary>
-        private Task<Registration> AskFormAsync()
-        {
-            if (Installer.WebView2Version() == null) throw new InvalidOperationException(NoBrowserWords);
-            return ShowForm(PageUrl);
-        }
+        // ---- the animation's browser
 
-        /// <summary>The form page (or, for the screenshots only, the stand-in), until it ends. Window thread. Nothing is
-        /// said above or under the form once it is ready (owner, 2026-12-11: no heads up about the form): the line under it
-        /// shows only while it loads, when HubSpot refused it and when it was sent.</summary>
-        internal Task<Registration> ShowForm(string url)
-        {
-            _form = new TaskCompletionSource<Registration>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Showing = RegisterScreen.Form;
-            _web.DefaultBackgroundColor = Color.White;
-            _formStatus.Text = "Loading the registration form…";
-            _formStatus.ForeColor = Brand.Muted;
-            _formStatus.Visible = true;
-            ShowPage(_formPage, RegisterSteps.BarStep(RegisterScreen.Form));
-            _footNote.Text = "";
-            // no button to press: the download starts by itself once HubSpot says the form was sent (owner: registration first)
-            Buttons(null, null, "Cancel", Close);
-            _pageUrl = url;
-            LoadPage(url);
-            return _form.Task;
-        }
-
-        /// <summary>The browser of the form page, for the screenshots (null until it is up).</summary>
+        /// <summary>The browser of the animation, for the screenshots (null until it is up).</summary>
         internal CoreWebView2 Browser => _web.CoreWebView2;
         internal WebView2 BrowserControl => _web;
         /// <summary>The browser's temp data folder (for the screenshots' check that no page file is in it).</summary>
         internal string DataFolder => _dataFolder;
-        /// <summary>Each signal of the form page, as judged (for the screenshots' check of the page bridge).</summary>
-        internal event Action<HubSpotForm.Signal> Signalled;
 
-        /// <summary>The browser of the animation and the form, made once and shared (its data folder a new temp folder).
-        /// A start that failed is not kept: the next page (Try again on the form) starts it again, as before the animation
-        /// (review, 2026-12-11). Window thread.</summary>
+        /// <summary>The browser of the animation, made once (its data folder a new temp folder). A start that failed is
+        /// not kept: the next showing of the animation starts it again (review, 2026-12-11). Window thread.</summary>
         private Task<CoreWebView2> BrowserAsync() => (_browser ?? (_browser = new StartOnce<CoreWebView2>(MakeBrowserAsync))).Get();
 
         private async Task<CoreWebView2> MakeBrowserAsync()
         {
             if (IsDisposed) throw new ObjectDisposedException(nameof(RegisterForm));
-            // WebView2 starts again after a failed start (EnsureCoreWebView2Async, its remarks), on a new environment and a
-            // new temp folder each try, as the form did before; every folder is taken out when the window closes
             if (_web.CoreWebView2 == null)
             {
                 _dataFolder = Path.Combine(Path.GetTempPath(), "DeepCarveSetup-register-" + Guid.NewGuid().ToString("N"));
@@ -587,9 +522,8 @@ namespace DeepCarve.Setup
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-            core.Settings.IsGeneralAutofillEnabled = false;      // nothing typed is remembered by the browser
+            core.Settings.IsGeneralAutofillEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false;
-            // the form page on a white page, whatever the Windows colour mode (a dark scrollbar otherwise)
             core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Light;
             // the handlers are methods, taken off before they are put on, so a start made again never doubles them
             core.WebResourceRequested -= OnPageRequested;
@@ -598,7 +532,7 @@ namespace DeepCarve.Setup
             core.NewWindowRequested -= OnNewWindowRequested;
             core.WebMessageReceived -= OnWebMessage;
             core.ProcessFailed -= OnProcessFailed;
-            // the pages come from memory (RegisterPage.For), never from a file: nothing on disk to swap
+            // the page comes from memory (RegisterPage.For), never from a file or the network
             try { core.RemoveWebResourceRequestedFilter("https://" + Host + "/*", CoreWebView2WebResourceContext.All); } catch { /* not there yet */ }
             core.AddWebResourceRequestedFilter("https://" + Host + "/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += OnPageRequested;
@@ -613,17 +547,17 @@ namespace DeepCarve.Setup
         private void OnPageRequested(object sender, CoreWebView2WebResourceRequestedEventArgs e)
         {
             var env = _env ?? ((CoreWebView2)sender).Environment;
-            var html = RegisterPage.For(e.Request.Uri, _picture);
+            var html = RegisterPage.For(e.Request.Uri);
             e.Response = html == null
                 ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
                 : env.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(html)), 200, "OK",
                                                 "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
         }
 
-        // only setup's own pages in this window; a link in the form (a privacy note) opens in the person's browser
+        // only the animation's page in this window; nothing else opens, here or in another window
         private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
         {
-            if (e.Uri == PageUrl || e.Uri == IntroUrl || _picture && e.Uri == StandInUrl) return;
+            if (e.Uri == IntroUrl) return;
             e.Cancel = true;
         }
 
@@ -633,51 +567,19 @@ namespace DeepCarve.Setup
             if (!e.IsSuccess && Showing == RegisterScreen.Intro && !_introEnded && ((CoreWebView2)sender).Source == IntroUrl) ShowIntroStill();
         }
 
-        private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
-        {
-            e.Handled = true;
-            if (!_picture && Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
-                try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch { /* no browser: nothing opens */ }
-        }
+        private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e) => e.Handled = true;
 
         private void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             string line;
             try { line = e.TryGetWebMessageAsString(); } catch { return; }
-            // the animation's page says only that it ended, and Enter (never anything about the form)
-            if (e.Source == IntroUrl) { OnIntro(line); return; }
-            // only from setup's own form page in this window (never a page that got in some other way)
-            if (e.Source != _pageUrl) return;
-#if DEEPCARVE_TRIAL
-            // the five fields of the sent form, for the phone check (kept in memory only; RegisterTrial.cs)
-            if (line != null && line.StartsWith("fields|", StringComparison.Ordinal)) { OnFields(line.Substring(7)); return; }
-#endif
-            OnSignal(_watch.Next(line));
+            // the animation's page says only that it ended, and Enter
+            if (e.Source == IntroUrl) OnIntro(line);
         }
 
         private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
         {
             if (Showing == RegisterScreen.Intro) ShowIntroStill();
-            EndForm(new Registration { Done = false, Message = FormFailedWords });
-        }
-
-        private async void LoadPage(string url)
-        {
-            try
-            {
-                var core = await BrowserAsync();
-                if (IsDisposed || Showing != RegisterScreen.Form || _pageUrl != url) return;
-                _web.Visible = true;
-                _loadTimer.Interval = (int)LoadLimit.TotalMilliseconds;
-                _loadTimer.Stop();
-                _loadTimer.Start();
-                _watch = new HubSpotForm.Watch();
-                core.Navigate(url);
-            }
-            catch (Exception ex)
-            {
-                EndForm(new Registration { Done = false, Message = "The registration form could not be opened. " + ex.Message + " Press Try again." });
-            }
         }
 
         private void OnIntro(string line)
@@ -687,55 +589,11 @@ namespace DeepCarve.Setup
             else if (line == "intro|start" && _introEnded) _primaryAction?.Invoke();
         }
 
-        private void OnSignal(HubSpotForm.Signal signal)
-        {
-            if (signal == HubSpotForm.Signal.None) return;
-            try { Signalled?.Invoke(signal); } catch { /* only a note for the screenshots */ }
-            switch (signal)
-            {
-                case HubSpotForm.Signal.Ready:
-                    _loadTimer.Stop();
-                    _formStatus.Visible = false;     // all the room is HubSpot's form and its Submit
-                    break;
-                case HubSpotForm.Signal.Refused:
-                    _formStatus.Text = RefusedWords;
-                    _formStatus.ForeColor = Brand.Bad;
-                    _formStatus.Visible = true;
-                    break;
-                case HubSpotForm.Signal.LoadFailed:
-                    _loadTimer.Stop();
-                    EndForm(new Registration { Done = false, Message = FormFailedWords });
-                    break;
-                case HubSpotForm.Signal.Submitted:
-                    _loadTimer.Stop();
-                    _formSent = !_picture;
-                    _formStatus.Text = "Thank you, the form is sent. Starting the download…";
-                    _formStatus.ForeColor = Brand.Good;
-                    _formStatus.Visible = true;
-                    _stepBar.Current = 1;
-                    EndForm(new Registration { Done = true });
-                    break;
-            }
-        }
-
-        private void EndForm(Registration r)
-        {
-            _loadTimer.Stop();
-            _form?.TrySetResult(r);
-        }
-
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             // never closed half way through the install (Windows' own shutdown still closes it)
             if (_installing && e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
             base.OnFormClosing(e);
-        }
-
-        protected override void OnLoad(EventArgs e)
-        {
-            base.OnLoad(e);
-            // after Windows Forms scaled the window: the status line under the form, once (a docked label is scaled twice otherwise)
-            _formStatus.Height = (int)Math.Round(StatusHeight * Brand.Scale(this));
         }
 
         protected override void OnShown(EventArgs e)
@@ -747,12 +605,9 @@ namespace DeepCarve.Setup
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
-            _loadTimer.Stop();
             _introTimer.Stop();
-            _form?.TrySetResult(null);
             try { _web.Dispose(); } catch { /* best effort */ }
-            // the browser's data folders (HubSpot's cookies, nothing of setup's own; one per start of the browser): taken
-            // out once the browser has let go
+            // the browser's data folders (one per start of the browser): taken out once the browser has let go
             var folders = _dataFolders.ToArray();
             if (folders.Length > 0)
                 Task.Run(async () =>
@@ -815,18 +670,12 @@ namespace DeepCarve.Setup
         }
     }
 
-    /// <summary>The pages the registration form shows (RegisterForm serves them from memory; never written to disk).</summary>
+    /// <summary>The one page the registration setup's browser shows: the animation (served from memory; never written
+    /// to disk).</summary>
     internal static class RegisterPage
     {
-        /// <summary>The page for an address of setup's own host: the animation, the real form page, and the stand-in only
-        /// in picture mode (the screenshots). Anything else is null (not found).</summary>
-        internal static string For(string uri, bool picture)
-        {
-            if (uri == RegisterForm.PageUrl) return Real();
-            if (uri == RegisterForm.IntroUrl) return Intro();
-            if (picture && uri == RegisterForm.StandInUrl) return StandIn();
-            return null;
-        }
+        /// <summary>The page for an address of setup's own host: only the animation. Anything else is null (not found).</summary>
+        internal static string For(string uri) => uri == RegisterForm.IntroUrl ? Intro() : null;
 
         private static string _intro;
         private static bool _introMade;
@@ -877,112 +726,5 @@ namespace DeepCarve.Setup
             catch { return null; }
         }
 
-        /// <summary>
-        /// What the page tells setup, and nothing more: the name of a HubSpot form event with the form id, a legacy
-        /// hsFormCallback message's name with its form id and sender, or that the form script did not load. Not the fields
-        /// (a legacy "sent" message carries what was typed: it is not passed on), except the five the Trial edition's phone
-        /// check starts from (<see cref="FieldsBridge"/>). Listeners are in place before the
-        /// embed script runs, as HubSpot's docs ask. A script that did not load is told with its address (no query), and
-        /// HubSpotForm.Judge counts only HubSpot's embed script (reCAPTCHA's google.com script may fail and fall back).
-        /// </summary>
-        internal const string Bridge = @"<script>
-(function () {
-  function post(line) { try { window.chrome.webview.postMessage(line); } catch (e) { } }
-  function clean(v) { return String(v == null ? '' : v).replace(/[|\r\n]/g, '').slice(0, 200); }
-  ['hs-form-event:on-ready', 'hs-form-event:on-submission:success', 'hs-form-event:on-submission:failed'].forEach(function (name) {
-    window.addEventListener(name, function (e) { var d = (e && e.detail) || {}; post('event|' + name + '|' + clean(d.formId)); }, true);
-  });
-  window.addEventListener('message', function (e) {
-    var d = e && e.data;
-    if (!d || typeof d !== 'object' || d.type !== 'hsFormCallback') return;
-    post('message|' + clean(e.origin) + '|' + clean(d.eventName) + '|' + clean(d.id));
-  });
-  window.addEventListener('error', function (e) { var t = e && e.target; if (t && t.tagName === 'SCRIPT') post('load-failed|script|' + clean(String(t.src || '').split(/[?#]/)[0])); }, true);
-  if (navigator.onLine === false) post('load-failed|offline');
-})();
-</script>" + FieldsBridge;
-
-#if DEEPCARVE_TRIAL
-        /// <summary>
-        /// The Trial edition's phone check starts from what was typed into the form: once HubSpot says it was sent, the page
-        /// passes the five fields (first name, last name, company, phone, email; nothing else) as "fields|{json}", read with
-        /// HubSpot's own form API (HubSpotFormsV4.getFormFromEvent(e).getFormFieldValues()). Setup keeps them in memory, shows
-        /// them on the phone check and sends them only to deepcarve.design. When HubSpot gives none, they are typed there.
-        /// </summary>
-        private const string FieldsBridge = @"
-<script>
-(function () {
-  var NAMES = ['firstname', 'lastname', 'company', 'phone', 'email'];
-  function send(list) {
-    try {
-      var o = {}, any = false;
-      (list || []).forEach(function (f) {
-        var n = String((f && f.name) || '').split('/').pop().toLowerCase(), v = f && f.value;
-        if (NAMES.indexOf(n) >= 0 && (typeof v === 'string' || typeof v === 'number')) { o[n] = String(v).slice(0, 200); any = true; }
-      });
-      if (any) window.chrome.webview.postMessage('fields|' + JSON.stringify(o));
-    } catch (e) { }
-  }
-  window.addEventListener('hs-form-event:on-submission:success', function (e) {
-    try {
-      var form = window.HubSpotFormsV4 && window.HubSpotFormsV4.getFormFromEvent(e);
-      if (form && form.getFormFieldValues) Promise.resolve(form.getFormFieldValues()).then(send, function () { });
-    } catch (x) { }
-  }, true);
-  window.deepcarveFields = send;
-})();
-</script>";
-#else
-        private const string FieldsBridge = "";
-#endif
-
-        private const string Style = @"<style>
-  :root { color-scheme: light; }
-  html, body { margin: 0; background: #ffffff; color: #111827; font-family: 'Segoe UI', system-ui, sans-serif; font-size: 15px; }
-  main { max-width: 640px; margin: 0 auto; padding: 6px 28px 20px; }
-</style>";
-
-        /// <summary>The real page: the owner's HubSpot snippet, unchanged, and nothing above or under it (owner, 2026-12-11:
-        /// no heads up about the form, so all the room is HubSpot's form and its Submit).</summary>
-        internal static string Real() =>
-            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n" +
-            "<meta name=\"color-scheme\" content=\"light\" />\n<title>Register DeepCarve</title>\n" + Style + "\n" + Bridge + "\n</head>\n<body>\n<main>\n" +
-            HubSpotForm.Snippet + "\n</main>\n</body>\n</html>\n";
-
-        /// <summary>The stand-in for the screenshots: HubSpot's fields as plain inputs, raising HubSpot's own events on a
-        /// frame element of the same form id. Sends nothing anywhere.</summary>
-        internal static string StandIn() =>
-            "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<title>Register DeepCarve (stand-in)</title>\n" + Style + @"
-<style>
-  .note { background: #fbf0dc; color: #9a5b00; font-size: 12px; padding: 6px 10px; border-radius: 6px; margin: 0 0 14px; }
-  label { display: block; font-size: 13.5px; margin: 0 0 4px; }
-  label b { color: #b91c1c; font-weight: 400; }
-  input { box-sizing: border-box; width: 100%; padding: 9px 10px; margin: 0 0 12px; border: 1px solid #cbd2dc; border-radius: 4px; font: inherit; }
-  .two { display: flex; gap: 14px; } .two > div { flex: 1; }
-  button { background: #173C79; color: #fff; border: 0; border-radius: 6px; padding: 10px 26px; font: 600 15px 'Segoe UI', sans-serif; cursor: pointer; }
-</style>
-" + Bridge + "\n</head>\n<body>\n<main>\n" +
-            "<p class=\"note\">Stand-in for the HubSpot form, for the setup's screenshots and tests only. Nothing is sent.</p>\n" +
-            "<div class=\"hs-form-frame\" data-region=\"na2\" data-form-id=\"" + HubSpotForm.FormId + "\" data-portal-id=\"" + HubSpotForm.PortalId + "\">\n" +
-            "<form id=\"f\" novalidate>\n<div class=\"two\"><div><label>First name <b>*</b></label><input name=\"firstname\" required></div>" +
-            "<div><label>Last name <b>*</b></label><input name=\"lastname\" required></div></div>\n" +
-            "<label>Company name</label><input name=\"company\">\n<label>Phone number</label><input name=\"phone\">\n" +
-            "<label>Email <b>*</b></label><input name=\"email\" type=\"email\" required>\n<button type=\"submit\">Submit</button>\n</form>\n</div>\n" + @"<script>
-(function () {
-  var frame = document.querySelector('.hs-form-frame');
-  function raise(name, formId) { frame.dispatchEvent(new CustomEvent(name, { bubbles: true, cancelable: true, detail: { formId: formId, instanceId: 'stand-in' } })); }
-  window.standIn = { raise: raise, formId: frame.getAttribute('data-form-id') };
-  document.getElementById('f').addEventListener('submit', function (e) {
-    e.preventDefault();
-    if (window.deepcarveFields) window.deepcarveFields(Array.prototype.map.call(document.querySelectorAll('#f input'), function (i) { return { name: '0-1/' + i.name, value: i.value }; }));
-    raise('hs-form-event:on-submission:success', window.standIn.formId);
-  });
-  setTimeout(function () { raise('hs-form-event:on-ready', window.standIn.formId); }, 50);
-})();
-</script>
-</main>
-</body>
-</html>
-";
     }
 }

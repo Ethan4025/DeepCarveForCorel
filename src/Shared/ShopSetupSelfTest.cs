@@ -236,7 +236,7 @@ namespace DeepCarve.Shared
                 using (var fs = new FileStream(big, FileMode.Create)) fs.SetLength(MaxBytes + 1);
                 Check(Read(big, out var bigErr) == null && (bigErr ?? "").Contains("5 MB"), "file over 5 MB refused");
                 var odd = Parse("{ \"type\": \"DeepCarve shop setup\", \"format\": 1, \"settings\": { \"lines.width\": 0.02, \"..\\\\..\\\\evil\": 1, " +
-                                "\"session.token\": \"x\", \"fills.last\": \"y\", \"lines.email\": \"a@b.co\" }, \"addon\": { \"AutosaveMinutes\": 500, \"Other\": 1 }, " +
+                                "\"session.token\": \"x\", \"fills.last\": \"y\", \"lines.email\": \"a@b.test\" }, \"addon\": { \"AutosaveMinutes\": 500, \"Other\": 1 }, " +
                                 "\"shopFiles\": { \"..\\\\..\\\\Windows\\\\win.ini\": {} }, \"future\": 1 }", out var oddErr);
                 Check(odd != null && odd.Settings.Count == 1 && odd.Settings["lines.width"] != null && odd.Addon.Count == 0 && odd.ShopFiles.Count == 0 && odd.Ignored >= 6,
                       "unknown, unsafe and out-of-range entries ignored: " + oddErr);

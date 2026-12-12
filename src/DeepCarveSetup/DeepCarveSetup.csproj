@@ -8,7 +8,7 @@
          carries payload.zip, which make-setup.ps1 -Full makes first. No sign-in, no internet needed. It is what the
          add-on's updater and the small setup download.
        - the registration setup (-p:RegisterSetup=true; dist\DeepCarveSetup-Trial-Register.exe, owner 2026-12-11): the small
-         setup with the marker "DeepCarve.register" inside, so it shows the owner's HubSpot form in place of the sign-in
+         setup with the marker "DeepCarve.register" inside, so it shows setup's own registration form in place of the sign-in
          (RegisterForm.cs). No add-on files inside and NO download key (2026-12-11): its only download is the link
          deepcarve.design gives with the trial key (checked by size and SHA-256). DEEPCARVE_REGISTER_SETUP is set for it,
          and the code that reads a built-in key (UpdateKey.cs, GitHubReleaseSource.cs) is not compiled into it.

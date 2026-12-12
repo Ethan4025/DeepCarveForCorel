@@ -14,6 +14,8 @@ namespace DeepCarve.Shared
     /// or one on this PC for the tests. No key or cookie is sent with it. Redirects (GitHub release files, CDNs and
     /// signed storage links answer with one first) are followed here, at most <see cref="MaxRedirects"/>, and only to
     /// https addresses (review, 2026-12-11): the client given in should not follow them itself (<see cref="MakeHttp"/>).
+    /// A caller pinned to its hosts (2026-12-12) gives <c>hostAllowed</c>: then the link and every address it redirects
+    /// to must pass it too, or nothing is downloaded.
     /// </summary>
     internal sealed class LinkReleaseSource : IUpdateSource
     {
@@ -23,12 +25,15 @@ namespace DeepCarve.Shared
         private readonly HttpClient _http;
         private readonly Uri _url;
         private readonly ReleaseInfo _info;
+        private readonly Func<Uri, bool> _hostAllowed;
 
-        public LinkReleaseSource(HttpClient http, string url, string sha256, long size, string version)
+        public LinkReleaseSource(HttpClient http, string url, string sha256, long size, string version, Func<Uri, bool> hostAllowed = null)
         {
             _http = http ?? throw new ArgumentNullException(nameof(http));
             if (!Usable(url, sha256, size, version)) throw new ArgumentException("not a usable download link");
             _url = new Uri(url);
+            _hostAllowed = hostAllowed;
+            if (_hostAllowed != null && !_hostAllowed(_url)) throw new ArgumentException("the download link is not on an allowed host");
             _info = new ReleaseInfo { Version = UpdateVersion.Clean(version), Channel = "link", File = FileName, Sha256 = sha256.ToLowerInvariant(), Size = size, Notes = "", Date = "" };
         }
 
@@ -74,6 +79,7 @@ namespace DeepCarve.Shared
                     url = location.IsAbsoluteUri ? location : new Uri(url, location);
                     // http on this PC only when the link itself was on this PC (the tests)
                     if (!SafeAddress(url) || url.Scheme != Uri.UriSchemeHttps && !_url.IsLoopback) throw new UpdateCheckException("the download link redirects to an address that is not https");
+                    if (_hostAllowed != null && !_hostAllowed(url)) throw new UpdateCheckException("the download link redirects to a host that is not allowed");
                     res = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
                 }
                 using (res)

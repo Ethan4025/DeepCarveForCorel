@@ -11,7 +11,7 @@
 #       publishes it as the DeepCarveSetup.exe of a release: it is what the add-on's updater and the small setup download.
 #   powershell -ExecutionPolicy Bypass -File tools\make-setup.ps1 -NoFonts -Register
 #       also dist\DeepCarveSetup-Trial-Register.exe: the registration setup (owner, 2026-12-11, for the convention): no add-on
-#       files inside, no DeepCarve sign-in, and NO download key. It shows the owner's HubSpot form and the phone check;
+#       files inside, no DeepCarve sign-in, and NO download key. It shows its own registration form and the phone check;
 #       deepcarve.design then gives the trial key with a download link (size and SHA-256), which is the only thing it
 #       downloads. After the build tools\check-no-key.ps1 looks through the file for the download keys (never printed)
 #       and stops the build if one is inside. tools\publish-release.ps1 -Edition Trial builds it from the same commit and
@@ -91,11 +91,20 @@ function Assert-NoKey([string[]]$KeyArgs, [string]$What) {
   $o
   if ($code -ne 0) { throw "$What carries a download key. The Trial edition must carry none: do not hand it out." }
 }
+# and is pinned to its hosts (2026-12-12, tools\check-hosts.ps1): the string literals of each compiled program
+function Assert-HostPin([string[]]$Files, [string]$What) {
+  $o = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-hosts.ps1') -NoSource -Binaries ($Files -join '|'))
+  $code = $LASTEXITCODE
+  $o
+  if ($code -ne 0) { throw "$What names a host outside the Trial edition's list. Do not hand it out." }
+}
 if ($Edition -eq 'Trial') {
+  $pinned = @()
   foreach ($p in 'DeepCarve.dll', 'DeepCarveLicense.dll', 'DeepCarveLicenseHelper.exe', 'DeepCarveFiles.exe') {
     $pf = Join-Path $addon $p
-    if (Test-Path -LiteralPath $pf) { Assert-NoKey @('-Exe', $pf) "$addonName\$p" }
+    if (Test-Path -LiteralPath $pf) { Assert-NoKey @('-Exe', $pf) "$addonName\$p"; $pinned += $pf }
   }
+  Assert-HostPin $pinned "The Trial add-on in $addonName"
 }
 
 # 1b. the MLC monument fonts (found in step 0), in Fonts\MLC beside the add-on, so they go into the
@@ -174,6 +183,7 @@ if ($Full) {
   if ($Edition -eq 'Trial') {
     Assert-NoKey @('-Exe', $fullExe) $fullExe
     Assert-NoKey @('-Zip', $zipFile) "A file inside $fullExe"
+    Assert-HostPin @($fullExe) $fullExe
   }
 }
 
@@ -203,7 +213,7 @@ if ($inside -notcontains 'DeepCarve.update.key') {
 } else { 'No small sign-in setup for the Trial edition (its website file is the registration setup, -Register).' }
 
 # 5. the registration setup (owner, 2026-12-11), always the Trial edition: the small setup with the registration marker inside. Checked like the
-# small setup: no add-on files, the DLLs its form window needs (WebView2 and its loader), the marker.
+# small setup: no add-on files, the DLLs its animation needs (WebView2 and its loader), the marker.
 if ($Register) {
   $regExe = Join-Path $root 'dist\DeepCarveSetup-Trial-Register.exe'
   # the registration setup's earlier name (before 2026-12-11): that build carried the download key. A leftover one next to
@@ -218,9 +228,9 @@ if ($Register) {
   Copy-Item (Join-Path $out 'DeepCarveSetup.exe') $regExe -Force
   Remove-Item $out -Recurse -Force
   $regInside = Get-SetupResources $regExe
-  if ($regInside -contains 'payload.zip') { throw "$regExe carries add-on files (payload.zip). The registration setup must not: nothing may be had from it without the form." }
+  if ($regInside -contains 'payload.zip') { throw "$regExe carries add-on files (payload.zip). The registration setup must not: nothing may be had from it without the registration." }
   foreach ($lib in 'lib.Newtonsoft.Json.dll', 'lib.Microsoft.Web.WebView2.Core.dll', 'lib.Microsoft.Web.WebView2.WinForms.dll', 'lib.WebView2Loader.dll') {
-    if ($regInside -notcontains $lib) { throw "$regExe lacks $lib, so its registration form could not open." }
+    if ($regInside -notcontains $lib) { throw "$regExe lacks $lib, so its window could not open." }
   }
   if ($regInside -notcontains 'DeepCarve.register') { throw "$regExe lacks its registration marker, so it would show the sign-in instead of the form." }
   "Made $regExe, the registration setup ($([Math]::Round((Get-Item $regExe).Length / 1MB, 1)) MB, no add-on files inside, the WebView2 loader inside)"
@@ -230,4 +240,8 @@ if ($Register) {
   $noKey = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-no-key.ps1') -Exe $regExe)
   if ($LASTEXITCODE -ne 0) { $noKey; throw "$regExe carries a download key. Do not hand it out." }
   $noKey
+  # pinned to the Trial edition's hosts (2026-12-12): download.deepcarve.design, nothing of HubSpot or GitHub itself
+  $pin = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-hosts.ps1') -NoSource -Binaries $regExe)
+  if ($LASTEXITCODE -ne 0) { $pin; throw "$regExe names a host outside the Trial edition's list. Do not hand it out." }
+  $pin
 }

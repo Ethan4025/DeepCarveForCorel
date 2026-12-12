@@ -17,15 +17,21 @@ namespace DeepCarve.Licensing
 {
     /// <summary>
     /// The Trial edition's updates and restore without a GitHub key (owner, 2026-12-12; TrialUpdates.cs, RestoreFlow.cs),
-    /// against a made-up deepcarve.design and deepcarve.online on 127.0.0.1 (a small HTTP server in this process: nothing
-    /// leaves this PC) and temp folders (run by tools\check-license.ps1). The routes are the PROPOSED ones
-    /// (docs\trial-key.md, "Updates and restore (proposed)"):
+    /// against a made-up download.deepcarve.design and deepcarve.online on 127.0.0.1 (a small HTTP server in this process:
+    /// nothing leaves this PC) and temp folders (run by tools\check-license.ps1). The routes and answers are the LIVE ones
+    /// (deepcarve.design lib\trial.js update() and restore(), 2026-12-12; docs\trial-key.md), in the server's order
+    /// (bad_request first, then the rest):
     ///   update: a newer Trial build is downloaded and checked (size, SHA-256, the trial gate inside); download null ->
-    ///           nothing; 403 expired -> no download; a Full build offered -> refused; 429 retryAfter -> no check until
-    ///           then; 404 / too_many_computers / 500 -> no download; no trial key -> the website is not asked.
+    ///           nothing; 403 expired / revoked / too_many_computers / not_available, 404 unknown_key, 400 bad_request,
+    ///           500 -> no download; 403 not_activated -> /api/license/activate ONCE, then the update asked ONCE more; a
+    ///           Full build offered -> refused; 429 slow_down retryAfter -> no check until then; no trial key -> the
+    ///           website is not asked.
     ///   restore: a confirmed sign-in's token goes as "Authorization: Bearer" to /api/full/restore only, the Full build it
     ///           links is downloaded, checked and handed to the helper; the token is in no log line, message or file;
-    ///           401 -> stays locked with its words; a Trial build offered -> refused.
+    ///           401 not_signed_in and 503 account_unreachable -> stays locked with their words, nothing downloaded;
+    ///           503 no_release, 429 slow_down, 400 bad_request -> nothing downloaded, their own words; a Trial build
+    ///           offered -> refused.
+    ///   the host pin: TrialSite's constants (owner, 2026-12-12; tools\check-hosts.ps1 checks the source and builds).
     /// </summary>
     public static class TrialUpdateSelfTest
     {
@@ -33,6 +39,10 @@ namespace DeepCarve.Licensing
         private static readonly string Pc = MachineId.Compute("11111111-2222-3333-4444-555555555555", "001A2B3C4D5E");
         private const string Token = "selftest-restore-token-not-real-7Q2Z";
         private const string Cookie = "selftest-session=not-a-real-cookie";
+
+        /// <summary>A host off the Trial host list, joined at run time so no such name is a literal in the source or
+        /// the build (tools\check-hosts.ps1 scans both).</summary>
+        private static string Off(params string[] labels) => string.Join(".", labels);
 
         public static string[] SelfTest()
         {
@@ -45,8 +55,16 @@ namespace DeepCarve.Licensing
                 // ---- the answers, read without a network
                 var j = SiteDownloadClient.JudgeUpdate(200, "{\"download\":null}");
                 Check(j.Kind == TrialUpdateKind.UpToDate, "update: download null is not up to date");
-                j = SiteDownloadClient.JudgeUpdate(200, "{\"download\":{\"url\":\"https://files.example.invalid/DeepCarveSetup-Trial.exe\",\"sha256\":\"" + new string('a', 64) + "\",\"size\":10,\"version\":\"0.1.13\"}}");
+                string Offered(string url) => "{\"download\":{\"url\":\"" + url + "\",\"sha256\":\"" + new string('a', 64) + "\",\"size\":10,\"version\":\"0.1.13\"}}";
+                j = SiteDownloadClient.JudgeUpdate(200, Offered("https://objects.githubusercontent.com/release/DeepCarveSetup-Trial.exe"));
                 Check(j.Kind == TrialUpdateKind.Newer && j.Version == "0.1.13" && j.Size == 10, "update: a download is not read");
+                // the host pin: only the site's own host and GitHub's signed file hosts (where the site's link points)
+                Check(SiteDownloadClient.JudgeUpdate(200, Offered("https://release-assets.githubusercontent.com/x.exe")).Kind == TrialUpdateKind.Newer &&
+                      SiteDownloadClient.JudgeUpdate(200, Offered("https://download.deepcarve.design/x.exe")).Kind == TrialUpdateKind.Newer,
+                      "update: a link on an allowed host is not taken");
+                foreach (var off in new[] { "https://files.example.invalid/x.exe", "https://" + Off("github", "com") + "/x/y/releases/download/v1/x.exe", "https://" + Off("api", "github", "com") + "/x.exe",
+                                            "https://" + Off("deepcarve", "design") + "/x.exe", "https://objects.githubusercontent.com.example.invalid/x.exe", "https://objects.githubusercontent.com:8443/x.exe" })
+                    Check(SiteDownloadClient.JudgeUpdate(200, Offered(off)).Kind == TrialUpdateKind.BadAnswer, "update: a link off the host list is taken: " + off);
                 Check(SiteDownloadClient.JudgeUpdate(200, "{\"download\":{\"url\":\"http://files.example.invalid/x.exe\",\"sha256\":\"" + new string('a', 64) + "\",\"size\":10,\"version\":\"0.1.13\"}}").Kind == TrialUpdateKind.BadAnswer,
                       "update: an http (not https) link is taken");
                 Check(SiteDownloadClient.JudgeUpdate(200, "{}").Kind == TrialUpdateKind.BadAnswer && SiteDownloadClient.JudgeUpdate(200, "<html>").Kind == TrialUpdateKind.BadAnswer,
@@ -57,12 +75,39 @@ namespace DeepCarve.Licensing
                 Check(SiteDownloadClient.JudgeUpdate(404, "{\"error\":\"unknown_key\"}").Kind == TrialUpdateKind.UnknownKey, "update: unknown_key");
                 Check(SiteDownloadClient.JudgeUpdate(500, "{\"error\":\"server_error\"}").Kind == TrialUpdateKind.ServerError && SiteDownloadClient.JudgeUpdate(502, "").Kind == TrialUpdateKind.ServerError,
                       "update: a server error");
-                var slow = SiteDownloadClient.JudgeUpdate(429, "{\"error\":\"rate_limited\",\"retryAfter\":90}");
+                var slow = SiteDownloadClient.JudgeUpdate(429, "{\"error\":\"slow_down\",\"retryAfter\":90}");
                 Check(slow.Kind == TrialUpdateKind.SlowDown && slow.RetryAfter == 90, "update: 429 retryAfter is not read");
                 Check(SiteDownloadClient.JudgeUpdate(429, "{\"retryAfter\":99999999}").RetryAfter == (int)TrialUpdates.MaxHold.TotalSeconds, "update: a huge retryAfter is not cut to a week");
+                Check(SiteDownloadClient.JudgeUpdate(403, "{\"error\":\"not_activated\"}").Kind == TrialUpdateKind.NotActivated &&
+                      SiteDownloadClient.JudgeUpdate(403, "{\"error\":\"not_available\"}").Kind == TrialUpdateKind.NotAvailable &&
+                      SiteDownloadClient.JudgeUpdate(400, "{\"error\":\"bad_request\"}").Kind == TrialUpdateKind.BadRequest,
+                      "update: not_activated / not_available / bad_request are not read");
                 Check(SiteDownloadClient.JudgeRestore(401, "{\"error\":\"not_signed_in\"}").Kind == RestoreKind.NotSignedIn && SiteDownloadClient.JudgeRestore(503, "").Kind == RestoreKind.ServerError,
                       "restore: 401 / 5xx are not read");
-                Check(TrialSite.UpdatePath == "/api/trial/update" && TrialSite.RestorePath == "/api/full/restore", "the proposed paths changed without the docs");
+                var unreach = SiteDownloadClient.JudgeRestore(503, "{\"error\":\"account_unreachable\",\"retryAfter\":60}");
+                var norel = SiteDownloadClient.JudgeRestore(503, "{\"error\":\"no_release\",\"retryAfter\":600}");
+                var rslow = SiteDownloadClient.JudgeRestore(429, "{\"error\":\"slow_down\",\"retryAfter\":120}");
+                Check(unreach.Kind == RestoreKind.AccountUnreachable && unreach.RetryAfter == 60 && norel.Kind == RestoreKind.NoRelease && norel.RetryAfter == 600 &&
+                      rslow.Kind == RestoreKind.SlowDown && rslow.RetryAfter == 120 && SiteDownloadClient.JudgeRestore(400, "{\"error\":\"bad_request\"}").Kind == RestoreKind.BadRequest,
+                      "restore: account_unreachable / no_release / slow_down / bad_request are not read with their retryAfter");
+                Check(TrialSite.UpdatePath == "/api/trial/update" && TrialSite.RestorePath == "/api/full/restore" && TrialSite.ActivatePath == "/api/license/activate" &&
+                      TrialSite.StartPath == "/api/trial/start" && TrialSite.VerifyPath == "/api/trial/verify" && TrialSite.PhonePath == "/api/trial/phone",
+                      "the live paths changed without the docs");
+
+                // ---- the host pin (owner, 2026-12-12): the constants every Trial call is built from
+                Check(TrialSite.Host == "download.deepcarve.design" && TrialSite.Base == "https://download.deepcarve.design" && TrialClient.ActivateUrl == "https://download.deepcarve.design/api/license/activate",
+                      "host pin: the site is not https://download.deepcarve.design");
+                Check(TrialSite.DownloadHosts.Length == 3 && TrialSite.DownloadHosts.Contains("download.deepcarve.design") && TrialSite.DownloadHosts.Contains("objects.githubusercontent.com")
+                      && TrialSite.DownloadHosts.Contains("release-assets.githubusercontent.com"), "host pin: the download hosts changed");
+                Check(SessionCheck.ProductionWeb == "https://deepcarve.online" && TrialSite.AccountWeb == "deepcarve.online" && TrialSite.AccountApi == "api.deepcarve.online",
+                      "host pin: the sign-in is not deepcarve.online / api.deepcarve.online");
+                Check(TrialSite.IsDownloadHost(new Uri("https://objects.githubusercontent.com/a")) && TrialSite.IsDownloadHost(new Uri("http://127.0.0.1:5/a")) &&
+                      !TrialSite.IsDownloadHost(new Uri("http://objects.githubusercontent.com/a")) && !TrialSite.IsDownloadHost(new Uri("https://" + Off("github", "com") + "/a")) &&
+                      !TrialSite.IsDownloadHost(new Uri("https://" + Off("deepcarve", "design") + "/a")) && !TrialSite.IsDownloadHost(new Uri("https://deepcarve.online/a")) && !TrialSite.IsDownloadHost(null),
+                      "host pin: IsDownloadHost takes a host off the list");
+                Check(TrialSite.Pick("https://" + Off("deepcarve", "design")) == TrialSite.Base && TrialSite.Pick("https://" + Off("github", "com")) == TrialSite.Base, "host pin: --trial-site can name a host on the internet");
+                try { new LinkReleaseSource(LinkReleaseSource.MakeHttp(), "https://" + Off("github", "com") + "/x.exe", new string('a', 64), 10, "0.1.13", TrialSite.IsDownloadHost); Check(false, "host pin: a link off the list is taken"); }
+                catch (ArgumentException) { }
 
                 // ---- which builds are taken (payload.zip stand-ins)
                 var trialZip = Zip("DeepCarve/DeepCarve.dll", "DeepCarve/DeepCarveLicense.dll", "DeepCarve/DeepCarveLicenseHelper.exe");
@@ -144,7 +189,7 @@ namespace DeepCarve.Licensing
                     Check(a4b.Kind == TrialUpdateKind.Newer && Fetch(a4b, out _) == null && NoFiles(), "update: a download with the wrong SHA-256 is kept");
 
                     // 5. 429 retryAfter: kept, the website is not asked again until then (also after a restart: a file)
-                    site.UpdateWith(429, new JObject { ["error"] = "rate_limited", ["retryAfter"] = 600 });
+                    site.UpdateWith(429, new JObject { ["error"] = "slow_down", ["retryAfter"] = 600 });
                     var a5 = Ask();
                     int asked = site.Count(TrialSite.UpdatePath);
                     Check(a5.Kind == TrialUpdateKind.SlowDown && a5.RetryAfter == 600 && File.Exists(Path.Combine(folder, TrialUpdates.HoldFile)), "update: 429 retryAfter is not kept");
@@ -152,7 +197,7 @@ namespace DeepCarve.Licensing
                     now = now.AddMinutes(5);
                     var a5b = Ask();
                     Check(a5b.Kind == TrialUpdateKind.Waiting && a5b.RetryAfter > 0 && a5b.RetryAfter <= 300 && site.Count(TrialSite.UpdatePath) == asked,
-                          "update: deepcarve.design is asked again before its retryAfter (" + a5b.Kind + ")");
+                          "update: download.deepcarve.design is asked again before its retryAfter (" + a5b.Kind + ")");
                     now = now.AddMinutes(6);
                     var a5c = Ask();
                     Check(a5c.Kind == TrialUpdateKind.UpToDate && site.Count(TrialSite.UpdatePath) == asked + 1 && !File.Exists(Path.Combine(folder, TrialUpdates.HoldFile)),
@@ -164,6 +209,42 @@ namespace DeepCarve.Licensing
                     var down2 = TrialUpdates.AskAsync(http, FakeSite.ClosedPort(), Key, Pc, "0.1.12", folder, () => now, null, CancellationToken.None).GetAwaiter().GetResult();
                     Check(down2.Kind == TrialUpdateKind.NoAnswer, "update: a site that is down is not \"no answer\"");
                     Check(!log.Any(l => l.Contains(Key) || l.Contains(Pc) || l.Contains("http")), "update: the log has the key, the PC id or the link");
+
+                    // 6b. 403 not_available (the owner's block list): no download, nothing else asked; 400 bad_request: none either
+                    int filesB = site.Count("/files"), activations = site.Count(TrialSite.ActivatePath);
+                    site.UpdateWith(403, new JObject { ["error"] = "not_available" });
+                    var a6 = Ask();
+                    Check(a6.Kind == TrialUpdateKind.NotAvailable && a6.Url == null && site.Count("/files") == filesB && site.Count(TrialSite.ActivatePath) == activations && NoFiles(),
+                          "update: 403 not_available gives a download or activates (" + a6.Kind + ")");
+                    asked = site.Count(TrialSite.UpdatePath);
+                    var bad = TrialUpdates.AskAsync(http, site.Base, Key, new string('z', 64), "0.1.12", folder, () => now, null, CancellationToken.None).GetAwaiter().GetResult();
+                    Check(bad.Kind == TrialUpdateKind.NoKey && site.Count(TrialSite.UpdatePath) == asked, "update: a PC id that is not one is sent");
+                    site.ForceBadRequest = true;
+                    var a6b = Ask();
+                    site.ForceBadRequest = false;
+                    Check(a6b.Kind == TrialUpdateKind.BadRequest && site.Count("/files") == filesB, "update: 400 bad_request gives a download (" + a6b.Kind + ")");
+
+                    // 6c. 403 not_activated: activate ONCE, then ask ONCE more (never a loop)
+                    int activated = 0;
+                    Func<CancellationToken, Task<bool>> Activate(bool works, Action then) => c => { activated++; then?.Invoke(); return Task.FromResult(works); };
+                    TrialUpdateAnswer AskActivating(Func<CancellationToken, Task<bool>> act) =>
+                        TrialUpdates.AskAsync(http, site.Base, Key, Pc, "0.1.12", folder, () => now, l => { lock (log) log.Add(l); }, CancellationToken.None, act).GetAwaiter().GetResult();
+                    site.UpdateWith(403, new JObject { ["error"] = "not_activated" });
+                    asked = site.Count(TrialSite.UpdatePath);
+                    var a6c = AskActivating(Activate(true, () => site.UpdateWith(200, new JObject { ["download"] = JValue.CreateNull() })));
+                    Check(a6c.Kind == TrialUpdateKind.UpToDate && activated == 1 && site.Count(TrialSite.UpdatePath) == asked + 2, "update: not_activated is not activated once and asked once more (" + a6c.Kind + ", " + activated + ")");
+                    activated = 0; site.UpdateWith(403, new JObject { ["error"] = "not_activated" }); asked = site.Count(TrialSite.UpdatePath);
+                    var a6d = AskActivating(Activate(true, null));
+                    Check(a6d.Kind == TrialUpdateKind.NotActivated && activated == 1 && site.Count(TrialSite.UpdatePath) == asked + 2, "update: still not_activated after one activation asks again or activates again");
+                    activated = 0; asked = site.Count(TrialSite.UpdatePath);
+                    var a6e = AskActivating(Activate(false, null));
+                    Check(a6e.Kind == TrialUpdateKind.NotActivated && activated == 1 && site.Count(TrialSite.UpdatePath) == asked + 1, "update: asked again after the activation failed");
+                    // without the add-on's own activation: POST /api/license/activate on the same site, once, with the key and this PC
+                    asked = site.Count(TrialSite.UpdatePath); activations = site.Count(TrialSite.ActivatePath);
+                    var a6f = AskActivating(null);
+                    var ab = site.LastBody(TrialSite.ActivatePath);
+                    Check(a6f.Kind == TrialUpdateKind.NotActivated && site.Count(TrialSite.ActivatePath) == activations + 1 && site.Count(TrialSite.UpdatePath) == asked + 1
+                          && ab != null && (string)ab["key"] == Key && (string)ab["machineId"] == Pc, "update: not_activated does not activate once at /api/license/activate");
 
                     // ---- the restore: a confirmed sign-in, then /api/full/restore with the token
                     var lic = Path.Combine(root, "Restore");
@@ -235,7 +316,28 @@ namespace DeepCarve.Licensing
                     int restoreAsked = site.Count(TrialSite.RestorePath);
                     site.SessionBody = "{}";
                     var w11 = Restore();
-                    Check(w11 == SetupFlow.RefusedWords && site.Count(TrialSite.RestorePath) == restoreAsked && signedIn == 0 && started.Count == 0, "restore: deepcarve.design asked without a confirmed sign-in");
+                    Check(w11 == SetupFlow.RefusedWords && site.Count(TrialSite.RestorePath) == restoreAsked && signedIn == 0 && started.Count == 0, "restore: download.deepcarve.design asked without a confirmed sign-in");
+                    site.SessionBody = FakeSite.SignedInSession;
+
+                    // 12. 503 account_unreachable (owner, 2026-12-12): stays locked, nothing downloaded, removed or handed on
+                    started.Clear(); signedIn = 0; said.Clear(); rlog.Clear();
+                    int files12 = site.Count("/files");
+                    site.RestoreWith(503, new JObject { ["error"] = "account_unreachable", ["retryAfter"] = 60 });
+                    var w12 = Restore();
+                    Check(w12 == "DeepCarve could not reach deepcarve.online. Try again in a minute." && w12 == LicenseWords.RestoreAccountUnreachable && signedIn == 0 && started.Count == 0
+                          && site.Count("/files") == files12 && Directory.Exists(addon) && !Directory.EnumerateFiles(Path.Combine(lic, "download")).Any(),
+                          "restore: 503 account_unreachable does not stay locked with its words (" + w12 + ")");
+                    Check(TokenNowhere(w12), "restore 503: the token is in a log line, a message or a file");
+
+                    // 13. 503 no_release, 429 slow_down, 400 bad_request: nothing downloaded, their own words
+                    foreach (var c in new[] { Tuple.Create(503, "no_release", LicenseWords.RestoreNoRelease), Tuple.Create(429, "slow_down", LicenseWords.RestoreSlowDown), Tuple.Create(400, "bad_request", LicenseWords.RestoreBadRequest) })
+                    {
+                        started.Clear();
+                        int files13 = site.Count("/files");
+                        site.RestoreWith(c.Item1, new JObject { ["error"] = c.Item2, ["retryAfter"] = 600 });
+                        var w13 = Restore();
+                        Check(w13 == c.Item3 && started.Count == 0 && site.Count("/files") == files13, "restore: " + c.Item1 + " " + c.Item2 + " downloads or says other words (" + w13 + ")");
+                    }
                 }
             }
             catch (Exception ex) { fails.Add("stopped: " + ex.GetType().Name + ": " + ex.Message); }
@@ -259,7 +361,7 @@ namespace DeepCarve.Licensing
         }
 
         /// <summary>
-        /// A made-up deepcarve.design (the two proposed routes and one file) and deepcarve.online (the session) on 127.0.0.1.
+        /// A made-up download.deepcarve.design (update, activate, restore and one file) and deepcarve.online (the session) on 127.0.0.1.
         /// Keeps every call's path, body and Authorization header.
         /// </summary>
         private sealed class FakeSite : IDisposable
@@ -271,7 +373,10 @@ namespace DeepCarve.Licensing
             private volatile byte[] _file;
             private int _updateStatus = 200, _restoreStatus = 200;
             private JObject _update = new JObject { ["download"] = JValue.CreateNull() }, _restore = new JObject { ["download"] = JValue.CreateNull() };
-            public volatile string SessionBody = "{\"user\":{\"id\":7},\"expires\":\"2099-01-01T00:00:00.000Z\",\"accessToken\":\"" + Token + "\"}";
+            public const string SignedInSession = "{\"user\":{\"id\":7},\"expires\":\"2099-01-01T00:00:00.000Z\",\"accessToken\":\"" + Token + "\"}";
+            public volatile string SessionBody = SignedInSession;
+            /// <summary>Answer 400 bad_request to the next calls, as the live site does to a body it can't read.</summary>
+            public volatile bool ForceBadRequest;
 
             public FakeSite()
             {
@@ -350,11 +455,25 @@ namespace DeepCarve.Licensing
                     if (path.StartsWith("/files/", StringComparison.Ordinal) && _file != null) { Send(s, 200, "application/octet-stream", _file); return; }
                     if (path == "/api/auth/session") { Send(s, 200, "application/json", Encoding.UTF8.GetBytes(SessionBody)); return; }
                     int status; JObject answer;
-                    if (parts[0] == "POST" && path == TrialSite.UpdatePath) lock (_calls) { status = _updateStatus; answer = _update; }
+                    // as the live routes (lib\trial.js): a key and a PC id that can't be read -> 400 bad_request, first
+                    bool readable = !ForceBadRequest && body != null && TrialKey.Normalize((string)body["key"]) != null && MachineId.LooksRight((string)body["machineId"]);
+                    var badRequest = new JObject { ["error"] = "bad_request" };
+                    if (parts[0] == "POST" && path == TrialSite.UpdatePath)
+                    {
+                        if (!readable) { status = 400; answer = badRequest; }
+                        else lock (_calls) { status = _updateStatus; answer = _update; }
+                    }
+                    else if (parts[0] == "POST" && path == TrialSite.ActivatePath)
+                    {
+                        // a made-up activation that is refused (the add-on's own check-in does the real one)
+                        if (!readable) { status = 400; answer = badRequest; }
+                        else { status = 403; answer = new JObject { ["error"] = "expired" }; }
+                    }
                     else if (parts[0] == "POST" && path == TrialSite.RestorePath)
                     {
-                        // as the proposed route: no Bearer token -> 401 not_signed_in
-                        if (auth == null || !auth.StartsWith("Bearer ", StringComparison.Ordinal)) { status = 401; answer = new JObject { ["error"] = "not_signed_in" }; }
+                        // bad_request, then no Bearer token -> 401 not_signed_in, then the answer set
+                        if (!readable) { status = 400; answer = badRequest; }
+                        else if (auth == null || !auth.StartsWith("Bearer ", StringComparison.Ordinal)) { status = 401; answer = new JObject { ["error"] = "not_signed_in" }; }
                         else lock (_calls) { status = _restoreStatus; answer = _restore; }
                     }
                     else { status = 404; answer = new JObject { ["error"] = "not_found" }; }

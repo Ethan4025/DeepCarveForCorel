@@ -83,7 +83,7 @@ namespace DeepCarve.Setup
 
         public const string NoBrowserWords =
             "The Microsoft WebView2 runtime was not found on this PC. The DeepCarve sign-in needs it, and so does DeepCarve itself. " +
-            "Install the \"Evergreen\" WebView2 runtime from Microsoft (developer.microsoft.com/microsoft-edge/webview2), then start setup again. Nothing was downloaded.";
+            "Install the \"Evergreen\" WebView2 Runtime from Microsoft (search Microsoft's website for \"WebView2 Runtime\"), then start setup again. Nothing was downloaded.";
 
         private static Task<CoreWebView2Environment> _env;
         private static bool _loaderReady;
@@ -96,8 +96,8 @@ namespace DeepCarve.Setup
             return _env = CoreWebView2Environment.CreateAsync(null, SignInStore());
         }
 
-        /// <summary>A browser on a data folder of its own (the registration setup's form: a fresh temp folder, so the
-        /// sign-in store of DeepCarve Files never gets HubSpot's cookies and nothing typed into the form is kept).</summary>
+        /// <summary>A browser on a data folder of its own (the registration setup's animation: a fresh temp folder, so the
+        /// sign-in store of DeepCarve Files is never touched and nothing is kept).</summary>
         public static Task<CoreWebView2Environment> EnvironmentAsync(string dataFolder)
         {
             PrepareLoader();

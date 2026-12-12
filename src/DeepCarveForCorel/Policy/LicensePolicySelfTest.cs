@@ -98,7 +98,7 @@ namespace DeepCarve.Corel.Tools
                   "a Trial build can still pick the GitHub source");
             var made = Updates.UpdatePolicy.Make("github");
             check(made == null && !DeepCarve.Licensing.TrialUpdates.HasKey || made is Updates.SiteUpdateSource,
-                  "a Trial build's updates do not come from deepcarve.design");
+                  "a Trial build's updates do not come from download.deepcarve.design");
             check(Updates.UpdatePolicy.SetUp == DeepCarve.Licensing.TrialUpdates.HasKey, "a Trial build is set up for updates without a trial key");
 
             // the source on made-up answers (no network): newer -> the link; null -> nothing; expired -> no download
@@ -110,16 +110,16 @@ namespace DeepCarve.Corel.Tools
                 catch (Exception ex) { error = ex; return null; }
             }
             var sha = new string('a', 64);
-            var f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.Newer, Url = "https://files.example.invalid/DeepCarveSetup-Trial.exe", Sha256 = sha, Size = 10, Version = "0.1.99" }, out var e1);
-            check(e1 == null && f != null && f.Version == "0.1.99" && f.Info.Sha256 == sha && f.Info.Size == 10, "a newer Trial build from deepcarve.design is not found");
+            var f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.Newer, Url = "https://objects.githubusercontent.com/DeepCarveSetup-Trial.exe", Sha256 = sha, Size = 10, Version = "0.1.99" }, out var e1);
+            check(e1 == null && f != null && f.Version == "0.1.99" && f.Info.Sha256 == sha && f.Info.Size == 10, "a newer Trial build from download.deepcarve.design is not found");
             f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.UpToDate }, out var e2);
-            check(f == null && e2 == null, "download null from deepcarve.design is not \"up to date\"");
+            check(f == null && e2 == null, "download null from download.deepcarve.design is not \"up to date\"");
             f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.Ended, Status = 403, Error = "expired" }, out var e3);
-            check(f == null && e3 is UpdateCheckException, "403 expired from deepcarve.design gives a download");
+            check(f == null && e3 is UpdateCheckException, "403 expired from download.deepcarve.design gives a download");
             f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.Waiting, RetryAfter = 60 }, out var e4);
-            check(f == null && e4 is UpdateCheckException, "a wait asked by deepcarve.design gives a download");
+            check(f == null && e4 is UpdateCheckException, "a wait asked by download.deepcarve.design gives a download");
             f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.NoAnswer }, out var e5);
-            check(f == null && e5 is System.Net.Http.HttpRequestException, "no answer from deepcarve.design is not \"could not reach\"");
+            check(f == null && e5 is System.Net.Http.HttpRequestException, "no answer from download.deepcarve.design is not \"could not reach\"");
 
             // what Settings says (UpdateService.CheckFailedWords): only no answer / a server error is "could not reach"
             string Said(DeepCarve.Licensing.TrialUpdateAnswer answer) { Find(answer, out var e); return e == null ? null : UpdateService.CheckFailedWords(e); }
@@ -130,6 +130,11 @@ namespace DeepCarve.Corel.Tools
             check(Said(A(DeepCarve.Licensing.TrialUpdateKind.TooManyComputers, 403, "too_many_computers")) == Updates.SiteUpdateSource.TooManyComputersWords, "403 too_many_computers says \"could not reach\"");
             check(Said(A(DeepCarve.Licensing.TrialUpdateKind.UnknownKey, 404, "unknown_key")) == Updates.SiteUpdateSource.UnknownKeyWords, "404 unknown_key says \"could not reach\"");
             check(Said(A(DeepCarve.Licensing.TrialUpdateKind.BadAnswer, 404)) == Updates.SiteUpdateSource.BadAnswerWords, "a 404 page (no route yet) says \"could not reach\"");
+            // owner, 2026-12-12: 403 not_available -> no download, "No update is available for this install." (nothing removed)
+            f = Find(A(DeepCarve.Licensing.TrialUpdateKind.NotAvailable, 403, "not_available"), out var e6);
+            check(f == null && e6 is UpdateCheckException && UpdateService.CheckFailedWords(e6) == "No update is available for this install.", "403 not_available gives a download or other words");
+            check(Said(A(DeepCarve.Licensing.TrialUpdateKind.NotActivated, 403, "not_activated")) == Updates.SiteUpdateSource.NotActivatedWords
+                  && Said(A(DeepCarve.Licensing.TrialUpdateKind.BadRequest, 400, "bad_request")) == Updates.SiteUpdateSource.BadRequestWords, "not_activated / bad_request lost their words");
             var held = Said(A(DeepCarve.Licensing.TrialUpdateKind.SlowDown, 429, null, 3600));
             check(held != null && held.StartsWith("The update server asked DeepCarve to wait") && held != UpdateService.NoServerWords, "429 says \"could not reach\": " + held);
             check((Said(A(DeepCarve.Licensing.TrialUpdateKind.Waiting, 0, null, 60)) ?? "").StartsWith("The update server asked DeepCarve to wait"), "a wait still running says \"could not reach\"");

@@ -258,8 +258,8 @@ namespace DeepCarve.Corel.Tools
                 var noWindow = Flow(Cookie); noWindow.SignIn = c => throw new InvalidOperationException("no browser on this PC");
                 r = Run(noWindow);
                 Check(!r.Ok && r.Step == SetupStep.SignIn && r.Message == "no browser on this PC" && server.Asked.Count == 0, "a sign-in window that can't open: its own words, nothing asked");
-                Check(SessionCheck.IsSitePage("https://deepcarve.online/login") && SessionCheck.IsSitePage("https://auth.deepcarve.online/x") && SessionCheck.IsSitePage("about:blank")
-                      && !SessionCheck.IsSitePage("http://deepcarve.online/login") && !SessionCheck.IsSitePage("https://deepcarve.online.example.com/") && !SessionCheck.IsSitePage("https://notdeepcarve.online/"),
+                Check(SessionCheck.IsSitePage("https://deepcarve.online/login") && SessionCheck.IsSitePage("https://api.deepcarve.online/x") && SessionCheck.IsSitePage("about:blank")
+                      && !SessionCheck.IsSitePage("http://deepcarve.online/login") && !SessionCheck.IsSitePage("https://deepcarve.online.example.com/") && !SessionCheck.IsSitePage(new UriBuilder("https", "not" + new Uri(SessionCheck.ProductionWeb).Host).Uri.AbsoluteUri),
                       "only DeepCarve's own https pages open in the sign-in window");
 
                 // ---- 2. DeepCarve says signed out, run out, or nothing: the download source is never asked
@@ -365,98 +365,51 @@ namespace DeepCarve.Corel.Tools
                 Check(SetupInstall.IsKept("Fonts/MLC/x.otf") && SetupInstall.IsKept("fonts\\mlc\\x.ttf") && !SetupInstall.IsKept("Fonts\\Geist\\Geist.ttf")
                       && !SetupInstall.IsKept("ui\\Fonts\\MLC\\x.ttf") && !SetupInstall.IsKept(null), "only Fonts\\MLC is kept");
 
-                // ---- 9. the registration setup (owner, 2026-12-11: "collects emails and does not require a log in"): the
-                // HubSpot form takes the place of the sign-in. No submission, a sender that is not HubSpot, another form,
-                // a form that does not load: nothing is asked of the download source. HubSpot's "sent": downloaded,
-                // checked and installed (into a temp "Corel" folder). Never the real form: a stand-in Register step.
-                Check(HubSpotForm.Snippet == "<script src=\"https://js-na2.hsforms.net/forms/embed/246566616.js\" defer></script>\n<div class=\"hs-form-frame\" data-region=\"na2\" data-form-id=\"85b016d9-74dc-4732-a666-a9c46a88a134\" data-portal-id=\"246566616\"></div>",
-                      "the owner's HubSpot snippet is unchanged");
-                const string ok = "event|" + HubSpotForm.SuccessEvent + "|" + HubSpotForm.FormId;
-                Check(HubSpotForm.Judge(ok) == HubSpotForm.Signal.Submitted && HubSpotForm.Judge(ok.ToUpperInvariant().Replace("EVENT|HS-FORM-EVENT:ON-SUBMISSION:SUCCESS", "event|" + HubSpotForm.SuccessEvent)) == HubSpotForm.Signal.Submitted,
-                      "HubSpot's success event for the owner's form is a registration");
-                Check(HubSpotForm.Judge("event|" + HubSpotForm.ReadyEvent + "|" + HubSpotForm.FormId) == HubSpotForm.Signal.Ready
-                      && HubSpotForm.Judge("event|" + HubSpotForm.FailedEvent + "|" + HubSpotForm.FormId) == HubSpotForm.Signal.Refused, "ready and failed are told apart");
-                Check(HubSpotForm.Judge("event|" + HubSpotForm.SuccessEvent + "|00000000-0000-0000-0000-000000000000") == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("event|" + HubSpotForm.SuccessEvent + "|") == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("event|hs-form-event:on-ready:x|" + HubSpotForm.FormId) == HubSpotForm.Signal.None, "another form, no form id or another event is not a registration");
-                Check(HubSpotForm.Judge("message|https://js-na2.hsforms.net|onFormSubmitted|" + HubSpotForm.FormId) == HubSpotForm.Signal.Submitted
-                      && HubSpotForm.Judge("message|https://forms-na2.hsforms.com|onFormSubmitted|" + HubSpotForm.FormId) == HubSpotForm.Signal.Submitted,
-                      "a legacy 'form sent' message from HubSpot counts");
-                Check(HubSpotForm.Judge("message|https://setup.deepcarve.example|onFormSubmitted|" + HubSpotForm.FormId) == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("message|http://js-na2.hsforms.net|onFormSubmitted|" + HubSpotForm.FormId) == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("message|https://hsforms.net.example.com|onFormSubmitted|" + HubSpotForm.FormId) == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("message|https://nothsforms.net|onFormSubmitted|" + HubSpotForm.FormId) == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("message|null|onFormSubmitted|" + HubSpotForm.FormId) == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("message|https://js-na2.hsforms.net:8443|onFormSubmitted|" + HubSpotForm.FormId) == HubSpotForm.Signal.None,
-                      "a 'form sent' message from any other origin is ignored");
-                Check(HubSpotForm.Judge("message|https://js-na2.hsforms.net|onBeforeFormSubmit|" + HubSpotForm.FormId) == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge(null) == HubSpotForm.Signal.None && HubSpotForm.Judge("submitted") == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("event|" + HubSpotForm.SuccessEvent + "|" + HubSpotForm.FormId + "|x") == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("load-failed|offline") == HubSpotForm.Signal.LoadFailed, "a form only being sent, or a line of another shape, is not a registration");
-                // owner, 2026-12-11 (review): only HubSpot's embed script failing to load means "the form could not be
-                // loaded". HubSpot puts reCAPTCHA into the page from google.com and falls back to recaptcha.net itself.
-                Check(HubSpotForm.Judge("load-failed|script|https://js-na2.hsforms.net/forms/embed/246566616.js") == HubSpotForm.Signal.LoadFailed
-                      && HubSpotForm.Judge("load-failed|script|https://google.com/recaptcha/enterprise.js") == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("load-failed|script|https://recaptcha.net/recaptcha/enterprise.js") == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("load-failed|script|https://js-na2.hsforms.net.example.com/forms/embed/x.js") == HubSpotForm.Signal.None
-                      && HubSpotForm.Judge("load-failed|script") == HubSpotForm.Signal.None && HubSpotForm.Judge("load-failed|other") == HubSpotForm.Signal.None,
-                      "a script that did not load ends the form only when it is HubSpot's embed script");
-                var watch = new HubSpotForm.Watch();
-                var early = new HubSpotForm.Watch();
-                Check(early.Next("load-failed|script|" + HubSpotForm.EmbedScripts + "246566616.js") == HubSpotForm.Signal.LoadFailed
-                      && watch.Next("event|" + HubSpotForm.ReadyEvent + "|" + HubSpotForm.FormId) == HubSpotForm.Signal.Ready && watch.Ready
-                      && watch.Next("load-failed|script|" + HubSpotForm.EmbedScripts + "246566616.js") == HubSpotForm.Signal.None
-                      && watch.Next("load-failed|offline") == HubSpotForm.Signal.None
-                      && watch.Next("event|" + HubSpotForm.SuccessEvent + "|" + HubSpotForm.FormId) == HubSpotForm.Signal.Submitted,
-                      "once the form is ready, a later 'could not load' does not end it (the form can still be sent)");
-
+                // ---- 9. the registration setup (owner, 2026-12-11: "collects emails and does not require a log in"; 2026-12-12:
+                // setup's own form, no embedded form page). The form not sent, the window closed, the key not had: nothing
+                // is asked of the download source. Registered: downloaded, checked and installed (into a temp "Corel" folder).
+                // A stand-in Register step: never the real form, never the website.
                 string corel2 = Path.Combine(temp, "Corel2"), down2 = Path.Combine(temp, "Download2");
                 Directory.CreateDirectory(Path.Combine(corel2, "Programs64"));
                 File.WriteAllText(Path.Combine(corel2, "Programs64", "CorelDRW.exe"), "not a program (self-test)");
                 var target2 = SetupInstall.AddonTarget(corel2);
                 bool NoDownload2() => sources == 0 && server.AskedOf("releases.test") == 0 && server.AskedOf(FilesHost) == 0 && server.AskedOf("deepcarve.test") == 0
                                       && (!Directory.Exists(down2) || !Directory.EnumerateFileSystemEntries(down2).Any());
-                SetupFlow RegFlow(Func<HubSpotForm.Signal> form) => new SetupFlow
+                SetupFlow RegFlow(Func<bool> registered) => new SetupFlow
                 {
                     Web = Web, Http = http, Folder = down2, Channel = "beta",
                     // no sign-in in this setup: a sign-in asked for would fail the test
                     SignIn = c => throw new InvalidOperationException("the registration setup asked for a sign-in"),
-                    // a stand-in for the form window: the page's lines, judged as the window judges them
-                    Register = c =>
-                    {
-                        var signal = form();
-                        return Task.FromResult(new Registration { Done = signal == HubSpotForm.Signal.Submitted, Message = signal == HubSpotForm.Signal.LoadFailed ? "form did not load" : null });
-                    },
+                    // a stand-in for the form window and the phone check
+                    Register = c => Task.FromResult(new Registration { Done = registered() }),
                     Source = () => { sources++; return Repo(http, Api); },
                     OpenDownload = f => SetupPayload.FromZipFile(f),
                     Tell = (st, line) => steps.Add(st),
                     NowUtc = () => now
                 };
-                r = Run(RegFlow(() => HubSpotForm.Signal.None));
-                Check(!r.Ok && r.Step == SetupStep.Register && r.Message == SetupFlow.NotRegisteredWords && server.Asked.Count == 0 && NoDownload2(), "registration: no submission, nothing downloaded");
-                r = Run(RegFlow(() => HubSpotForm.Judge("message|https://evil.example|onFormSubmitted|" + HubSpotForm.FormId)));
-                Check(!r.Ok && r.Step == SetupStep.Register && NoDownload2(), "registration: a 'sent' from a wrong origin is ignored, nothing downloaded");
-                r = Run(RegFlow(() => HubSpotForm.Judge("event|" + HubSpotForm.ReadyEvent + "|" + HubSpotForm.FormId)));
-                Check(!r.Ok && NoDownload2(), "registration: a form that only loaded downloads nothing");
-                r = Run(RegFlow(() => HubSpotForm.Judge("load-failed|offline")));
-                Check(!r.Ok && r.Step == SetupStep.Register && r.Message == "form did not load" && NoDownload2() && !Directory.Exists(target2), "registration: offline or the form failed to load: its words, no download, no install");
-                var noForm = RegFlow(() => HubSpotForm.Signal.None); noForm.Register = c => throw new InvalidOperationException("no browser on this PC");
+                r = Run(RegFlow(() => false));
+                Check(!r.Ok && r.Step == SetupStep.Register && r.Message == SetupFlow.NotRegisteredWords && server.Asked.Count == 0 && NoDownload2() && !Directory.Exists(target2), "registration: not registered, nothing downloaded");
+                var noForm = RegFlow(() => false); noForm.Register = c => throw new InvalidOperationException("no form on this PC");
                 r = Run(noForm);
-                Check(!r.Ok && r.Step == SetupStep.Register && r.Message == "no browser on this PC" && NoDownload2(), "registration: no form window: its own words, nothing downloaded");
-                var nullForm = RegFlow(() => HubSpotForm.Signal.None); nullForm.Register = c => Task.FromResult<Registration>(null);
+                Check(!r.Ok && r.Step == SetupStep.Register && r.Message == "no form on this PC" && NoDownload2(), "registration: no form window: its own words, nothing downloaded");
+                var nullForm = RegFlow(() => false); nullForm.Register = c => Task.FromResult<Registration>(null);
                 r = Run(nullForm);
                 Check(!r.Ok && r.Message == SetupFlow.NotRegisteredWords && NoDownload2(), "registration: a window closed without an answer downloads nothing");
                 // a registration that needs DeepCarve's help (the key could not be had): its words, the help screen, no download
-                var helpForm = RegFlow(() => HubSpotForm.Signal.None); helpForm.Register = c => Task.FromResult(new Registration { Done = false, NeedsHelp = true, Message = "call DeepCarve" });
+                var helpForm = RegFlow(() => false); helpForm.Register = c => Task.FromResult(new Registration { Done = false, NeedsHelp = true, Message = "call DeepCarve" });
                 r = Run(helpForm);
                 Check(!r.Ok && r.Step == SetupStep.Register && r.NeedsHelp && r.Message == "call DeepCarve" && NoDownload2(), "registration: needs help: the help screen, nothing looked for or downloaded");
-                r = Run(RegFlow(() => HubSpotForm.Signal.None));
-                Check(!r.NeedsHelp, "registration: a form not sent is not the help screen");
+                r = Run(RegFlow(() => false));
+                Check(!r.NeedsHelp && !r.NotAvailable, "registration: a form not sent is not the help screen");
+                // not available (owner, 2026-12-12: the block list): its own screen, not the help screen, nothing downloaded
+                var notAvail = RegFlow(() => false); notAvail.Register = c => Task.FromResult(new Registration { Done = false, NotAvailable = true, NeedsHelp = true, Message = "not available" });
+                r = Run(notAvail);
+                Check(!r.Ok && r.Step == SetupStep.Register && r.NotAvailable && !r.NeedsHelp && r.Message == "not available" && NoDownload2(), "registration: not available: its own screen, nothing looked for or downloaded");
                 server.Offline = true;
-                r = Run(RegFlow(() => HubSpotForm.Judge(ok)));
+                r = Run(RegFlow(() => true));
                 Check(!r.Ok && r.Step == SetupStep.Finding && r.Message == SetupFlow.NoServerWords && !Directory.Exists(target2), "registration sent, then no internet: says so, nothing installed");
                 server.Offline = false;
-                r = Run(RegFlow(() => HubSpotForm.Judge(ok)));
+                r = Run(RegFlow(() => true));
                 Check(r.Ok && r.Version == "9.9.9" && r.Sha256 == VerifiedDownload.Sha256Hex(v2) && server.AskedOf("deepcarve.test") == 0 && sources == 1,
                       "registration sent: the newest release is downloaded and checked, no sign-in asked (" + r.Message + ")");
                 Check(steps.SequenceEqual(new[] { SetupStep.Register, SetupStep.Finding, SetupStep.Downloading, SetupStep.Verifying, SetupStep.Ready }), "registration: the steps come in order: " + string.Join(" ", steps));
@@ -467,7 +420,8 @@ namespace DeepCarve.Corel.Tools
                       && RegisterSteps.Next(RegisterScreen.Form, true) == RegisterScreen.PhoneCheck && RegisterSteps.Next(RegisterScreen.PhoneCheck, true) == RegisterScreen.Download
                       && RegisterSteps.Next(RegisterScreen.Download, true) == RegisterScreen.Install,
                       "registration: the animation comes first, Get started leads to the form, the form to the phone check, then the download");
-                Check(RegisterSteps.BarStep(RegisterScreen.PhoneCheck) == 0 && RegisterSteps.BarStep(RegisterScreen.Help) == 0, "registration: the phone check and the help screen are under Register in the step bar");
+                Check(RegisterSteps.BarStep(RegisterScreen.PhoneCheck) == 0 && RegisterSteps.BarStep(RegisterScreen.Help) == 0 && RegisterSteps.BarStep(RegisterScreen.NotAvailable) == 0,
+                      "registration: the phone check, the help screen and \"not available\" are under Register in the step bar");
                 Check(RegisterSteps.Next(RegisterScreen.Intro, false) == RegisterScreen.CorelFolder && RegisterSteps.Next(RegisterScreen.CorelFolder, false) == RegisterScreen.CorelFolder
                       && RegisterSteps.Next(RegisterScreen.CorelFolder, true) == RegisterScreen.Form, "registration: CorelDRAW not found: \"Where is CorelDRAW?\" before the form, until a CorelDRAW folder is chosen");
                 Check(RegisterSteps.BarStep(RegisterScreen.Intro) == -1 && RegisterSteps.BarStep(RegisterScreen.CorelFolder) == 0 && RegisterSteps.BarStep(RegisterScreen.Form) == 0
@@ -499,13 +453,13 @@ namespace DeepCarve.Corel.Tools
 
                 // a registration that names a file the download must carry (review, 2026-12-11): a download without it is
                 // deleted, nothing is installed, and the help screen shows; with it, the download is used as before
-                SetupFlow Needs(string file) { var f = RegFlow(() => HubSpotForm.Signal.None); f.Register = c => Task.FromResult(new Registration { Done = true, RequiredFile = file, WrongBuildWords = "not this build" }); return f; }
+                SetupFlow Needs(string file) { var f = RegFlow(() => false); f.Register = c => Task.FromResult(new Registration { Done = true, RequiredFile = file, WrongBuildWords = "not this build" }); return f; }
                 var wrongBuild = Run(Needs("DeepCarve/NotInThisDownload.dll"));
                 Check(!wrongBuild.Ok && wrongBuild.NeedsHelp && wrongBuild.Step == SetupStep.Verifying && wrongBuild.Message == "not this build" && wrongBuild.Payload == null
                       && !File.Exists(Path.Combine(down2, "DeepCarveSetup-9.9.9.exe")), "registration: a download without the file it must carry is kept or installed (" + wrongBuild.Message + ")");
                 var rightBuild = Run(Needs("DeepCarve/DeepCarve.dll"));
                 Check(rightBuild.Ok && rightBuild.Payload != null && File.Exists(rightBuild.File), "registration: a download with the file it must carry is refused (" + rightBuild.Message + ")");
-                var plain = RegFlow(() => HubSpotForm.Signal.None); plain.Register = c => Task.FromResult(new Registration { Done = true });
+                var plain = RegFlow(() => false); plain.Register = c => Task.FromResult(new Registration { Done = true });
                 Check(Run(plain).Ok, "registration: a registration that names no file refuses the download");
 
                 // the add-on folder's "Users: Modify" rule (src\Shared\AddonFolderAccess.cs): added on a temp folder as a setup

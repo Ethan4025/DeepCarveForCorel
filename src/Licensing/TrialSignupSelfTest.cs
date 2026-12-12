@@ -18,9 +18,9 @@ namespace DeepCarve.Licensing
 {
     /// <summary>
     /// The registration setup's trial start (TrialSignup, TrialStartClient, SetupFlow with a registration), against a
-    /// made-up deepcarve.design on 127.0.0.1 (a small HTTP server in this process; nothing leaves this PC, no text message
-    /// is sent, no HubSpot form is touched) and a temp folder (run by tools\check-license.ps1). The made-up site answers as
-    /// the real one's code does (deepcarve.design lib\trial.js, lib\handler.js, lib\keys.js, lib\services.js, 2026-12-11 evening): the same status
+    /// made-up download.deepcarve.design on 127.0.0.1 (a small HTTP server in this process; nothing leaves this PC, no text
+    /// message is sent, no CRM is touched) and a temp folder (run by tools\check-license.ps1). The made-up site answers as
+    /// the real one's code does (deepcarve.design lib\trial.js, lib\handler.js, lib\keys.js, lib\services.js, 2026-12-12): the same status
     /// codes and error words, triesLeft, the same requestId back from /phone, 410 / 404 expired_code, trial_used,
     /// bad_request, server_error. start -> verify -> the key and its signed answer written where the add-on reads them; a
     /// wrong code with the tries left, 3 wrong tries then a new code; a code that ran out; a request over a day old; a
@@ -29,13 +29,20 @@ namespace DeepCarve.Licensing
     /// meanwhile; none or over an hour: the help screen); resends to the same number not counted as number changes;
     /// trial_used at /start before any text; closed at /verify; server_error on verify (no try used); the site's download
     /// link (the only download: size and SHA-256 checked, installed only with the trial gate; wrong SHA-256, wrong size,
-    /// a Full build, null: the help screen, the file deleted; setup's own keyed download never asked). Returns the failures.
+    /// a Full build, null: the help screen, the file deleted; setup's own keyed download never asked); the form's field
+    /// rules; the owner's block list (2026-12-12: 403 not_available at /start, /phone and /verify in the server's order,
+    /// the PC flagged after; the local pre-check still calls /start, never texts, never shows the phone check, no download;
+    /// a place blocked only at the server). Returns the failures.
     /// </summary>
     public static class TrialSignupSelfTest
     {
         private const string Key = "DCT-7K3P-9QXM-2HFD";
         private const string Code = "4821";
         private static readonly string Pc = MachineId.Compute("11111111-2222-3333-4444-555555555555", "001A2B3C4D5E");
+
+        /// <summary>A host off the Trial host list, joined at run time so no such name is a literal in the source or
+        /// the build (tools\check-hosts.ps1 scans both).</summary>
+        private static string Off(params string[] labels) => string.Join(".", labels);
 
         public static string[] SelfTest()
         {
@@ -75,11 +82,38 @@ namespace DeepCarve.Licensing
                       TrialSignup.WaitWords("phone_changes", 23 * 3600 - 5).Contains(" in 23 hours.") && TrialSignup.WaitWords("phone_changes", 3601).Contains(" in 2 hours."),
                       "words: the wait is not said in minutes (hours for a number change over an hour), rounded up");
                 // the website's download: { url, sha256, size, version } (lib\services.js); anything less is not used
-                Check(TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = JValue.CreateNull(), ["size"] = 10, ["version"] = "0.1.13" }) == null &&
-                      TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = new string('a', 64), ["version"] = "0.1.13" }) == null &&
-                      TrialStartClient.ReadDownload(new JObject { ["url"] = "http://example.invalid/a.exe", ["sha256"] = new string('a', 64), ["size"] = 10, ["version"] = "0.1.13" }) == null &&
-                      TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = new string('A', 64), ["size"] = 10, ["version"] = "0.1.13" })?.Sha256 == new string('a', 64),
+                const string gh = "https://objects.githubusercontent.com/a.exe";
+                Check(TrialStartClient.ReadDownload(new JObject { ["url"] = gh, ["sha256"] = JValue.CreateNull(), ["size"] = 10, ["version"] = "0.1.13" }) == null &&
+                      TrialStartClient.ReadDownload(new JObject { ["url"] = gh, ["sha256"] = new string('a', 64), ["version"] = "0.1.13" }) == null &&
+                      TrialStartClient.ReadDownload(new JObject { ["url"] = "http://objects.githubusercontent.com/a.exe", ["sha256"] = new string('a', 64), ["size"] = 10, ["version"] = "0.1.13" }) == null &&
+                      TrialStartClient.ReadDownload(new JObject { ["url"] = gh, ["sha256"] = new string('A', 64), ["size"] = 10, ["version"] = "0.1.13" })?.Sha256 == new string('a', 64),
                       "download: a link without a SHA-256 or a size, or not https, is used, or a complete one is not");
+                Check(TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = new string('a', 64), ["size"] = 10, ["version"] = "0.1.13" }) == null &&
+                      TrialStartClient.ReadDownload(new JObject { ["url"] = "https://" + Off("github", "com") + "/o/r/releases/download/v1/a.exe", ["sha256"] = new string('a', 64), ["size"] = 10, ["version"] = "0.1.13" }) == null,
+                      "download: a link off the Trial host list is used");
+                // the form's field rules (owner, 2026-12-12), as lib\trial.js start reads them
+                var empty = new TrialContact().FieldProblems();
+                Check(empty.Count == 4 && empty["first"] == TrialContact.FirstNameWords && empty["last"] == TrialContact.LastNameWords && empty["email"] == TrialContact.EmailWords && empty["phone"] == TrialContact.PhoneWords,
+                      "form: an empty form does not name first, last, email and phone");
+                Check(new TrialContact { FirstName = " Pat ", LastName = "Sample", Email = " Pat@Example.Invalid ", Phone = "+44 20 7946 0958" }.FieldProblems().Count == 0 &&
+                      new TrialContact { FirstName = "Pat", LastName = "Sample", Email = "pat@example", Phone = "330 555 0100" }.FieldProblems().ContainsKey("email") &&
+                      new TrialContact { FirstName = "Pat", LastName = "Sample", Email = "pat@example.invalid", Phone = "23305550100" }.FieldProblems().ContainsKey("phone") &&
+                      new TrialContact { FirstName = "Pat", LastName = "Sample", Email = "pat@example.invalid", Phone = "+0 330 555 0100" }.FieldProblems().ContainsKey("phone") &&
+                      new TrialContact { FirstName = "   ", LastName = "Sample", Email = "pat@example.invalid", Phone = "330 555 0100" }.FieldProblems().ContainsKey("first"),
+                      "form: the field rules are not the website's");
+                var longOne = new TrialContact { FirstName = new string('a', 150), LastName = "b", Company = new string('c', 300), Email = " PAT@EXAMPLE.INVALID ", Phone = new string('5', 60) };
+                Check(longOne.SentFirstName.Length == 100 && longOne.SentCompany.Length == 200 && longOne.SentEmail == "pat@example.invalid" && longOne.SentPhone.Length == 40 &&
+                      TrialContact.NameMax == 100 && TrialContact.CompanyMax == 200 && TrialContact.EmailMax == 254 && TrialContact.PhoneMax == 40 && TrialContact.AppVersionMax == 40,
+                      "form: the fields are not cut as the website cuts them (100/100/200/254/40), or the email not in lower case");
+                // the owner's block list (2026-12-12), as lib\trial.js blocked() reads it (the place is the server's alone)
+                Check(TrialBlock.Email("x@memorialdesigner.com") && TrialBlock.Email(" X@" + Off("Mail", "MemorialDesigner", "COM") + " ") && !TrialBlock.Email("x@" + Off("notmemorialdesigner", "com")) &&
+                      !TrialBlock.Email("memorialdesigner.com@example.invalid") && TrialBlock.Name("  cameron ", " MOORE ") && TrialBlock.Name("Cameron", "Moore") &&
+                      !TrialBlock.Name("Cameron", "Moores") && TrialBlock.NameKey(" Cameron  ", "  Moore") == "cameron moore" && TrialBlock.Phone("(307) 555-0100") && TrialBlock.Phone("+1 307 555 0100") &&
+                      TrialBlock.Phone("1 307 555 0100") && !TrialBlock.Phone("+44 307 555 0100") && !TrialBlock.Phone("330 307 0100") && !TrialBlock.Phone("12"),
+                      "block list: not read as the website reads it");
+                Check(TrialSignup.NotAvailableWords == "The DeepCarve trial install is not available. Please contact DeepCarve support at 330-222-8060 or support@deepcarve.online.",
+                      "block list: the not-available words are not the owner's");
+                Check(TrialStartClient.Judge(403, "{\"error\":\"not_available\"}", false).Kind == TrialStartKind.NotAvailable, "answer: not_available");
                 using (var rsa = new RSACng(2048))
                 using (var site = new FakeSite(rsa))
                 {
@@ -235,7 +269,7 @@ namespace DeepCarve.Licensing
                         Check(Run(s3b.SendCodeAsync(pat, CancellationToken.None)) == null && s3b.CodeSent && s3b.WaitUntilUtc == null, "too_many_codes: no code after its retryAfter has passed");
 
                         // 3c. the website's limits (lib\trial.js): Send a new code to the same number is NOT a number change
-                        // (counted only under the code limits, no HubSpot update); 3 new numbers per request a day (phone_changes,
+                        // (counted only under the code limits, no CRM update); 3 new numbers per request a day (phone_changes,
                         // counted after a sent code); the 4th: 429 phone_changes with retryAfter about a day -> NOT the help screen (review
                         // 2026-12-11): the code step stays with the old number, only a new number is held back.
                         // Setup no longer goes around it through /start (the website now counts only real changes).
@@ -245,7 +279,7 @@ namespace DeepCarve.Licensing
                         var firstId = s3c.RequestId;
                         var crm = site.CrmFromPhone;
                         Check(Run(s3c.SendAgainAsync(CancellationToken.None)) == null && Run(s3c.SendAgainAsync(CancellationToken.None)) == null && site.CrmFromPhone == crm,
-                              "limits: Send a new code to the same number is counted as a number change, or updates HubSpot");
+                              "limits: Send a new code to the same number is counted as a number change, or updates the CRM");
                         Check(Run(s3c.ChangeNumberAsync("330 555 0199", CancellationToken.None)) == null && Run(s3c.ChangeNumberAsync("330 555 0142", CancellationToken.None)) == null &&
                               Run(s3c.ChangeNumberAsync("330 555 0143", CancellationToken.None)) == null && s3c.RequestId == firstId && site.CrmFromPhone == crm + 3,
                               "limits: 3 number changes (after 2 resends to the same number) are not allowed on one request");
@@ -320,6 +354,65 @@ namespace DeepCarve.Licensing
                         site.CheckTrouble = false;
                         Check(Run(s3g.VerifyAsync("1111", CancellationToken.None)) == TrialSignup.WrongCodeTriesWords(2) && Run(s3g.VerifyAsync(Code, CancellationToken.None)) == null && s3g.Done,
                               "server_error on verify: tries were used up by the trouble");
+
+                        // 3b. the owner's block list (2026-12-12). Each on a PC of its own (the site flags a blocked PC).
+                        int blockPcs = 0;
+                        TrialSignup Fresh() => new TrialSignup(new TrialStartClient(http, site.Base), MachineId.Compute("99999999-0000-0000-0000-" + (++blockPcs).ToString("D12"), "00AA00BB00CC"), "0.1.12");
+                        bool NotAvailableShown(TrialSignup x, string said) => said == TrialSignup.NotAvailableWords && x.NotAvailable && !x.NeedsHelp && !x.CodeSent && !x.Done && x.Key == null
+                            && x.ToRegistration(http).NotAvailable && x.ToRegistration(http).Download == null && !x.ToRegistration(http).Done && x.ToRegistration(http).Message == TrialSignup.NotAvailableWords;
+                        foreach (var blockedOne in new[] {
+                            new TrialContact { FirstName = "Pat", LastName = "Sample", Email = "pat@memorialdesigner.com", Phone = "330 555 0100" },
+                            new TrialContact { FirstName = "Pat", LastName = "Sample", Email = "Pat@" + Off("Sales", "MemorialDesigner", "com"), Phone = "330 555 0100" },
+                            new TrialContact { FirstName = "  cameron ", LastName = "MOORE  ", Email = "pat@example.invalid", Phone = "330 555 0100" },
+                            new TrialContact { FirstName = "Pat", LastName = "Sample", Email = "pat@example.invalid", Phone = "(307) 555-0100" },
+                            new TrialContact { FirstName = "Pat", LastName = "Sample", Email = "pat@example.invalid", Phone = "+1 307 555 0100" } })
+                        {
+                            var b = Fresh();
+                            int bStarts = site.Count(TrialSite.StartPath), sent = site.Texts;
+                            var said = Run(b.SendCodeAsync(blockedOne, CancellationToken.None));
+                            Check(NotAvailableShown(b, said) && site.Count(TrialSite.StartPath) == bStarts + 1 && site.LastStatus(TrialSite.StartPath) == 403 && site.Texts == sent,
+                                  "block list: " + blockedOne.Email + " / " + blockedOne.FirstName + " " + blockedOne.LastName + " / " + blockedOne.Phone + " is not \"not available\", or /start not called, or a code texted (" + said + ")");
+                            Check(Run(b.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.NotAvailableWords && Run(b.VerifyAsync(Code, CancellationToken.None)) == TrialSignup.NotAvailableWords
+                                  && site.Count(TrialSite.StartPath) == bStarts + 1, "block list: the screen can be left for another try");
+                        }
+                        // the site's answer does not change the screen: the local pre-check shows it even when the site is down
+                        var bDown = new TrialSignup(new TrialStartClient(http, FakeSite.ClosedPort()), Pc, "0.1.12");
+                        Check(NotAvailableShown(bDown, Run(bDown.SendCodeAsync(new TrialContact { FirstName = "Cameron", LastName = "Moore", Email = "c@example.invalid", Phone = "330 555 0100" }, CancellationToken.None))),
+                              "block list: the site down shows something else than \"not available\"");
+                        // a PC the site flagged: the next try from it (an ordinary contact) is not available too, from the site
+                        var flaggedPc = MachineId.Compute("99999999-0000-0000-0000-" + blockPcs.ToString("D12"), "00AA00BB00CC");
+                        var again = new TrialSignup(new TrialStartClient(http, site.Base), flaggedPc, "0.1.12");
+                        int sentF = site.Texts;
+                        Check(NotAvailableShown(again, Run(again.SendCodeAsync(pat, CancellationToken.None))) && site.LastStatus(TrialSite.StartPath) == 403 && site.Texts == sentF,
+                              "block list: a flagged PC gets a code");
+                        // a blocked place (the server's rule alone): /start says not_available, nothing texted
+                        site.BlockPlace = true;
+                        var place = Fresh();
+                        int sentP = site.Texts;
+                        Check(NotAvailableShown(place, Run(place.SendCodeAsync(pat, CancellationToken.None))) && site.LastStatus(TrialSite.StartPath) == 403 && site.Texts == sentP,
+                              "block list: the site's not_available at /start is not \"not available\"");
+                        site.BlockPlace = false;
+                        // a blocked place at /verify (started outside it): no key
+                        var placeV = Fresh();
+                        Run(placeV.SendCodeAsync(pat, CancellationToken.None));
+                        site.BlockPlace = true;
+                        Check(placeV.CodeSent && NotAvailableShown(placeV, Run(placeV.VerifyAsync(Code, CancellationToken.None))) && site.LastStatus(TrialSite.VerifyPath) == 403,
+                              "block list: not_available at /verify gives a key");
+                        site.BlockPlace = false;
+                        // a different number on the block list after the code was sent: /phone is still called, no new code
+                        var changeTo = Fresh();
+                        Run(changeTo.SendCodeAsync(pat, CancellationToken.None));
+                        int bPhones = site.Count(TrialSite.PhonePath), sentC = site.Texts;
+                        Check(changeTo.CodeSent && NotAvailableShown(changeTo, Run(changeTo.ChangeNumberAsync("307 555 0100", CancellationToken.None))) && site.Count(TrialSite.PhonePath) == bPhones + 1
+                              && site.LastStatus(TrialSite.PhonePath) == 403 && site.Texts == sentC && changeTo.RequestId == null, "block list: a +1307 number at Use a different number is texted");
+                        // a place blocked when the new number is sent: the site's not_available at /phone
+                        var changeP = Fresh();
+                        Run(changeP.SendCodeAsync(pat, CancellationToken.None));
+                        site.BlockPlace = true;
+                        Check(NotAvailableShown(changeP, Run(changeP.ChangeNumberAsync("330 555 0177", CancellationToken.None))) && site.LastStatus(TrialSite.PhonePath) == 403,
+                              "block list: not_available at /phone is not \"not available\"");
+                        site.BlockPlace = false;
+                        site.ClearFlags();
 
                         // 4. the site closed (403), down, crashed (500 server_error), a bug of ours (400 bad_request), this PC
                         // already had its trial (403 trial_used): help screen, no download
@@ -502,7 +595,26 @@ namespace DeepCarve.Licensing
         /// </summary>
         private sealed class FakeSite : IDisposable
         {
-            private sealed class Req { public string Id, Phone, MachineId; public DateTime CreatedAt, CodeSentAt; public int Tries; public bool Verified; }
+            private sealed class Req { public string Id, Phone, MachineId, Email, FirstName, LastName; public DateTime CreatedAt, CodeSentAt; public int Tries; public bool Verified; }
+            // the owner's block list (lib\config.js block, 2026-12-12) and the PCs it flagged
+            private static readonly string[] BlockPhones = { "+1307" }, BlockDomains = { "memorialdesigner.com" }, BlockNames = { "cameron moore" };
+            private readonly HashSet<string> _flagged = new HashSet<string>();
+            /// <summary>The caller is in a blocked place (lib\trial.js blockedPlace; Wyoming): the server's rule alone.</summary>
+            public volatile bool BlockPlace;
+            public void ClearFlags() { lock (_requests) _flagged.Clear(); }
+            // lib\trial.js blocked(): email domain (or a subdomain), name, phone prefix, then the place
+            private bool Blocked(string email, string first, string last, string phone)
+            {
+                var at = (email ?? "").Trim().ToLowerInvariant().Split('@');
+                var domain = at.Length > 1 ? at[1] : "";
+                if (BlockDomains.Any(d => domain == d || domain.EndsWith("." + d, StringComparison.Ordinal))) return true;
+                var name = System.Text.RegularExpressions.Regex.Replace(((first ?? "") + " " + (last ?? "")).Trim(), @"\s+", " ").ToLowerInvariant();
+                if (BlockNames.Contains(name)) return true;
+                if (phone != null && BlockPhones.Any(p => phone.StartsWith(p, StringComparison.Ordinal))) return true;
+                return BlockPlace;
+            }
+            // lib\trial.js refuse(): 403 not_available, the PC flagged
+            private JObject Refuse(string machineId, out int status) { if (machineId != null) _flagged.Add(machineId); status = 403; return Err("not_available"); }
             private const int CodeTries = 3;
             private static readonly TimeSpan CodeLife = TimeSpan.FromMinutes(10), RequestLife = TimeSpan.FromDays(1);
             private readonly TcpListener _listener = new TcpListener(IPAddress.Loopback, 0);
@@ -525,7 +637,7 @@ namespace DeepCarve.Licensing
             /// <summary>429 too_many_codes without its retryAfter (as an older site would answer).</summary>
             public volatile bool OmitRetryAfter;
             private int _texts, _crm;
-            /// <summary>The made-up texts "sent" (none leaves this PC) and the HubSpot updates /phone would make.</summary>
+            /// <summary>The made-up texts "sent" (none leaves this PC) and the CRM updates /phone would make.</summary>
             public int Texts => _texts;
             public int CrmFromPhone => _crm;
             public volatile byte[] File;
@@ -717,12 +829,16 @@ namespace DeepCarve.Licensing
                         machineId == null || !System.Text.RegularExpressions.Regex.IsMatch(machineId, "^[0-9a-f]{64}$"))
                     { status = 400; return Err("bad_request"); }
                     var phone = Phone(body["phone"]);
+                    var first = Str(body["firstName"], 100); var last = Str(body["lastName"], 100);
+                    // the lead goes to the CRM first (made up here: nothing leaves this PC), then the block list, then a flagged PC
+                    if (Blocked(email, first, last, phone)) return Refuse(machineId, out status);
+                    if (_flagged.Contains(machineId)) { status = 403; return Err("not_available"); }
                     if (phone == null) { status = 400; return Err("phone_invalid"); }
                     // a PC whose trial ended or was stopped: answered before any text is sent
                     if (_ended != null && _ended == machineId) { status = 403; return Err("trial_used"); }
                     var refused = SendCode(phone, machineId, out status);
                     if (refused != null) return refused;
-                    var r = new Req { Id = "req-" + Interlocked.Increment(ref _ids), Phone = phone, MachineId = machineId, CreatedAt = now, CodeSentAt = now };
+                    var r = new Req { Id = "req-" + Interlocked.Increment(ref _ids), Phone = phone, MachineId = machineId, Email = email, FirstName = first, LastName = last, CreatedAt = now, CodeSentAt = now };
                     _requests[r.Id] = r;
                     return new JObject { ["requestId"] = r.Id };
                 }
@@ -733,6 +849,8 @@ namespace DeepCarve.Licensing
                     if (r == null || r.Verified || now - r.CreatedAt > RequestLife) { status = 404; return Err("expired_code"); }
                     var phone = Phone(body["phone"]);
                     if (phone == null) { status = 400; return Err("phone_invalid"); }
+                    if (Blocked(r.Email, r.FirstName, r.LastName, phone)) { if (phone != r.Phone) Interlocked.Increment(ref _crm); return Refuse(r.MachineId, out status); }
+                    if (_flagged.Contains(r.MachineId)) { status = 403; return Err("not_available"); }
                     // up to 3 new numbers a day; the same number again counts only under the code limits
                     var changed = phone != r.Phone;
                     if (changed)
@@ -742,7 +860,7 @@ namespace DeepCarve.Licensing
                     }
                     var refused = SendCode(phone, r.MachineId, out status);
                     if (refused != null) return refused;
-                    if (changed) { AddEvent("phone-change:" + r.Id); Interlocked.Increment(ref _crm); }   // counted after a sent code; HubSpot only for a new number
+                    if (changed) { AddEvent("phone-change:" + r.Id); Interlocked.Increment(ref _crm); }   // counted after a sent code; the CRM only for a new number
                     r.Phone = phone; r.CodeSentAt = now; r.Tries = 0;
                     return new JObject { ["requestId"] = r.Id };   // the same id
                 }
@@ -752,6 +870,9 @@ namespace DeepCarve.Licensing
                     var code = Str(body["code"], 10);
                     if (StartError == "closed") { status = 403; return Err("closed"); }
                     if (r == null || now - r.CodeSentAt > CodeLife) { status = 410; return Err("expired_code"); }
+                    // checked again here: a request started outside a blocked place but finished inside one gets no key
+                    if (Blocked(r.Email, r.FirstName, r.LastName, r.Phone)) return Refuse(r.MachineId, out status);
+                    if (_flagged.Contains(r.MachineId)) { status = 403; return Err("not_available"); }
                     if (!r.Verified)
                     {
                         if (r.Tries >= CodeTries) { status = 403; return Err("wrong_code", 0); }

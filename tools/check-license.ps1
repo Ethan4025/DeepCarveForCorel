@@ -144,6 +144,30 @@ if ($bad.Count) { $bad } else { 'trial policy, update and setup self-tests OK' }
       Remove-Item -LiteralPath $madeKey, $payload -Force -ErrorAction SilentlyContinue
     } catch { $keyScan += 'trial build key scan: stopped: ' + $_.Exception.Message }
     if ($keyScan.Count) { $keyScan } else { 'trial build key scan OK' }
+
+    # the Trial edition's host pin (owner, 2026-12-12; tools\check-hosts.ps1): DeepCarve Files built as the Trial edition
+    # too (check-build.ps1's files project, against the Trial DeepCarve.dll), then every string literal of the Trial
+    # sources, the add-on's pages, and the compiled Trial add-on, gate, helper, setup and DeepCarve Files: only
+    # download.deepcarve.design, deepcarve.online, api.deepcarve.online and GitHub's signed file hosts are network hosts
+    $pinProblems = @()
+    $filesProj = Join-Path ([IO.Path]::GetTempPath()) ("deepcarve-check-" + $Name + '\files\files.csproj')
+    $trialFilesExe = $null
+    if (Test-Path -LiteralPath $filesProj) {
+      $trialFiles = Join-Path $dir 'files'
+      New-Item -ItemType Directory -Force $trialFiles | Out-Null
+      $fullDllPath = Join-Path ([IO.Path]::GetTempPath()) ("deepcarve-check-" + $Name + '\bin\Debug\net48\DeepCarve.dll')
+      $fp = [IO.File]::ReadAllText($filesProj).Replace($fullDllPath, (Join-Path $trialDir 'bin\Debug\net48\DeepCarve.dll'))
+      [IO.File]::WriteAllText((Join-Path $trialFiles 'files.csproj'), $fp)
+      $o = & 'C:\Program Files\dotnet\dotnet.exe' build (Join-Path $trialFiles 'files.csproj') -c Debug --nologo -v q -clp:NoSummary -p:DeepCarveEdition=Trial 2>&1 | Out-String
+      if ($LASTEXITCODE) { $pinProblems += 'trial host pin: the Trial DeepCarve Files build failed: ' + (($o -split "`r?`n" | Where-Object { $_ -match ': error ' } | Select-Object -First 3) -join ' | ') }
+      $trialFilesExe = @(Get-ChildItem -LiteralPath $trialFiles -Recurse -Filter 'DeepCarveFiles.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\bin\\' } | Select-Object -First 1 | ForEach-Object { $_.FullName })
+    } else { $pinProblems += 'trial host pin: check-build.ps1 did not write its DeepCarve Files project' }
+    if (-not $trialFilesExe) { $pinProblems += 'trial host pin: the Trial DeepCarve Files build was not found' }
+    if ($pinProblems.Count) { $pinProblems }
+    else {
+      $pinBins = @($built) + @($trialFilesExe)
+      & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-hosts.ps1') -Binaries ($pinBins -join '|')
+    }
   }
 }
 

@@ -232,7 +232,7 @@ namespace DeepCarve.Licensing
                 var s = new TrialStatus { Key = key, Kind = TrialKind.None };
                 if (state == null || key == null) { s.Why = "no trial key is kept"; return s; }
                 var server = SignedAnswer.Text(state["server"]);
-                if (server == "expired" || server == "revoked") { s.Kind = TrialKind.Ended; s.Why = "deepcarve.design said the key is " + server; return s; }
+                if (server == "expired" || server == "revoked") { s.Kind = TrialKind.Ended; s.Why = "download.deepcarve.design said the key is " + server; return s; }
                 var a = KeptAnswer(state);
                 if (a == null) { s.Why = "no good trial answer is kept"; return s; }
                 s.Answer = a;
@@ -248,19 +248,19 @@ namespace DeepCarve.Licensing
                 bool provenAhead = SignedAnswer.Time(state["acceptedUtc"], out var acc) && acc > a.IssuedUtc + AheadSlack;
                 // the answer is still inside its signed validity: its "not active" can be trusted
                 bool inWindow = now < a.ExpiresUtc && now <= a.IssuedUtc.AddDays(a.OfflineDays);
-                if (inWindow && !a.Active) { s.Kind = TrialKind.Ended; s.Why = "deepcarve.design said the trial is not active"; return s; }
+                if (inWindow && !a.Active) { s.Kind = TrialKind.Ended; s.Why = "download.deepcarve.design said the trial is not active"; return s; }
                 // owner 2026-12-11 ("No, remove on day 30"): once this PC's clock reaches the signed end of the 30 days the
                 // trial is over, online or offline, whether or not the kept answer ran out (files removed once CorelDRAW is
                 // closed; a deepcarve.online sign-in brings them back)
                 if (now >= a.Ends)
                 {
-                    if (provenAhead) { s.Kind = TrialKind.ClockAhead; s.Why = "the 30 days look over, but the PC clock was ahead when deepcarve.design answered"; return s; }
+                    if (provenAhead) { s.Kind = TrialKind.ClockAhead; s.Why = "the 30 days look over, but the PC clock was ahead when download.deepcarve.design answered"; return s; }
                     s.Kind = TrialKind.Ended; s.Why = "the 30 days are over"; return s;
                 }
                 if (!inWindow)
                 {
                     // ran out before the 30 days: only a lock
-                    if (provenAhead) { s.Kind = TrialKind.ClockAhead; s.Why = "the PC clock was ahead when deepcarve.design answered"; return s; }
+                    if (provenAhead) { s.Kind = TrialKind.ClockAhead; s.Why = "the PC clock was ahead when download.deepcarve.design answered"; return s; }
                     s.Kind = TrialKind.Offline; s.Why = "the trial answer ran out without a check-in"; return s;
                 }
                 if (lastSeen == DateTime.MinValue || now > lastSeen + TimeSpan.FromMinutes(5))

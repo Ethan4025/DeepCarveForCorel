@@ -13,7 +13,7 @@ using Newtonsoft.Json.Linq;
 
 namespace DeepCarve.Licensing
 {
-    /// <summary>What deepcarve.design said to a Trial add-on's update check (POST {base}/api/trial/update).</summary>
+    /// <summary>What download.deepcarve.design said to a Trial add-on's update check (POST {base}/api/trial/update).</summary>
     public enum TrialUpdateKind
     {
         /// <summary>A newer Trial build: <see cref="TrialUpdateAnswer.Url"/>, size, SHA-256 and version are there.</summary>
@@ -32,7 +32,15 @@ namespace DeepCarve.Licensing
         NoAnswer,
         BadAnswer,
         /// <summary>No trial key is kept on this PC: the website was not asked.</summary>
-        NoKey
+        NoKey,
+        /// <summary>403 not_activated: the key is not activated on this PC yet. The check activates it once
+        /// (/api/license/activate) and asks again once; this kind is what is left when that did not help.</summary>
+        NotActivated,
+        /// <summary>403 not_available (the owner's block list, by location): no download; Settings says "No update is
+        /// available for this install." Nothing is removed and the lock does not change.</summary>
+        NotAvailable,
+        /// <summary>400 bad_request: the call was not right (a bug on our side): no download.</summary>
+        BadRequest
     }
 
     public sealed class TrialUpdateAnswer
@@ -49,24 +57,42 @@ namespace DeepCarve.Licensing
         public int? RetryAfter { get; set; }
     }
 
-    internal enum RestoreKind { Ready, NotSignedIn, NoDownload, ServerError, NoAnswer, BadAnswer }
+    internal enum RestoreKind
+    {
+        Ready, NotSignedIn, NoDownload, ServerError, NoAnswer, BadAnswer,
+        /// <summary>503 account_unreachable {retryAfter: 60}: deepcarve.online could not be asked about the account. DeepCarve
+        /// stays locked, nothing is removed.</summary>
+        AccountUnreachable,
+        /// <summary>503 no_release {retryAfter: 600}: no Full build to download right now.</summary>
+        NoRelease,
+        /// <summary>429 slow_down {retryAfter}.</summary>
+        SlowDown,
+        /// <summary>400 bad_request.</summary>
+        BadRequest
+    }
 
     internal sealed class RestoreAnswer
     {
         public RestoreKind Kind { get; set; }
         public int Status { get; set; }
         public TrialDownload Download { get; set; }
+        /// <summary>The website's retryAfter in seconds (account_unreachable, no_release, slow_down), or null.</summary>
+        public int? RetryAfter { get; set; }
     }
 
     /// <summary>
     /// The two calls that replace the GitHub download key in the Trial edition (owner, 2026-12-12: "take the GitHub update
-    /// key out of the Trial edition"; docs\trial-key.md, "Updates and restore (proposed)"). PROPOSED to the website: the
-    /// paths are in <see cref="TrialSite"/> (one place, with the trial API's base and its test override).
+    /// key out of the Trial edition"; docs\trial-key.md, "Updates and restore"). LIVE on download.deepcarve.design
+    /// (lib\trial.js update, restore; confirmed against its code 2026-12-12): the paths are in <see cref="TrialSite"/>.
     ///   POST {base}/api/trial/update  {key, machineId, appVersion}
-    ///        -> 200 {download: {url, sha256, size, version} | null} | 403 {error: expired|revoked|too_many_computers}
-    ///        | 404 unknown_key | 429 {retryAfter} | 500 server_error
+    ///        -> 200 {download: {url, sha256, size, version} | null}
+    ///        | 403 {error: not_activated|expired|revoked|too_many_computers|not_available} | 404 unknown_key
+    ///        | 429 slow_down {retryAfter} | 400 bad_request | 500 server_error
+    ///        (not_activated: the check activates the key once with /api/license/activate and asks once more)
     ///   POST {base}/api/full/restore  {key, machineId}   Authorization: Bearer &lt;deepcarve.online access token&gt;
-    ///        -> 200 {download: {url, sha256, size, version}} (the Full DeepCarveSetup.exe) | 401 not_signed_in | 5xx
+    ///        -> 200 {download: {url, sha256, size, version}} (the Full DeepCarveSetup.exe) | 401 not_signed_in
+    ///        | 503 account_unreachable {retryAfter: 60} | 503 no_release {retryAfter: 600} | 429 slow_down {retryAfter}
+    ///        | 400 bad_request | 500 server_error
     /// No redirect is followed on these calls (the client has none); the download link itself goes through
     /// LinkReleaseSource (https only, at most 5 redirects, size and SHA-256 checked). The token goes only into the
     /// Authorization header of the restore call: it is never logged, written or put in a message.
@@ -148,22 +174,27 @@ namespace DeepCarve.Licensing
                 case "revoked": a.Kind = TrialUpdateKind.Ended; break;
                 case "too_many_computers": a.Kind = TrialUpdateKind.TooManyComputers; break;
                 case "unknown_key": a.Kind = TrialUpdateKind.UnknownKey; break;
+                case "not_activated": a.Kind = TrialUpdateKind.NotActivated; break;
+                case "not_available": a.Kind = TrialUpdateKind.NotAvailable; break;
+                case "bad_request": a.Kind = TrialUpdateKind.BadRequest; break;
+                case "slow_down": a.Kind = TrialUpdateKind.SlowDown; break;
                 case "server_error": a.Kind = TrialUpdateKind.ServerError; break;
                 default:
                     a.Kind = status == 429 ? TrialUpdateKind.SlowDown : status >= 500 ? TrialUpdateKind.ServerError : TrialUpdateKind.BadAnswer;
                     break;
             }
             if (status == 429) a.Kind = TrialUpdateKind.SlowDown;
-            if (a.Kind == TrialUpdateKind.SlowDown && o != null)
-            {
-                var ra = o["retryAfter"];
-                if (ra != null && (ra.Type == JTokenType.Integer || ra.Type == JTokenType.Float))
-                {
-                    var secs = (double)ra;
-                    if (secs > 0) a.RetryAfter = (int)Math.Ceiling(Math.Min(secs, TrialUpdates.MaxHold.TotalSeconds));
-                }
-            }
+            if (a.Kind == TrialUpdateKind.SlowDown) a.RetryAfter = RetryAfter(o);
             return a;
+        }
+
+        /// <summary>The answer's retryAfter in seconds (cut to <see cref="TrialUpdates.MaxHold"/>), or null.</summary>
+        private static int? RetryAfter(JObject o)
+        {
+            var ra = o?["retryAfter"];
+            if (ra == null || (ra.Type != JTokenType.Integer && ra.Type != JTokenType.Float)) return null;
+            var secs = (double)ra;
+            return secs > 0 ? (int)Math.Ceiling(Math.Min(secs, TrialUpdates.MaxHold.TotalSeconds)) : (int?)null;
         }
 
         /// <summary>What a restore answer means (pure, for the self-test).</summary>
@@ -179,8 +210,21 @@ namespace DeepCarve.Licensing
                 a.Kind = a.Download == null ? RestoreKind.BadAnswer : RestoreKind.Ready;
                 return a;
             }
-            if (status == 401) { a.Kind = RestoreKind.NotSignedIn; return a; }
-            a.Kind = status >= 500 ? RestoreKind.ServerError : RestoreKind.BadAnswer;
+            var error = o == null ? null : SignedAnswer.Text(o["error"]);
+            switch (error)
+            {
+                case "not_signed_in": a.Kind = RestoreKind.NotSignedIn; break;
+                case "account_unreachable": a.Kind = RestoreKind.AccountUnreachable; break;
+                case "no_release": a.Kind = RestoreKind.NoRelease; break;
+                case "slow_down": a.Kind = RestoreKind.SlowDown; break;
+                case "bad_request": a.Kind = RestoreKind.BadRequest; break;
+                case "server_error": a.Kind = RestoreKind.ServerError; break;
+                default:
+                    a.Kind = status == 401 ? RestoreKind.NotSignedIn : status == 429 ? RestoreKind.SlowDown : status == 400 ? RestoreKind.BadRequest
+                           : status >= 500 ? RestoreKind.ServerError : RestoreKind.BadAnswer;
+                    break;
+            }
+            if (a.Kind == RestoreKind.AccountUnreachable || a.Kind == RestoreKind.NoRelease || a.Kind == RestoreKind.SlowDown) a.RetryAfter = RetryAfter(o);
             return a;
         }
     }
@@ -214,7 +258,7 @@ namespace DeepCarve.Licensing
             }
         }
 
-        /// <summary>Asks deepcarve.design for a newer Trial build. Never throws.</summary>
+        /// <summary>Asks download.deepcarve.design for a newer Trial build. Never throws.</summary>
         public static Task<TrialUpdateAnswer> AskAsync(string appVersion, CancellationToken cancel)
         {
             string key = null, machineId = null;
@@ -223,12 +267,20 @@ namespace DeepCarve.Licensing
                 if (LicenseGate.IsOn) { key = LicenseGate.Engine.Trial.KeptKey(); machineId = LicenseGate.Engine.MachineId; }
             }
             catch (Exception) { key = null; }
-            return AskAsync(TrialClient.MakeHttp(), TrialSite.Base, key, machineId, appVersion, LicenseGate.Folder, () => DateTime.UtcNow, LicenseGate.Log, cancel);
+            // not_activated: the add-on's own check-in activates the key (and keeps the signed answer, as at CorelDRAW's start)
+            Func<CancellationToken, Task<bool>> activate = async c =>
+            {
+                try { return await LicenseGate.Engine.CheckInAsync(true, c).ConfigureAwait(false) == ActivateKind.Ok; }
+                catch (Exception) { return false; }
+            };
+            return AskAsync(TrialClient.MakeHttp(), TrialSite.Base, key, machineId, appVersion, LicenseGate.Folder, () => DateTime.UtcNow, LicenseGate.Log, cancel, activate);
         }
 
-        /// <summary>The same with every outside thing given in (the self-test's made-up site, temp folder and clock).</summary>
+        /// <summary>The same with every outside thing given in (the self-test's made-up site, temp folder and clock).
+        /// <paramref name="activate"/>: activates the key once when the update answers 403 not_activated (true when it
+        /// worked); null: POST {baseUrl}/api/license/activate with the key, this PC's id and the version.</summary>
         internal static async Task<TrialUpdateAnswer> AskAsync(HttpClient http, string baseUrl, string key, string machineId, string appVersion,
-            string folder, Func<DateTime> clock, Action<string> log, CancellationToken cancel)
+            string folder, Func<DateTime> clock, Action<string> log, CancellationToken cancel, Func<CancellationToken, Task<bool>> activate = null)
         {
             key = TrialKey.Normalize(key);
             if (key == null || !MachineId.LooksRight(machineId)) return new TrialUpdateAnswer { Kind = TrialUpdateKind.NoKey };
@@ -236,16 +288,35 @@ namespace DeepCarve.Licensing
             var held = HeldUntil(folder, now);
             if (held.HasValue)
             {
-                Say(log, "license: update check held back until " + SignedAnswer.Stamp(held.Value) + " (deepcarve.design asked to wait)");
+                Say(log, "license: update check held back until " + SignedAnswer.Stamp(held.Value) + " (download.deepcarve.design asked to wait)");
                 return new TrialUpdateAnswer { Kind = TrialUpdateKind.Waiting, RetryAfter = (int)Math.Ceiling((held.Value - now).TotalSeconds) };
             }
-            var a = await new SiteDownloadClient(http, baseUrl).UpdateAsync(key, machineId, appVersion, cancel).ConfigureAwait(false);
+            var client = new SiteDownloadClient(http, baseUrl);
+            var a = await client.UpdateAsync(key, machineId, appVersion, cancel).ConfigureAwait(false);
+            if (a.Kind == TrialUpdateKind.NotActivated)
+            {
+                // the key is not activated on this PC yet: activate it ONCE, then ask ONCE more (never a loop)
+                Say(log, "license: update check: not activated on this PC; activating the key once");
+                var k = key; var m = machineId; var v = appVersion;
+                if (activate == null)
+                    activate = async c => (await new TrialClient(http, (baseUrl ?? TrialSite.Base).TrimEnd('/') + TrialSite.ActivatePath)
+                        .ActivateAsync(k, m, null, v, null, c).ConfigureAwait(false)).Kind == ActivateKind.Ok;
+                bool activated;
+                try { activated = await activate(cancel).ConfigureAwait(false); }
+                catch (Exception ex) when (!(ex is OutOfMemoryException)) { activated = false; }
+                if (activated) a = await client.UpdateAsync(key, machineId, appVersion, cancel).ConfigureAwait(false);
+            }
             if (a.Kind == TrialUpdateKind.SlowDown) Hold(folder, now + (a.RetryAfter.HasValue ? TimeSpan.FromSeconds(a.RetryAfter.Value) : DefaultHold));
             else if (a.Kind != TrialUpdateKind.NoAnswer) ClearHold(folder);
             // the kind and the version only: never the key, the PC id or the link
             Say(log, "license: update check: " + a.Kind + (a.Kind == TrialUpdateKind.Newer ? " " + a.Version : "") + (a.Status > 0 ? " (HTTP " + a.Status + ")" : ""));
             return a;
         }
+
+        /// <summary>A download link or redirect the Trial edition may use (TrialSite.IsDownloadHost: download.deepcarve.design
+        /// or GitHub's signed file hosts, https; http only on this PC for the tests). Public for DeepCarve.dll's update policy,
+        /// which is a separate assembly from DeepCarveLicense.dll in a release build.</summary>
+        public static bool IsDownloadHost(Uri u) => TrialSite.IsDownloadHost(u);
 
         /// <summary>The downloaded setup is a Trial build (its payload carries the trial gate and the add-on). Never throws.</summary>
         public static bool IsTrialSetup(string file) => Inside(file, true);
@@ -317,10 +388,14 @@ namespace DeepCarve.Licensing
             _http = http; _base = baseUrl; _key = key; _machineId = machineId; _linkHttp = linkHttp;
         }
 
-        public string Name => "deepcarve.design restore";
+        public string Name => "download.deepcarve.design restore";
 
         /// <summary>deepcarve.design answered 401 not_signed_in: DeepCarve stays locked.</summary>
         public bool NotSignedIn { get; private set; }
+        /// <summary>deepcarve.design answered 503 account_unreachable: DeepCarve stays locked, nothing is removed.</summary>
+        public bool AccountUnreachable { get; private set; }
+        /// <summary>The retryAfter of the last answer (seconds), or null.</summary>
+        public int? RetryAfter { get; private set; }
 
         /// <summary>The kind of the last answer, for the log.</summary>
         public RestoreKind? Last { get; private set; }
@@ -341,16 +416,22 @@ namespace DeepCarve.Licensing
             var a = await new SiteDownloadClient(_http, _base).RestoreAsync(_key, _machineId, token, cancel).ConfigureAwait(false);
             token = null;
             Last = a.Kind;
+            RetryAfter = a.RetryAfter;
             switch (a.Kind)
             {
                 case RestoreKind.Ready:
-                    _link = new LinkReleaseSource(_linkHttp ?? LinkReleaseSource.MakeHttp(), a.Download.Url, a.Download.Sha256, a.Download.Size, a.Download.Version);
+                    _link = new LinkReleaseSource(_linkHttp ?? LinkReleaseSource.MakeHttp(), a.Download.Url, a.Download.Sha256, a.Download.Size, a.Download.Version, TrialSite.IsDownloadHost);
                     return await _link.FindNewestAsync(channel, cancel).ConfigureAwait(false);
                 case RestoreKind.NoDownload: return null;
-                case RestoreKind.NotSignedIn: NotSignedIn = true; throw new UpdateCheckException("deepcarve.design: not_signed_in");
+                case RestoreKind.NotSignedIn: NotSignedIn = true; throw new UpdateCheckException("download.deepcarve.design: not_signed_in");
+                // deepcarve.online could not be asked about the account: stays locked, nothing removed (RestoreFlow says so)
+                case RestoreKind.AccountUnreachable: AccountUnreachable = true; throw new UpdateCheckException("download.deepcarve.design: account_unreachable");
+                case RestoreKind.NoRelease:
+                case RestoreKind.SlowDown:
+                case RestoreKind.BadRequest: throw new UpdateCheckException("download.deepcarve.design: " + a.Kind);
                 case RestoreKind.ServerError:
-                case RestoreKind.NoAnswer: throw new HttpRequestException("deepcarve.design: " + a.Kind);
-                default: throw new UpdateCheckException("deepcarve.design: an answer the restore can't use (HTTP " + a.Status + ")");
+                case RestoreKind.NoAnswer: throw new HttpRequestException("download.deepcarve.design: " + a.Kind);
+                default: throw new UpdateCheckException("download.deepcarve.design: an answer the restore can't use (HTTP " + a.Status + ")");
             }
         }
 

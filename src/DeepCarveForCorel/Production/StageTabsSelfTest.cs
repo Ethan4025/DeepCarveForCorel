@@ -173,14 +173,14 @@ namespace DeepCarve.Corel.Tools
                 Check(ProductionParse.IsAdvanceConflict(409, conflictBody) && ProductionParse.IsAdvanceConflict(409, null) && ProductionParse.IsAdvanceConflict(412, "{}"), "next: a 409 or 412 is a conflict");
                 Check(ProductionParse.IsAdvanceConflict(400, "{\"code\":\"STALE_VERSION\",\"message\":\"x\"}") && ProductionParse.IsAdvanceConflict(422, "{\"code\":\"version_mismatch\"}"), "next: a version error is a conflict");
                 Check(!ProductionParse.IsAdvanceConflict(400, "{\"code\":\"SIGNOFF_REQUIRED\"}") && !ProductionParse.IsAdvanceConflict(403, "") && !ProductionParse.IsAdvanceConflict(500, "<html>"), "next: other refusals are not conflicts");
-                var c1 = ProductionParse.AdvanceRefusal(409, conflictBody, "2189-26-0002-2", "beta.deepcarve.online");
+                var c1 = ProductionParse.AdvanceRefusal(409, conflictBody, "2189-26-0002-2", "kanban.example.test");
                 Check(c1.Item1 == "conflict" && c1.Item2 == "This item was changed by someone else. The list was refreshed; try again.", "next: the words for a conflict");
-                var c2 = ProductionParse.AdvanceRefusal(422, "{\"status\":422,\"code\":\"SIGNOFF_REQUIRED\",\"message\":\"This step requires sign-off.\"}", "2189-26-0002-2", "beta.deepcarve.online");
-                Check(c2.Item1 == "refused" && c2.Item2 == "DeepCarve did not move 2189-26-0002-2 (422): This step requires sign-off. Move it on the Kanban in DeepCarve (beta.deepcarve.online).", "next: a refusal shows what DeepCarve said and points to the Kanban (" + c2.Item2 + ")");
+                var c2 = ProductionParse.AdvanceRefusal(422, "{\"status\":422,\"code\":\"SIGNOFF_REQUIRED\",\"message\":\"This step requires sign-off.\"}", "2189-26-0002-2", "kanban.example.test");
+                Check(c2.Item1 == "refused" && c2.Item2 == "DeepCarve did not move 2189-26-0002-2 (422): This step requires sign-off. Move it on the Kanban in DeepCarve (kanban.example.test).", "next: a refusal shows what DeepCarve said and points to the Kanban (" + c2.Item2 + ")");
                 var c3 = ProductionParse.AdvanceRefusal(400, "{\"code\":\"BLOCKED\",\"errors\":[{\"message\":\"Line item has an open blocker\"}]}", "A-1", null);
                 Check(c3.Item1 == "refused" && c3.Item2 == "DeepCarve did not move A-1 (400): Line item has an open blocker. Move it on the Kanban in DeepCarve.", "next: the first of errors[] when there is no message (" + c3.Item2 + ")");
-                var c4 = ProductionParse.AdvanceRefusal(500, "<html>oops</html>", null, "beta.deepcarve.online");
-                Check(c4.Item1 == "refused" && c4.Item2 == "DeepCarve did not move this line item (500). Move it on the Kanban in DeepCarve (beta.deepcarve.online).", "next: a refusal with no words");
+                var c4 = ProductionParse.AdvanceRefusal(500, "<html>oops</html>", null, "kanban.example.test");
+                Check(c4.Item1 == "refused" && c4.Item2 == "DeepCarve did not move this line item (500). Move it on the Kanban in DeepCarve (kanban.example.test).", "next: a refusal with no words");
                 Check(ProductionParse.AdvanceMessage("{\"details\":\"QA pass needed\"}") == "QA pass needed" && ProductionParse.AdvanceMessage("{\"errors\":[\"Needs QA\"]}") == "Needs QA" && ProductionParse.AdvanceMessage("{}") == null, "next: details and errors read");
                 Check(StageBridge.SameVersion(new JValue(3), "3") && StageBridge.SameVersion(new JValue("3"), " 3 ") && !StageBridge.SameVersion(new JValue(2), "3") && !StageBridge.SameVersion(null, "3") && !StageBridge.SameVersion(new JValue(3), null), "next: only the version the page showed");
                 Check(StageBridge.Locked("stageAdvance") && StageBridge.Locked("stageUpload") && !StageBridge.Locked("stageList"), "Next and uploads need the subscription");
@@ -191,12 +191,19 @@ namespace DeepCarve.Corel.Tools
                 Check(p409.Code == "VERSION_CONFLICT" && p409.RequestId == "rq-1" && p409.Error == "Changed by someone else", "an answer's code, error and request id");
                 Check(ProductionApi.CanAdvance, "Next is on (2026-12-10)");
 
+#if DEEPCARVE_PINNED_HOSTS
+                // ---- a build pinned to deepcarve.online (src\Directory.Build.props): no beta site, "beta" is production
+                Check(SiteProfile.Beta == SiteProfile.Production && SiteProfile.Of("beta") == SiteProfile.Production && SiteProfile.Of("beta").IsProduction,
+                      "a pinned build has no beta site");
+                Check(SiteProfile.Production.ApiHost == "https://api.deepcarve.online" && SiteProfile.Production.Web == "https://deepcarve.online", "API hosts");
+#else
                 // ---- the beta sign-out keeps production's cookies
                 Check(!SiteProfile.Beta.OwnsCookie(".deepcarve.online") && !SiteProfile.Beta.OwnsCookie("deepcarve.online"), "beta does not own production's cookies");
                 Check(SiteProfile.Beta.OwnsCookie("beta.deepcarve.online") && SiteProfile.Beta.OwnsCookie(".beta.deepcarve.online"), "beta owns its own cookies");
                 Check(SiteProfile.Production.OwnsCookie(".deepcarve.online") && SiteProfile.Production.OwnsCookie("deepcarve.online"), "production keeps every cookie it is given");
                 Check(SiteProfile.Of("beta") == SiteProfile.Beta && SiteProfile.Of("x") == SiteProfile.Production && SiteProfile.Of(null) == SiteProfile.Production, "site by key");
                 Check(SiteProfile.Production.ApiHost == "https://api.deepcarve.online" && SiteProfile.Beta.ApiHost == "https://api-beta.deepcarve.online", "API hosts");
+#endif
 
                 // ---- where a stage file is kept
                 Check(Proofs.LocalFiles.SafeFileName("a/b:c.dxf", "f") == "a_b_c.dxf" && Proofs.LocalFiles.SafeFileName("...", "f") == "f" && Proofs.LocalFiles.SafeFileName(new string('n', 200) + ".dxf", "f").EndsWith(".dxf"), "safe file names");

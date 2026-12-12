@@ -40,7 +40,7 @@ namespace DeepCarve.Setup
             Application.SetCompatibleTextRenderingDefault(false);
             // "--screenshot <folder>" (owner, 2026-12-11): every setup screen as a PNG, nothing installed (Screenshots.cs)
             if (args.Length >= 1 && args[0] == "--screenshot") return Screenshots.Make(args.Length > 1 ? args[1] : null);
-            // the registration setup (tools\make-setup.ps1 -Register, owner 2026-12-11): the HubSpot form in place of the sign-in
+            // the registration setup (tools\make-setup.ps1 -Register, owner 2026-12-11): setup's own registration form in place of the sign-in
             if (Installer.IsRegisterSetup) { Application.Run(new RegisterForm()); return 0; }
             // A shop setup file (*.dcsetup) given on the command line, or lying next to this program
             Application.Run(new SetupForm(ShopSetupStep.Find(args)));

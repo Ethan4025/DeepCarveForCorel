@@ -14,8 +14,10 @@ namespace DeepCarve.Licensing
     /// deepcarve.design's restore call with the sign-in's access token (2026-12-12, in place of the releases repo and its
     /// built-in key, which the Trial edition no longer carries: FullRestoreSource in TrialUpdates.cs). The download is
     /// checked by size and SHA-256 and must be the Full edition (no trial gate inside). Only deepcarve.online's active
-    /// subscribers can sign in, so a confirmed sign-in is enough to open the tools; deepcarve.design answering 401
-    /// not_signed_in keeps DeepCarve locked. The files are put in place by DeepCarveLicenseHelper.exe once CorelDRAW is
+    /// subscribers can sign in, so a confirmed sign-in is enough to open the tools; download.deepcarve.design answering 401
+    /// not_signed_in, or 503 account_unreachable (it could not ask deepcarve.online about the account), keeps DeepCarve
+    /// locked and removes nothing. Its other answers (no_release, slow_down, bad_request, server_error) download nothing
+    /// and say so in their own words; the confirmed sign-in still opens the tools, as before. The files are put in place by DeepCarveLicenseHelper.exe once CorelDRAW is
     /// closed (they are in use until then). The access token is never logged, written or shown.
     /// </summary>
     internal static class RestoreFlow
@@ -94,13 +96,26 @@ namespace DeepCarve.Licensing
             if (site.NotSignedIn)
             {
                 // deepcarve.design did not take the sign-in: nothing downloaded, nothing opened
-                Note(p, "license: restore refused by deepcarve.design (not signed in); DeepCarve stays locked");
+                Note(p, "license: restore refused by download.deepcarve.design (not signed in); DeepCarve stays locked");
                 return LicenseWords.RestoreNotSignedIn;
+            }
+            if (site.AccountUnreachable)
+            {
+                // the site could not ask deepcarve.online about the account: stays locked, nothing downloaded or removed
+                Note(p, "license: restore: download.deepcarve.design could not reach deepcarve.online (account_unreachable" +
+                        (site.RetryAfter.HasValue ? ", retry after " + site.RetryAfter.Value + " s" : "") + "); DeepCarve stays locked");
+                return LicenseWords.RestoreAccountUnreachable;
             }
             if (r.Step != SetupStep.SignIn && r.Step != SetupStep.Checking) { try { p.SignedIn?.Invoke(); } catch { } }   // deepcarve.online confirmed the sign-in
             if (!r.Ok)
             {
-                Note(p, "license: restore stopped at " + r.Step + (site.Last.HasValue ? " (deepcarve.design: " + site.Last.Value + ")" : ""));
+                Note(p, "license: restore stopped at " + r.Step + (site.Last.HasValue ? " (download.deepcarve.design: " + site.Last.Value + ")" : ""));
+                switch (site.Last)
+                {
+                    case RestoreKind.NoRelease: return LicenseWords.RestoreNoRelease;
+                    case RestoreKind.SlowDown: return LicenseWords.RestoreSlowDown;
+                    case RestoreKind.BadRequest: return LicenseWords.RestoreBadRequest;
+                }
                 return r.Message;
             }
             try

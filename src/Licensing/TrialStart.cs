@@ -11,21 +11,54 @@ using Newtonsoft.Json.Linq;
 namespace DeepCarve.Licensing
 {
     /// <summary>
-    /// Where the registration setup asks deepcarve.design for a trial key (docs\trial-key.md, "Installer trial start"):
-    /// ONE place for the address and the three paths. They are the website's routes (deepcarve.design api\trial\start.js,
-    /// verify.js, phone.js; confirmed against its code 2026-12-11).
+    /// Every network address of the Trial edition (owner, 2026-12-12: "the download and checks for the download should all
+    /// go to download.deepcarve.design, this is the subdomain for checking licenses (except for checking a valid
+    /// subscription)"): ONE place for the address and the paths. They are the website's routes (deepcarve.design
+    /// api\trial\start.js, verify.js, phone.js, update.js, api\license\activate.js, api\full\restore.js; live, confirmed
+    /// against its code 2026-12-12). tools\check-hosts.ps1 (run by tools\check-license.ps1, so by every release) pins the
+    /// Trial builds to <see cref="AllowedHosts"/> and TrialUpdateSelfTest checks these constants.
     /// </summary>
     internal static class TrialSite
     {
-        public const string Base = "https://download.deepcarve.design";
+        /// <summary>The ONE host of every trial, license, update, restore and download call.</summary>
+        public const string Host = "download.deepcarve.design";
+        public const string Base = "https://" + Host;
         public const string StartPath = "/api/trial/start";
         public const string VerifyPath = "/api/trial/verify";
         public const string PhonePath = "/api/trial/phone";
-        /// <summary>The Trial add-on's update check (TrialUpdates.cs). PROPOSED to the website (docs\trial-key.md, "Updates and
-        /// restore (proposed)"): the website may rename it; change it here only.</summary>
+        /// <summary>The key's check-in (TrialClient): the same call activates a key on a PC and checks it in later.</summary>
+        public const string ActivatePath = "/api/license/activate";
+        /// <summary>The Trial add-on's update check (TrialUpdates.cs).</summary>
         public const string UpdatePath = "/api/trial/update";
-        /// <summary>The Full download after a confirmed paid sign-in (RestoreFlow, FullRestoreSource). PROPOSED, as above.</summary>
+        /// <summary>The Full download after a confirmed paid sign-in (RestoreFlow, FullRestoreSource).</summary>
         public const string RestorePath = "/api/full/restore";
+
+        /// <summary>The sign-in and the subscription check only (deepcarve.online's web app and API; SessionCheck,
+        /// DeepCarveSession). Never a license, update or download call.</summary>
+        public const string AccountWeb = "deepcarve.online";
+        public const string AccountApi = "api.deepcarve.online";
+
+        /// <summary>
+        /// The hosts a download link the site gave may be on, or redirect to: the site itself, and GitHub's signed
+        /// release-file hosts (lib\services.js gives the Location of a GitHub release asset, a short-lived signed link on
+        /// one of these). Never github.com or api.github.com: the Trial edition holds no GitHub key and asks GitHub nothing
+        /// itself.
+        /// </summary>
+        public static readonly string[] DownloadHosts = { Host, "objects.githubusercontent.com", "release-assets.githubusercontent.com" };
+
+        /// <summary>Every host the Trial edition may talk to (the report of tools\check-hosts.ps1 lists the same).</summary>
+        public static readonly string[] AllowedHosts = { Host, AccountWeb, AccountApi, "objects.githubusercontent.com", "release-assets.githubusercontent.com" };
+
+        /// <summary>A download address (or a redirect of one) the Trial edition may fetch: https on one of
+        /// <see cref="DownloadHosts"/>, or an address on this PC (the self-tests' made-up site).</summary>
+        public static bool IsDownloadHost(Uri u)
+        {
+            if (u == null || !u.IsAbsoluteUri) return false;
+            if (u.IsLoopback) return u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps;
+            if (u.Scheme != Uri.UriSchemeHttps || !u.IsDefaultPort) return false;
+            var host = u.Host.ToLowerInvariant();
+            return Array.IndexOf(DownloadHosts, host) >= 0;
+        }
 
         /// <summary>
         /// The address to use: <see cref="Base"/>, or a test server given on setup's command line (--trial-site), which is
@@ -48,26 +81,66 @@ namespace DeepCarve.Licensing
         }
     }
 
-    /// <summary>What the person gives for the trial: the form's fields (HubSpot's, read from the form page when it gives
-    /// them, else typed on the phone check screen). Kept in memory only and sent only to deepcarve.design.</summary>
+    /// <summary>What the person gives for the trial: the registration form's fields (setup's own form, RegisterTrial.cs;
+    /// owner, 2026-12-12: no embedded form, the site sends the lead on). Kept in memory only and sent only to
+    /// download.deepcarve.design.</summary>
     internal sealed class TrialContact
     {
+        /// <summary>The site's limits (lib\trial.js start: str() trims, then cuts to these) and the form boxes' MaxLength.</summary>
+        public const int NameMax = 100, CompanyMax = 200, EmailMax = 254, PhoneMax = 40, AppVersionMax = 40;
+        public const string FirstNameWords = "Type your first name.";
+        public const string LastNameWords = "Type your last name.";
+        public const string EmailWords = "Type your whole email address, with the @ and the part after it.";
+        public const string PhoneWords = "Type a phone number that can get text messages, with its area code.";
+
         public string FirstName { get; set; }
         public string LastName { get; set; }
         public string Company { get; set; }
         public string Email { get; set; }
         public string Phone { get; set; }
 
-        /// <summary>Plain words for what is missing or not right, or null when it can be sent.</summary>
+        /// <summary>A value as the site reads it (lib\trial.js str): trimmed, then cut to <paramref name="max"/>.</summary>
+        public static string Cut(string v, int max)
+        {
+            v = (v ?? "").Trim();
+            return v.Length > max ? v.Substring(0, max) : v;
+        }
+
+        /// <summary>The fields as they are sent: trimmed and cut as the site cuts them, the email in lower case.</summary>
+        public string SentFirstName => Cut(FirstName, NameMax);
+        public string SentLastName => Cut(LastName, NameMax);
+        public string SentCompany => Cut(Company, CompanyMax);
+        public string SentEmail => Cut(Email, EmailMax).ToLowerInvariant();
+        public string SentPhone => Cut(Phone, PhoneMax);
+
+        /// <summary>The site's email rule (lib\trial.js: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ on the trimmed, cut, lower-case email).</summary>
+        public static bool EmailOk(string email) => Regex.IsMatch(email ?? "", @"^[^\s@]+@[^\s@]+\.[^\s@]+$");
+
+        /// <summary>
+        /// The words for each field that is missing or not right (empty: it can be sent), the same rules the site applies
+        /// (lib\trial.js start): first and last name required, company optional, the email by its rule, the phone by
+        /// lib\keys.js normalizePhone. Keys: "first", "last", "email", "phone".
+        /// </summary>
+        public System.Collections.Generic.Dictionary<string, string> FieldProblems()
+        {
+            var p = new System.Collections.Generic.Dictionary<string, string>();
+            if (SentFirstName.Length == 0) p["first"] = FirstNameWords;
+            if (SentLastName.Length == 0) p["last"] = LastNameWords;
+            if (!EmailOk(SentEmail)) p["email"] = EmailWords;
+            if (NormalizePhone(Phone) == null) p["phone"] = PhoneWords;
+            return p;
+        }
+
+        /// <summary>Plain words for the first field that is missing or not right, or null when it can be sent.</summary>
         public string Problem()
         {
-            if (string.IsNullOrWhiteSpace(FirstName) || string.IsNullOrWhiteSpace(LastName)) return "Type your first and last name.";
-            if (string.IsNullOrWhiteSpace(Email) || !Regex.IsMatch(Email.Trim(), @"^[^@\s]+@[^@\s]+\.[^@\s]+$")) return "Type your email address.";
-            return PhoneProblem(Phone);
+            var p = FieldProblems();
+            foreach (var k in new[] { "first", "last", "email", "phone" }) if (p.TryGetValue(k, out var w)) return w;
+            return null;
         }
 
         public static string PhoneProblem(string phone)
-            => NormalizePhone(phone) == null ? "Type a phone number that can get text messages, with its area code." : null;
+            => NormalizePhone(phone) == null ? PhoneWords : null;
 
         /// <summary>
         /// The number as the website reads it (deepcarve.design lib\keys.js normalizePhone, the same rule): with a leading
@@ -90,9 +163,53 @@ namespace DeepCarve.Licensing
         public TrialContact Copy() => (TrialContact)MemberwiseClone();
     }
 
+    /// <summary>
+    /// The owner's block list (2026-12-12), checked here before anything is sent, with the same rules as the site
+    /// (lib\config.js block, lib\trial.js blocked): a phone number starting +1307, an email at memorialdesigner.com or one
+    /// of its subdomains, the name Cameron Moore (first and last name, trimmed, spaces made one, any case). The site also
+    /// blocks by location (Wyoming, by the IP address; only the site can tell). A match is still sent to the site (it keeps
+    /// the lead), and the window shows "not available" whatever the answer: no phone check, no download. Which rule matched
+    /// is never shown or logged.
+    /// </summary>
+    internal static class TrialBlock
+    {
+        internal static readonly string[] PhonePrefixes = { "+1307" };
+        internal static readonly string[] EmailDomains = { "memorialdesigner.com" };
+        internal static readonly string[] Names = { "cameron moore" };
+
+        /// <summary>lib\trial.js nameKey: first and last name, trimmed, one space between words, lower case.</summary>
+        public static string NameKey(string first, string last)
+            => Regex.Replace(((first ?? "") + " " + (last ?? "")).Trim(), @"\s+", " ").ToLowerInvariant();
+
+        public static bool Phone(string phone)
+        {
+            var e164 = TrialContact.NormalizePhone(phone);
+            if (e164 == null) return false;
+            foreach (var p in PhonePrefixes) if (e164.StartsWith(p, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        public static bool Email(string email)
+        {
+            var parts = TrialContact.Cut(email, TrialContact.EmailMax).ToLowerInvariant().Split('@');
+            var domain = parts.Length > 1 ? parts[1] : "";
+            foreach (var d in EmailDomains) if (domain == d || domain.EndsWith("." + d, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        public static bool Name(string first, string last)
+            => Array.IndexOf(Names, NameKey(TrialContact.Cut(first, TrialContact.NameMax), TrialContact.Cut(last, TrialContact.NameMax))) >= 0;
+
+        /// <summary>The contact matches one of the rules (never says which).</summary>
+        public static bool Matches(TrialContact c)
+            => c != null && (Email(c.Email) || Name(c.FirstName, c.LastName) || Phone(c.Phone));
+    }
+
     internal enum TrialStartKind
     {
-        Ok, PhoneInvalid, TooManyCodes, SmsFailed, Closed, WrongCode, ExpiredCode, TrialUsed, TooManyComputers, BadRequest, ServerError, NoAnswer, BadAnswer
+        Ok, PhoneInvalid, TooManyCodes, SmsFailed, Closed, WrongCode, ExpiredCode, TrialUsed, TooManyComputers, BadRequest, ServerError, NoAnswer, BadAnswer,
+        /// <summary>403 not_available: the owner's block list (the site still keeps the lead). No phone check, no download.</summary>
+        NotAvailable
     }
 
     /// <summary>The download link the website gives with the key: { url, sha256, size, version } (lib\services.js
@@ -129,19 +246,21 @@ namespace DeepCarve.Licensing
     ///        | 400 bad_request (name, email or machineId missing or wrong) | 400 phone_invalid | 400 sms_failed
     ///        | 429 too_many_codes {limit: phone|ip|computer|twilio, retryAfter: seconds} | 403 closed
     ///        | 403 trial_used (this PC already had its trial: answered before any text is sent)
-    ///        (the site writes the phone to the HubSpot contact on every start: a number changed after a failed first
-    ///        start has no requestId yet and comes this way, not through /phone)
+    ///        | 403 not_available (the owner's block list: phone, email domain, name or location; the lead is kept)
+    ///        (the site sends every start that passes bad_request on as a lead, server-side, before anything else: a
+    ///        number changed after a failed first start has no requestId yet and comes this way, not through /phone)
     ///   POST {base}/api/trial/verify {requestId, code} -> 200 {key, payload, signature, download: {url,sha256,size,version} | null}
     ///        | 403 wrong_code {triesLeft} (only a real wrong code; 400 for a code that is not digits) | 410 expired_code
     ///        (10 minutes, no such request, or Twilio no longer knows the code) | 403 trial_used | 403 closed |
     ///        500 server_error (Twilio or network trouble: no try used)
     ///        After 3 wrong tries verify answers wrong_code triesLeft 0 even to the right code: the way on is /phone.
     ///   POST {base}/api/trial/phone  {requestId, phone} -> 200 {requestId} (the SAME id; a new code, tries back to 3;
-    ///        a NEW number goes to HubSpot) | 404 expired_code (the request is over a day old or already used)
+    ///        a NEW number updates the lead, server-side) | 404 expired_code (the request is over a day old or already used)
     ///        | 429 too_many_codes (limit phone_changes: 3 new numbers per request a day, counted after a sent code; the
-    ///        same number again counts only under the code limits) | the other errors of /start
+    ///        same number again counts only under the code limits) | 403 not_available | the other errors of /start
+    ///   /verify also answers 403 not_available (the request checked again against the block list and the location).
     ///   Any route: 405 bad_request for a non-POST, 400 bad_request for a body that is not JSON, 500 server_error.
-    /// The website texts the code through Twilio (4 to 10 digits; 4 is asked of the Twilio service); setup holds no Twilio (or HubSpot) credentials. No redirect is
+    /// The website texts the code through Twilio (4 to 10 digits; 4 is asked of the Twilio service); setup holds no Twilio credentials and talks to no one but the site. No redirect is
     /// followed on these calls (the client has none): a 3xx is an answer setup can't use, so the help screen; the site
     /// must answer at exactly {base}{path}.
     /// </summary>
@@ -161,8 +280,9 @@ namespace DeepCarve.Licensing
         public Task<TrialStartResult> StartAsync(TrialContact c, string machineId, string appVersion, CancellationToken cancel)
             => PostAsync(TrialSite.StartPath, new JObject
             {
-                ["firstName"] = (c.FirstName ?? "").Trim(), ["lastName"] = (c.LastName ?? "").Trim(), ["company"] = (c.Company ?? "").Trim(),
-                ["email"] = (c.Email ?? "").Trim(), ["phone"] = (c.Phone ?? "").Trim(), ["machineId"] = machineId, ["appVersion"] = appVersion ?? "",
+                ["firstName"] = c.SentFirstName, ["lastName"] = c.SentLastName, ["company"] = c.SentCompany,
+                ["email"] = c.SentEmail, ["phone"] = c.SentPhone, ["machineId"] = (machineId ?? "").ToLowerInvariant(),
+                ["appVersion"] = TrialContact.Cut(appVersion, TrialContact.AppVersionMax),
             }, false, cancel);
 
         public Task<TrialStartResult> VerifyAsync(string requestId, string code, CancellationToken cancel)
@@ -241,14 +361,16 @@ namespace DeepCarve.Licensing
                 case "too_many_computers": r.Kind = TrialStartKind.TooManyComputers; break;   // not sent by verify today; kept
                 case "bad_request": r.Kind = TrialStartKind.BadRequest; break;
                 case "server_error": r.Kind = TrialStartKind.ServerError; break;
+                case "not_available": r.Kind = TrialStartKind.NotAvailable; break;
                 default: r.Kind = status >= 500 || status == 0 ? TrialStartKind.NoAnswer : TrialStartKind.BadAnswer; break;
             }
             return r;
         }
 
-        /// <summary>The download link, only when every part is there and right (an https address, or one on this PC for
-        /// the tests; a 64-character SHA-256; a size; a version). Anything else: null, and the registration setup, which has
-        /// no download of its own, shows the help screen (nothing is downloaded).</summary>
+        /// <summary>The download link, only when every part is there and right (an https address on one of
+        /// TrialSite.DownloadHosts, or one on this PC for the tests; a 64-character SHA-256; a size; a version). Anything
+        /// else: null, and the registration setup, which has no download of its own, shows the help screen (nothing is
+        /// downloaded).</summary>
         internal static TrialDownload ReadDownload(JObject d)
         {
             if (d == null) return null;
@@ -260,6 +382,7 @@ namespace DeepCarve.Licensing
             if (s != null && (s.Type == JTokenType.Integer || s.Type == JTokenType.Float)) size = (long)s;
             if (!Uri.TryCreate(url ?? "", UriKind.Absolute, out var u)) return null;
             if (!(u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp && u.IsLoopback)) return null;
+            if (!TrialSite.IsDownloadHost(u)) return null;
             if (sha.Length != 64 || !Regex.IsMatch(sha, "^[0-9a-f]{64}$") || size <= 0 || string.IsNullOrWhiteSpace(version)) return null;
             return new TrialDownload { Url = u.AbsoluteUri, Sha256 = sha, Size = size, Version = version.Trim() };
         }
@@ -302,7 +425,7 @@ namespace DeepCarve.Licensing
             "This computer already had its 30-day DeepCarve trial, so there is no second trial and nothing was downloaded. " +
             "To keep using DeepCarve, contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public static readonly string NoDownloadWords =
-            "The trial key was given, but deepcarve.design has no download ready, so nothing was downloaded. " +
+            "The trial key was given, but DeepCarve has no download ready, so nothing was downloaded. " +
             "Contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         /// <summary>The line after the download's own words when the website's link can't be downloaded or checked (the
         /// help screen: the registration setup has no other download).</summary>
@@ -331,9 +454,13 @@ namespace DeepCarve.Licensing
         }
         /// <summary>500 server_error from verify: Twilio or the network had trouble; the website used no try.</summary>
         public static readonly string CheckTroubleWords =
-            "deepcarve.design could not check the code just now (no try was used). Press Confirm to try again. If this stays, contact DeepCarve: " +
+            "DeepCarve could not check the code just now (no try was used). Press Confirm to try again. If this stays, contact DeepCarve: " +
             LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string SmsFailedWords = "A text message could not be sent to that number. Use a different number that can get text messages.";
+        /// <summary>403 not_available, or a match of the owner's block list here (TrialBlock): the owner's words
+        /// (2026-12-12). No download, no Try again, Close only; which rule matched is never said.</summary>
+        public const string NotAvailableWords =
+            "The DeepCarve trial install is not available. Please contact DeepCarve support at 330-222-8060 or support@deepcarve.online.";
 
         private readonly TrialStartClient _client;
         private readonly string _machineId, _appVersion;
@@ -351,6 +478,9 @@ namespace DeepCarve.Licensing
         public bool CodeSent => RequestId != null;
         /// <summary>The key can't be had: show the help screen, download nothing.</summary>
         public bool NeedsHelp { get; private set; }
+        /// <summary>The trial is not available to this person (403 not_available, or the block list matched here): the
+        /// "not available" screen, Close only. Never the phone check, never a download.</summary>
+        public bool NotAvailable { get; private set; }
         public string Key { get; private set; }
         public string SignedJson { get; private set; }
         public TrialDownload Download { get; private set; }
@@ -385,8 +515,18 @@ namespace DeepCarve.Licensing
         /// <summary>Sends the code to the contact's phone (the first time). Null when sent, else the words to show.</summary>
         public async Task<string> SendCodeAsync(TrialContact contact, CancellationToken cancel)
         {
+            if (NotAvailable) return NotAvailableWords;
             var problem = contact?.Problem();
             if (problem != null) return problem;
+            // the owner's block list (2026-12-12): still sent (the site keeps the lead), then "not available" whatever
+            // the answer: no phone check, no download
+            if (TrialBlock.Matches(contact))
+            {
+                Contact = contact.Copy();
+                try { await _client.StartAsync(Contact, _machineId, _appVersion, cancel).ConfigureAwait(false); }
+                catch (Exception ex) when (!(ex is OperationCanceledException)) { /* the answer does not change the screen */ }
+                return MarkNotAvailable();
+            }
             if (Blocked(false)) return WaitWordsNow();
             Contact = contact.Copy();
             var r = await _client.StartAsync(Contact, _machineId, _appVersion, cancel).ConfigureAwait(false);
@@ -399,12 +539,20 @@ namespace DeepCarve.Licensing
         public Task<string> SendAgainAsync(CancellationToken cancel)
             => RequestId == null ? SendCodeAsync(Contact, cancel) : ChangeNumberAsync(Contact.Phone, cancel);
 
-        /// <summary>"Use a different number": the new number gets a new code (the website adds it to HubSpot).</summary>
+        /// <summary>"Use a different number": the new number gets a new code (the website updates the lead itself).</summary>
         public async Task<string> ChangeNumberAsync(string phone, CancellationToken cancel)
         {
+            if (NotAvailable) return NotAvailableWords;
             var problem = TrialContact.PhoneProblem(phone);
             if (problem != null) return problem;
             if (RequestId == null) { var c = (Contact ?? new TrialContact()).Copy(); c.Phone = phone; return await SendCodeAsync(c, cancel).ConfigureAwait(false); }
+            // a new number on the block list: still sent (the site updates the lead), then "not available" whatever the answer
+            if (TrialBlock.Phone(phone))
+            {
+                try { await _client.PhoneAsync(RequestId, phone, cancel).ConfigureAwait(false); }
+                catch (Exception ex) when (!(ex is OperationCanceledException)) { /* the answer does not change the screen */ }
+                return MarkNotAvailable();
+            }
             var newNumber = TrialContact.NormalizePhone(phone) != TrialContact.NormalizePhone(Contact?.Phone);
             if (Blocked(newNumber)) return WaitWordsNow();
             var r = await _client.PhoneAsync(RequestId, phone, cancel).ConfigureAwait(false);
@@ -443,6 +591,7 @@ namespace DeepCarve.Licensing
         /// <summary>The code typed (4 to 10 digits, as the website takes). Null when the key is had, else the words to show.</summary>
         public async Task<string> VerifyAsync(string code, CancellationToken cancel)
         {
+            if (NotAvailable) return NotAvailableWords;
             code = Regex.Replace(code ?? "", @"\s", "");
             if (!Regex.IsMatch(code, "^[0-9]{" + CodeMinDigits + "," + CodeMaxDigits + "}$")) return CodeWords;
             if (RequestId == null) return CodeWords;
@@ -481,13 +630,14 @@ namespace DeepCarve.Licensing
         /// </summary>
         public DeepCarve.Shared.Registration ToRegistration(HttpClient linkHttp)
         {
+            if (NotAvailable) return new DeepCarve.Shared.Registration { Done = false, NotAvailable = true, Message = NotAvailableWords };
             if (!Done) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = NeedsHelp, Message = HelpWords };
             var d = Download;
             if (d == null) return new DeepCarve.Shared.Registration { Done = false, NeedsHelp = true, Message = NoDownloadWords };
             return new DeepCarve.Shared.Registration
             {
                 Done = true,
-                Download = new DeepCarve.Shared.LinkReleaseSource(linkHttp, d.Url, d.Sha256, d.Size, d.Version),
+                Download = new DeepCarve.Shared.LinkReleaseSource(linkHttp, d.Url, d.Sha256, d.Size, d.Version, TrialSite.IsDownloadHost),
                 RequiredFile = GateFile,
                 WrongBuildWords = WrongBuildWords,
                 HelpLine = DownloadHelpLine,
@@ -524,6 +674,14 @@ namespace DeepCarve.Licensing
             return WaitWordsNow();
         }
 
+        private string MarkNotAvailable()
+        {
+            NotAvailable = true;
+            RequestId = null;
+            Key = null; SignedJson = null; Download = null;
+            return NotAvailableWords;
+        }
+
         /// <summary>Why the last answer was refused (for setup's log), or null.</summary>
         public string Refused { get; private set; }
 
@@ -537,6 +695,7 @@ namespace DeepCarve.Licensing
                 case TrialStartKind.WrongCode: return WrongCodeWords;
                 case TrialStartKind.ExpiredCode: return ExpiredCodeWords;
                 case TrialStartKind.TrialUsed: NeedsHelp = true; return TrialUsedWords;   // no second 30 days on this PC
+                case TrialStartKind.NotAvailable: return MarkNotAvailable();
                 // closed, one PC per key, bad_request (a bug on our side), server_error, no answer, an answer setup can't use
                 default: NeedsHelp = true; return HelpWords;
             }

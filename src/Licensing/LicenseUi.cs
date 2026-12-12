@@ -35,7 +35,7 @@ namespace DeepCarve.Licensing
             _message.Margin = new Thickness(0, 8, 0, 0);
             Children.Add(_message);
 
-            _keyRow.Children.Add(Text("Trial key (from your deepcarve.design account page):", 12, false));
+            _keyRow.Children.Add(Text("Trial key (setup showed it when DeepCarve was installed):", 12, false));
             _key.Margin = new Thickness(0, 4, 0, 6);
             _keyRow.Children.Add(_key);
             _keyRow.Children.Add(_activate);
@@ -70,7 +70,7 @@ namespace DeepCarve.Licensing
         {
             if (_busy) return;
             _busy = true; _activate.IsEnabled = _signIn.IsEnabled = false;
-            _status.Text = "Checking the key with deepcarve.design...";
+            _status.Text = "Checking the key with DeepCarve...";
             try
             {
                 var words = await LicenseGate.ActivateAsync(_key.Text);

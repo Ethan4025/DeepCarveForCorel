@@ -418,7 +418,7 @@ namespace DeepCarve.Corel.Production
                 loadProblem = s.LoadProblem,
                 server = session.Profile.Key, site = session.Site, label = session.Profile.Label,
                 signedIn = session.IsSignedIn, canAdvance = ProductionApi.CanAdvance,
-                servers = new[] { SiteProfile.Production, SiteProfile.Beta }.Select(p => new { key = p.Key, label = p.Label, site = p.Site })
+                servers = new[] { SiteProfile.Production, SiteProfile.Beta }.Distinct().Select(p => new { key = p.Key, label = p.Label, site = p.Site })
             };
         }
 

@@ -129,16 +129,29 @@ These change or add to the page above. The website side must follow them too.
 `limit`/`retryAfter` on 429, number changes counted only for a new number, `trial_used` at `/start`, `closed` at `/verify`,
 `server_error` for Twilio trouble). The add-on side is built and tested against a
 made-up site on 127.0.0.1 that answers exactly as that code does (`src\Licensing\TrialSignupSelfTest.cs`); it has not
-been run against the deployed site (no text message sent, the real HubSpot form never submitted). Owner, 2026-12-11:
+been run against the deployed site (no text message sent, no lead made). Owner, 2026-12-11:
 "It should assign a key from the deepcarve.design site when the welcome launches, if a key can not be assigned the
 download can not start ... after filling out the form the phone number they entered should go to twillo to send a code
 to, and the code from twillo should then authenticate the phone number from the form with a 4 digit number, if the
 phone number can not recieve a test then they should be allowed to go back and set a new phone number that will also be
 added to hubspot ... We will keep count on deepcarve.design."
 
-The registration setup (`dist\DeepCarveSetup-Trial-Register.exe`) after the HubSpot form: **Check your phone number**
-(first name, last name, company, email and phone from the form when HubSpot hands them over, else typed there) ->
-**Send code** -> the code (4 digits asked of Twilio; setup takes 4 to 10, as the website does) -> the key and its signed answer -> download
+The registration setup (`dist\DeepCarveSetup-Trial-Register.exe`), owner 2026-12-12: **its own form** (no HubSpot form,
+script or page anywhere in the Trial or registration build; WebView2 only plays the intro animation, the still welcome
+without it). **Register your copy of DeepCarve**, under the DeepCarve header and the step bar Register -> Download ->
+Install -> Done, in setup's own window (WinForms: Tab order, Enter sends, the words under each box that is not right):
+
+| Box | Rule (the website's, lib\trial.js `start`) | Box holds at most |
+|---|---|---|
+| First name * | required, trimmed, cut to 100 | 100 |
+| Last name * | required, trimmed, cut to 100 | 100 |
+| Company (optional) | trimmed, cut to 200 | 200 |
+| Email * | trimmed, cut to 254, lower case, `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` | 254 |
+| Mobile phone * | `+` and 8-15 digits (first not 0), or 10 digits (-> `+1`), or 11 starting with 1; else `phone_invalid` | 40 |
+
+`machineId`: 64 lowercase hex; `appVersion`: at most 40 characters. **Send code** checks the boxes first (nothing is
+sent while one is not right) and then calls `POST /api/trial/start` directly: the website makes the lead itself
+(server side; setup talks only to download.deepcarve.design). Then **Check your phone** -> the code (4 digits asked of Twilio; setup takes 4 to 10, as the website does) -> the key and its signed answer -> download
 (**only** the website's `download` link: this setup carries no download key) -> install -> the key and answer are
 written to `Documents\DeepCarve\License\trial.json` (the add-on then never asks for a key). **Send a new code** (the same
 number) and **Use a different number** are on the code step. If no key can be had, **nothing is downloaded** and the
@@ -146,8 +159,8 @@ help screen says "Contact DeepCarve: 330 222 8060, support@deepcarve.online" wit
 
 The address and the three paths are in one place: `TrialSite` in `src\Licensing\TrialStart.cs`. Base
 `https://download.deepcarve.design` (live since 2026-12-11; the API answers there with no redirect). A test server can be given with `--trial-site <url>`, taken only when it is on the PC
-itself (localhost, 127.0.0.1, ::1). Setup holds **no Twilio and no HubSpot credentials**: the website sends the text
-and updates HubSpot.
+itself (localhost, 127.0.0.1, ::1). Setup holds **no Twilio and no CRM credentials**: the website sends the text
+and keeps the lead. The hosts every Trial build may name are pinned (`tools\check-hosts.ps1`, below).
 
 Every route takes `POST` with a JSON object and answers JSON with `Cache-Control: no-store`. Any other method: `405
 { "error": "bad_request" }`; a body that is not a JSON object: `400 { "error": "bad_request" }`; anything that throws
@@ -157,11 +170,12 @@ inside the site: `500 { "error": "server_error" }`.
 POST {base}/api/trial/start
 { "firstName": "...", "lastName": "...", "company": "...", "email": "...", "phone": "330 555 0100",
   "machineId": "<64 lowercase hex>", "appVersion": "0.1.12" }
--> 200 { "requestId": "<uuid>" }       a code was texted (Twilio Verify); the HubSpot contact (by email) gets
-                                       this phone on EVERY /start
+-> 200 { "requestId": "<uuid>" }       a code was texted (Twilio Verify); the website keeps the lead on EVERY /start
 -> 403 { "error": "closed" }           TRIAL_CLOSED=1                          setup: help screen
 -> 400 { "error": "bad_request" }      no first or last name, an email that is not one, machineId not ^[0-9a-f]{64}$
                                                                                setup: help screen (a bug on our side)
+-> 403 { "error": "not_available" }    the block list (below), or a PC it flagged; after the lead, before phone_invalid
+                                       and any text     setup: "not available" screen, Close only, nothing downloaded
 -> 400 { "error": "phone_invalid" }    not a number (rule below), or Twilio refused it   setup: "That phone number was
                                                                                not accepted ..." (can change the number)
 -> 403 { "error": "trial_used" }       this PC (machineId) already had a trial that ended or was revoked; answered
@@ -189,6 +203,7 @@ POST {base}/api/trial/verify
                                                    sending codes and says "Press Send a new code" (/phone, same number)
 -> 410 { "error": "expired_code" }   the code is over 10 minutes old, no such request, or Twilio no longer knows the code
                                      (its 404): "That code has run out (a code lasts 10 minutes). Press Send a new code ..."
+-> 403 { "error": "not_available" }  the block list checked again (after closed and expired_code, before the code): no key
 -> 403 { "error": "trial_used" }     this PC's trial ended or was revoked since /start: help screen, as above
 -> 403 { "error": "closed" }         TRIAL_CLOSED=1 (also for a request started before closing): help screen, no key
 -> 500 { "error": "server_error" }   Twilio or network trouble while checking the code: NO try is used. setup: "deepcarve.design
@@ -197,8 +212,9 @@ POST {base}/api/trial/verify
 
 POST {base}/api/trial/phone                Send a new code (same number) and Use a different number
 { "requestId": "...", "phone": "330 555 0142" }
--> 200 { "requestId": "<the SAME id>" }    a new code was texted; tries back to 3; a NEW number goes to the HubSpot
-                                           contact (the same number again does not)
+-> 200 { "requestId": "<the SAME id>" }    a new code was texted; tries back to 3; a NEW number goes to the lead
+                                           (the same number again does not)
+-> 403 { "error": "not_available" }        the new number (or the request) on the block list, after phone_invalid
 -> 404 { "error": "expired_code" }         the request is over a day old, already verified, or unknown: setup starts
                                            a new request through /start with the same details and this number
 -> 429 { "error": "too_many_codes", "limit": "phone_changes", "retryAfter": <seconds> }
@@ -223,8 +239,8 @@ support@deepcarve.online"). Setup no longer works around `/phone`'s count throug
 real number changes.
 
 A 3xx, no internet, or an answer setup can't read: the help screen, nothing downloaded. **No redirects**: setup does not
-follow a redirect on these calls. They must answer at exactly `https://deepcarve.design/api/trial/...`: no move to
-`www.`, no added or removed trailing slash.
+follow a redirect on these calls. They must answer at exactly `https://download.deepcarve.design/api/trial/...`: no
+move to another host, no added or removed trailing slash.
 
 **Phone numbers** are read as the website reads them (`normalizePhone`; setup checks the same rule before sending, in
 `TrialContact.NormalizePhone`): with a leading `+`, every digit after it; else 10 digits are a US number (`+1`), 11
@@ -236,9 +252,30 @@ space taken out, a leading `DCT` taken off, then exactly 12 of `23456789ABCDEFGH
 `DCT-XXXX-XXXX-XXXX`.
 
 **A new number after a failed first /start**: when the first `/start` ends in `sms_failed`, `phone_invalid` or
-`too_many_codes` there is no `requestId` yet, so the edited number goes out as a new `/start` (not `/phone`). `/start`
-updates the HubSpot contact's phone every time, so the owner's "a new phone number that will also be added to hubspot"
-holds on both paths.
+`too_many_codes` there is no `requestId` yet, so the edited number goes out as a new `/start` (not `/phone`). The
+website updates the lead's phone on every `/start` and on `/phone` for a new number, so the owner's "a new phone
+number that will also be added" holds on both paths (the website does it; setup sends nothing anywhere else).
+
+### The block list (owner, 2026-12-12)
+
+The website refuses these with `403 { "error": "not_available" }` at `/start`, `/phone`, `/verify` and
+`/api/trial/update`, and flags the PC (every later try from it is refused too, until an admin clears it):
+
+- a phone number starting `+1307`;
+- an email whose domain is `memorialdesigner.com` or one of its subdomains;
+- the name Cameron Moore (first and last name, trimmed, spaces collapsed, any case);
+- a caller in Wyoming (the website's rule alone: setup cannot see a place).
+
+Setup checks the first three itself before sending (`TrialBlock` in `src\Licensing\TrialStart.cs`), but **still
+calls `/start`** (the website keeps the lead and flags the PC) and then shows the same screen whatever the answer;
+it never shows the phone check for them. A new number on the list at **Use a different number** still goes to
+`/phone`, then the same screen. The screen (`RegisterScreen.NotAvailable`, under Register in the step bar):
+
+> The DeepCarve trial install is not available. Please contact DeepCarve support at 330-222-8060 or support@deepcarve.online.
+
+No download, no Try again: Close only. Neither setup nor the website ever says which rule matched. In the Trial
+add-on, `not_available` from `/api/trial/update` is Settings' "No update is available for this install." (nothing is
+removed, the lock does not change).
 
 What the website does on `verify` (code): the PC's existing key if its trial still runs (same PC, any email), else
 `trial_used` if it ended or was revoked, else a new key, 30 days, **bound to this PC** (the PC is recorded against the
@@ -282,25 +319,22 @@ What the add-on side does with the answer:
   (GitHub adds it to new uploads) and a size, or the website skips it. `tools\publish-release.ps1 -Edition Trial` now
   publishes one (with the owner's `-Approved` each time), carrying `DeepCarveSetup-Trial.exe` and the registration setup
   as `DeepCarveRegister.exe`, the file https://download.deepcarve.design/ hands the public (`docs\Trial-Merge.md`).
-- **The two calls that replace the GitHub key** (2026-12-12): `/api/trial/update` and `/api/full/restore`, below in
-  "Updates and restore (proposed)". Until the website answers them, a Trial add-on finds no update (Settings says
-  the update server gave an answer DeepCarve could not use, or could not be reached) and the restore
-  from the prompt cannot download (it says deepcarve.design could not be reached, or did not take the sign-in).
-- **The deployment's domains**: the code has no redirects, but `deepcarve.design` must be the primary domain in Vercel
-  (www redirecting to it, never the other way), or every call is a 3xx and setup shows the help screen.
+- **The deployment's domains**: the code has no redirects: `download.deepcarve.design` must answer the API itself, or
+  every call is a 3xx and setup shows the help screen.
 - **Its own copy of this page** (`docs\trial-key.md` in the website folder) is the older text of this page (it still says
   /phone counts every resend, `download` without `size`, 429 without `limit`/`retryAfter`); bring it up to this one.
 - `/verify` answers `410 expired_code` (not 404) when Twilio no longer knows the code (`check` -> 'expired'); setup reads 410
   and 404 alike, so either is fine.
 
-Done on the website (were asked, now in its code): HubSpot phone on every `/start` and on `/phone` for a new number; the
+Done on the website (were asked, now in its code): the two calls that replace the GitHub key (`/api/trial/update`,
+`/api/full/restore`, below, live 2026-12-12); the block list and `not_available`; the lead's phone on every `/start` and on `/phone` for a new number; the
 PC proven at `verify` is recorded against the key (counts as activated); one PC per key by default; no redirects in the
 routes (405 for a non-POST); `server_error` for a crash and for Twilio trouble on `verify` (no try used); `download` with
 `size` and `sha256`, picked by version, skipping releases without a digest, a size or a link; `limit` and `retryAfter` on
 `429 too_many_codes` and `retryAfter` on `429 slow_down`; number changes counted only for a new number, after a sent code;
 `trial_used` at `/start` before any text; `closed` at `/verify`.
 
-## Updates and restore (proposed)
+## Updates and restore
 
 Owner, 2026-12-12: take the GitHub update key out of the Trial edition. `DeepCarveSetup-Trial.exe` goes to anyone who
 registers, and the key built into it read the whole private releases repo, the Full edition too. So no Trial file holds
@@ -308,10 +342,13 @@ a GitHub key any more (not the setup, not a file in its payload, not `DeepCarveR
 updates and the restore after a paid sign-in come from the website. The Full edition is unchanged (its key, its GitHub
 updates).
 
-**PROPOSED to the website; nothing answers them yet.** The website may rename them: the paths are in ONE place in the
-desktop code, `TrialSite.UpdatePath` and `TrialSite.RestorePath` in `src\Licensing\TrialStart.cs`, on the same base as
-the trial calls (`TrialSite.Base`, https://download.deepcarve.design; a test server only on this PC). No redirects on
-these two calls (as the trial calls); the `download.url` they give may redirect (https only, at most 5).
+**Live on the website** (deepcarve.design `lib\trial.js` `update()` and `restore()`, 2026-12-12). The paths are in ONE
+place in the desktop code, `TrialSite.UpdatePath`, `TrialSite.RestorePath` and `TrialSite.ActivatePath` in
+`src\Licensing\TrialStart.cs`, on the same base as the trial calls (`TrialSite.Base`, https://download.deepcarve.design;
+a test server only on this PC). No redirects on these calls (as the trial calls). The `download.url` they give is
+GitHub's signed asset link (`objects.githubusercontent.com` or `release-assets.githubusercontent.com`); setup and the
+add-on take it only on those hosts (or download.deepcarve.design), and follow at most 5 redirects, each https and on
+the same hosts.
 
 ### `POST {base}/api/trial/update`
 
@@ -324,16 +361,21 @@ PC's id, as `/api/trial/activate`; no key on the PC: the add-on does not call).
 |---|---|---|
 | `200 { "download": { "url", "sha256", "size", "version" } }` | a newer Trial build: `DeepCarveSetup-Trial.exe` of the newest `trial-v` release, as `/api/trial/verify` gives it | shows "DeepCarve x is ready"; Update downloads it (size and SHA-256 checked), takes it only when its payload carries `DeepCarve/DeepCarveLicense.dll` (a Full build is deleted), then installs it quietly when CorelDRAW closes, as before |
 | `200 { "download": null }` | nothing newer for this version | "Up to date." |
+| `403 { "error": "not_activated" }` | the key is not bound to this PC yet | activates the key ONCE (`POST /api/license/activate`, the add-on's own check-in), then asks the update ONCE more; still not activated: "This trial key is not active on this computer yet, so no update was looked for. Start CorelDRAW again with an internet connection." |
+| `403 { "error": "not_available" }` | the block list (a blocked place) | nothing downloaded, nothing removed, the lock unchanged; "No update is available for this install." |
+| `400 { "error": "bad_request" }` | no key or PC id it can read (a bug on our side) | nothing downloaded; "DeepCarve could not ask for updates, so no update was looked for. If this stays, call DeepCarve at 330 222 8060." |
 | `403 { "error": "expired" }` | no update for this key | nothing downloaded; Settings: "This trial has ended, so it gets no more updates." |
 | `403 { "error": "revoked" }` | | nothing downloaded; "This trial key is no longer active, so it gets no updates." |
 | `403 { "error": "too_many_computers" }` | | nothing downloaded; "This trial key is in use on too many computers, so no update was looked for." |
 | `404 { "error": "unknown_key" }` | | nothing downloaded; "The update server does not know this trial key, so no update was looked for." |
-| `429 { "retryAfter": <seconds> }` | slow down | no update check before then (kept in `update-hold.txt` in the license folder, so also not at the next CorelDRAW start; at most 7 days; 1 hour without `retryAfter`); "The update server asked DeepCarve to wait, so no update was looked for. It will look again after Dec 12, 2:01 PM." (this PC's time), also for each check while the wait runs |
+| `429 { "error": "slow_down", "retryAfter": <seconds> }` | 30 checks per key and PC an hour | no update check before then (kept in `update-hold.txt` in the license folder, so also not at the next CorelDRAW start; at most 7 days; 1 hour without `retryAfter`); "The update server asked DeepCarve to wait, so no update was looked for. It will look again after Dec 12, 2:01 PM." (this PC's time), also for each check while the wait runs |
 | `500 { "error": "server_error" }`, or no answer | | "Could not reach the update server." |
 | anything else (a 404 page while the route does not exist, an unreadable body) | | "The update server gave an answer DeepCarve could not use. Nothing was downloaded." |
 
-`url` must be https, `sha256` 64 hex, `size` > 0, `version` a.b.c. The website should answer `download` only for a
-version newer than `appVersion` (the add-on also compares).
+`url` must be https on the download hosts, `sha256` 64 hex, `size` > 0, `version` a.b.c. The website answers
+`download` only for a version newer than `appVersion` (the add-on also compares). The website's order: `bad_request`,
+`not_available` (place), `slow_down`, `unknown_key`, `revoked`, `expired`, then a PC not bound: `too_many_computers` or
+`not_activated`, then the download or null.
 
 ### `POST {base}/api/full/restore`
 
@@ -346,12 +388,40 @@ sign-in). Body: `{ "key": "DCT-...", "machineId": "<64 hex>" }` (the key may be 
 | Answer | The add-on |
 |---|---|
 | `200 { "download": { "url", "sha256", "size", "version" } }`: the newest Full `DeepCarveSetup.exe` (a `v` release) | downloads it, checks size and SHA-256 and that it is the Full edition (no `DeepCarveLicense.dll` inside; a Trial build is deleted), then the helper puts it in place when CorelDRAW is closed |
-| `401 { "error": "not_signed_in" }`: the token is not a signed-in subscriber | stays locked: "deepcarve.design did not take this sign-in, so DeepCarve stays locked. ..." |
-| `5xx` | "The download server could not be reached. Nothing was downloaded. ..." |
+| `401 { "error": "not_signed_in" }`: no token, or not a signed-in subscriber | stays locked: "The DeepCarve license server did not take this sign-in, so DeepCarve stays locked. ..." |
+| `503 { "error": "account_unreachable", "retryAfter": 60 }`: the website could not ask deepcarve.online | stays locked, nothing downloaded or removed: "DeepCarve could not reach deepcarve.online. Try again in a minute." |
+| `503 { "error": "no_release", "retryAfter": 600 }`: no Full release to hand out | nothing downloaded: "There is no DeepCarve download ready right now, so nothing was downloaded. Try again in 10 minutes. ..." |
+| `429 { "error": "slow_down", "retryAfter": n }`: 20 an hour per IP, 10 per PC | nothing downloaded: "The DeepCarve license server is busy, so nothing was downloaded. Try again in a few minutes." |
+| `400 { "error": "bad_request" }`: no key or PC id it can read | nothing downloaded: "DeepCarve could not ask for the download, so nothing was downloaded. ..." |
+| other `5xx` | "The download server could not be reached. Nothing was downloaded. ..." |
+
+The website's order: `bad_request`, `slow_down`, `not_signed_in` (no token), `account_unreachable`, `not_signed_in`
+(not a subscriber), `no_release`, then the download. After a confirmed deepcarve.online sign-in the tools open as
+before for every answer except `not_signed_in` and `account_unreachable` (DeepCarve stays locked then).
 
 The website checks the token against deepcarve.online (signed in, an active subscription) before it hands out the
 Full link. The desktop sends the token only in this header of this call: never in a log line, a message, a file or
 any other request.
 
-Code only, not yet tried: tested against a made-up site on 127.0.0.1 (`src\Licensing\TrialUpdateSelfTest.cs`, run by
-`tools\check-license.ps1`: "trial update and restore OK").
+Code only, not yet tried: tested against a made-up site on 127.0.0.1 that answers in the website's order
+(`src\Licensing\TrialUpdateSelfTest.cs`, run by `tools\check-license.ps1`: "trial update and restore OK").
+
+## The Trial edition's hosts (owner, 2026-12-12)
+
+Every Trial build (the add-on, the trial gate and its helper, DeepCarve Files, the Trial setup and the registration
+setup) may name only these network hosts:
+
+| Host | For |
+|---|---|
+| `download.deepcarve.design` | every trial, license, update, restore and download call (https) |
+| `deepcarve.online`, `api.deepcarve.online` | the sign-in and the subscription only |
+| `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | only as the website's download link and its redirects |
+
+No WebView2 bootstrapper is downloaded (setup shows the still welcome without the runtime). Nothing else: not
+`github.com` or `api.github.com`, nothing of HubSpot, not `deepcarve.design` without `download.`, not the DeepCarve
+beta site (a Trial build is compiled with `DEEPCARVE_PINNED_HOSTS`: its stage tabs have production only).
+`tools\check-hosts.ps1` checks every string literal of the Trial sources and pages, and of the compiled builds (the
+`#US` heap of each assembly); `tools\check-license.ps1` (from `check-build.ps1`) prints "trial host pin OK", which
+`tools\publish-release.ps1` requires, and `tools\make-setup.ps1` checks the Trial add-on, the Trial setup and the
+registration setup it makes. `TrialUpdateSelfTest` checks the constants (`TrialSite`, `TrialClient.ActivateUrl`,
+`SessionCheck.ProductionWeb`) and that a link off the list is refused.

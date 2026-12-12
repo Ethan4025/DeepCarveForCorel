@@ -32,9 +32,15 @@ namespace DeepCarve.Corel.Connection
             "deepcarve", DeepCarveSession.SiteName, DeepCarveSession.WebBase,
             new Uri(DeepCarveSession.ApiBase).GetLeftPart(UriPartial.Authority), "DeepCarve");
 
+#if DEEPCARVE_PINNED_HOSTS
+        // a build pinned to deepcarve.online and api.deepcarve.online (src\Directory.Build.props, tools\check-hosts.ps1):
+        // no beta site in it; "beta" is production (the stage tabs read production)
+        public static readonly SiteProfile Beta = Production;
+#else
         // seen 2026-12-09: the beta site's API client has the literal base "https://api-beta.deepcarve.online"
         public static readonly SiteProfile Beta = new SiteProfile(
             "beta", "beta.deepcarve.online", "https://beta.deepcarve.online", "https://api-beta.deepcarve.online", "DeepCarve beta");
+#endif
 
         /// <summary>The profile for a kept key; anything unknown is production.</summary>
         public static SiteProfile Of(string key)
