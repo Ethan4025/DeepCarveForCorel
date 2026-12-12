@@ -50,6 +50,7 @@ namespace DeepCarve.Setup
         private BrandField _numberField;
         // the 4-box code entry (one box a digit, auto-advancing); its combined value is the code the verify call needs
         private readonly CodeEntry _code = new CodeEntry(TrialSignup.CodeMinDigits);
+        private readonly Label _phoneTitle = Title("Check your phone");
         private readonly Label _codeHeading = Heading("Code from the text message");
         private readonly FlowLayoutPanel _linksRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0, 10, 0, 0) };
         private readonly LinkLabel _again = new LinkLabel { Text = TrialSignup.NewCodeLink, AutoSize = true, Margin = new Padding(0, 0, 0, 0), LinkColor = Brand.Accent, ActiveLinkColor = Brand.Navy };
@@ -124,7 +125,7 @@ namespace DeepCarve.Setup
                 if (EmailMode) { ShowRegistrationForm(null); _email.Focus(); }
                 else ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code.");
             };
-            _phonePage = Page(Title("Check your phone"), _phoneIntro, _numberField, _codeHeading, _code, _linksRow, _phoneMessage);
+            _phonePage = Page(_phoneTitle, _phoneIntro, _numberField, _codeHeading, _code, _linksRow, _phoneMessage);
 
             // ---- the help screen, and "not available"
             var phone = new Label { Text = LicenseWords.Phone, Font = Brand.Strong(17f), ForeColor = Brand.Ink, AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
@@ -266,6 +267,8 @@ namespace DeepCarve.Setup
             ShowPage(_phonePage, RegisterSteps.BarStep(RegisterScreen.PhoneCheck));
             bool code = stage == PhoneStage.Code;
             bool email = EmailMode;
+            // in email mode the code goes to the inbox, so the step is "Check your email"
+            _phoneTitle.Text = email ? "Check your email" : "Check your phone";
             if (code && _signup?.Contact?.Phone != null) _number.Text = _signup.Contact.Phone;
             _phoneIntro.Text = code
                 ? (email ? "Type the code from the email. Once it is right, DeepCarve gives this computer its 30-day trial key and the download starts."
