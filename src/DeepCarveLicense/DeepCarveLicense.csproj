@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Branch convention-trial only (docs\Trial-Merge.md): DeepCarveLicense.dll, the 30-day trial key, the lock after it,
+  <!-- The Trial edition only (-p:DeepCarveEdition=Trial; docs\Trial-Merge.md): DeepCarveLicense.dll, the 30-day trial key, the lock after it,
        the removal and the restore. Kept apart from the feature code: the sources are src\Licensing\*.cs; DeepCarve.dll
        only calls it through src\DeepCarveForCorel\Trial\TrialHooks.cs. It stays in the add-on folder after a removal
        (with Locked\*.xslt, Newtonsoft.Json and WebView2 for the sign-in), so it uses nothing from DeepCarve.dll: the

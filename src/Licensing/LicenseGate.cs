@@ -21,7 +21,7 @@ namespace DeepCarve.Licensing
     }
 
     /// <summary>
-    /// The trial gate (branch convention-trial; docs\trial-key.md, docs\Trial-Merge.md). The one place that says whether
+    /// The trial gate (the Trial edition only; docs\trial-key.md, docs\Trial-Merge.md). The one place that says whether
     /// the DeepCarve tools may run: the 30-day trial key OR a deepcarve.online sign-in; after the 30 days only the sign-in.
     /// When neither is there for good, the working files are removed once CorelDRAW is closed, leaving the prompt.
     ///

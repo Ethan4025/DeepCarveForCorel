@@ -1,4 +1,4 @@
-# Branch convention-trial only (docs\Trial-Merge.md): builds the trial gate (src\DeepCarveLicense -> DeepCarveLicense.dll,
+# The Trial edition only (-p:DeepCarveEdition=Trial; docs\Trial-Merge.md): builds the trial gate (src\DeepCarveLicense -> DeepCarveLicense.dll,
 # src\DeepCarveLicenseHelper -> DeepCarveLicenseHelper.exe) into a private folder, then runs its self-test in a separate
 # PowerShell: the key check (good, wrong kind, wrong key, wrong machine, expired, revoked, tampered signature, offline
 # grace, clock set back, the 6-hour check-in, the subscription) against a made-up website, and the removal / restore in a

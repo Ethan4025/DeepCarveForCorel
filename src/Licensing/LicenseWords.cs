@@ -1,4 +1,4 @@
-// Branch convention-trial only: the 30-day trial key and the lockout after it (docs\trial-key.md, docs\Trial-Merge.md).
+// The Trial edition only (-p:DeepCarveEdition=Trial): the 30-day trial key and the lockout after it (docs\trial-key.md, docs\Trial-Merge.md).
 // Everything under src\Licensing is kept apart from the feature code, so work on main can be merged in without conflicts.
 
 namespace DeepCarve.Licensing

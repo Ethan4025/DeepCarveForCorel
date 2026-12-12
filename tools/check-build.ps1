@@ -611,5 +611,5 @@ function Invoke-WorkspaceCheck {
 }
 
 if ($LASTEXITCODE -eq 0 -and -not ($lines | Where-Object { $_ -match ': error ' })) { $lines; 'check build OK'; Invoke-OtherBuilds; Invoke-SelfTests; Invoke-PageCheck; Invoke-ShapeBuilderIdCheck; Invoke-Proof3DPageCheck; Invoke-WorkspaceCheck } else { $lines; "check build FAILED ($(@($lines | Where-Object { $_ -match ': error ' }).Count) errors)" }
-# convention-trial: the trial gate's own builds and its self-test (key check, removal / restore in a temp folder): tools\check-license.ps1 (docs\Trial-Merge.md)
+# the Trial edition: the trial gate's own builds and its self-test (key check, removal / restore in a temp folder): tools\check-license.ps1 (docs\Trial-Merge.md)
 if (-not ($lines | Where-Object { $_ -match ': error ' })) { & (Join-Path $PSScriptRoot 'check-license.ps1') -Name $Name }

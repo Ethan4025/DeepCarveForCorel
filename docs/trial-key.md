@@ -1,6 +1,6 @@
 # DeepCarve trial key: what the website and the desktop tool agree on
 
-Written 2026-12-11. The website (deepcarve.design) and DeepCarve for CorelDRAW (branch `convention-trial`)
+Written 2026-12-11. The website (deepcarve.design) and DeepCarve for CorelDRAW (its Trial edition, docs\Trial-Merge.md)
 both follow this page. Change it here first, then on both sides.
 
 ## In shop words
@@ -120,3 +120,71 @@ These change or add to the page above. The website side must follow them too.
   sign-in deepcarve.online confirms is enough.
 - **Revoke** from the DeepCarve admin dashboard answers `403 { "error": "revoked" }`; the add-on treats it exactly
   like `expired`.
+
+## Installer trial start (proposed)
+
+**PROPOSED, 2026-12-11: the add-on side is built and tested against a made-up site; deepcarve.design does not have
+these calls yet.** Owner, 2026-12-11: "It should assign a key from the deepcarve.design site when the welcome launches,
+if a key can not be assigned the download can not start ... after filling out the form the phone number they entered
+should go to twillo to send a code to, and the code from twillo should then authenticate the phone number from the
+form with a 4 digit number, if the phone number can not recieve a test then they should be allowed to go back and set
+a new phone number that will also be added to hubspot ... We will keep count on deepcarve.design."
+
+The registration setup (`dist\DeepCarveSetup-Trial-Register.exe`) after the HubSpot form: **Check your phone number**
+(first name, last name, company, email and phone from the form when HubSpot hands them over, else typed there) ->
+**Send code** -> the 4-digit code -> the key and its signed answer -> download -> install -> the key and answer are
+written to `Documents\DeepCarve\License\trial.json` (the add-on then never asks for a key). **Send again** and **Use a
+different number** are on the code step. If no key can be had, **nothing is downloaded** and the help screen says
+"Contact DeepCarve: 330 222 8060, support@deepcarve.online" with Try again and Close.
+
+The address and the three paths are in one place: `TrialSite` in `src\Licensing\TrialStart.cs`. Base
+`https://deepcarve.design`. A test server can be given with `--trial-site <url>`, taken only when it is on the PC
+itself (localhost, 127.0.0.1, ::1). Setup holds **no Twilio and no HubSpot credentials**: the website sends the text
+and updates HubSpot.
+
+```
+POST {base}/api/trial/start
+{ "firstName": "...", "lastName": "...", "company": "...", "email": "...", "phone": "330 555 0100",
+  "machineId": "<64 hex, as above>", "appVersion": "0.1.12" }
+-> 200 { "requestId": "..." }                       a 4-digit code was texted to the phone (Twilio)
+-> 4xx { "error": "phone_invalid" }                 setup: "That phone number was not accepted ..." (can change the number)
+-> 4xx { "error": "too_many_codes" }                setup: "Too many codes went to that number ..." (can change the number)
+-> 4xx { "error": "sms_failed" }                    setup: "A text message could not be sent ..." (can change the number)
+-> 4xx { "error": "closed" }                        setup: the help screen, no download
+
+POST {base}/api/trial/verify
+{ "requestId": "...", "code": "4821" }
+-> 200 { "key": "DCT-....", "payload": "<the signed trial answer's payload, as /api/license/activate gives it>",
+         "signature": "<base64>",
+         "download": { "url": "https://...", "sha256": "<64 hex>", "size": 12345678, "version": "0.1.12" } | null }
+-> 4xx { "error": "wrong_code" }                    setup: "That code is not right ..." (type it again)
+-> 4xx { "error": "expired_code" }                  setup: "That code has run out. Press Send again ..."
+-> 4xx { "error": "too_many_computers" }            setup: the help screen, no download
+
+POST {base}/api/trial/phone                         "Use a different number" and "Send again" (same number)
+{ "requestId": "...", "phone": "330 555 0142" }
+-> 200 { "requestId": "..." }                       a new code was texted; the website adds the number to HubSpot
+-> 4xx as for /start
+```
+
+Anything else (no internet, a 5xx, an answer setup can't read) shows the help screen and downloads nothing.
+
+What the add-on side does with the answer:
+
+- `payload` and `signature` are checked exactly as the add-on checks an activate answer (`TrialStore.Accept`: the
+  trial public key, kind `trial`, the key, this PC's machineId) before they are kept. Without the trial public key
+  built in (the gate is off) only the key is kept and the add-on activates it at its first start.
+- `download` is optional. When it is there and complete (an https link, a 64-hex SHA-256, a size above 0, a version)
+  setup downloads that file instead of the newest trial release and checks its size and SHA-256 before anything is
+  installed. `size` is an addition to the first proposal: setup checks size and SHA-256 together, as for releases.
+  `null` (or anything incomplete): the newest `trial-v` release from the releases repo.
+
+What the website must do (proposed):
+
+- Text the 4-digit code through Twilio; codes run out (for example after 10 minutes) and are limited per number and
+  per PC.
+- On `verify`: make the key (or give back the key this machineId already has), start its 30 days, count this PC
+  against it (one computer per key), and sign the answer as for `/api/license/activate`, so the add-on's first
+  check-in with that key is not refused as `too_many_computers`.
+- On `phone`: send a new code to the new number and add the number to the HubSpot contact.
+- Keep the count (keys given, PCs, check-ins with IP) on deepcarve.design.
