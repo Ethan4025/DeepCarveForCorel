@@ -61,7 +61,7 @@ namespace DeepCarve.Setup
         internal static DeepCarve.Shared.SetupPayload Payload = DeepCarve.Shared.SetupPayload.FromAssembly(Assembly.GetExecutingAssembly());
         /// <summary>This program carries its own files (the full setup): no sign-in, no download.</summary>
         internal static readonly bool HasOwnFiles = Payload != null;
-        /// <summary>The registration setup (dist\DeepCarveSetup-Register.exe, owner 2026-12-11): built with the marker
+        /// <summary>The registration setup (dist\DeepCarveSetup-Trial-Register.exe, once DeepCarveSetup-Register.exe; owner 2026-12-11): built with the marker
         /// "DeepCarve.register" inside (DeepCarveSetup.csproj, RegisterSetup=true) and no add-on files of its own.</summary>
         internal static readonly bool IsRegisterSetup = !HasOwnFiles && Assembly.GetExecutingAssembly().GetManifestResourceInfo("DeepCarve.register") != null;
         /// <summary>The small setup's checked download and its SHA-256, for the copy step (null in the full setup).</summary>

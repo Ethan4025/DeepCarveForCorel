@@ -304,19 +304,25 @@ namespace DeepCarve.Licensing
         public static readonly string DownloadHelpLine = "Contact DeepCarve: " + LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string PhoneInvalidWords = "That phone number was not accepted. Check it, or use a different number.";
         /// <summary>The longest wait (the website's retryAfter, in seconds) the phone check waits out on its own screen; a
-        /// longer one, or none given, is the help screen.</summary>
+        /// longer one, or none given, is the help screen (not for phone_changes: only a new number waits).</summary>
         public const int MaxWaitSeconds = 3600;
         /// <summary>429 too_many_codes with no retryAfter, or one over an hour: the help screen.</summary>
         public static readonly string TooManyCodesWords =
             "Too many codes were sent, so no new code can be sent for now and nothing was downloaded. Contact DeepCarve: " +
             LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         /// <summary>429 too_many_codes with a retryAfter up to an hour: the words on the phone check, with the minutes left
-        /// (rounded up). phone_changes (3 new numbers a day on one request) has its own words.</summary>
+        /// (rounded up). phone_changes (3 new numbers a day on one request; its retryAfter is usually most of a day) has its
+        /// own words: only a new number waits (said in hours when over an hour), the code already sent and Send a new code
+        /// for the same number still work (review 2026-12-11).</summary>
         public static string WaitWords(string limit, int secondsLeft)
         {
             var minutes = Math.Max(1, (secondsLeft + 59) / 60);
-            var when = "Try again in " + (minutes == 1 ? "1 minute." : minutes + " minutes.");
-            return limit == "phone_changes" ? "You've changed the number too many times today. " + when : "Too many codes were sent. " + when;
+            var inMinutes = minutes == 1 ? "1 minute." : minutes + " minutes.";
+            if (limit != "phone_changes") return "Too many codes were sent. Try again in " + inMinutes;
+            var hours = (minutes + 59) / 60;
+            return "You've changed the number too many times today. A different number can be used in " +
+                   (minutes <= 60 ? inMinutes : hours + " hours.") +
+                   " The code already sent can still be typed, or press Send a new code for the same number.";
         }
         /// <summary>500 server_error from verify: Twilio or the network had trouble; the website used no try.</summary>
         public static readonly string CheckTroubleWords =
@@ -397,7 +403,13 @@ namespace DeepCarve.Licensing
             var newNumber = TrialContact.NormalizePhone(phone) != TrialContact.NormalizePhone(Contact?.Phone);
             if (Blocked(newNumber)) return WaitWordsNow();
             var r = await _client.PhoneAsync(RequestId, phone, cancel).ConfigureAwait(false);
-            if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; Contact.Phone = phone.Trim(); TriesLeft = null; WaitUntilUtc = null; WaitLimit = null; return null; }
+            if (r.Kind == TrialStartKind.Ok)
+            {
+                RequestId = r.RequestId; Contact.Phone = phone.Trim(); TriesLeft = null;
+                // a new code to the same number does not lift phone_changes' hold on a new number
+                if (newNumber || WaitLimit != "phone_changes") { WaitUntilUtc = null; WaitLimit = null; }
+                return null;
+            }
             // 404 expired_code: the request is over a day old (or was used): the website takes no new code for it, so a new
             // request through /start with the same details and this number
             if (r.Kind == TrialStartKind.ExpiredCode)
@@ -488,10 +500,19 @@ namespace DeepCarve.Licensing
         }
 
         /// <summary>429 too_many_codes: with a retryAfter of up to an hour, a wait on the phone check (the minutes said, no
-        /// code asked for until it passes); without one, or a longer one, the help screen.</summary>
+        /// code asked for until it passes); without one, or a longer one, the help screen. phone_changes (only /phone with a
+        /// new number; a code was sent) is never the help screen, whatever its retryAfter (usually most of a day): the same
+        /// number can still get a new code and the code already sent can still be typed, so only a new number waits
+        /// (none given: a day, the website's window).</summary>
         private string Words(TrialStartResult r)
         {
             if (r.Kind != TrialStartKind.TooManyCodes) return Words(r.Kind);
+            if (r.Limit == "phone_changes" && CodeSent)
+            {
+                WaitLimit = r.Limit;
+                WaitUntilUtc = Clock().AddSeconds(r.RetryAfter ?? 24 * 3600);
+                return WaitWordsNow();
+            }
             if (r.RetryAfter == null || r.RetryAfter.Value > MaxWaitSeconds) { NeedsHelp = true; return TooManyCodesWords; }
             WaitLimit = r.Limit;
             WaitUntilUtc = Clock().AddSeconds(r.RetryAfter.Value);

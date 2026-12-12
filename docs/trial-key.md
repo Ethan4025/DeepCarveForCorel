@@ -210,11 +210,14 @@ POST {base}/api/trial/phone                Send a new code (same number) and Use
 ```
 
 **Too many codes** (`429 too_many_codes`): setup reads `limit` and `retryAfter`. With a `retryAfter` of up to an hour
-the person stays on the phone check, which says "Too many codes were sent. Try again in N minutes." (N rounded up; for
-`phone_changes`: "You've changed the number too many times today. Try again in N minutes."), counting down,
-and holds back **Send a new code** until `retryAfter` has passed (for `phone_changes` only a new number is
-held back, the same number can still get a new code; a code already texted can always be typed). No code is asked of
-the website meanwhile. With no `retryAfter`, or one over an hour (a day for `phone_changes`, usually): the help screen
+the person stays on the phone check, which says "Too many codes were sent. Try again in N minutes." (N rounded up),
+counting down, and holds back **Send a new code** until `retryAfter` has passed (a code already texted can always be
+typed: a wait answered to **Use a different number** goes back to the code step with the number the code went to).
+No code is asked of the website meanwhile. `phone_changes` (review 2026-12-11) is never the help screen, whatever its
+`retryAfter` (usually most of a day): the code step stays with the old number, only a new number is held back, and
+it says "You've changed the number too many times today. A different number can be used in N hours (or minutes). The
+code already sent can still be typed, or press Send a new code for the same number." With no `retryAfter`, or one over
+an hour (any other limit): the help screen
 ("Too many codes were sent, so no new code can be sent for now ... Contact DeepCarve: 330 222 8060,
 support@deepcarve.online"). Setup no longer works around `/phone`'s count through `/start`: the website now counts only
 real number changes.

@@ -171,9 +171,11 @@ namespace DeepCarve.Setup
 
         /// <summary>
         /// The wait on screen (every second while it lasts): "Too many codes were sent. Try again in N minutes." (N rounded
-        /// up; phone_changes: "You've changed the number too many times today ..."), with Send a new code held back, and
-        /// Use a different number and Send code for a new number. A code already texted can still be typed (Confirm). When
-        /// it has passed: everything back, "You can send a new code now."
+        /// up; phone_changes: "You've changed the number too many times today ...", Send a new code for the same number
+        /// still works), with Send a new code held back, and Use a different number and Send code for a new number. A code
+        /// already texted can still be typed (Confirm): a wait that starts on Use a different number goes back to the code
+        /// step (<see cref="StageForWait"/>). When it has passed: everything back, "You can send a new code now." ("You can
+        /// use a different number now." after phone_changes).
         /// </summary>
         private void ApplyWait()
         {
@@ -186,7 +188,7 @@ namespace DeepCarve.Setup
                 if (!_phoneBusy) _primary.Enabled = true;
                 if (_waitUntil != null && _waitWordsShown)
                 {
-                    _phoneMessage.Text = "You can send a new code now.";
+                    _phoneMessage.Text = _waitLimit == "phone_changes" ? "You can use a different number now." : "You can send a new code now.";
                     _phoneMessage.ForeColor = Brand.Good;
                     _phoneMessage.Visible = true;
                     _waitWordsShown = false;
@@ -207,10 +209,19 @@ namespace DeepCarve.Setup
             if (!_waitTimer.Enabled) _waitTimer.Start();
         }
 
-        /// <summary>For the screenshots only: the phone check after 429 too_many_codes with this retryAfter (seconds).</summary>
-        internal void ShowTooManyCodes(string limit, int seconds)
+        /// <summary>The step a wait is shown on (review 2026-12-11): a wait that starts on Use a different number (the code
+        /// box hidden there) goes back to the code step, with the number the code was sent to, the code box, Confirm and
+        /// (phone_changes) Send a new code, so the code already texted can still be typed. Any other step stays.</summary>
+        internal static PhoneStage StageForWait(PhoneStage stage, bool codeSent) => stage == PhoneStage.NewNumber && codeSent ? PhoneStage.Code : stage;
+
+        /// <summary>For the screenshots only: the phone check after 429 too_many_codes with this retryAfter (seconds), the
+        /// answer to a send from the step <paramref name="from"/> (Use a different number: back to the code step and the
+        /// number the code went to, <paramref name="codePhone"/>).</summary>
+        internal void ShowTooManyCodes(string limit, int seconds, PhoneStage from = PhoneStage.Code, string codePhone = null)
         {
-            ShowPhoneCheck(PhoneStage.Code, null);
+            var stage = StageForWait(from, true);
+            if (stage != from && codePhone != null) _phone.Text = codePhone;
+            ShowPhoneCheck(stage, null);
             _waitUntil = DateTime.UtcNow.AddSeconds(seconds);
             _waitLimit = limit;
             _waitWordsShown = true;
@@ -219,6 +230,13 @@ namespace DeepCarve.Setup
 
         /// <summary>For the screenshots' check: whether Send a new code can be pressed now.</summary>
         internal bool NewCodeEnabled => _again.Enabled;
+
+        /// <summary>For the screenshots' check: the phone check's step now, the code box shown, the number box, and whether
+        /// Use a different number can be pressed.</summary>
+        internal PhoneStage Stage => _stage;
+        internal bool CodeBoxShown => _codeRow.Visible;
+        internal string PhoneText => _phone.Text;
+        internal bool OtherNumberEnabled => _other.Enabled;
 
         /// <summary>For the screenshots' check: the words under the phone check.</summary>
         internal string PhoneMessage => _phoneMessage.Visible ? _phoneMessage.Text : null;
@@ -242,7 +260,15 @@ namespace DeepCarve.Setup
                                     : await _signup.SendCodeAsync(Typed(), CancellationToken.None);
                 if (IsDisposed) return;
                 if (_signup.NeedsHelp) { _phoneDone?.TrySetResult(new Registration { Done = false, NeedsHelp = true, Message = words }); return; }
-                if (words != null) { ShowPhoneCheck(_stage, words); waitWords = words; return; }
+                if (words != null)
+                {
+                    // a wait that starts on Use a different number: back to the code step and the number the code went to
+                    var stage = _signup.WaitSecondsLeft() > 0 ? StageForWait(_stage, _signup.CodeSent) : _stage;
+                    if (stage != _stage) _phone.Text = _signup.Contact.Phone;
+                    ShowPhoneCheck(stage, words);
+                    waitWords = words;
+                    return;
+                }
                 _code.Text = "";
                 ShowPhoneCheck(PhoneStage.Code, "A code was sent by text message to " + _signup.Contact.Phone + ". " + TrialSignup.CodeWords, bad: false);
             }

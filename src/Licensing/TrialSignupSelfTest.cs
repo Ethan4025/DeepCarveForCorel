@@ -71,7 +71,9 @@ namespace DeepCarve.Licensing
                       "answer: too_many_codes without its limit and retryAfter");
                 Check(TrialSignup.WaitWords("phone", 3420) == "Too many codes were sent. Try again in 57 minutes." && TrialSignup.WaitWords("ip", 61) == "Too many codes were sent. Try again in 2 minutes." &&
                       TrialSignup.WaitWords("twilio", 30) == "Too many codes were sent. Try again in 1 minute." &&
-                      TrialSignup.WaitWords("phone_changes", 600) == "You've changed the number too many times today. Try again in 10 minutes.", "words: the wait is not said in minutes, rounded up");
+                      TrialSignup.WaitWords("phone_changes", 600) == "You've changed the number too many times today. A different number can be used in 10 minutes. The code already sent can still be typed, or press Send a new code for the same number." &&
+                      TrialSignup.WaitWords("phone_changes", 23 * 3600 - 5).Contains(" in 23 hours.") && TrialSignup.WaitWords("phone_changes", 3601).Contains(" in 2 hours."),
+                      "words: the wait is not said in minutes (hours for a number change over an hour), rounded up");
                 // the website's download: { url, sha256, size, version } (lib\services.js); anything less is not used
                 Check(TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = JValue.CreateNull(), ["size"] = 10, ["version"] = "0.1.13" }) == null &&
                       TrialStartClient.ReadDownload(new JObject { ["url"] = "https://example.invalid/a.exe", ["sha256"] = new string('a', 64), ["version"] = "0.1.13" }) == null &&
@@ -230,7 +232,8 @@ namespace DeepCarve.Licensing
 
                     // 3c. the website's limits (lib\trial.js): Send a new code to the same number is NOT a number change
                     // (counted only under the code limits, no HubSpot update); 3 new numbers per request a day (phone_changes,
-                    // counted after a sent code); the 4th: 429 phone_changes with retryAfter about a day -> the help screen.
+                    // counted after a sent code); the 4th: 429 phone_changes with retryAfter about a day -> NOT the help screen (review
+                    // 2026-12-11): the code step stays with the old number, only a new number is held back.
                     // Setup no longer goes around it through /start (the website now counts only real changes).
                     site.Limits = true;
                     var s3c = New();
@@ -244,8 +247,24 @@ namespace DeepCarve.Licensing
                           "limits: 3 number changes (after 2 resends to the same number) are not allowed on one request");
                     var startsC = site.Count(TrialSite.StartPath);
                     var fourth = Run(s3c.ChangeNumberAsync("330 555 0144", CancellationToken.None));
-                    Check(fourth == TrialSignup.TooManyCodesWords && s3c.NeedsHelp && site.LastStatus(TrialSite.PhonePath) == 429 && site.Count(TrialSite.StartPath) == startsC,
-                          "limits: a 4th new number (phone_changes, retryAfter about a day) is not the help screen, or setup goes around it through /start");
+                    Check(fourth != null && fourth.StartsWith("You've changed the number too many times today. A different number can be used in 24 hours.", StringComparison.Ordinal) &&
+                          !s3c.NeedsHelp && s3c.WaitLimit == "phone_changes" && s3c.WaitSecondsLeft() > TrialSignup.MaxWaitSeconds && s3c.Blocked(true) && !s3c.Blocked(false) &&
+                          s3c.RequestId == firstId && s3c.CodeSent && s3c.Contact.Phone == "330 555 0143" && site.LastStatus(TrialSite.PhonePath) == 429 && site.Count(TrialSite.StartPath) == startsC,
+                          "limits: a 4th new number (phone_changes, retryAfter about a day) ends the phone check, changes the number, or setup goes around it through /start (" + fourth + ")");
+                    var phonesC = site.Count(TrialSite.PhonePath);
+                    Check(Run(s3c.ChangeNumberAsync("330 555 0145", CancellationToken.None)) == s3c.WaitWordsNow() && site.Count(TrialSite.PhonePath) == phonesC,
+                          "limits: after phone_changes another new number is asked of the website");
+                    Check(Run(s3c.VerifyAsync(Code, CancellationToken.None)) == null && s3c.Done, "limits: after phone_changes the code already texted can't be typed");
+                    // phone_changes, then Send a new code to the same number: sent, and a new number is still held back
+                    site.Limits = true;
+                    var s3h = New();
+                    Run(s3h.SendCodeAsync(pat, CancellationToken.None));
+                    Run(s3h.ChangeNumberAsync("330 555 0199", CancellationToken.None)); Run(s3h.ChangeNumberAsync("330 555 0142", CancellationToken.None));
+                    Run(s3h.ChangeNumberAsync("330 555 0143", CancellationToken.None));
+                    Check(Run(s3h.ChangeNumberAsync("330 555 0144", CancellationToken.None)) != null && s3h.WaitLimit == "phone_changes" && !s3h.NeedsHelp, "limits: a 4th new number is not a wait on the phone check");
+                    Check(Run(s3h.SendAgainAsync(CancellationToken.None)) == null && site.LastStatus(TrialSite.PhonePath) == 200 && s3h.WaitLimit == "phone_changes" && s3h.Blocked(true) && !s3h.Blocked(false),
+                          "limits: after phone_changes the same number gets no new code, or the new code lifts the hold on a new number");
+                    Check(Run(s3h.VerifyAsync(Code, CancellationToken.None)) == null && s3h.Done, "limits: after phone_changes the new code to the same number does not give the key");
                     // the same number 3 times in the hour (lib\trial.js code:phone): the 4th is 429 limit phone, retryAfter about
                     // an hour: the phone check stays (the minutes said, Send a new code held back, nothing asked meanwhile);
                     // the request is kept (its last code can still be typed); after the wait a new code goes out

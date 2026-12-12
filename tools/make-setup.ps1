@@ -183,6 +183,13 @@ if ($inside -notcontains 'DeepCarve.update.key') {
 # small setup: no add-on files, the DLLs its form window needs (WebView2 and its loader), the marker.
 if ($Register) {
   $regExe = Join-Path $root 'dist\DeepCarveSetup-Trial-Register.exe'
+  # the registration setup's earlier name (before 2026-12-11): that build carried the download key. A leftover one next to
+  # the key-free setup could be copied onto a convention laptop or USB stick by mistake, so it goes (review 2026-12-11).
+  $oldRegExe = Join-Path $root 'dist\DeepCarveSetup-Register.exe'
+  if (Test-Path -LiteralPath $oldRegExe) {
+    Remove-Item -LiteralPath $oldRegExe -Force
+    "Deleted the old $oldRegExe (the registration setup's earlier name; it carried the download key). Use $regExe."
+  }
   & $dotnet build $setup -c Release -o $out --nologo -v q --no-incremental -p:RegisterSetup=true -p:DeepCarveEdition=Trial
   if ($LASTEXITCODE -ne 0) { throw 'The registration setup did not build.' }
   Copy-Item (Join-Path $out 'DeepCarveSetup.exe') $regExe -Force

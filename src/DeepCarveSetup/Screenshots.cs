@@ -185,12 +185,18 @@ namespace DeepCarve.Setup
                 // new code held back until then; a code already texted can still be typed (Confirm)
                 f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0100", "");
                 f.ShowTooManyCodes("phone", 25 * 60);
+                Check(f.Stage == PhoneStage.Code && f.CodeBoxShown && !f.OtherNumberEnabled, "too many codes: the code box is not shown during the wait");
                 Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm" && !f.NewCodeEnabled && f.PhoneMessage == "Too many codes were sent. Try again in 25 minutes.",
                       "too many codes: the phone check stays with the minutes left and Send a new code held back (" + f.PhoneMessage + ")");
                 await Snap(f, "register-2f-too-many-codes.png");
-                f.ShowTooManyCodes("phone_changes", 7 * 60 + 5);
-                Check(f.PhoneMessage == "You've changed the number too many times today. Try again in 8 minutes." && f.NewCodeEnabled,
-                      "too many number changes: its own words (minutes rounded up), the same number can still get a new code (" + f.PhoneMessage + ")");
+                // a wait answered to Use a different number (here phone_changes, about a day): back to the code step with the
+                // number the code went to, the code box, Confirm and Send a new code (review 2026-12-11)
+                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0142", "");
+                f.ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code.");
+                f.ShowTooManyCodes("phone_changes", 23 * 3600 - 30, PhoneStage.NewNumber, "330 555 0100");
+                Check(f.Stage == PhoneStage.Code && f.CodeBoxShown && f.PrimaryText == "Confirm" && f.PhoneText == "330 555 0100" && f.NewCodeEnabled && !f.OtherNumberEnabled &&
+                      f.PhoneMessage == "You've changed the number too many times today. A different number can be used in 23 hours. The code already sent can still be typed, or press Send a new code for the same number.",
+                      "too many number changes: not back on the code step with the old number, Confirm and Send a new code, or not its own words (" + f.PhoneMessage + ")");
                 await Snap(f, "register-2g-number-changes.png");
                 // no retryAfter, or one over an hour: the help screen
                 f.ShowHelp(TrialSignup.TooManyCodesWords);
