@@ -25,7 +25,7 @@ dashes.
 ## Asking the website: activate / check in
 
 ```
-POST https://deepcarve.design/api/license/activate
+POST https://download.deepcarve.design/api/license/activate
 Content-Type: application/json
 
 {
@@ -145,7 +145,7 @@ number) and **Use a different number** are on the code step. If no key can be ha
 help screen says "Contact DeepCarve: 330 222 8060, support@deepcarve.online" with Try again and Close.
 
 The address and the three paths are in one place: `TrialSite` in `src\Licensing\TrialStart.cs`. Base
-`https://deepcarve.design`. A test server can be given with `--trial-site <url>`, taken only when it is on the PC
+`https://download.deepcarve.design` (live since 2026-12-11; the API answers there with no redirect). A test server can be given with `--trial-site <url>`, taken only when it is on the PC
 itself (localhost, 127.0.0.1, ::1). Setup holds **no Twilio and no HubSpot credentials**: the website sends the text
 and updates HubSpot.
 

@@ -17,7 +17,7 @@ namespace DeepCarve.Licensing
     /// </summary>
     internal static class TrialSite
     {
-        public const string Base = "https://deepcarve.design";
+        public const string Base = "https://download.deepcarve.design";
         public const string StartPath = "/api/trial/start";
         public const string VerifyPath = "/api/trial/verify";
         public const string PhonePath = "/api/trial/phone";

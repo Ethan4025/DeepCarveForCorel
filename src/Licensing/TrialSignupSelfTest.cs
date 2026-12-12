@@ -44,7 +44,7 @@ namespace DeepCarve.Licensing
             var root = Path.Combine(Path.GetTempPath(), "deepcarve-signup-selftest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             try
             {
-                Check(TrialSite.Pick(null) == "https://deepcarve.design" && TrialSite.Pick("https://evil.example") == TrialSite.Base &&
+                Check(TrialSite.Pick(null) == "https://download.deepcarve.design" && TrialSite.Pick("https://evil.example") == TrialSite.Base &&
                       TrialSite.Pick("http://127.0.0.1:5050/x") == "http://127.0.0.1:5050" && TrialSite.Pick("http://localhost:7/") == "http://localhost:7",
                       "site: the address can be changed to something not on this PC, or a test server on this PC is not taken");
                 Check(TrialSite.FromArgs(new[] { "--trial-site", "http://127.0.0.1:9" }) == "http://127.0.0.1:9" && TrialSite.FromArgs(new string[0]) == null, "site: --trial-site is not read");
