@@ -667,6 +667,19 @@ namespace DeepCarve.Licensing
                         var emBad = New();
                         Run(emBad.SendCodeAsync(pat, CancellationToken.None));
                         Check(emBad.EmailChannel && Run(emBad.VerifyAsync("12a4", CancellationToken.None)) == TrialSignup.CodeWordsEmail, "channel email: the bad-code prompt is not the email wording");
+                        // a well-formed but WRONG code on the email channel reaches the server (unlike "12a4", which stops at the
+                        // local digit check): the server's wrong_code words must say "check the email", never "the text message"
+                        var emWrong = New();
+                        Run(emWrong.SendCodeAsync(pat, CancellationToken.None));
+                        var emWrongWords = Run(emWrong.VerifyAsync("1111", CancellationToken.None));
+                        Check(emWrong.EmailChannel && emWrongWords == TrialSignup.WrongCodeTriesWordsEmail(2) && !emWrongWords.Contains("text message") &&
+                              emWrong.TriesLeft == 2 && site.LastStatus(TrialSite.VerifyPath) == 403,
+                              "channel email: a wrong code's words are not the email wording, or still say text message (" + emWrongWords + ")");
+                        Check(TrialSignup.WrongCodeWordsEmail.Contains("Check the email") && !TrialSignup.WrongCodeWordsEmail.Contains("text message") &&
+                              !TrialSignup.WrongCodeTriesWordsEmail(2).Contains("text message") && TrialSignup.WrongCodeTriesWordsEmail(2).Contains("check the email") &&
+                              TrialSignup.WrongCodeWords.Contains("text message") && TrialSignup.WrongCodeTriesWords(2).Contains("text message"),
+                              "channel: the wrong-code words are not channel-aware (email says the email, sms says the text message)");
+                        Check(Run(emWrong.VerifyAsync(Code, CancellationToken.None)) == null && emWrong.Done, "channel email: the right code after a wrong one does not give the key");
                         // sms_failed on the email channel means the email could not be sent: the email send-failure words
                         var emFail = New();
                         site.StartError = "sms_failed";

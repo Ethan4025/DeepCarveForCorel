@@ -560,11 +560,19 @@ namespace DeepCarve.Setup
         /// <summary>The field is marked wrong: a red edge until the box is typed in again.</summary>
         public bool Bad { get => _bad; set { if (_bad != value) { _bad = value; Invalidate(); } } }
 
+        /// <summary>A single-digit code cell (owner, 2026-12-12): the box all but fills the cell's width, so the centred
+        /// glyph has room and is never clipped, and it is centred on the glyph's own line height rather than a snug padding.
+        /// A normal field keeps the comfortable 12 px side padding.</summary>
+        public bool CodeCell { get; set; }
+
         private void Place()
         {
-            int pad = (int)Math.Round(12 * Brand.Scale(this));
+            // A code cell's side padding is a fraction of its OWN width, not Brand.Scale: the cell is laid out small (52 px)
+            // while Scale is 2 at 200%, so 12*Scale would leave almost no room and the centred glyph would scroll and clip.
+            // A normal field is wide, so the comfortable 12 px (scaled) padding is fine there.
+            int pad = CodeCell ? Math.Max(2, Width / 14) : (int)Math.Round(12 * Brand.Scale(this));
             int h = _input.PreferredHeight;
-            _input.SetBounds(pad, Math.Max(0, (Height - h) / 2), Math.Max(0, Width - 2 * pad), h);
+            _input.SetBounds(pad, Math.Max(0, (Height - h) / 2), Math.Max(1, Width - 2 * pad), h);
         }
 
         protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Place(); }
@@ -572,6 +580,10 @@ namespace DeepCarve.Setup
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            // Re-fit the inner box to the cell's FINAL size: DPI auto-scaling resizes this cell (52->104 at 200%) after the
+            // layout that last ran Place(), and does not re-run it, so without this a code cell is left with an oversized
+            // inner box and the centred digit scrolls to the right and clips. SetBounds is a no-op when nothing changed.
+            Place();
             var g = e.Graphics;
             var s = Brand.Scale(this);
             g.Clear(Parent?.BackColor ?? Color.White);
@@ -657,7 +669,7 @@ namespace DeepCarve.Setup
             for (int i = 0; i < count; i++)
             {
                 var b = new TextBox { MaxLength = 1, Font = Brand.Strong(20f), TextAlign = HorizontalAlignment.Center, BorderStyle = BorderStyle.None, AccessibleName = "Code digit " + (i + 1) };
-                var cell = new FieldBorder(b) { Size = new Size(52, 58), Margin = new Padding(i == 0 ? 0 : 10, 0, 0, 0) };
+                var cell = new FieldBorder(b) { CodeCell = true, Size = new Size(52, 58), Margin = new Padding(i == 0 ? 0 : 10, 0, 0, 0) };
                 int idx = i;
                 b.KeyPress += (s, e) => { if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar)) e.Handled = true; };
                 b.TextChanged += (s, e) => OnBoxChanged(idx);

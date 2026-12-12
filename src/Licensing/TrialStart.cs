@@ -538,10 +538,17 @@ namespace DeepCarve.Licensing
         /// <summary>The same prompt when the website emailed the code instead of texting it (owner, 2026-12-12).</summary>
         public const string CodeWordsEmail = "Type the code from the email.";
         public const string WrongCodeWords = "That code is not right. Check the text message and type the code again.";
+        /// <summary>The same when the website emailed the code instead of texting it (owner, 2026-12-12): "the email", not
+        /// "the text message". Routed by <see cref="WrongCodeWordsNow"/> on the channel in use.</summary>
+        public const string WrongCodeWordsEmail = "That code is not right. Check the email and type the code again.";
         /// <summary>The words for a wrong code with the tries left for it (the website allows 3 per code).</summary>
         public static string WrongCodeTriesWords(int left)
             => left <= 0 ? NoTriesWords
                          : "That code is not right. " + (left == 1 ? "1 try left" : left + " tries left") + ": check the text message and type the code again.";
+        /// <summary>The same tries-left words for the email channel (owner, 2026-12-12): "check the email".</summary>
+        public static string WrongCodeTriesWordsEmail(int left)
+            => left <= 0 ? NoTriesWords
+                         : "That code is not right. " + (left == 1 ? "1 try left" : left + " tries left") + ": check the email and type the code again.";
         /// <summary>The name of the link that sends a new code to the same number (through /api/trial/phone).</summary>
         public const string NewCodeLink = "Send a new code";
         public const string NoTriesWords = "That code was typed wrong 3 times, so it can't be used any more. Press " + NewCodeLink + " to get a new one.";
@@ -615,6 +622,11 @@ namespace DeepCarve.Licensing
         public string CodePromptNow => EmailChannel ? CodeWordsEmail : CodeWords;
         /// <summary>The send-failure words for the channel in use (sms_failed: an email, or a text message, could not be sent).</summary>
         public string SendFailedWordsNow => EmailChannel ? EmailFailedWords : SmsFailedWords;
+        /// <summary>The wrong-code words for the channel in use (owner, 2026-12-12: "check the email", not "the text message",
+        /// when the code was emailed), routed like <see cref="CodePromptNow"/> and <see cref="SendFailedWordsNow"/>.</summary>
+        public string WrongCodeWordsNow => EmailChannel ? WrongCodeWordsEmail : WrongCodeWords;
+        /// <summary>The wrong-code-with-tries words for the channel in use.</summary>
+        public string WrongCodeTriesWordsNow(int left) => EmailChannel ? WrongCodeTriesWordsEmail(left) : WrongCodeTriesWords(left);
         private void NoteChannel(TrialStartResult r) { if (r != null && !string.IsNullOrEmpty(r.Channel)) Channel = r.Channel; }
 
         // ---- /api/trial/open: reserve this PC's key as the launcher opens (owner, 2026-12-12) --------------------------
@@ -797,7 +809,7 @@ namespace DeepCarve.Licensing
             if (r.Kind == TrialStartKind.WrongCode)
             {
                 TriesLeft = r.TriesLeft;
-                return r.TriesLeft.HasValue ? WrongCodeTriesWords(r.TriesLeft.Value) : WrongCodeWords;
+                return r.TriesLeft.HasValue ? WrongCodeTriesWordsNow(r.TriesLeft.Value) : WrongCodeWordsNow;
             }
             // Twilio or the network had trouble checking the code: the website used no try, so the same code can be sent again
             if (r.Kind == TrialStartKind.ServerError) return CheckTroubleWords;
@@ -888,7 +900,7 @@ namespace DeepCarve.Licensing
                 case TrialStartKind.PhoneInvalid: return PhoneInvalidWords;
                 case TrialStartKind.TooManyCodes: NeedsHelp = true; return TooManyCodesWords;
                 case TrialStartKind.SmsFailed: return SendFailedWordsNow;
-                case TrialStartKind.WrongCode: return WrongCodeWords;
+                case TrialStartKind.WrongCode: return WrongCodeWordsNow;
                 case TrialStartKind.ExpiredCode: return ExpiredCodeWords;
                 case TrialStartKind.TrialUsed: NeedsHelp = true; return TrialUsedWords;   // no second 30 days on this PC
                 case TrialStartKind.NotAvailable: return MarkNotAvailable();
