@@ -91,7 +91,7 @@ function Assert-NoKey([string[]]$KeyArgs, [string]$What) {
   $o
   if ($code -ne 0) { throw "$What carries a download key. The Trial edition must carry none: do not hand it out." }
 }
-# and is pinned to its hosts (2026-12-12, tools\check-hosts.ps1): the string literals of each compiled program
+# and is pinned to its hosts (2026-12-12, tools\check-hosts.ps1): DeepCarve's own strings, attribute arguments and constants of each compiled program (not third-party DLLs or signatures)
 function Assert-HostPin([string[]]$Files, [string]$What) {
   $o = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-hosts.ps1') -NoSource -Binaries ($Files -join '|'))
   $code = $LASTEXITCODE

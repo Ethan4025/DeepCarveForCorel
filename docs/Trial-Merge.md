@@ -89,7 +89,7 @@ publishing, check on GitHub that both `.exe` assets show a sha256 digest; the we
 | `src\DeepCarveLicenseHelper\` | **DeepCarveLicenseHelper.exe** (Trial only): started from a temp copy, waits until CorelDRAW is closed, then removes the working files or puts a download back. |
 | `src\DeepCarveLicense\Locked\*.xslt` | The prompt's workspace files, shipped in the Trial add-on folder. A removal copies them over AppUI.xslt / UserUI.xslt. |
 | `src\DeepCarveSetup\RegisterTrial.cs` | The registration setup's own form (2026-12-12, replaces the HubSpot form), "not available", the phone check and the help screen (Trial only). |
-| `tools\check-hosts.ps1`, `tools\HostPin.cs` | The Trial edition's host pin (2026-12-12): every string literal of the Trial sources, pages and compiled builds, against the allowed hosts. |
+| `tools\check-hosts.ps1`, `tools\HostPin.cs` | The Trial edition's host pin (2026-12-12): every string literal of the Trial sources, every text file of the pages, and DeepCarve's own compiled strings, attributes and constants, against the allowed hosts. |
 | `src\DeepCarveSetup\TrialFolderAccess.cs` | Setup gives the Windows **Users** group Modify on `Addons\DeepCarve` (Trial only, compiled only into the Trial setup), so the removal and restore need no Windows "allow changes" box. |
 | `src\Shared\AddonFolderAccess.cs` | The Full setup and the Full updater take that rule away again (review, 2026-12-11), so a PC that once had the Trial never runs Full from a folder every user can change. The restore tries too, but usually lacks the rights; then the next Full update does it. |
 | `tools\check-license.ps1` | Builds the Trial parts, runs the license self-test, the registration setup's trial start against a made-up site, the Trial add-on and setup builds, the Trial policy self-test, and the edition source check. Run at the end of `tools\check-build.ps1`. |
@@ -183,8 +183,10 @@ slow_down` and `400 bad_request` download nothing, each with its own words. The 
 - **Live update and restore answers** (`docs\trial-key.md`, "Updates and restore"): `not_activated` -> activate once
   (`/api/license/activate`), ask once more; the restore's 503s, 429 and 400 as above.
 - **Host pin** (`docs\trial-key.md`, "The Trial edition's hosts"): a Trial build names only download.deepcarve.design,
-  deepcarve.online, api.deepcarve.online and GitHub's two signed file hosts (as the site's link). `tools\check-hosts.ps1`
-  checks the sources and the compiled builds; `check-build.ps1` prints "trial host pin OK" and `publish-release.ps1`
+  deepcarve.online, api.deepcarve.online (sign-in, subscription and the account's own data) and GitHub's two signed file
+  hosts (as the site's link). `tools\check-hosts.ps1` checks the sources and pages (ui\index.html too, json, svg, md,
+  bare host names and //host) and DeepCarve's own compiled strings, attributes and constants (not third-party DLLs,
+  signatures or embedded resources as bytes; a proof media link from account data is not pinned); `check-build.ps1` prints "trial host pin OK" and `publish-release.ps1`
   stops without it. A Trial build is compiled with `DEEPCARVE_PINNED_HOSTS` (no DeepCarve beta site in its stage tabs).
 
 ## Turning it on

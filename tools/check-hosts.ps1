@@ -11,9 +11,21 @@
 #   source   the C# files the Trial builds compile (src\Licensing, src\Shared, src\DeepCarveForCorel, src\DeepCarveFiles,
 #            src\DeepCarveSetup, src\DeepCarveLicense*, without the two files a Trial build leaves out), comments left
 #            out and #if evaluated with the Trial constants (with and without DEEPCARVE_REGISTER_SETUP), every string
-#            literal; the add-on's pages (ui) and setup's animation page (src\DeepCarveSetup\Intro) for scheme://host
-#            outside comments;
-#   binary   the string literals (#US heap) of each assembly given with -Binaries (the compiled Trial builds).
+#            literal; every text file of the add-on's pages (ui: html, js, css, json, svg, md, txt, licence files;
+#            ui\index.html too, the page the docker and DeepCarve Files open, without its change log while that holds
+#            only text) and the text setup embeds (src\DeepCarveSetup\Intro, register.txt), outside comments, for
+#            scheme://host, //host and bare host names (name.com, .net, .org, .online, .design ...);
+#   binary   DeepCarve's OWN compiled code only: the string literals (#US heap) and attribute arguments and constants
+#            (#Blob heap) of each assembly given with -Binaries (the compiled Trial builds). It does NOT open embedded
+#            resources (their sources are scanned above), the setups' payload (its DeepCarve programs are scanned one
+#            by one by make-setup.ps1, its pages above), the third-party DLLs (Newtonsoft.Json, Microsoft WebView2 DLLs
+#            and loader) or the signatures. Those carry metadata and licence text that name github.com (Newtonsoft's
+#            RepositoryUrl, the Geist font licence), newtonsoft.com, nuget.org, learn/docs/www.microsoft.com and
+#            certificate CRL/OCSP hosts; DeepCarve never fetches any of them.
+# Not pinned by either scan: a URL that arrives as data at run time. The one such Trial path is a proof's media link
+# from the signed-in deepcarve.online account (Proofs\LocalFiles.cs DownloadAsync, https only, any host the account's
+# data names). Every trial, license, update, restore and download call is also pinned at run time (no automatic
+# redirects; each link and redirect must pass TrialSite.IsDownloadHost).
 # Prints problems and "trial host pin FAILED (n)", or "trial host pin OK". -Report also lists every host found and
 # where (and the allowed list); -NoSource scans only the binaries (make-setup.ps1 on its built files).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-hosts.ps1 -Binaries "a.dll|b.exe" [-Report]
@@ -28,6 +40,8 @@ if (-not ('DeepCarve.Tools.HostPin' -as [type])) {
 $pin = [DeepCarve.Tools.HostPin]
 $found = New-Object 'System.Collections.Generic.List[DeepCarve.Tools.HostPin+Finding]'
 $problems = @()
+# the scanner's own check first (ways a host was missed before)
+foreach ($s in $pin::SelfTest()) { $problems += "trial host pin: the scanner misses $s" }
 
 if (-not $NoSource) {
   $skip = @('src\DeepCarveForCorel\Updates\UpdateKey.cs', 'src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs')
@@ -39,10 +53,18 @@ if (-not $NoSource) {
         $rel = $_.FullName.Substring($root.Length + 1)
         $rel -notmatch '\\(obj|bin)\\' -and $skip -notcontains $rel } | ForEach-Object { $_.FullName })
   }
+  # every text file the add-on ships in ui (ui\index.html included: the docker and DeepCarve Files open it), licence
+  # files (LICENSE, *.LICENSE.txt, OFL.txt, README-LGPL.txt) listed but not checked
+  $text = '.html', '.htm', '.js', '.mjs', '.css', '.json', '.svg', '.md', '.txt', ''
   $pages = @(Get-ChildItem -LiteralPath (Join-Path $root 'ui') -Recurse -File | Where-Object {
-      $_.Extension -in '.html', '.js', '.css' -and $_.FullName -notmatch '\\node_modules\\' -and $_.FullName.Substring($root.Length + 1) -ne 'ui\index.html' } | ForEach-Object { $_.FullName })
+      $_.Extension.ToLowerInvariant() -in $text -and $_.FullName -notmatch '\\node_modules\\' } | ForEach-Object { $_.FullName })
+  if (-not ($pages | Where-Object { $_.EndsWith('\ui\index.html') })) { $problems += 'trial host pin: ui\index.html was not found to read' }
+  elseif ($Report -and -not $pin::ChangeLogSkipped([IO.File]::ReadAllText((Join-Path $root 'ui\index.html')))) { 'note: ui\index.html''s change log holds more than text, so it is scanned too' }
+  # the text setup embeds: the animation page and its logo, and the registration marker
   $intro = Join-Path $root 'src\DeepCarveSetup\Intro'
-  if (Test-Path -LiteralPath $intro) { $pages += @(Get-ChildItem -LiteralPath $intro -Recurse -File | Where-Object { $_.Extension -in '.html', '.js', '.css', '.svg' } | ForEach-Object { $_.FullName }) }
+  if (Test-Path -LiteralPath $intro) { $pages += @(Get-ChildItem -LiteralPath $intro -Recurse -File | Where-Object { $_.Extension.ToLowerInvariant() -in $text } | ForEach-Object { $_.FullName }) }
+  $marker = Join-Path $root 'src\DeepCarveSetup\register.txt'
+  if (Test-Path -LiteralPath $marker) { $pages += $marker }
   $trial = @('DEEPCARVE_TRIAL', 'DEEPCARVE_NO_UPDATE_KEY', 'DEEPCARVE_PINNED_HOSTS', 'SHOP_SETUP', 'TRACE', 'DEBUG')
   $sets = New-Object 'System.Collections.Generic.List[string[]]'
   $sets.Add([string[]]$trial)
@@ -63,6 +85,9 @@ foreach ($f in $found) { if ($f.Kind -eq 'PROBLEM') { $problems += "trial host p
 if ($Report) {
   'Allowed network hosts (the only ones the Trial builds may talk to):'
   foreach ($h in $pin::Network) { "  $h" }
+  'Limits: the binary scan reads DeepCarve''s own compiled strings, attributes and constants only (not embedded'
+  '  resources, third-party DLLs or signatures); a proof media link that comes as deepcarve.online account data is not'
+  '  pinned (LocalFiles.DownloadAsync, https only).'
   'Found, by kind:'
   foreach ($g in ($found | Group-Object Kind | Sort-Object Name)) {
     "  $($g.Name):"

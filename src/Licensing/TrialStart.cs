@@ -33,8 +33,9 @@ namespace DeepCarve.Licensing
         /// <summary>The Full download after a confirmed paid sign-in (RestoreFlow, FullRestoreSource).</summary>
         public const string RestorePath = "/api/full/restore";
 
-        /// <summary>The sign-in and the subscription check only (deepcarve.online's web app and API; SessionCheck,
-        /// DeepCarveSession). Never a license, update or download call.</summary>
+        /// <summary>The sign-in, the subscription check and the signed-in account's own data (deepcarve.online's web app
+        /// and API; SessionCheck, DeepCarveSession, orders, pricing, stage files). Never a trial, license, update,
+        /// restore or download call.</summary>
         public const string AccountWeb = "deepcarve.online";
         public const string AccountApi = "api.deepcarve.online";
 

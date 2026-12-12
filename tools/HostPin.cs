@@ -2,9 +2,18 @@
 // build) and both Trial setups is one of a short list. Compiled by tools\check-hosts.ps1 (Add-Type: C# 5, no newer
 // syntax here). Two scans:
 //   source: the C# files the Trial builds compile (comments left out, #if evaluated with the Trial constants), every
-//           string literal; the add-on's pages (ui\*.html, *.js, *.css) and setup's animation page for scheme://host
-//           addresses outside comments;
-//   binary: the string literals of the compiled Trial assemblies (the #US heap of their .NET metadata).
+//           string literal; every text file of the add-on's pages (ui: html, js, css, json, svg, md, txt and the
+//           licence files; ui\index.html too, without its change log) and the text setup embeds (its animation page,
+//           register.txt), outside comments: scheme://host, //host, and bare host names (name.com, name.net,
+//           name.design ...), so a URL put together in code ("https://" + "x.com") is caught by its parts;
+//   binary: DeepCarve's OWN compiled code: the string literals (#US heap) and the attribute arguments and constants
+//           (#Blob heap) of each compiled Trial assembly given. NOT scanned in the binaries: embedded resources (their
+//           sources are scanned above), the third-party DLLs that ship beside or inside them (Newtonsoft.Json, the
+//           Microsoft WebView2 DLLs and loader) and Authenticode signatures. Those hold metadata and licence text only
+//           (Newtonsoft's RepositoryUrl github.com/JamesNK, the Geist licence's github.com/vercel/geist-font,
+//           learn.microsoft.com help texts, certificate CRL/OCSP hosts), which DeepCarve never fetches.
+//   Neither scan sees a URL that only arrives as data at run time (a proof's media link from deepcarve.online): that
+//   path is not pinned to this list (docs\trial-key.md, "Host pin").
 // Every host-like word found is sorted into: an allowed network host, this PC, a reserved name that never resolves
 // (RFC 2606 / 6761), a browser virtual host (pages served from memory or the add-on folder), an XML namespace name,
 // block-list data, or an explicit exception. Anything else is a problem, and so is any mention of github.com,
@@ -24,8 +33,9 @@ namespace DeepCarve.Tools
         public static readonly string[] Network =
         {
             "download.deepcarve.design",            // every trial, license, update, restore and download call
-            "deepcarve.online",                     // the sign-in and the subscription check only
-            "api.deepcarve.online",                 // the subscription and the account API only
+            "deepcarve.online",                     // the sign-in page and the subscription check
+            "api.deepcarve.online",                 // the subscription check and the signed-in account's own data
+                                                    // (orders, pricing, quotes, stage files, shop setup, proof upload)
             "objects.githubusercontent.com",        // GitHub's signed release-file host: only as a redirect of a link the site gave
             "release-assets.githubusercontent.com", // the same, GitHub's newer release-asset host
         };
@@ -44,18 +54,36 @@ namespace DeepCarve.Tools
         {
             new[] { @"ui\shapebuilder\vendor\replicad\replicad.js", "the vendored replicad/opentype.js library's credits and error-message texts (never fetched)",
                     "github.com", "threadlocalmutex.com", "www.microsoft.com", "docs.microsoft.com" },
+            // the stage tabs' words for the beta site: a Trial build has no beta site (SiteProfile.Beta is production
+            // there and StageBridge offers one server only), so these words never show and nothing is fetched from it
+            new[] { @"ui\stage-tabs.js", "the stage tabs' name for the beta site (none in a Trial build: SiteProfile.Beta = production)", "beta.deepcarve.online" },
+            new[] { @"ui\help\stage-tabs.md", "the stage tabs' help names the beta site (none in a Trial build)", "beta.deepcarve.online" },
+            new[] { @"ui\stage-selftest.js", "the stage tabs' self-test words (never fetched)", "beta.deepcarve.online" },
+            new[] { @"ui\preview-mock.js", "the browser preview's made-up answers (never loaded by the add-on)", "beta.deepcarve.online" },
         };
+
+        /// <summary>Text files that are licences (shipped as the licence asks, never fetched): their hosts are listed, not checked.</summary>
+        public static bool IsLicenceText(string file)
+        {
+            var n = Path.GetFileName(file ?? "").ToLowerInvariant();
+            return n.StartsWith("license", StringComparison.Ordinal) || n.StartsWith("licence", StringComparison.Ordinal) || n == "ofl.txt"
+                || n.StartsWith("readme-lgpl", StringComparison.Ordinal) || n.EndsWith(".license.txt", StringComparison.Ordinal);
+        }
 
         private static readonly string Tlds = "com|net|org|online|design|io|dev|app|co|us|cloud|site|xyz|info|me|gg|tv|edu|gov|biz|ly|local|example|invalid|test|localhost";
         private static readonly Regex UrlRx = new Regex(@"(?i)\b(?:https?|wss?|ftp)://\[?([a-z0-9._:-]+?)\]?(?=[:/?#""'\s\\)<>]|$)", RegexOptions.Compiled);
         private static readonly Regex HostRx = new Regex(@"(?i)(?<![a-z0-9._-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:" + Tlds + @"))(?![a-z0-9-])", RegexOptions.Compiled);
+        // pages: a URL without its scheme ("//host/x") and bare host names with the common public endings only (a page's
+        // code has words like state.app or x.me that are not hosts; .local, .test and .example are reserved anyway)
+        private static readonly Regex SchemelessRx = new Regex(@"(?i)(?<![a-z0-9:/\\])//((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?![a-z0-9-])", RegexOptions.Compiled);
+        private static readonly Regex PageHostRx = new Regex(@"(?i)(?<![a-z0-9_@-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.(?:com|net|org|online|design|io|dev|cloud|site|info|gg|ly|edu|gov|biz|ai|so|app))(?![a-z0-9_-])", RegexOptions.Compiled);
         private static readonly Regex ForbiddenRx = new Regex(@"(?i)hsforms|hubspot\.|hs-scripts|hscollectedforms|hsappstatic|(?<![a-z0-9.-])(?:api\.)?github\.com", RegexOptions.Compiled);
 
         public sealed class Finding
         {
             public string Where;   // file (and line) or assembly
             public string Host;
-            public string Kind;    // network, loopback, reserved, virtual, namespace, blocklist, exception, PROBLEM
+            public string Kind;    // network, loopback, reserved, virtual, namespace, blocklist, exception, licence, PROBLEM
             public string Why;
         }
 
@@ -113,11 +141,47 @@ namespace DeepCarve.Tools
         /// <summary>Every host named in one piece of text (a string literal or a line of a page).</summary>
         public static IEnumerable<string> Hosts(string text, bool barewords)
         {
+            return Hosts(text, barewords, 0);
+        }
+
+        /// <summary>The same, for a line of a page: also //host, and bare names with a common public ending: in a code
+        /// page (html, js, css, json, svg) inside its quoted strings and attribute values only (code like state.design
+        /// or console.info is not a host), in markdown and plain text anywhere.</summary>
+        public static IEnumerable<string> PageHosts(string text, bool code)
+        {
+            return Hosts(text, false, code ? 2 : 1);
+        }
+
+        private static readonly Regex QuotedRx = new Regex("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|`(?:[^`\\\\]|\\\\.)*`", RegexOptions.Compiled);
+
+        /// <summary>Is a page code (its bare host names are looked for in quoted strings only)?</summary>
+        public static bool IsCodePage(string file)
+        {
+            var e = Path.GetExtension(file ?? "").ToLowerInvariant();
+            return e == ".html" || e == ".htm" || e == ".js" || e == ".mjs" || e == ".css" || e == ".svg" || e == ".json";
+        }
+
+        private static IEnumerable<string> Hosts(string text, bool barewords, int page)   // page: 0 no, 1 text, 2 code
+        {
             var seen = new HashSet<string>();
             foreach (Match m in UrlRx.Matches(text))
             {
                 var h = m.Groups[1].Value.Trim('.').ToLowerInvariant();
                 if (h.Length > 0 && seen.Add(h)) yield return h;
+            }
+            if (page > 0)
+            {
+                foreach (Match m in SchemelessRx.Matches(text))
+                {
+                    var h = m.Groups[1].Value.Trim('.').ToLowerInvariant();
+                    if (seen.Add(h)) yield return h;
+                }
+                var bare = page == 2 ? string.Join(" ", QuotedRx.Matches(text).Cast<Match>().Select(q => q.Value)) : text;
+                foreach (Match m in PageHostRx.Matches(bare))
+                {
+                    var h = m.Groups[1].Value.ToLowerInvariant();
+                    if (!seen.Any(s => s.EndsWith(h, StringComparison.Ordinal)) && seen.Add(h)) yield return h;
+                }
             }
             if (barewords)
                 foreach (Match m in HostRx.Matches(text))
@@ -278,25 +342,66 @@ namespace DeepCarve.Tools
 
         public static List<KeyValuePair<int, string>> PageText(string text, string ext)
         {
-            // block comments (/* */ in js and css, <!-- --> in html) blanked, keeping the lines; // comments only when the
-            // line starts with them (a "//" inside a string, as in "https://", is not a comment)
-            var t = Regex.Replace(text, @"/\*.*?\*/|<!--.*?-->", m => new string('\n', m.Value.Count(ch => ch == '\n')), RegexOptions.Singleline);
-            var lines = t.Replace("\r\n", "\n").Split('\n');
+            return PageText(text, ext, null);
+        }
+
+        /// <summary>The lines of a page to scan. Block comments (/* */ in js and css, <!-- --> in html and svg) are blanked,
+        /// keeping the lines; a // comment only when the line starts with it (a "//" inside a string, as in "https://", is
+        /// not a comment). Markdown and plain text are read whole. ui\index.html's change log (the paragraphs after
+        /// "&lt;h3&gt;Change log&lt;/h3&gt;" up to the next &lt;/div&gt;) is left out only while it holds nothing but text
+        /// markup (p, strong, b, br, code, em, i, ul, li): a script, link, image or frame there is scanned.</summary>
+        public static List<KeyValuePair<int, string>> PageText(string text, string ext, string rel)
+        {
+            var e = (ext ?? "").ToLowerInvariant();
+            var t = text.Replace("\r\n", "\n");
+            if (rel != null && rel.Replace('/', '\\').Equals(@"ui\index.html", StringComparison.OrdinalIgnoreCase)) t = BlankChangeLog(t);
+            bool code = e == ".html" || e == ".htm" || e == ".js" || e == ".css" || e == ".svg" || e == ".json";
+            if (code) t = Regex.Replace(t, @"/\*.*?\*/|<!--.*?-->", m => new string('\n', m.Value.Count(ch => ch == '\n')), RegexOptions.Singleline);
+            var lines = t.Split('\n');
             var list = new List<KeyValuePair<int, string>>();
             for (int k = 0; k < lines.Length; k++)
             {
                 var l = lines[k];
-                var trimmed = l.TrimStart();
-                if (trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith("*", StringComparison.Ordinal)) continue;
+                if (code && l.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
                 list.Add(new KeyValuePair<int, string>(k + 1, l));
             }
             return list;
+        }
+
+        /// <summary>Is ui\index.html's change log left out? (for the report: false when it holds more than text markup)</summary>
+        public static bool ChangeLogSkipped(string text)
+        {
+            var t = text.Replace("\r\n", "\n");
+            return BlankChangeLog(t) != t;
+        }
+
+        private static string BlankChangeLog(string t)
+        {
+            int a = t.IndexOf("<h3>Change log</h3>", StringComparison.Ordinal);
+            if (a < 0) return t;
+            a += "<h3>Change log</h3>".Length;
+            int b = t.IndexOf("</div>", a, StringComparison.Ordinal);
+            if (b < 0) return t;
+            var region = t.Substring(a, b - a);
+            var textTags = new HashSet<string> { "p", "strong", "b", "br", "code", "em", "i", "ul", "li" };
+            foreach (Match m in Regex.Matches(region, @"<\s*/?\s*([a-zA-Z0-9]+)"))
+                if (!textTags.Contains(m.Groups[1].Value.ToLowerInvariant())) return t;
+            if (region.IndexOf('<') >= 0 && Regex.IsMatch(region, @"(?i)\b(?:src|href|style|on[a-z]+)\s*=")) return t;
+            return t.Substring(0, a) + new string('\n', region.Count(ch => ch == '\n')) + t.Substring(b);
         }
 
         // ---- the compiled assemblies: the #US heap
 
         /// <summary>The user strings (string literals) of a .NET assembly file; empty when it is not one.</summary>
         public static List<string> UserStrings(string file)
+        {
+            return MetadataStrings(file, false);
+        }
+
+        /// <summary>The user strings, and with <paramref name="blob"/> also the text runs of the #Blob heap: custom
+        /// attribute arguments (UTF-8) and the values of constants (UTF-16), so a URL in an attribute or in a const
+        /// that no code reads is seen too.</summary>
+        public static List<string> MetadataStrings(string file, bool blob)
         {
             var result = new List<string>();
             var b = File.ReadAllBytes(file);
@@ -337,6 +442,7 @@ namespace DeepCarve.Tools
                 while (b[q] != 0) name.Append((char)b[q++]);
                 q++;
                 p = (q + 3) & ~3;
+                if (blob && name.ToString() == "#Blob") { result.AddRange(TextRuns(b, md + so, Math.Min(b.Length, md + so + size))); continue; }
                 if (name.ToString() != "#US") continue;
                 int start = md + so, end = start + size, i = start + 1;
                 while (i < end)
@@ -351,6 +457,30 @@ namespace DeepCarve.Tools
                 }
             }
             return result;
+        }
+
+        /// <summary>Runs of 4+ printable characters in bytes [start, end): one-byte (ASCII / UTF-8) and UTF-16LE.</summary>
+        public static List<string> TextRuns(byte[] b, int start, int end)
+        {
+            var runs = new List<string>();
+            var sb = new StringBuilder();
+            for (int i = start; i <= end; i++)
+            {
+                if (i < end && b[i] >= 0x20 && b[i] < 0x7F) { sb.Append((char)b[i]); continue; }
+                if (sb.Length >= 4) runs.Add(sb.ToString());
+                sb.Length = 0;
+            }
+            for (int odd = 0; odd < 2; odd++)
+            {
+                sb.Length = 0;
+                for (int i = start + odd; i <= end; i += 2)
+                {
+                    if (i + 1 < end && b[i] >= 0x20 && b[i] < 0x7F && b[i + 1] == 0) { sb.Append((char)b[i]); continue; }
+                    if (sb.Length >= 4) runs.Add(sb.ToString());
+                    sb.Length = 0;
+                }
+            }
+            return runs;
         }
 
         // ---- the scans
@@ -379,11 +509,12 @@ namespace DeepCarve.Tools
             foreach (var f in pageFiles)
             {
                 var rel = Rel(root, f);
-                foreach (var l in PageText(File.ReadAllText(f), Path.GetExtension(f)))
-                    foreach (var h in Hosts(l.Value, false))
+                bool licence = IsLicenceText(rel), code = IsCodePage(rel);
+                foreach (var l in PageText(File.ReadAllText(f), Path.GetExtension(f), rel))
+                    foreach (var h in PageHosts(l.Value, code))
                     {
-                        string why;
-                        var kind = Sort(h, rel, out why);
+                        string why = null;
+                        var kind = licence ? "licence" : Sort(h, rel, out why);
                         found.Add(new Finding { Where = rel + ":" + l.Key, Host = h, Kind = kind, Why = why });
                     }
             }
@@ -397,7 +528,7 @@ namespace DeepCarve.Tools
             {
                 var name = Path.GetFileName(f);
                 var hits = new HashSet<string>();
-                foreach (var s in UserStrings(f))
+                foreach (var s in MetadataStrings(f, true))
                     foreach (var h in Hosts(s, true))
                         if (hits.Add(h))
                         {
@@ -408,6 +539,33 @@ namespace DeepCarve.Tools
             }
             return found;
         }
+
+        /// <summary>The scanner's own check (review, 2026-12-12): ways a host was missed before. Empty when all pass.</summary>
+        public static List<string> SelfTest()
+        {
+            var bad = new List<string>();
+            Func<string, bool, string, bool> page = (line, code, host) => PageHosts(line, code).Contains(host);
+            if (!page("const SITE=\"deepcarve.design\"; fetch(\"https://\"+SITE+\"/x\");", true, "deepcarve.design")) bad.Add("a bare deepcarve.design in a page string");
+            if (!page("const h='cdn.jsdelivr.net';", true, "cdn.jsdelivr.net")) bad.Add("a bare host in a page string");
+            if (!page("fetch(\"//tracker.example-cdn.net/x.js\");", true, "tracker.example-cdn.net")) bad.Add("a //host URL");
+            if (!page("See [x](https://evil-host.com/).", false, "evil-host.com")) bad.Add("a link in markdown");
+            if (page("console.info(state.design, o.sh, v.xyz);", true, "console.info") || page("x = state.design;", true, "state.design")) bad.Add("code read as a host");
+            if (!PageText(" * fetch(\"https://evil-host.com/x\");", ".js", "ui\\app.js").Any(l => l.Value.Contains("evil-host.com"))) bad.Add("a code line starting with * dropped");
+            var index = "<div><h3>Change log</h3><p>moved off api.github.com</p></div><script src=\"https://js-na2.hsforms.net/x.js\"></script>";
+            var kept = string.Join("\n", PageText(index, ".html", @"ui\index.html").Select(l => l.Value));
+            if (kept.Contains("moved off") || !kept.Contains("hsforms")) bad.Add("ui\\index.html: the change log left out, the rest read");
+            var hidden = "<div><h3>Change log</h3><p>x</p><script src=\"https://js-na2.hsforms.net/x.js\"></script></div>";
+            if (!string.Join("\n", PageText(hidden, ".html", @"ui\index.html").Select(l => l.Value)).Contains("hsforms")) bad.Add("ui\\index.html: a script in the change log is read");
+            if (!Hosts("https://api.git" + "hub.com/x", true).Contains("api.github.com")) bad.Add("api.github.com in a literal");
+            var blob = Encoding.UTF8.GetBytes("\u0001\u0000https://cdn.jsdelivr.net/a\u0000").Concat(Encoding.Unicode.GetBytes("https://api.example-cdn.net/b")).ToArray();
+            var runs = TextRuns(blob, 0, blob.Length);
+            if (!runs.Any(r => r.Contains("cdn.jsdelivr.net")) || !runs.Any(r => r.Contains("api.example-cdn.net"))) bad.Add("text runs of the #Blob heap (UTF-8 and UTF-16)");
+            if (Sort("download.deepcarve.design", "x", out _why) != "network" || Sort("deepcarve.design", "x", out _why) != "PROBLEM" || Sort("api.deepcarve.design", "x", out _why) != "PROBLEM"
+                || Sort("github.com", "x", out _why) != "PROBLEM" || Sort("js-na2.hsforms.net", "x", out _why) != "PROBLEM" || Sort("cdn.jsdelivr.net", "x", out _why) != "PROBLEM")
+                bad.Add("sorting the hosts");
+            return bad;
+        }
+        private static string _why;
 
         /// <summary>How many user strings an assembly has (0: not read as .NET, which the script reports).</summary>
         public static int CountStrings(string file) { return UserStrings(file).Count; }

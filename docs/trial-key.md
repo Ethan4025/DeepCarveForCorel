@@ -414,14 +414,39 @@ setup) may name only these network hosts:
 | Host | For |
 |---|---|
 | `download.deepcarve.design` | every trial, license, update, restore and download call (https) |
-| `deepcarve.online`, `api.deepcarve.online` | the sign-in and the subscription only |
+| `deepcarve.online`, `api.deepcarve.online` | the sign-in and the subscription check, and the signed-in account's own data (orders, pricing, quotes, stage files, shop setup, proof upload): the owner's exception for deepcarve.online. Never a trial, license, update, restore or download call. |
 | `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | only as the website's download link and its redirects |
 
 No WebView2 bootstrapper is downloaded (setup shows the still welcome without the runtime). Nothing else: not
 `github.com` or `api.github.com`, nothing of HubSpot, not `deepcarve.design` without `download.`, not the DeepCarve
 beta site (a Trial build is compiled with `DEEPCARVE_PINNED_HOSTS`: its stage tabs have production only).
-`tools\check-hosts.ps1` checks every string literal of the Trial sources and pages, and of the compiled builds (the
-`#US` heap of each assembly); `tools\check-license.ps1` (from `check-build.ps1`) prints "trial host pin OK", which
+`tools\check-hosts.ps1` checks:
+
+- **source**: every string literal of the C# the Trial builds compile; every text file of the add-on's pages in `ui`
+  (html, js, css, json, svg, md, txt and the licence files), `ui\index.html` included (the page the docker and
+  DeepCarve Files open; its change log is left out only while it holds nothing but text markup); and the text setup
+  embeds (`src\DeepCarveSetup\Intro`, `register.txt`). Pages are read outside comments for `scheme://host`,
+  `//host`, and bare host names (name.com, .net, .org, .online, .design ...; in code pages inside quoted strings), so
+  a URL put together in code (`"https://" + SITE`) is caught by its parts. Licence texts (`OFL.txt`, `LICENSE*`,
+  `*.LICENSE.txt`, `README-LGPL.txt`) are listed, not checked.
+- **binary**: DeepCarve's **own** compiled code only: the string literals (`#US` heap) and the attribute arguments
+  and constants (`#Blob` heap) of each compiled Trial program (add-on, gate, helper, DeepCarve Files, both setups).
+
+What it does **not** read (a limit, said plainly): the resources embedded in the setups (their sources are scanned
+above), the setups' payload as a whole (its DeepCarve programs are scanned one by one, its pages as source), the
+third-party DLLs (Newtonsoft.Json, the Microsoft WebView2 DLLs and WebView2Loader.dll) and the Authenticode
+signatures. Their bytes name `github.com` (Newtonsoft's RepositoryUrl, the Geist font licence's
+github.com/vercel/geist-font), `www.newtonsoft.com`, `www.nuget.org`, `learn/docs/www.microsoft.com`,
+`microsoft.webview2runtime.dev` and certificate CRL/OCSP hosts: metadata and licence text that nothing in DeepCarve
+fetches. So "every network address" means every address DeepCarve's own code and pages name.
+
+Data-driven addresses are not pinned by either scan. The one such Trial path: a proof's media link that comes from the
+signed-in deepcarve.online account (`Proofs\LocalFiles.cs` `DownloadAsync`, https only, any host the account data
+names, redirects followed). The trial, license, update, restore and download calls are pinned at run time too:
+`TrialClient.MakeHttp` and `LinkReleaseSource.MakeHttp` follow no redirect by themselves, and `TrialStart`,
+`TrialUpdates` and `UpdatePolicy` pass `TrialSite.IsDownloadHost` for the link and every redirect.
+
+`tools\check-license.ps1` (from `check-build.ps1`) prints "trial host pin OK", which
 `tools\publish-release.ps1` requires, and `tools\make-setup.ps1` checks the Trial add-on, the Trial setup and the
 registration setup it makes. `TrialUpdateSelfTest` checks the constants (`TrialSite`, `TrialClient.ActivateUrl`,
 `SessionCheck.ProductionWeb`) and that a link off the list is refused.
