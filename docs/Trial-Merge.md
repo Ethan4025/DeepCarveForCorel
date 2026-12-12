@@ -88,7 +88,8 @@ publishing, check on GitHub that both `.exe` assets show a sha256 digest; the we
 | `src\DeepCarveLicense\DeepCarveLicense.csproj` | Builds `src\Licensing` into **DeepCarveLicense.dll** (Trial only). It stays in the add-on folder after a removal (it holds the prompt). |
 | `src\DeepCarveLicenseHelper\` | **DeepCarveLicenseHelper.exe** (Trial only): started from a temp copy, waits until CorelDRAW is closed, then removes the working files or puts a download back. |
 | `src\DeepCarveLicense\Locked\*.xslt` | The prompt's workspace files, shipped in the Trial add-on folder. A removal copies them over AppUI.xslt / UserUI.xslt. |
-| `src\DeepCarveSetup\RegisterTrial.cs` | The registration setup's own form (2026-12-12, replaces the HubSpot form), "not available", the phone check and the help screen (Trial only). |
+| `src\DeepCarveSetup\RegisterTrial.cs` | The registration setup's own form (2026-12-12, replaces the HubSpot form), the key reserved at `/api/trial/open` as the launcher opens, "not available", the phone check and the help screen (Trial only). |
+| `src\Licensing\DiskSerial.cs` | The system drive's physical disk serial (late-bound WMI), normalised, for `/api/trial/open`. Only setup sends it. |
 | `tools\check-hosts.ps1`, `tools\HostPin.cs` | The Trial edition's host pin (2026-12-12): every string literal of the Trial sources, every text file of the pages, and DeepCarve's own compiled strings, attributes and constants, against the allowed hosts. |
 | `src\DeepCarveSetup\TrialFolderAccess.cs` | Setup gives the Windows **Users** group Modify on `Addons\DeepCarve` (Trial only, compiled only into the Trial setup), so the removal and restore need no Windows "allow changes" box. |
 | `src\Shared\AddonFolderAccess.cs` | The Full setup and the Full updater take that rule away again (review, 2026-12-11), so a PC that once had the Trial never runs Full from a folder every user can change. The restore tries too, but usually lacks the rights; then the next Full update does it. |
@@ -227,6 +228,14 @@ only with `DeepCarveEdition=Trial`), so it has no gate, no call to deepcarve.des
 - **The registration setup's trial start follows the website's code** (`docs\trial-key.md`, "Installer trial start",
   checked against deepcarve.design's code 2026-12-11), but it was tested only against a made-up site on 127.0.0.1 that
   answers as that code does, never against the deployed site. No text message was sent and no lead was made.
+- **The key is reserved as the launcher opens** (owner, 2026-12-12; code only, not yet tried): while the welcome film
+  plays, before the form, setup calls `/api/trial/open` with this PC's id and its system-drive serial (`DiskSerial.cs`;
+  the OS drive's `Win32_DiskDrive.SerialNumber` through late-bound WMI, so no project gains a `System.Management`
+  reference). Get started waits for a reserved key (a 200); a block/closed is the "not available" screen, anything else
+  the help/contact screen whose Try again re-runs `/open`. The form never opens without a reserved key, so a computer
+  retrying later from another place with other details is recognised and sent to support (`RegisterForm.cs`,
+  `RegisterTrial.cs`). Only setup sends the disk serial, and only here; `machineId` is unchanged. Tested against the
+  made-up site's new `/open` route only (`TrialSignupSelfTest.cs`), never the deployed site.
 - Someone who stays offline and sets the PC clock back can keep the trial until the kept answer's `expires`.
 - Day 30 goes by this PC's clock (against the signed end date), with or without internet. A PC clock set ahead past
   day 30 after the kept answer came in (not proven ahead, for example a CMOS reset mid-trial) removes the files early.

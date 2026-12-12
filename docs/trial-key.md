@@ -162,6 +162,36 @@ The address and the three paths are in one place: `TrialSite` in `src\Licensing\
 itself (localhost, 127.0.0.1, ::1). Setup holds **no Twilio and no CRM credentials**: the website sends the text
 and keeps the lead. The hosts every Trial build may name are pinned (`tools\check-hosts.ps1`, below).
 
+**The key is reserved as the launcher opens** (owner, 2026-12-12, saved memory trial-launch-key-binding): before the form,
+while the welcome film plays, the registration setup calls `/api/trial/open` with this PC's id (and its system-drive
+serial). A key is reserved and the machine recorded **then**, so the same computer trying again later from another place
+with other details is still recognised and sent to support. **Get started** (and so the form) waits for a reserved key: no
+key, no form, nothing downloaded. A block or a closed trial is the "not available" screen (Close only); anything else is
+the help/contact screen, whose **Try again** re-runs `/open`.
+
+```
+POST {base}/api/trial/open                     reserve this PC's key as the launcher opens, before the form
+{ "machineId": "<64 lowercase hex>", "diskSerial": "<the system drive's serial, normalised, or \"\">", "appVersion": "0.1.12" }
+-> 200 { "status": "ok", "reserved": true, "openId": "<id>" }   a key is reserved; Get started opens the form; /verify
+                                                    returns the reserved key. /start, /phone, /verify are unchanged
+-> 403 { "error": "blocked", "status": "blocked" }   the block list (this PC, recorded at open): the "not available"
+                                                    screen, Close only, nothing downloaded, never why
+-> 403 { "error": "closed" }       TRIAL_CLOSED=1: the same "not available" / closed screen, no form
+-> 400 { "error": "bad_request" }  the help/contact screen (the download could not start)
+-> 429 { "error": "slow_down", "retryAfter": <seconds> }   setup waits retryAfter (capped at 10 s while the film plays),
+                                                    then tries once more; still slow: the help screen
+-> no answer / a timeout / 5xx / an answer setup can't use   the download can't start: the help/contact screen with Try
+                                                    again; the form never opens without a reserved key
+```
+
+`diskSerial`: the physical serial of the drive holding `%SystemDrive%` (the OS volume mapped to its partition, then to
+`Win32_DiskDrive.SerialNumber`, through WMI/CIM; **not** the volume serial), with all whitespace taken out, upper-cased and
+cut to 128; junk/filler (empty, under 4 characters, no letters or digits, one character over and over like `0000`/`FFFF`,
+or a placeholder like `NONE` / `NULL` / `N/A` / `UNKNOWN` / `Default string` / `To Be Filled By O.E.M.` / `0123456789`) is
+sent as `""`. Only the registration setup sends it, and only at `/open` (`src\Licensing\DiskSerial.cs`, beside MachineId).
+`machineId` is exactly as `/start` (the existing formula in `src\Licensing\MachineId.cs`, unchanged). It survives a reinstall
+of Windows (a new MachineGuid) and a new network card (a new MAC), the two things `machineId` is tied to.
+
 Every route takes `POST` with a JSON object and answers JSON with `Cache-Control: no-store`. Any other method: `405
 { "error": "bad_request" }`; a body that is not a JSON object: `400 { "error": "bad_request" }`; anything that throws
 inside the site: `500 { "error": "server_error" }`.
@@ -259,7 +289,8 @@ number that will also be added" holds on both paths (the website does it; setup 
 ### The block list (owner, 2026-12-12)
 
 The website refuses these with `403 { "error": "not_available" }` at `/start`, `/phone`, `/verify` and
-`/api/trial/update`, and flags the PC (every later try from it is refused too, until an admin clears it):
+`/api/trial/update` (and `403 { "error": "blocked" }` at `/api/trial/open`, where setup has no form details yet, only this
+PC), and flags the PC (every later try from it is refused too, until an admin clears it):
 
 - a phone number starting `+1307`;
 - an email whose domain is `memorialdesigner.com` or one of its subdomains;

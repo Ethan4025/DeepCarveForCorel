@@ -23,6 +23,10 @@ namespace DeepCarve.Licensing
         /// <summary>The ONE host of every trial, license, update, restore and download call.</summary>
         public const string Host = "download.deepcarve.design";
         public const string Base = "https://" + Host;
+        /// <summary>Reserving this PC's trial key as the registration launcher opens (owner, 2026-12-12, saved memory
+        /// trial-launch-key-binding): before the form, while the welcome film plays. No key reserved: the download can't
+        /// start (RegisterTrial.cs). The same download.deepcarve.design base as the three calls below.</summary>
+        public const string OpenPath = "/api/trial/open";
         public const string StartPath = "/api/trial/start";
         public const string VerifyPath = "/api/trial/verify";
         public const string PhonePath = "/api/trial/phone";
@@ -213,6 +217,35 @@ namespace DeepCarve.Licensing
         NotAvailable
     }
 
+    /// <summary>What /api/trial/open (reserving this PC's key as the launcher opens) answered.</summary>
+    internal enum TrialOpenKind
+    {
+        /// <summary>200 {status:"ok", reserved:true, openId}: a key is reserved; the form may open, /verify returns it.</summary>
+        Ok,
+        /// <summary>403 {error:"blocked"}: the block list (this PC, recorded at open). The "not available" screen, no form.</summary>
+        Blocked,
+        /// <summary>403 {error:"closed"}: trials are closed. The same "not available" / closed screen, no form.</summary>
+        Closed,
+        /// <summary>400 {error:"bad_request"}: the help/contact screen (the download couldn't start).</summary>
+        BadRequest,
+        /// <summary>429 {error:"slow_down", retryAfter}: wait retryAfter, then try once more; still slow: the help screen.</summary>
+        SlowDown,
+        /// <summary>No answer, a timeout or 5xx: per the owner's rule the download can't start -> the help/contact screen.</summary>
+        NoAnswer,
+        /// <summary>An answer setup can't use (not the reserved shape, a redirect): the help/contact screen.</summary>
+        BadAnswer
+    }
+
+    internal sealed class TrialOpenResult
+    {
+        public TrialOpenKind Kind { get; internal set; }
+        public int Status { get; internal set; }
+        /// <summary>The website's openId when a key was reserved (kept only for the log; /verify returns the key).</summary>
+        public string OpenId { get; internal set; }
+        /// <summary>With slow_down: seconds to wait before the one retry (the website's retryAfter), or null.</summary>
+        public int? RetryAfter { get; internal set; }
+    }
+
     /// <summary>The download link the website gives with the key: { url, sha256, size, version } (lib\services.js
     /// trialDownload: the newest trial-v release by version whose DeepCarveSetup-Trial.exe has a GitHub sha256 digest and
     /// a size; null when there is none). Setup checks every part (see <see cref="TrialStartClient.ReadDownload"/>).</summary>
@@ -277,6 +310,74 @@ namespace DeepCarve.Licensing
         }
 
         public static HttpClient MakeHttp() => TrialClient.MakeHttp();
+
+        /// <summary>
+        /// POST {base}/api/trial/open: reserve this PC's trial key as the launcher opens (owner, 2026-12-12). Sends only
+        /// the PC id (the EXISTING MachineId formula, unchanged), the physical disk serial of the system drive
+        /// (DiskSerial; "" when it is junk or can't be read) and setup's version. Nothing the person typed (the form has
+        /// not opened yet). The disk serial is sent ONLY here, ONLY by setup.
+        /// </summary>
+        public Task<TrialOpenResult> OpenAsync(string machineId, string diskSerial, string appVersion, CancellationToken cancel)
+            => PostOpenAsync(new JObject
+            {
+                ["machineId"] = (machineId ?? "").ToLowerInvariant(),
+                ["diskSerial"] = DiskSerial.Normalize(diskSerial),
+                ["appVersion"] = TrialContact.Cut(appVersion, TrialContact.AppVersionMax),
+            }, cancel);
+
+        private async Task<TrialOpenResult> PostOpenAsync(JObject body, CancellationToken cancel)
+        {
+            try
+            {
+                using (var req = new HttpRequestMessage(HttpMethod.Post, _base + TrialSite.OpenPath))
+                {
+                    req.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                    req.Headers.Accept.ParseAdd("application/json");
+                    using (var res = await _http.SendAsync(req, cancel).ConfigureAwait(false))
+                    {
+                        var text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        return JudgeOpen((int)res.StatusCode, text);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException || ex is System.IO.IOException || ex is WebException)
+            {
+                return new TrialOpenResult { Kind = TrialOpenKind.NoAnswer };
+            }
+        }
+
+        /// <summary>What an /api/trial/open answer means (pure, for the self-test).</summary>
+        internal static TrialOpenResult JudgeOpen(int status, string body)
+        {
+            var r = new TrialOpenResult { Status = status };
+            JObject o = null;
+            try { o = SignedAnswer.ReadJson(body ?? "") as JObject; } catch (JsonException) { }
+            if (status == 200)
+            {
+                var reserved = o?["reserved"];
+                var ok = o != null && SignedAnswer.Text(o["status"]) == "ok" && reserved != null && reserved.Type == JTokenType.Boolean && (bool)reserved;
+                if (ok) { r.Kind = TrialOpenKind.Ok; r.OpenId = SignedAnswer.Text(o["openId"]); }
+                else r.Kind = TrialOpenKind.BadAnswer;
+                return r;
+            }
+            switch (o == null ? null : SignedAnswer.Text(o["error"]))
+            {
+                case "blocked": r.Kind = TrialOpenKind.Blocked; break;
+                case "closed": r.Kind = TrialOpenKind.Closed; break;
+                case "bad_request": r.Kind = TrialOpenKind.BadRequest; break;
+                case "slow_down":
+                    r.Kind = TrialOpenKind.SlowDown;
+                    var ra = o?["retryAfter"];
+                    if (ra != null && (ra.Type == JTokenType.Integer || ra.Type == JTokenType.Float))
+                    {
+                        var secs = (double)ra;
+                        if (secs > 0 && secs <= 24 * 3600) r.RetryAfter = (int)Math.Ceiling(secs);
+                    }
+                    break;
+                default: r.Kind = status >= 500 || status == 0 ? TrialOpenKind.NoAnswer : TrialOpenKind.BadAnswer; break;
+            }
+            return r;
+        }
 
         public Task<TrialStartResult> StartAsync(TrialContact c, string machineId, string appVersion, CancellationToken cancel)
             => PostAsync(TrialSite.StartPath, new JObject
@@ -402,6 +503,12 @@ namespace DeepCarve.Licensing
         public static readonly string HelpWords =
             "DeepCarve could not give this computer a trial key, so nothing was downloaded. Contact DeepCarve: " +
             LicenseWords.Phone + ", " + LicenseWords.Email + ".";
+        /// <summary>/api/trial/open could not reserve a key (400 bad_request, 429 slow_down that stayed, no answer, an
+        /// answer setup can't use): per the owner's rule the download can't start. The help/contact screen with Try again
+        /// (which re-runs /open); nothing is downloaded and the form never opens.</summary>
+        public static readonly string OpenHelpWords =
+            "DeepCarve could not start the trial download, so nothing was downloaded. Contact DeepCarve: " +
+            LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         /// <summary>The file every Trial download carries (the trial gate, inside payload.zip): the registration setup installs
         /// nothing without it (Registration.RequiredFile), the same test tools\publish-release.ps1 makes on payload.zip.</summary>
         public const string GateFile = "DeepCarve/DeepCarveLicense.dll";
@@ -477,6 +584,60 @@ namespace DeepCarve.Licensing
         public string RequestId { get; private set; }
         /// <summary>The code was sent: its digits can be typed.</summary>
         public bool CodeSent => RequestId != null;
+
+        // ---- /api/trial/open: reserve this PC's key as the launcher opens (owner, 2026-12-12) --------------------------
+        /// <summary>The longest a slow_down retryAfter is waited out before the one retry (a short wait while the welcome
+        /// film plays; a longer one is capped to this).</summary>
+        public const int MaxOpenWaitSeconds = 10;
+        /// <summary>A key is reserved (200 from /open): the form may open. /verify returns the reserved key.</summary>
+        public bool Opened { get; private set; }
+        /// <summary>The website's openId from /open (kept for the log only), or null.</summary>
+        public string OpenId { get; private set; }
+        /// <summary>The system drive's physical disk serial to send at /open (DiskSerial.Current by default; the self-test
+        /// gives a fixed value so it does not depend on this PC's hardware).</summary>
+        public Func<string> GetDiskSerial { get; set; } = DiskSerial.Current;
+        /// <summary>How a slow_down's retryAfter is waited out (Task.Delay, capped; the self-test makes it return at once).</summary>
+        public Func<int, CancellationToken, Task> OpenWait { get; set; } =
+            (secs, ct) => Task.Delay(TimeSpan.FromSeconds(Math.Max(0, Math.Min(MaxOpenWaitSeconds, secs))), ct);
+
+        /// <summary>
+        /// Reserves this PC's trial key (POST /api/trial/open) as the registration launcher opens, before the form. A
+        /// slow_down is honoured once (wait its retryAfter, then one more try). The result sets the screen the setup flow
+        /// reads: <see cref="Opened"/> (the form may open), <see cref="NotAvailable"/> (blocked or closed: the "not
+        /// available" screen, Close only) or <see cref="NeedsHelp"/> (bad_request, a slow_down that stayed, no answer, an
+        /// answer setup can't use: the help/contact screen with Try again). Never texts, never shows the form on failure.
+        /// </summary>
+        public async Task OpenAsync(CancellationToken cancel)
+        {
+            if (NotAvailable || Opened) return;
+            var r = await _client.OpenAsync(_machineId, DiskSerialNow(), _appVersion, cancel).ConfigureAwait(false);
+            if (r.Kind == TrialOpenKind.SlowDown)
+            {
+                await OpenWait(r.RetryAfter ?? 1, cancel).ConfigureAwait(false);
+                r = await _client.OpenAsync(_machineId, DiskSerialNow(), _appVersion, cancel).ConfigureAwait(false);
+            }
+            ApplyOpen(r);
+        }
+
+        private string DiskSerialNow()
+        {
+            try { return GetDiskSerial?.Invoke(); }
+            catch (Exception) { return null; }
+        }
+
+        private void ApplyOpen(TrialOpenResult r)
+        {
+            switch (r.Kind)
+            {
+                case TrialOpenKind.Ok: Opened = true; OpenId = r.OpenId; break;
+                // blocked or closed: the owner's "not available" screen, Close only, never why (the same screen as /start's
+                // not_available). The PC is recorded at open, so a later try from it is refused too.
+                case TrialOpenKind.Blocked:
+                case TrialOpenKind.Closed: MarkNotAvailable(); break;
+                // bad_request, a slow_down that stayed, no answer, an answer setup can't use: the help screen, no form
+                default: NeedsHelp = true; break;
+            }
+        }
         /// <summary>The key can't be had: show the help screen, download nothing.</summary>
         public bool NeedsHelp { get; private set; }
         /// <summary>The trial is not available to this person (403 not_available, or the block list matched here): the

@@ -64,6 +64,9 @@ namespace DeepCarve.Setup
         internal static readonly Color Ground = Color.FromArgb(0xF0, 0xF7, 0xFF);
 
         private readonly bool _picture;                 // made by Screenshots.cs: no flow, no download, no install
+        /// <summary>Set by the screenshots (Screenshots.cs) so a real (non-picture) window reserves its key with no network
+        /// call: /api/trial/open is stubbed to a reserved key. Screenshot mode makes NO network calls.</summary>
+        internal static bool StubOpenReserved;
         private readonly BrandHeader _header = new BrandHeader("Registration setup");
         private readonly StepBar _stepBar = new StepBar(RegisterSteps.Bar);
         private readonly Panel _content = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
@@ -271,6 +274,10 @@ namespace DeepCarve.Setup
             _introTimer.Interval = (int)IntroLimit.TotalMilliseconds;
             _introTimer.Start();
             OpenIntro();
+#if DEEPCARVE_TRIAL
+            // reserve this PC's trial key while the welcome film plays (owner, 2026-12-12): Get started waits for it
+            BeginOpen();
+#endif
         }
 
         /// <summary>The still welcome (no WebView2 on this PC, or the animation's page could not open): the logo and the
@@ -283,8 +290,9 @@ namespace DeepCarve.Setup
             _introEnded = true;
             ShowPage(_still, RegisterSteps.BarStep(RegisterScreen.Intro));
             _footNote.Text = "Setup version " + Brand.Version + ".";
-            Buttons("Get started", GetStarted, "Cancel", Close);
-            ActiveControl = _primary;
+            // Get started still waits for the reserved key (ReadyIfOpen), so the still welcome does not jump the gate
+            Buttons("Get started", GetStarted, "Cancel", Close, primaryEnabled: false);
+            ReadyIfOpen();
         }
 
         private async void OpenIntro()
@@ -310,6 +318,17 @@ namespace DeepCarve.Setup
             if (IsDisposed || Showing != RegisterScreen.Intro || _introEnded) return;
             _introEnded = true;
             _introTimer.Stop();
+            ReadyIfOpen();
+        }
+
+        /// <summary>Lets Get started be pressed once the intro has ended AND (Trial) /api/trial/open has reserved a key
+        /// (RegisterTrial.cs settles the open). A block or a failure shows its own screen instead of this gate.</summary>
+        private void ReadyIfOpen()
+        {
+            if (IsDisposed || Showing != RegisterScreen.Intro || !_introEnded) return;
+#if DEEPCARVE_TRIAL
+            if (_openPending) return;   // still reserving the key; the form opens only after a 200 from /open
+#endif
             _primary.Enabled = true;
             if (!_web.ContainsFocus) ActiveControl = _primary;
         }
@@ -318,6 +337,9 @@ namespace DeepCarve.Setup
         private void GetStarted()
         {
             if (_busy || _picture || Showing != RegisterScreen.Intro || !_introEnded) return;
+#if DEEPCARVE_TRIAL
+            if (_openPending) return;   // no form without a reserved key (owner, 2026-12-12)
+#endif
             if (RegisterSteps.Next(RegisterScreen.Intro, CorelFound) == RegisterScreen.CorelFolder) ShowCorelFolder();
             else StartFlow();
         }

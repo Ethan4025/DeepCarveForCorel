@@ -42,6 +42,8 @@ namespace DeepCarve.Setup
         {
             _folder = string.IsNullOrWhiteSpace(folder) ? Path.Combine(Path.GetTempPath(), "DeepCarveSetup-screens") : Path.GetFullPath(folder);
             Directory.CreateDirectory(_folder);
+            // screenshot mode makes NO network call: a real (non-picture) window reserves its key with /api/trial/open stubbed
+            RegisterForm.StubOpenReserved = true;
             int code = 0;
             var host = new Form { ShowInTaskbar = false, Opacity = 0, Size = new Size(1, 1), StartPosition = FormStartPosition.Manual, Location = new Point(-2000, -2000) };
             host.Shown += async (s, e) =>
@@ -200,6 +202,19 @@ namespace DeepCarve.Setup
                 Check(f.Showing == RegisterScreen.Help && f.PrimaryText == "Try again" && TrialSignup.HelpWords.Contains("330 222 8060") && TrialSignup.HelpWords.Contains("support@deepcarve.online"),
                       "no trial key: the help screen with DeepCarve's phone and email, Try again and Close; nothing downloaded");
                 await Snap(f, "register-6-help-no-key.png");
+                // the trial key could not be reserved as the launcher opened (/api/trial/open: 400 bad_request, a slow_down
+                // that stayed, no answer): the help/contact screen, nothing downloaded; Try again re-runs /api/trial/open
+                f.ShowHelp(TrialSignup.OpenHelpWords, fromOpen: true);
+                Check(f.Showing == RegisterScreen.Help && f.PrimaryText == "Try again"
+                      && TrialSignup.OpenHelpWords.Contains("could not start the trial download")
+                      && TrialSignup.OpenHelpWords.Contains("330 222 8060") && TrialSignup.OpenHelpWords.Contains("support@deepcarve.online"),
+                      "the key could not be reserved as the launcher opened: the help/contact screen, Try again re-runs /api/trial/open");
+                await Snap(f, "register-2o-open-no-key.png");
+                // the block list recorded at open (/api/trial/open: 403 blocked / closed): the same "not available" screen
+                f.ShowNotAvailable(TrialSignup.NotAvailableWords);
+                Check(f.Showing == RegisterScreen.NotAvailable && f.PrimaryText == "Close",
+                      "blocked / closed at open: the \"not available\" support screen, Close only (no form, never why)");
+                await Snap(f, "register-2p-open-blocked.png");
 #endif
 
                 f.ShowProgress("Downloading DeepCarve", "Downloading DeepCarve 0.1.12: 43%", 43, false);
@@ -248,6 +263,11 @@ namespace DeepCarve.Setup
                         await Task.Delay(1500);
                         Check(f.StepsSeen.SequenceEqual(new[] { SetupStep.Register }), "while the form is not sent nothing is looked for or downloaded (steps so far: " + string.Join(" ", f.StepsSeen) + ")");
                         Check(f.Browser == null || f.Browser.Source == RegisterForm.IntroUrl, "the form is not a web page: the browser still holds only the animation (" + f.Browser?.Source + ")");
+#if DEEPCARVE_TRIAL
+                        // the normal path: a key reserved at /api/trial/open (stubbed here) let Get started through to the form
+                        Check(f.Showing == RegisterScreen.Form, "open -> form: with the key reserved at /api/trial/open, Get started opens the registration form");
+                        await Snap(f, "register-2-open-to-form.png");
+#endif
                     }
                     f.Close();
                 }

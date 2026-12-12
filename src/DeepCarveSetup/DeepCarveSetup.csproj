@@ -122,6 +122,7 @@
     <Compile Include="..\Licensing\TrialPublicKey.cs" Link="Licensing\TrialPublicKey.cs" />
     <Compile Include="..\Licensing\SignedAnswer.cs" Link="Licensing\SignedAnswer.cs" />
     <Compile Include="..\Licensing\MachineId.cs" Link="Licensing\MachineId.cs" />
+    <Compile Include="..\Licensing\DiskSerial.cs" Link="Licensing\DiskSerial.cs" />
     <Compile Include="..\Licensing\RestoreConfig.cs" Link="Licensing\RestoreConfig.cs" />
     <Compile Include="..\Licensing\LicenseWords.cs" Link="Licensing\LicenseWords.cs" />
   </ItemGroup>

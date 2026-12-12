@@ -114,6 +114,34 @@ namespace DeepCarve.Licensing
                 Check(TrialSignup.NotAvailableWords == "The DeepCarve trial install is not available. Please contact DeepCarve support at 330-222-8060 or support@deepcarve.online.",
                       "block list: the not-available words are not the owner's");
                 Check(TrialStartClient.Judge(403, "{\"error\":\"not_available\"}", false).Kind == TrialStartKind.NotAvailable, "answer: not_available");
+
+                // ---- /api/trial/open (owner, 2026-12-12: reserve the key as the launcher opens). JudgeOpen, as the site answers.
+                Check(TrialStartClient.JudgeOpen(200, "{\"status\":\"ok\",\"reserved\":true,\"openId\":\"open-7\"}").Kind == TrialOpenKind.Ok &&
+                      TrialStartClient.JudgeOpen(200, "{\"status\":\"ok\",\"reserved\":true,\"openId\":\"open-7\"}").OpenId == "open-7" &&
+                      TrialStartClient.JudgeOpen(200, "{\"status\":\"ok\",\"reserved\":false}").Kind == TrialOpenKind.BadAnswer &&
+                      TrialStartClient.JudgeOpen(200, "{\"status\":\"ok\"}").Kind == TrialOpenKind.BadAnswer &&
+                      TrialStartClient.JudgeOpen(200, "not json").Kind == TrialOpenKind.BadAnswer,
+                      "open: 200 reserved is read, a 200 that did not reserve is not the help screen");
+                Check(TrialStartClient.JudgeOpen(403, "{\"error\":\"blocked\",\"status\":\"blocked\"}").Kind == TrialOpenKind.Blocked &&
+                      TrialStartClient.JudgeOpen(403, "{\"error\":\"closed\"}").Kind == TrialOpenKind.Closed &&
+                      TrialStartClient.JudgeOpen(400, "{\"error\":\"bad_request\"}").Kind == TrialOpenKind.BadRequest &&
+                      TrialStartClient.JudgeOpen(500, "{\"error\":\"server_error\"}").Kind == TrialOpenKind.NoAnswer &&
+                      TrialStartClient.JudgeOpen(308, "").Kind == TrialOpenKind.BadAnswer,
+                      "open: blocked / closed / bad_request / 5xx / a redirect are not read");
+                var slow = TrialStartClient.JudgeOpen(429, "{\"error\":\"slow_down\",\"retryAfter\":4}");
+                Check(slow.Kind == TrialOpenKind.SlowDown && slow.RetryAfter == 4 &&
+                      TrialStartClient.JudgeOpen(429, "{\"error\":\"slow_down\"}").RetryAfter == null,
+                      "open: slow_down with and without its retryAfter is not read");
+                // DiskSerial.Normalize (owner, 2026-12-12): whitespace out, upper-cased, cut to 128; junk/filler -> ""
+                Check(DiskSerial.Normalize(" wd-wx11a2b3c4d5 ") == "WD-WX11A2B3C4D5" && DiskSerial.Normalize("S3Z9NX0M12345") == "S3Z9NX0M12345" &&
+                      DiskSerial.Normalize(null) == "" && DiskSerial.Normalize("") == "" && DiskSerial.Normalize("   ") == "" && DiskSerial.Normalize("ab") == "" &&
+                      DiskSerial.Normalize("....") == "" && DiskSerial.Normalize("0000") == "" && DiskSerial.Normalize("FFFFFFFF") == "" && DiskSerial.Normalize("ffff") == "",
+                      "disk serial: not normalised, or empty/short/no-alnum/all-one-char not dropped");
+                Check(DiskSerial.Normalize("None") == "" && DiskSerial.Normalize("N/A") == "" && DiskSerial.Normalize("UNKNOWN") == "" && DiskSerial.Normalize("Default string") == "" &&
+                      DiskSerial.Normalize("To Be Filled By O.E.M.") == "" && DiskSerial.Normalize("0123456789") == "" && DiskSerial.Normalize("null") == "" &&
+                      DiskSerial.Normalize("Serial Number") == "" && DiskSerial.Normalize(string.Concat(Enumerable.Repeat("AB3D", 50))).Length == 128,
+                      "disk serial: a filler value (NONE/NULL/N/A/UNKNOWN/Default string/To Be Filled By O.E.M./0123456789) is sent, or 128 is not the cap");
+
                 using (var rsa = new RSACng(2048))
                 using (var site = new FakeSite(rsa))
                 {
@@ -566,6 +594,45 @@ namespace DeepCarve.Licensing
                         Run(s7.SendCodeAsync(pat, CancellationToken.None));
                         Run(s7.VerifyAsync(Code, CancellationToken.None));
                         Check(s7.Done && s7.Download == null && s7.ToRegistration(linkHttp).NeedsHelp, "link: a plain-http link off this PC is used");
+
+                        // ---- /api/trial/open: reserve the key as the launcher opens (owner, 2026-12-12) --------------------
+                        TrialSignup Opener()
+                        {
+                            var sg = New();
+                            sg.GetDiskSerial = () => " wd-test-serial-01 ";          // a fixed serial, not this PC's hardware
+                            sg.OpenWait = (secs, ct) => Task.CompletedTask;          // no real wait while the test runs
+                            return sg;
+                        }
+                        void Open(TrialSignup sg) => sg.OpenAsync(CancellationToken.None).GetAwaiter().GetResult();
+                        // a reserved key: the form may open; the call carries this PC's id and the normalised disk serial only
+                        var o1 = Opener(); Open(o1);
+                        Check(o1.Opened && !o1.NeedsHelp && !o1.NotAvailable, "open: a 200 does not let the form open");
+                        var ob = site.LastBody(TrialSite.OpenPath);
+                        Check(ob != null && (string)ob["machineId"] == Pc && (string)ob["diskSerial"] == "WD-TEST-SERIAL-01" && (string)ob["appVersion"] == "0.1.12" &&
+                              ob.Properties().All(x => new[] { "machineId", "diskSerial", "appVersion" }.Contains(x.Name)) && site.OpenDisk == "WD-TEST-SERIAL-01",
+                              "open: the call does not send this PC's id, the normalised disk serial and the version (and nothing typed)");
+                        // blocked, then closed: the not-available screen, no form, no key
+                        site.OpenError = "blocked"; var o2 = Opener(); Open(o2);
+                        Check(o2.NotAvailable && !o2.Opened && !o2.NeedsHelp && site.LastStatus(TrialSite.OpenPath) == 403, "open: blocked is not the not-available screen");
+                        site.OpenError = "closed"; var o3 = Opener(); Open(o3);
+                        Check(o3.NotAvailable && !o3.Opened && site.LastStatus(TrialSite.OpenPath) == 403, "open: closed is not the not-available screen");
+                        // bad_request: the help screen, no form
+                        site.OpenError = "bad_request"; var o4 = Opener(); Open(o4);
+                        Check(o4.NeedsHelp && !o4.Opened && !o4.NotAvailable && site.LastStatus(TrialSite.OpenPath) == 400, "open: bad_request is not the help screen");
+                        site.OpenError = null;
+                        // slow_down once: honoured, tried once more, the form opens (two /open calls)
+                        site.OpenSlowOnce = true; var o5 = Opener(); var opens5 = site.Opens; Open(o5);
+                        Check(o5.Opened && !o5.NeedsHelp && site.Opens == opens5 + 2, "open: slow_down is honoured once and the retry reserves a key");
+                        site.OpenSlowOnce = false; site.OpenSlowAlways = true;
+                        // slow_down that stays: the one retry also slows -> the help screen, no form
+                        var o6 = Opener(); var opens6 = site.Opens; Open(o6);
+                        Check(o6.NeedsHelp && !o6.Opened && !o6.NotAvailable && site.Opens == opens6 + 2, "open: a slow_down that stays is not the help screen after one retry");
+                        site.OpenSlowAlways = false;
+                        // the site unreachable: the download can't start -> the help screen, no form (owner's rule)
+                        var openDown = new TrialSignup(new TrialStartClient(http, FakeSite.ClosedPort()), Pc, "0.1.12") { GetDiskSerial = () => "", OpenWait = (secs, ct) => Task.CompletedTask };
+                        Open(openDown);
+                        Check(openDown.NeedsHelp && !openDown.Opened && !openDown.NotAvailable, "open: the site unreachable is not the help screen (the form must not open without a key)");
+
                         Check(site.Twilio == 0, "nothing here may text anyone");
                     }
                     finally { TrialPublicKey.UseForTest(null, null); }
@@ -636,6 +703,18 @@ namespace DeepCarve.Licensing
             public volatile bool CheckTrouble;
             /// <summary>429 too_many_codes without its retryAfter (as an older site would answer).</summary>
             public volatile bool OmitRetryAfter;
+            /// <summary>/api/trial/open answers this error instead of reserving: "blocked" (403), "closed" (403) or
+            /// "bad_request" (400); null reserves a key.</summary>
+            public volatile string OpenError;
+            /// <summary>/api/trial/open answers 429 slow_down: once (then reserves) or every time.</summary>
+            public volatile bool OpenSlowOnce, OpenSlowAlways;
+            /// <summary>The retryAfter seconds /api/trial/open sends with slow_down.</summary>
+            public volatile int OpenRetryAfter = 2;
+            private int _slowed, _opens;
+            private volatile string _openDisk;
+            /// <summary>The diskSerial the last /api/trial/open carried (null when none), and how many /open calls came.</summary>
+            public string OpenDisk => _openDisk;
+            public int Opens => _opens;
             private int _texts, _crm;
             /// <summary>The made-up texts "sent" (none leaves this PC) and the CRM updates /phone would make.</summary>
             public int Texts => _texts;
@@ -749,7 +828,7 @@ namespace DeepCarve.Licensing
                     }
                     if (path == "/loop") { Redirect(s, "/loop"); return; }
                     if (path == "/away") { Redirect(s, "http://example.invalid/DeepCarveSetup-Trial.exe"); return; }
-                    if (path != TrialSite.StartPath && path != TrialSite.PhonePath && path != TrialSite.VerifyPath) { Json(s, 404, new JObject { ["error"] = "not_found" }); return; }
+                    if (path != TrialSite.OpenPath && path != TrialSite.StartPath && path != TrialSite.PhonePath && path != TrialSite.VerifyPath) { Json(s, 404, new JObject { ["error"] = "not_found" }); return; }
                     // lib\handler.js: POST + a JSON object, else bad_request; a throw is 500 server_error
                     int status; JObject answer;
                     if (parts[0] != "POST") { status = 405; answer = Err("bad_request"); }
@@ -819,6 +898,24 @@ namespace DeepCarve.Licensing
             {
                 var now = Now;
                 status = 200;
+                if (path == TrialSite.OpenPath)
+                {
+                    Interlocked.Increment(ref _opens);
+                    if (OpenError == "closed") { status = 403; return Err("closed"); }
+                    if (OpenError == "blocked") { status = 403; return new JObject { ["error"] = "blocked", ["status"] = "blocked" }; }
+                    if (OpenError == "bad_request") { status = 400; return Err("bad_request"); }
+                    if (OpenSlowAlways || (OpenSlowOnce && Interlocked.CompareExchange(ref _slowed, 1, 0) == 0))
+                    {
+                        status = 429;
+                        var o = new JObject { ["error"] = "slow_down" };
+                        if (!OmitRetryAfter) o["retryAfter"] = OpenRetryAfter;
+                        return o;
+                    }
+                    var openMachine = body["machineId"]?.Type == JTokenType.String ? (string)body["machineId"] : null;
+                    if (openMachine == null || !System.Text.RegularExpressions.Regex.IsMatch(openMachine, "^[0-9a-f]{64}$")) { status = 400; return Err("bad_request"); }
+                    _openDisk = body["diskSerial"]?.Type == JTokenType.String ? (string)body["diskSerial"] : null;
+                    return new JObject { ["status"] = "ok", ["reserved"] = true, ["openId"] = "open-" + Interlocked.Increment(ref _ids) };
+                }
                 if (path == TrialSite.StartPath)
                 {
                     if (StartError == "closed") { status = 403; return Err("closed"); }

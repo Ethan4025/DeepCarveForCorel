@@ -263,6 +263,7 @@ $setupProj = @"
     <Compile Include="$root\src\Licensing\TrialPublicKey.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\Licensing\SignedAnswer.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\Licensing\MachineId.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\DiskSerial.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\Licensing\RestoreConfig.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\Licensing\LicenseWords.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\IUpdateSource.cs" />

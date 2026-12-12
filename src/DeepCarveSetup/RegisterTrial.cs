@@ -55,6 +55,9 @@ namespace DeepCarve.Setup
         private readonly Label _notAvailableText = Para(TrialSignup.NotAvailableWords);
         private TaskCompletionSource<Registration> _phoneDone;
         private TrialSignup _signup;
+        /// <summary>True from the welcome launch until /api/trial/open has settled (RegisterForm.ReadyIfOpen gates Get
+        /// started on it): the form cannot open before a key is reserved (owner, 2026-12-12).</summary>
+        private bool _openPending;
         private PhoneStage _stage;
         private bool _phoneBusy;
         /// <summary>429 too_many_codes with a retryAfter up to an hour (TrialSignup.WaitUntilUtc): the screen stays, says
@@ -133,10 +136,52 @@ namespace DeepCarve.Setup
         private Task<Registration> AskRegistrationAsync()
         {
             if (_signup != null && _signup.Done) return Task.FromResult(KeyRegistration());
-            _signup = new TrialSignup(new TrialStartClient(WebSetup.Http, TrialBase), MachineId.Current(), Brand.Version);
+            // the signup was made at /api/trial/open (BeginOpen), the key already reserved; reuse it so /start,/phone,/verify
+            // run on the same PC id. A fresh one only when open was skipped (the key-help Try again clears it).
+            if (_signup == null) _signup = NewSignup();
             _phoneDone = new TaskCompletionSource<Registration>(TaskCreationOptions.RunContinuationsAsynchronously);
             ShowRegistrationForm(null);
             return _phoneDone.Task;
+        }
+
+        private TrialSignup NewSignup() => new TrialSignup(new TrialStartClient(WebSetup.Http, TrialBase), MachineId.Current(), Brand.Version);
+
+        // ---- /api/trial/open: reserve the key as the launcher opens (owner, 2026-12-12) -------------------------------
+
+        /// <summary>Starts /api/trial/open while the welcome film plays, before the form. A reserved key lets Get started
+        /// through (ReadyIfOpen); a block or closed shows the "not available" screen; anything else the help/contact screen
+        /// with Try again (which re-runs /open). The form never opens without a reserved key.</summary>
+        private void BeginOpen()
+        {
+            if (_picture) return;                 // the screenshots make no network calls
+            _signup = NewSignup();
+            _openPending = true;
+            if (StubOpenReserved) { _openPending = false; ReadyIfOpen(); return; }   // screenshots' real-window test: no network
+            var sg = _signup;
+            Task.Run(() => sg.OpenAsync(CancellationToken.None)).ContinueWith(t =>
+            {
+                if (IsDisposed) return;
+                BeginInvoke(new Action(() => OpenSettled(sg, t)));
+            }, TaskScheduler.Default);
+        }
+
+        private void OpenSettled(TrialSignup sg, Task t)
+        {
+            if (IsDisposed || sg != _signup) return;   // a newer Try again replaced it
+            _openPending = false;
+            if (sg.NotAvailable) { ShowNotAvailable(TrialSignup.NotAvailableWords); return; }
+            if (sg.Opened && !t.IsFaulted) { ReadyIfOpen(); return; }
+            ShowHelp(TrialSignup.OpenHelpWords, fromOpen: true);   // bad_request, slow_down that stayed, no answer, a fault
+        }
+
+        /// <summary>Try again on the open help screen: reserve the key again (the owner's rule records the PC at open),
+        /// replaying the welcome from the top.</summary>
+        internal void RetryOpen()
+        {
+            _signup = null;
+            _openPending = false;
+            _waitUntil = null;
+            ShowIntro();
         }
 
         /// <summary>The key is had: the website's link, the only download (checked by size and SHA-256, its host and every
@@ -413,15 +458,16 @@ namespace DeepCarve.Setup
         }
 
         /// <summary>The key could not be had: nothing was downloaded; DeepCarve's phone and email, Try again and Close.</summary>
-        internal void ShowHelp(string words)
+        internal void ShowHelp(string words, bool fromOpen = false)
         {
-            if (InvokeRequired) { BeginInvoke(new Action<string>(ShowHelp), words); return; }
+            if (InvokeRequired) { BeginInvoke(new Action(() => ShowHelp(words, fromOpen))); return; }
             Showing = RegisterScreen.Help;
             ShowPage(_helpPage, RegisterSteps.BarStep(RegisterScreen.Help), true);
             _helpText.Text = string.IsNullOrWhiteSpace(words) ? TrialSignup.HelpWords : words;
             _footNote.Text = "Setup version " + Brand.Version + ". Nothing was downloaded or installed.";
             _waitTimer.Stop();
-            Buttons("Try again", () => { _signup = null; _waitUntil = null; StartFlow(); }, "Close", Close);
+            // open help (no key reserved): Try again re-runs /api/trial/open; otherwise it retries the download/key flow
+            Buttons("Try again", fromOpen ? (Action)RetryOpen : () => { _signup = null; _waitUntil = null; StartFlow(); }, "Close", Close);
         }
 
         /// <summary>The trial is not available (owner, 2026-12-12: the block list, or the site's 403 not_available): the
