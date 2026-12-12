@@ -148,6 +148,11 @@ namespace DeepCarve.Corel.Tools
                 case "steeled.fil": return GraniteFinish.Frost;
                 case "horizontal.fil":
                 case "vertical.fil": return GraniteFinish.Pitched;
+                // owner, 2026-12-12: the pictures DeepCarve makes from Polish.fil for a granite with none (FillsMade)
+                case "sawn.fil": return GraniteFinish.Rough;
+                case "rock.fil":
+                case "rockacross.fil":
+                case "rockdown.fil": return GraniteFinish.Pitched;
                 default: return null;
             }
         }
@@ -438,7 +443,12 @@ namespace DeepCarve.Corel.Tools
         public string File(GraniteFinish f, bool wide, bool basePiece = false)
         {
             if (FillsFinish.Picture(f) == GraniteFinish.Frost) return FillsSteeled.For(this);
-            return LibraryFile(f, wide, basePiece);
+            var real = LibraryFile(f, wide, basePiece);
+            if (real != null) return real;
+            // owner, 2026-12-12: no Sawn or Rock Pitch picture of its own (a Gemstone granite, a PC without the Granite
+            // Textures): the one DeepCarve makes from its Polish.fil (FillsMade); a real picture always wins
+            var made = FillsMade.KindFor(f, wide, basePiece);
+            return made == null ? null : FillsMade.For(this, made.Value);
         }
 
         /// <summary>The finish's file in the granite's own folder (for Steeled: the Frost.fil it falls back to), or null.</summary>
@@ -458,6 +468,20 @@ namespace DeepCarve.Corel.Tools
         {
             if (FillsFinish.IsPlain(f)) return false;
             if (FillsFinish.Picture(f) == GraniteFinish.Frost) return FillsSteeled.CanMake(this);
+            if (LibraryFile(f, wide, basePiece) != null) return true;
+            // Sawn and Rock Pitch: made from Polish.fil when there is no real picture (FillsMade, 2026-12-12)
+            return FillsMade.KindFor(f, wide, basePiece) != null && FillsMade.CanMake(this);
+        }
+
+        /// <summary>
+        /// True when the granite has a REAL picture for the finish, not one DeepCarve would make (owner, 2026-12-12:
+        /// SbGranites.Resolve tries a granite of the same name, then a twin, with a real picture before a made one): its own
+        /// library file; for Steeled, the Frost.fil it is best made from.
+        /// </summary>
+        public bool HasReal(GraniteFinish f, bool wide, bool basePiece = false)
+        {
+            if (FillsFinish.IsPlain(f)) return false;
+            if (FillsFinish.Picture(f) == GraniteFinish.Frost) return FillsSteeled.HasFrost(this);
             return LibraryFile(f, wide, basePiece) != null;
         }
 
@@ -541,7 +565,8 @@ namespace DeepCarve.Corel.Tools
             if (f == null) return false;
             // owner, 2026-12-10: a Steeled picture DeepCarve made (Granite Fills\Steeled\gt|dc\<folder>\Steeled.fil) belongs to
             // the granite its place names
-            var made = FillsSteeled.KeyOf(file);
+            // and (2026-12-12) a Sawn or Rock Pitch picture DeepCarve made (Granite Fills\Made\gt|dc\<folder>\Sawn.fil ...)
+            var made = FillsSteeled.KeyOf(file) ?? FillsMade.KeyOf(file);
             if (made != null)
             {
                 var mg = Find(made);

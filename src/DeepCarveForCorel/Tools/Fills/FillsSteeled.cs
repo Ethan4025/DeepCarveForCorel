@@ -12,7 +12,7 @@ namespace DeepCarve.Corel.Tools
     /// granite's Frost.fil; the libraries have no Steeled picture, so DeepCarve makes one per granite from its own
     /// pictures: the Frost.fil (the frosted look in the granite's own color) a little brighter and a little flatter, with a
     /// trace of the polished crystals (Polish.fil) and a very fine even grain. A granite with only Polish.fil gets it from
-    /// that, much lighter and flatter.
+    /// that, much lighter and flatter; since 2026-12-12 from the Sawn picture DeepCarve makes for it (FillsMade).
     /// <para>
     /// Made on first use into DeepCarve's own folder, Documents\DeepCarve\Granite Fills\Steeled\{gt|dc}\&lt;granite
     /// folder&gt;\Steeled.fil (gt: the Granite Textures, dc: the shop's own granites), with Steeled.txt beside it saying
@@ -107,6 +107,10 @@ namespace DeepCarve.Corel.Tools
             if (g == null) return null;
             string frost = Source(g, "Frost.fil"), polish = Source(g, "Polish.fil");
             if (frost == null && polish == null) return null;
+            // owner, 2026-12-12: a granite with Polish.fil only makes its Steeled from the Sawn picture DeepCarve made for it
+            // (FillsMade), as one with Frost.fil does from that, so its Steeled is the Sawn look a little brighter with a fine
+            // texture on every computer (from Polish.fil alone it came out darker than Sawn)
+            if (frost == null) frost = FillsMade.For(g, MadeKind.Sawn);
             try
             {
                 var target = CachePath(g);
@@ -139,7 +143,7 @@ namespace DeepCarve.Corel.Tools
             }
         }
 
-        private static bool Inside(string path, string folder)
+        internal static bool Inside(string path, string folder)
         {
             try
             {
@@ -197,7 +201,7 @@ namespace DeepCarve.Corel.Tools
             finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
         }
 
-        private static void Swap(string tmp, string target)
+        internal static void Swap(string tmp, string target)
         {
             if (File.Exists(target)) File.Replace(tmp, target, null, true);
             else File.Move(tmp, target);
@@ -280,7 +284,7 @@ namespace DeepCarve.Corel.Tools
         }
 
         // smooth value noise that repeats over the picture (cells about `cell` pixels across), -1..1
-        private static double Value(int x, int y, int w, int h, double cell, uint seed)
+        internal static double Value(int x, int y, int w, int h, double cell, uint seed)
         {
             int nx = Math.Max(1, (int)Math.Round(w / cell)), ny = Math.Max(1, (int)Math.Round(h / cell));
             double gx = (double)x * nx / w, gy = (double)y * ny / h;
@@ -300,7 +304,7 @@ namespace DeepCarve.Corel.Tools
         }
 
         // 32-bit BGR pixels of a picture at w x h (another size is scaled to it)
-        private static byte[] Pixels(BitmapSource src, int w, int h)
+        internal static byte[] Pixels(BitmapSource src, int w, int h)
         {
             BitmapSource s = src.Format == PixelFormats.Bgr32 ? src : new FormatConvertedBitmap(src, PixelFormats.Bgr32, null, 0);
             if (s.PixelWidth != w || s.PixelHeight != h)
@@ -313,7 +317,7 @@ namespace DeepCarve.Corel.Tools
         }
 
         // the average lightness (Rec. 601) and the average of each channel (B, G, R) of 32-bit BGR pixels
-        private static void Means(byte[] px, out double light, out double[] chan)
+        internal static void Means(byte[] px, out double light, out double[] chan)
         {
             double b = 0, g = 0, r = 0; long n = px.Length / 4;
             for (int i = 0; i < px.Length; i += 4) { b += px[i]; g += px[i + 1]; r += px[i + 2]; }
@@ -331,7 +335,7 @@ namespace DeepCarve.Corel.Tools
         private static double Smooth(double t) => t * t * (3 - 2 * t);
 
         // -1..1 from a grid point and the seed (the same every time)
-        private static double Noise(int i, int j, uint seed)
+        internal static double Noise(int i, int j, uint seed)
         {
             unchecked
             {
@@ -341,7 +345,7 @@ namespace DeepCarve.Corel.Tools
             }
         }
 
-        private static uint Fnv(string s)
+        internal static uint Fnv(string s)
         {
             unchecked
             {
