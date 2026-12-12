@@ -15,12 +15,17 @@
        Trial the 30-day trial: the same features, with the trial gate (src\Licensing, DeepCarveLicense.dll) behind the one
              license policy of the add-on (src\DeepCarveForCorel\Policy). Build it with -p:DeepCarveEdition=Trial
              (tools\make-setup.ps1 -Edition Trial). The constant DEEPCARVE_TRIAL is set for it; only the policy folder,
-             src\Licensing and setup use it. -->
+             src\Licensing and setup use it.
+       The Trial edition carries NO GitHub key (owner, 2026-12-12: the Trial setup goes to anyone who registers, and the
+       key reads the whole releases repo): DEEPCARVE_NO_UPDATE_KEY is set for it, UpdateKey.cs and GitHubReleaseSource.cs
+       are not compiled (DeepCarveForCorel.csproj, DeepCarveSetup.csproj; DeepCarveLicense.dll never has them) and no key
+       resource is embedded. Its updates and the restore come from deepcarve.design (src\Licensing\TrialUpdates.cs).
+       The feature files name only DEEPCARVE_NO_UPDATE_KEY, never the edition. -->
   <PropertyGroup>
     <DeepCarveEdition Condition="'$(DeepCarveEdition)' == ''">Full</DeepCarveEdition>
   </PropertyGroup>
   <PropertyGroup Condition="'$(DeepCarveEdition)' == 'Trial'">
-    <DefineConstants>$(DefineConstants);DEEPCARVE_TRIAL</DefineConstants>
+    <DefineConstants>$(DefineConstants);DEEPCARVE_TRIAL;DEEPCARVE_NO_UPDATE_KEY</DefineConstants>
   </PropertyGroup>
 
 </Project>

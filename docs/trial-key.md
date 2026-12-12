@@ -282,6 +282,9 @@ What the add-on side does with the answer:
   (GitHub adds it to new uploads) and a size, or the website skips it. `tools\publish-release.ps1 -Edition Trial` now
   publishes one (with the owner's `-Approved` each time), carrying `DeepCarveSetup-Trial.exe` and the registration setup
   as `DeepCarveRegister.exe`, the file https://download.deepcarve.design/ hands the public (`docs\Trial-Merge.md`).
+- **The two calls that replace the GitHub key** (2026-12-12): `/api/trial/update` and `/api/full/restore`, below in
+  "Updates and restore (proposed)". Until the website answers them, a Trial add-on finds no update and the restore
+  from the prompt cannot download (it says deepcarve.design could not be reached, or did not take the sign-in).
 - **The deployment's domains**: the code has no redirects, but `deepcarve.design` must be the primary domain in Vercel
   (www redirecting to it, never the other way), or every call is a 3xx and setup shows the help screen.
 - **Its own copy of this page** (`docs\trial-key.md` in the website folder) is the older text of this page (it still says
@@ -295,3 +298,56 @@ routes (405 for a non-POST); `server_error` for a crash and for Twilio trouble o
 `size` and `sha256`, picked by version, skipping releases without a digest, a size or a link; `limit` and `retryAfter` on
 `429 too_many_codes` and `retryAfter` on `429 slow_down`; number changes counted only for a new number, after a sent code;
 `trial_used` at `/start` before any text; `closed` at `/verify`.
+
+## Updates and restore (proposed)
+
+Owner, 2026-12-12: take the GitHub update key out of the Trial edition. `DeepCarveSetup-Trial.exe` goes to anyone who
+registers, and the key built into it read the whole private releases repo, the Full edition too. So no Trial file holds
+a GitHub key any more (not the setup, not a file in its payload, not `DeepCarveRegister.exe`), and the Trial add-on's
+updates and the restore after a paid sign-in come from the website. The Full edition is unchanged (its key, its GitHub
+updates).
+
+**PROPOSED to the website; nothing answers them yet.** The website may rename them: the paths are in ONE place in the
+desktop code, `TrialSite.UpdatePath` and `TrialSite.RestorePath` in `src\Licensing\TrialStart.cs`, on the same base as
+the trial calls (`TrialSite.Base`, https://download.deepcarve.design; a test server only on this PC). No redirects on
+these two calls (as the trial calls); the `download.url` they give may redirect (https only, at most 5).
+
+### `POST {base}/api/trial/update`
+
+The Trial add-on's update check: once each time CorelDRAW opens (25 s after), and Settings > Updates > Check now.
+
+Body: `{ "key": "DCT-XXXX-XXXX-XXXX", "machineId": "<64 hex>", "appVersion": "0.1.12" }` (the kept trial key and this
+PC's id, as `/api/trial/activate`; no key on the PC: the add-on does not call).
+
+| Answer | Meaning | The add-on |
+|---|---|---|
+| `200 { "download": { "url", "sha256", "size", "version" } }` | a newer Trial build: `DeepCarveSetup-Trial.exe` of the newest `trial-v` release, as `/api/trial/verify` gives it | shows "DeepCarve x is ready"; Update downloads it (size and SHA-256 checked), takes it only when its payload carries `DeepCarve/DeepCarveLicense.dll` (a Full build is deleted), then installs it quietly when CorelDRAW closes, as before |
+| `200 { "download": null }` | nothing newer for this version | "Up to date." |
+| `403 { "error": "expired" \| "revoked" \| "too_many_computers" }` | no update for this key | nothing downloaded |
+| `404 { "error": "unknown_key" }` | | nothing downloaded |
+| `429 { "retryAfter": <seconds> }` | slow down | no update check before then (kept in `update-hold.txt` in the license folder, so also not at the next CorelDRAW start; at most 7 days; 1 hour without `retryAfter`) |
+| `500 { "error": "server_error" }` | | "Could not reach the update server." |
+
+`url` must be https, `sha256` 64 hex, `size` > 0, `version` a.b.c. The website should answer `download` only for a
+version newer than `appVersion` (the add-on also compares).
+
+### `POST {base}/api/full/restore`
+
+After a confirmed deepcarve.online sign-in from the Trial prompt ("Sign in", any time): the Full edition replaces the
+Trial files once CorelDRAW is closed.
+
+Header: `Authorization: Bearer <deepcarve.online access token>` (the `accessToken` of `/api/auth/session` for that
+sign-in). Body: `{ "key": "DCT-...", "machineId": "<64 hex>" }` (the key may be empty on a PC that never had one).
+
+| Answer | The add-on |
+|---|---|
+| `200 { "download": { "url", "sha256", "size", "version" } }`: the newest Full `DeepCarveSetup.exe` (a `v` release) | downloads it, checks size and SHA-256 and that it is the Full edition (no `DeepCarveLicense.dll` inside; a Trial build is deleted), then the helper puts it in place when CorelDRAW is closed |
+| `401 { "error": "not_signed_in" }`: the token is not a signed-in subscriber | stays locked: "deepcarve.design did not take this sign-in, so DeepCarve stays locked. ..." |
+| `5xx` | "The download server could not be reached. Nothing was downloaded. ..." |
+
+The website checks the token against deepcarve.online (signed in, an active subscription) before it hands out the
+Full link. The desktop sends the token only in this header of this call: never in a log line, a message, a file or
+any other request.
+
+Code only, not yet tried: tested against a made-up site on 127.0.0.1 (`src\Licensing\TrialUpdateSelfTest.cs`, run by
+`tools\check-license.ps1`: "trial update and restore OK").

@@ -21,6 +21,11 @@ namespace DeepCarve.Licensing
         public const string StartPath = "/api/trial/start";
         public const string VerifyPath = "/api/trial/verify";
         public const string PhonePath = "/api/trial/phone";
+        /// <summary>The Trial add-on's update check (TrialUpdates.cs). PROPOSED to the website (docs\trial-key.md, "Updates and
+        /// restore (proposed)"): the website may rename it; change it here only.</summary>
+        public const string UpdatePath = "/api/trial/update";
+        /// <summary>The Full download after a confirmed paid sign-in (RestoreFlow, FullRestoreSource). PROPOSED, as above.</summary>
+        public const string RestorePath = "/api/full/restore";
 
         /// <summary>
         /// The address to use: <see cref="Base"/>, or a test server given on setup's command line (--trial-site), which is

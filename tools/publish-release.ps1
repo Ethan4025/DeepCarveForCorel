@@ -56,6 +56,10 @@
 # Publishing a Trial release needs the trial public key built in (src\Licensing\TrialPublicKey.cs) and the owner's OK
 # for that release each time: -Approved (without it the script stops before anything is built or published). A real
 # Trial run is -FromPreview only (2026-12-12): -Approved without it is refused, since only -FromPreview checks the commit.
+# The Trial edition carries NO GitHub key (owner, 2026-12-12; its add-on updates and the restore come from deepcarve.design):
+# tools\update-key.txt is not needed for it, the add-on inside must have no key resource ("no update key"), and
+# tools\check-no-key.ps1 runs on DeepCarveSetup-Trial.exe AND on every file inside its payload.zip (the dry run, and the
+# -FromPreview gate again); a key anywhere stops the run.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -Bump none -DryRun
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -WhatIf
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -Approved
@@ -211,7 +215,7 @@ if ($WhatIf) {
   'What if (nothing is changed, built or published):'
   "  version: $old -> $ver" + $(if ($Bump -eq 'none') { ' (not bumped)' } else { '' })
   "  channel: $Channel" + $(if ($Channel -eq 'beta') { ' (a test release, --prerelease)' } else { ' (a full release; needs -Approved)' })
-  '  update key: ' + $(if (Test-Path -LiteralPath $keyFile) { 'tools\update-key.txt found' } elseif ($AllowNoKey) { 'not found (-AllowNoKey: the setup will have updates off)' } else { 'not found: the real run would stop here' })
+  '  update key: ' + $(if ($isTrial) { 'not used: the Trial edition carries no GitHub key (its updates come from deepcarve.design)' } elseif (Test-Path -LiteralPath $keyFile) { 'tools\update-key.txt found' } elseif ($AllowNoKey) { 'not found (-AllowNoKey: the setup will have updates off)' } else { 'not found: the real run would stop here' })
   if ($isTrial) { '  trial public key: ' + $(if ($trialKeyBuilt) { 'built in (src\Licensing\TrialPublicKey.cs)' } else { 'NOT built in: a real Trial release would stop here (npm run key:public in the website folder)' }) }
   "  1. set <Version>$ver</Version> in src\Directory.Build.props"
   '  edition: ' + $Edition + '   tag ' + $tag + ', files ' + $setupName + $(if ($isTrial) { ', ' + $regName } else { '' }) + ' and ' + $infoName
@@ -222,6 +226,7 @@ if ($WhatIf) {
   if ($isTrial) {
     '     and copy ' + $regBuilt.Substring($root.Length + 1) + ' (the registration setup, the website''s file) to ' + $regExe.Substring($root.Length + 1)
     '     then tools\check-no-key.ps1 on it (stops if a download key is inside) and check it is the Trial registration build of this version'
+    '     and tools\check-no-key.ps1 on ' + $setupName + ' and every file inside its payload.zip (stops if a download key is anywhere)'
     foreach ($f in @($exe, $regExe)) {
       if (Test-Path -LiteralPath $f) { '     there now: {0,-26} {1,12:N0} bytes  sha256 {2}' -f (Split-Path $f -Leaf), (Get-Item -LiteralPath $f).Length, (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }
     }
@@ -236,7 +241,7 @@ if ($WhatIf) {
 }
 
 # 2. the key (-FromPreview: the add-on inside the tested setup is checked for it instead)
-if (-not $FromPreview -and -not (Test-Path -LiteralPath $keyFile) -and -not $AllowNoKey) {
+if (-not $isTrial -and -not $FromPreview -and -not (Test-Path -LiteralPath $keyFile) -and -not $AllowNoKey) {
   throw 'tools\update-key.txt is missing, so this setup could never update itself. Save the read-only key there (docs\Updates.md), or add -AllowNoKey.'
 }
 if (-not $DryRun -and -not (Test-Path -LiteralPath $gh)) { throw "GitHub CLI not found at $gh." }
@@ -265,7 +270,8 @@ try {
   $check
   # every line of the check must be one of its OK lines (or the gate's note); all of them must be there
   $need = @('check build OK', 'DeepCarve Files and Setup build OK', 'self-tests OK', 'window page OK', 'shape builder ids OK', '3D Proof page OK',
-    'workspace script OK', 'license build OK', 'license self-test OK', 'trial add-on build OK', 'trial policy, update and setup self-tests OK', 'edition source check OK', 'installer trial flow OK')
+    'workspace script OK', 'license build OK', 'license self-test OK', 'trial add-on build OK', 'trial policy, update and setup self-tests OK', 'edition source check OK', 'installer trial flow OK',
+    'trial update and restore OK', 'trial build key scan OK')
   $other = @($check | Where-Object { $_ -and $need -notcontains $_ -and $_ -notlike 'license gate:*' })
   $missing = @($need | Where-Object { $check -notcontains $_ })
   if ($other.Count -or $missing.Count) { throw "The build check did not pass (missing: $($missing -join ', '); not an OK line: $($other -join ' | ')). Nothing was published." }
@@ -297,6 +303,15 @@ try {
   if (-not $isTrial -and $gate) { throw 'The Full setup carries the trial gate (DeepCarveLicense.dll). Nothing was published.' }
   if ($NoFonts -and $mlc -gt 0) { throw "-NoFonts, but the setup carries $mlc files in DeepCarve/Fonts/MLC. Nothing was published." }
   "Add-on in the setup: the $Edition edition, version $dllVer, $addonFiles files, " + $(if ($mlc) { "$mlc MLC font files" } else { 'no MLC fonts' })
+  # 4c2. the Trial edition carries no GitHub key (2026-12-12): the setup's bytes and every file of its payload.zip
+  if ($isTrial) {
+    $ErrorActionPreference = 'Continue'
+    $k1 = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-no-key.ps1') -Exe $exe 2>&1 | ForEach-Object { "$_" }); $c1 = $LASTEXITCODE
+    $k2 = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-no-key.ps1') -Zip $payloadZip 2>&1 | ForEach-Object { "$_" }); $c2 = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    $k1; $k2
+    if ($c1 -ne 0 -or $c2 -ne 0) { throw "$setupName or a file inside it carries a download key. Nothing was published." }
+  }
 
   # 4d. the Trial release's registration setup (the file the website hands the public), built above by -Register from this
   # commit and version: copied as DeepCarveRegister.exe, then checked for a download key (tools\check-no-key.ps1) and that

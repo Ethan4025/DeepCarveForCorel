@@ -10,7 +10,15 @@
 # Prints one line and NEVER the key: "No download key in <file> (<n> keys looked for)", or "...: a download key is inside
 # (<how>)" and exits 1. Without key files it says so (nothing to look for) and exits 0. -KeyFile gives other key files
 # (tools\check-build.ps1 uses made-up keys).
-param([Parameter(Mandatory = $true)][string]$Exe, [string[]]$KeyFile = @())
+#
+# 2026-12-12 (owner: "take the GitHub update key out of the Trial edition"): every Trial file is checked, not only the
+# registration setup. -Zip <payload.zip> looks through EVERY file inside the zip the same way (a setup's payload.zip is
+# compressed inside the .exe, so the .exe's own bytes do not show what is in it). In a program file (.dll / .exe: "MZ")
+# it also looks for the code that reads a built-in key (the classes UpdateKey and GitHubReleaseSource): a Trial build must
+# not have it at all.
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-no-key.ps1 -Zip src\DeepCarveSetup\payload.zip
+param([string]$Exe, [string]$Zip, [string[]]$KeyFile = @())
 $ErrorActionPreference = 'Stop'
 if (-not $KeyFile.Count) { $KeyFile = @((Join-Path $PSScriptRoot 'update-key.txt'), (Join-Path $PSScriptRoot 'setup-key.txt')) }
 # the same 32 bytes as $pad in tools\make-update-key.ps1 and src\DeepCarveForCorel\Updates\UpdateKey.cs
@@ -40,10 +48,9 @@ public static class DcKeyScan {
 }
 '@
 
-if (-not (Test-Path -LiteralPath $Exe)) { throw "$Exe was not found." }
-$bytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Exe).Path)
-$found = @()
-if ([DcKeyScan]::Find($bytes, [Text.Encoding]::UTF8.GetBytes('DeepCarve.update.key')) -ge 0) { $found += 'the resource DeepCarve.update.key' }
+if (-not $Exe -and -not $Zip) { throw 'Give -Exe <file> or -Zip <payload.zip>.' }
+# the keys, read once (never printed): their text, UTF-16 and embedded (DCK1) forms
+$needles = @()
 $count = 0
 foreach ($file in $KeyFile) {
   $key = Read-KeyLine $file
@@ -53,13 +60,50 @@ foreach ($file in $KeyFile) {
   $xored = New-Object byte[] $plain.Length
   for ($i = 0; $i -lt $plain.Length; $i++) { $xored[$i] = $plain[$i] -bxor $pad[$i % $pad.Length] }
   $name = Split-Path $file -Leaf
-  if ([DcKeyScan]::Find($bytes, $plain) -ge 0) { $found += "the key of $name as text" }
-  if ([DcKeyScan]::Find($bytes, [Text.Encoding]::Unicode.GetBytes($key)) -ge 0) { $found += "the key of $name as UTF-16 text" }
-  if ([DcKeyScan]::Find($bytes, $xored) -ge 0) { $found += "the key of $name in the embedded (DCK1) form" }
+  $needles += , @("the key of $name as text", $plain)
+  $needles += , @("the key of $name as UTF-16 text", [Text.Encoding]::Unicode.GetBytes($key))
+  $needles += , @("the key of $name in the embedded (DCK1) form", $xored)
   $key = $null; $plain = $null; $xored = $null
 }
+$resource = [Text.Encoding]::UTF8.GetBytes('DeepCarve.update.key')
+$codeNames = @('UpdateKey', 'GitHubReleaseSource') | ForEach-Object { , @($_, [Text.Encoding]::UTF8.GetBytes($_)) }
+
+# what of the above is in these bytes (a program file is also looked at for the key-reading code)
+function Find-Keys([byte[]]$bytes) {
+  $hits = @()
+  if ([DcKeyScan]::Find($bytes, $resource) -ge 0) { $hits += 'the resource DeepCarve.update.key' }
+  foreach ($n in $needles) { if ([DcKeyScan]::Find($bytes, $n[1]) -ge 0) { $hits += $n[0] } }
+  if ($bytes.Length -gt 2 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {
+    foreach ($c in $codeNames) { if ([DcKeyScan]::Find($bytes, $c[1]) -ge 0) { $hits += "the key code ($($c[0]))" } }
+  }
+  return , $hits
+}
+$looked = if ($count -eq 0) { 'no key files to look for; the resource name and the key code are not inside' } else { "$count key$(if ($count -ne 1) { 's' }) looked for, as text, UTF-16 and the embedded form" }
+
+if ($Zip) {
+  if (-not (Test-Path -LiteralPath $Zip)) { throw "$Zip was not found." }
+  Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+  $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Zip).Path)
+  $bad = @(); $n = 0
+  try {
+    foreach ($entry in $archive.Entries) {
+      if (-not $entry.Name) { continue }
+      $n++
+      $ms = New-Object IO.MemoryStream
+      $s = $entry.Open(); try { $s.CopyTo($ms) } finally { $s.Dispose() }
+      $hits = Find-Keys $ms.ToArray()
+      if ($hits.Count) { $bad += "$($entry.FullName) ($($hits -join '; '))" }
+    }
+  } finally { $archive.Dispose() }
+  $leaf = Split-Path $Zip -Leaf
+  if ($bad.Count) { "$($leaf): a download key is inside $($bad -join ', '). Do not hand it out."; exit 1 }
+  "No download key in any of the $n files in $leaf ($looked)"
+  exit 0
+}
+
+if (-not (Test-Path -LiteralPath $Exe)) { throw "$Exe was not found." }
+$found = Find-Keys ([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Exe).Path))
 $leaf = Split-Path $Exe -Leaf
 if ($found.Count) { "$($leaf): a download key is inside ($($found -join '; ')). Do not hand it out."; exit 1 }
-if ($count -eq 0) { "No download key in $leaf (no key files to look for; the resource name is not inside)"; exit 0 }
-"No download key in $leaf ($count key$(if ($count -ne 1) { 's' }) looked for, as text, UTF-16 and the embedded form)"
+"No download key in $leaf ($looked)"
 exit 0

@@ -53,6 +53,13 @@ try {
   $signup += @($asm.GetType('DeepCarve.Licensing.TrialSignupSelfTest', $true).GetMethod('SelfTest').Invoke($null, @())) | ForEach-Object { "installer trial flow FAILED: $_" }
 } catch { $signup += 'installer trial flow not run: ' + $(if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }) }
 if ($signup.Count) { $signup } else { 'installer trial flow OK' }
+# the Trial add-on's updates and the restore without a GitHub key (2026-12-12): against a made-up deepcarve.design and
+# deepcarve.online on 127.0.0.1 (the proposed /api/trial/update and /api/full/restore)
+$upd = @()
+try {
+  $upd += @($asm.GetType('DeepCarve.Licensing.TrialUpdateSelfTest', $true).GetMethod('SelfTest').Invoke($null, @())) | ForEach-Object { "trial update and restore FAILED: $_" }
+} catch { $upd += 'trial update and restore not run: ' + $(if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }) }
+if ($upd.Count) { $upd } else { 'trial update and restore OK' }
 '@
 $script = Join-Path $dir 'licensetest.ps1'
 [IO.File]::WriteAllText($script, $test)
@@ -106,6 +113,37 @@ if ($bad.Count) { $bad } else { 'trial policy, update and setup self-tests OK' }
     $trialScript = Join-Path $dir 'trialtest.ps1'
     [IO.File]::WriteAllText($trialScript, $trialTest)
     & powershell -NoProfile -ExecutionPolicy Bypass -File $trialScript -Dll (Join-Path $trialDir 'bin\Debug\net48\DeepCarve.dll')
+    # the Trial builds carry no GitHub key (owner, 2026-12-12): tools\check-no-key.ps1 with a made-up key on the Trial
+    # add-on, DeepCarveLicense.dll, its helper and the Trial setup (no key resource, no key-reading code, not the key),
+    # and on a payload.zip of them (each file inside looked through, as make-setup.ps1 and publish-release.ps1 do)
+    $keyScan = @()
+    try {
+      $madeKey = Join-Path $dir 'made-up-key.txt'
+      [IO.File]::WriteAllText($madeKey, "selftest-not-a-real-key-trialscan`r`n")
+      $built = @((Join-Path $trialDir 'bin\Debug\net48\DeepCarve.dll'), (Join-Path $dir 'DeepCarveLicense.dll'), (Join-Path $dir 'DeepCarveLicenseHelper.exe'))
+      $built += @(Get-ChildItem -LiteralPath (Join-Path $dir 'setup') -Recurse -Filter 'DeepCarveSetup.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\bin\\' } | Select-Object -First 1 | ForEach-Object { $_.FullName })
+      if ($built.Count -lt 4) { $keyScan += 'trial build key scan: the Trial setup build was not found' }
+      $payload = Join-Path $dir 'trial-payload.zip'
+      if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload -Force }
+      Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+      $z = [IO.Compression.ZipFile]::Open($payload, 'Create')
+      try { foreach ($b in $built) { if (Test-Path -LiteralPath $b) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $b, 'DeepCarve/' + (Split-Path $b -Leaf)) } } } finally { $z.Dispose() }
+      $noKeyScript = Join-Path $PSScriptRoot 'check-no-key.ps1'
+      foreach ($b in $built) {
+        $o = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $noKeyScript -Exe $b -KeyFile $madeKey)"
+        if ($LASTEXITCODE -ne 0) { $keyScan += "trial build key scan: $o" }
+      }
+      $o = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $noKeyScript -Zip $payload -KeyFile $madeKey)"
+      if ($LASTEXITCODE -ne 0) { $keyScan += "trial build key scan: $o" }
+      # and it does find what it looks for: the Full check build carries the key-reading code
+      $fullDll = Join-Path ([IO.Path]::GetTempPath()) ("deepcarve-check-" + $Name + '\bin\Debug\net48\DeepCarve.dll')
+      if (Test-Path -LiteralPath $fullDll) {
+        $o = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $noKeyScript -Exe $fullDll -KeyFile $madeKey)"
+        if ($LASTEXITCODE -ne 1 -or $o -notlike '*the key code (UpdateKey)*') { $keyScan += 'trial build key scan: the key-reading code in the Full build is not found (' + $o + ')' }
+      } else { $keyScan += 'trial build key scan: the Full check build was not found' }
+      Remove-Item -LiteralPath $madeKey, $payload -Force -ErrorAction SilentlyContinue
+    } catch { $keyScan += 'trial build key scan: stopped: ' + $_.Exception.Message }
+    if ($keyScan.Count) { $keyScan } else { 'trial build key scan OK' }
   }
 }
 

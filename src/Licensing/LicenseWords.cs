@@ -40,5 +40,9 @@ namespace DeepCarve.Licensing
         public const string Activated = "Your DeepCarve trial is on. It ends ";
         public const string RestoreReady =
             "DeepCarve is downloaded. Close CorelDRAW and start it again to finish; your shop settings stay as they were.";
+        public const string RestoreNotSignedIn =
+            "deepcarve.design did not take this sign-in, so DeepCarve stays locked. Sign in again with the account that has the DeepCarve subscription. " + Support;
+        public const string RestoreNotFull =
+            "deepcarve.design offered a download that is not the full DeepCarve, so nothing was put in place. " + Support;
     }
 }

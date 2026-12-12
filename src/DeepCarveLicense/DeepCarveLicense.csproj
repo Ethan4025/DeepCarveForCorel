@@ -36,10 +36,8 @@
     <Compile Include="..\Shared\AddonFolderAccess.cs" Link="Shared\AddonFolderAccess.cs" />
     <Compile Include="..\Shared\UpdateArgs.cs" Link="Shared\UpdateArgs.cs" />
     <Compile Include="..\DeepCarveForCorel\Updates\IUpdateSource.cs" Link="Updates\IUpdateSource.cs" />
-    <Compile Include="..\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" Link="Updates\GitHubReleaseSource.cs" />
     <Compile Include="..\DeepCarveForCorel\Updates\ReleaseInfo.cs" Link="Updates\ReleaseInfo.cs" />
     <Compile Include="..\DeepCarveForCorel\Policy\ReleaseNames.cs" Link="Updates\ReleaseNames.cs" />
-    <Compile Include="..\DeepCarveForCorel\Updates\UpdateKey.cs" Link="Updates\UpdateKey.cs" />
     <Compile Include="..\DeepCarveForCorel\Updates\UpdateVersion.cs" Link="Updates\UpdateVersion.cs" />
     <PackageReference Include="Newtonsoft.Json" Version="$(DcNewtonsoftJsonVersion)" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="$(DcWebView2Version)" />
@@ -49,11 +47,9 @@
     <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 
-  <!-- the releases repo's read-only key, as in DeepCarve.dll (tools\make-update-key.ps1 writes it), so the restore can
-       download after DeepCarve.dll is gone -->
-  <ItemGroup>
-    <EmbeddedResource Include="..\DeepCarveForCorel\obj\update.key" LogicalName="DeepCarve.update.key" Link="update.key" Condition="Exists('..\DeepCarveForCorel\obj\update.key')" />
-  </ItemGroup>
+  <!-- NO GitHub key in here (owner, 2026-12-12: "take the GitHub update key out of the Trial edition"): no UpdateKey.cs,
+       no GitHubReleaseSource.cs, no update.key resource. The restore asks deepcarve.design (TrialUpdates.cs,
+       FullRestoreSource) with the sign-in's token; tools\check-no-key.ps1 checks the built files. -->
 
   <!-- the prompt's workspace files, beside the DLL in the add-on folder (Locked\AppUI.xslt, Locked\UserUI.xslt) -->
   <ItemGroup>

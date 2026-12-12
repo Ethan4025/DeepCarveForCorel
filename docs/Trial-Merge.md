@@ -16,7 +16,7 @@ only the license policy differs.
 | Add-on folder | no DeepCarveLicense.dll, no helper | DeepCarveLicense.dll and DeepCarveLicenseHelper.exe beside DeepCarve.dll |
 | Release tags | `v0.1.N` | `trial-v0.1.N` |
 | Release assets | `DeepCarveSetup.exe`, `release.json` | `DeepCarveSetup-Trial.exe`, `DeepCarveRegister.exe`, `release-trial.json` |
-| The add-on's updates | take only `v` releases | take only `trial-v` releases |
+| The add-on's updates | take only `v` releases, from the releases repo with the read-only key built in | **no GitHub key in any Trial file** (2026-12-12): deepcarve.design's `/api/trial/update` with the trial key gives the link to the newer `DeepCarveSetup-Trial.exe` (proposed, `docs\trial-key.md`) |
 | Website file | `dist\DeepCarveSetup.exe` (sign in first) | `DeepCarveRegister.exe` of the newest `trial-v` release (the registration setup, built as `dist\DeepCarveSetup-Trial-Register.exe`: form, phone check, trial key); https://download.deepcarve.design/ serves it |
 
 A feature fix is made once, on main, and both editions get it at their next build. Nothing in the auth has to be
@@ -48,15 +48,17 @@ release. So a Trial release carries three assets, all from one commit and one ve
 | `DeepCarveRegister.exe` | `make-setup.ps1 -Register`: `dist\DeepCarveSetup-Trial-Register.exe`, renamed (no add-on files, **no download key**) | the website's download button |
 | `release-trial.json` | written by the script: `version`, `channel`, `file`, `sha256`, `size` of `DeepCarveSetup-Trial.exe`, and `register: {file, sha256, size}` of `DeepCarveRegister.exe` | the Trial add-on's updater (it reads only `file`) |
 
-From the DeepCarve source folder, with everything committed, `tools\update-key.txt` there and GitHub CLI signed in:
+From the DeepCarve source folder, with everything committed and GitHub CLI signed in (`tools\update-key.txt` is not
+needed for a Trial release: the Trial edition carries no key; when it is there, `check-no-key.ps1` looks for it):
 
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -Bump none -DryRun -Notes "..."
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -WhatIf
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -Approved
 
 1. The **dry run** runs the build check, builds both setups (`make-setup.ps1 -Full -Edition Trial -NoFonts -Register`)
-   into `dist\release-preview-trial`, checks the Trial setup (add-on files, the trial gate, this version, the update key,
-   no MLC fonts) and the registration setup: `tools\check-no-key.ps1` (no download key in its bytes; the run stops if one
+   into `dist\release-preview-trial`, checks the Trial setup (add-on files, the trial gate, this version, **no update
+   key**, no MLC fonts; `tools\check-no-key.ps1` on the setup and on every file inside its payload.zip: the run stops if
+   a key is anywhere) and the registration setup: `tools\check-no-key.ps1` (no download key in its bytes; the run stops if one
    is inside) and that it is the Trial registration build of this version (its `DeepCarve.register` marker, the trial
    start code, the trial public key, no add-on files, no key resource). It lists the three files with sizes and SHA-256
    and, only when everything passed, stamps them in `dryrun.json` with the commit.
@@ -78,9 +80,11 @@ publishing, check on GitHub that both `.exe` assets show a sha256 digest; the we
 | `src\Directory.Build.props` | `DeepCarveEdition` (Full unless given) and, for Trial, the `DEEPCARVE_TRIAL` constant. |
 | `src\DeepCarveForCorel\Policy\ILicensePolicy.cs` | The one question the add-on asks: `LicensePolicy.Current` (Full or Trial) — start, may the tools run, show the prompt, changed. `FullPolicy` is in this file. |
 | `src\DeepCarveForCorel\Policy\TrialPolicy.cs` | The Trial policy (whole file `#if DEEPCARVE_TRIAL`): starts the trial gate inside CorelDRAW, passes sign-in changes on, asks the gate. Was `Trial\TrialHooks.cs`. |
+| `src\DeepCarveForCorel\Policy\UpdatePolicy.cs` | Where this build's updates come from (2026-12-12). Full: the releases repo with the built-in key, as before. Trial: `SiteUpdateSource` (deepcarve.design's `/api/trial/update`, then the link: https, at most 5 redirects, size and SHA-256), and only a download with `DeepCarve/DeepCarveLicense.dll` inside is installed. `Updates\UpdateService.cs` asks only this. |
 | `src\DeepCarveForCorel\Policy\ReleaseNames.cs` | Tag prefix and asset names of each edition, used by the updater, `release.json` checks, the setups and the restore. |
 | `src\DeepCarveForCorel\Policy\LicensePolicySelfTest.cs` | The policy and release names of the edition it is built in (run in both builds). |
 | `src\Licensing\*.cs` | All the trial code: the key, the PC id, the signed-answer check, the kept answer, the sign-in mark, the decision, the config file, the removal and restore, the prompt windows, the registration setup's trial start (`TrialStart.cs`), the self-tests. Namespace `DeepCarve.Licensing`. Built only into the Trial edition. `TrialPublicKey.cs` holds the trial public key. |
+| `src\Licensing\TrialUpdates.cs` | The Trial update check (`TrialUpdates.AskAsync`: the kept key and the PC id to `/api/trial/update`, a 429's `retryAfter` kept in `update-hold.txt`) and the restore's source (`FullRestoreSource`: `/api/full/restore` with the sign-in's token, then the link). Both routes are proposed (`docs\trial-key.md`, "Updates and restore (proposed)"); their paths are in `TrialSite`. |
 | `src\DeepCarveLicense\DeepCarveLicense.csproj` | Builds `src\Licensing` into **DeepCarveLicense.dll** (Trial only). It stays in the add-on folder after a removal (it holds the prompt). |
 | `src\DeepCarveLicenseHelper\` | **DeepCarveLicenseHelper.exe** (Trial only): started from a temp copy, waits until CorelDRAW is closed, then removes the working files or puts a download back. |
 | `src\DeepCarveLicense\Locked\*.xslt` | The prompt's workspace files, shipped in the Trial add-on folder. A removal copies them over AppUI.xslt / UserUI.xslt. |
@@ -110,7 +114,12 @@ need nothing extra, since every tool already asks `SubscriptionLock`.
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-build.ps1 -Name ed
 
 must print the usual OK lines and then: `license build OK`, `license gate: ...`, `license self-test OK`,
-`installer trial flow OK`, `trial add-on build OK`, `trial policy, update and setup self-tests OK`, `edition source check OK`.
+`installer trial flow OK`, `trial update and restore OK`, `trial add-on build OK`, `trial policy, update and setup self-tests OK`,
+`trial build key scan OK`, `edition source check OK`. `trial update and restore OK` is `src\Licensing\TrialUpdateSelfTest.cs`
+against a made-up deepcarve.design and deepcarve.online on 127.0.0.1; `trial build key scan OK` runs `tools\check-no-key.ps1`
+on the Trial add-on, DeepCarveLicense.dll, the helper and the Trial setup (and a payload.zip of them), and checks that it
+finds the key-reading code in the Full build. The Trial policy self-test also checks that no `UpdateKey` or
+`GitHubReleaseSource` type and no key resource is in the Trial DeepCarve.dll or DeepCarveLicense.dll.
 The Trial add-on build runs LicensePolicySelfTest, UpdateSelfTest and SetupFlowSelfTest (the update and setup tests
 use `ReleaseNames.Current`, so the same tests check the Full names in the Full build and the Trial names here).
 `publish-release.ps1` asks for each of these lines by name.
@@ -154,9 +163,11 @@ check-in) and is not taken for a clock set back afterwards. After Ended the rest
 tools and brings everything back (as the Full edition). A trial user has no paid account to sign in with: nothing in
 DeepCarve puts the trial files back, even when a later check-in says the trial is still running.
 
-Signing in from the prompt (any time, also during the trial) checks the sign-in, downloads the newest **Full**
-release (`ReleaseNames.Full`) from the releases repo, checks it, and puts it in place when CorelDRAW is closed ("a non
-30 day version"). From then on only the subscription counts.
+Signing in from the prompt (any time, also during the trial) checks the sign-in, then asks deepcarve.design's
+`/api/full/restore` (proposed) with the sign-in's access token for the newest **Full** setup (2026-12-12: no longer the
+releases repo with a built-in key), checks its size, SHA-256 and that it is the Full edition (no DeepCarveLicense.dll
+inside), and puts it in place when CorelDRAW is closed ("a non 30 day version"). From then on only the subscription
+counts. `401 not_signed_in` from the website: DeepCarve stays locked and says so. The token is never logged or written.
 
 ## Turning it on
 
@@ -192,8 +203,10 @@ only with `DeepCarveEdition=Trial`), so it has no gate, no call to deepcarve.des
   shop pays. Running the registration setup again is the likely way back, but it was never tried (nothing in it takes
   the lock note `DeepCarve locked.txt` away). A clock that was already over a day ahead when the answer came in only locks.
 - The sign-in mark (DPAPI) is not a signed answer from deepcarve.online; it stops casual editing and copying only.
-- The restore uses the read-only download key built into DeepCarveLicense.dll (make-setup's `obj\update.key`).
-  Anyone can take that key out (docs\Updates.md).
+- **No GitHub key in the Trial edition** (2026-12-12; code only, not yet tried): its updates and the restore need
+  deepcarve.design's two proposed calls (`docs\trial-key.md`, "Updates and restore (proposed)"). Until the website
+  answers them, a Trial add-on finds no update ("Could not reach the update server.") and the restore cannot download.
+  Tested only against a made-up site on this PC. The Full edition still carries its key (docs\Updates.md).
 - Giving Users Modify on the add-on folder means other programs on that PC could change DeepCarve's files too. After a
   restore to Full (sign-in) the rule usually stays until the next Full update or Full setup takes it away (the restore
   runs without administrator rights).

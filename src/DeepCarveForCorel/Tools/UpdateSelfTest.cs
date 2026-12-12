@@ -59,6 +59,7 @@ namespace DeepCarve.Corel.Tools
                        (info ? "{\"id\":2,\"name\":\"" + names.InfoFile + "\",\"size\":200}" : "") + "]}";
                 var list = "[" + string.Join(",", Rel(Tag("0.1.9"), true), Rel(Tag("0.1.12"), true, draft: true), Rel(Tag("0.1.10"), true),
                                                   Rel(Tag("0.1.4"), false), Rel(Tag("0.1.11"), true, exe: false), Rel(Tag("0.1.5"), false, info: false), Rel("latest", false)) + "]";
+#if !DEEPCARVE_NO_UPDATE_KEY
                 Check(GitHubReleaseSource.PickNewest(list, "beta") == Tag("0.1.10"), "beta takes the highest test release (drafts and releases missing a file skipped): " + GitHubReleaseSource.PickNewest(list, "beta"));
                 Check(GitHubReleaseSource.PickNewest(list, "stable") == Tag("0.1.4"), "stable skips test releases: " + GitHubReleaseSource.PickNewest(list, "stable"));
                 Check(GitHubReleaseSource.PickNewest("[" + Rel(Tag("0.1.2"), true, draft: true) + "]", "beta") == null, "a draft is never picked");
@@ -66,7 +67,9 @@ namespace DeepCarve.Corel.Tools
 
                 // choosing the source; no key: updates are off
                 Check(UpdateService.PickSource(null, "github") == null && UpdateService.PickSource("", "deepcarve") == null, "no key: no source");
+#endif
                 Check(UpdateService.NotSetUpWords == "Updates are not set up on this copy.", "the words for a copy without a key");
+#if !DEEPCARVE_NO_UPDATE_KEY
                 Check(UpdateService.PickSource("test-only-key", "github") is GitHubReleaseSource, "github with a key");
                 Check(UpdateService.PickSource("test-only-key", "deepcarve") is DeepCarveSource, "deepcarve with a key");
                 Check(UpdateKey.Read() != null || !UpdateService.SetUp, "a copy without a key is not set up");
@@ -79,6 +82,10 @@ namespace DeepCarve.Corel.Tools
                 var bad = (byte[])data.Clone(); bad[3] = (byte)'2';
                 Check(UpdateKey.Decode(bad) == null, "a bad magic gives no key");
                 Check(UpdateKey.Decode(new byte[] { (byte)'D', (byte)'C', (byte)'K', (byte)'1' }) == null && UpdateKey.Decode(null) == null, "an empty file gives no key");
+#else
+                // a copy built without a key (DEEPCARVE_NO_UPDATE_KEY): its updates come from Policy\UpdatePolicy.cs alone
+                Check(UpdateService.SetUp == UpdatePolicy.SetUp, "a copy without a key asks the update policy");
+#endif
 
                 // setup's command line
                 var a = UpdateArgs.Parse(new[] { "/waitpid", "123", "/quiet", "/log", "x" });

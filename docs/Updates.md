@@ -16,6 +16,17 @@ During the beta every release is a test release (a GitHub "pre-release", channel
 
 Later the source moves to deepcarve.online (`DeepCarveSource`, not built yet).
 
+**The Trial edition has no key** (owner, 2026-12-12: "take the GitHub update key out of the Trial edition"; the Trial
+setup goes to anyone who registers, and the key read the whole repo, the Full edition too). Everything below is the
+Full edition's. A Trial build compiles no `UpdateKey.cs` or `GitHubReleaseSource.cs` (`DEEPCARVE_NO_UPDATE_KEY`) and
+embeds no key; `tools\make-setup.ps1 -Edition Trial` writes none and runs `tools\check-no-key.ps1` on the Trial
+programs, `DeepCarveSetup-Trial-Full.exe` and every file in its payload.zip; `tools\publish-release.ps1 -Edition Trial`
+and its `-FromPreview` gate check the same ("no update key"). The Trial add-on asks deepcarve.design instead
+(`POST /api/trial/update` with its trial key, same schedule: 25 s after CorelDRAW opens, and Check now), takes the
+link it gives (https, size and SHA-256), installs only a Trial build, and waits as long as a `429 retryAfter` says. The
+restore after a paid sign-in asks `POST /api/full/restore` with the sign-in's token. Both calls are proposed to the
+website (`docs\trial-key.md`, "Updates and restore (proposed)"); code only, not yet tried.
+
 ## 1. Make the read-only key (once, and again before it expires)
 
 The add-on needs a key to read the private repo. You make it; nobody else should.
@@ -83,7 +94,7 @@ If a key ever leaks: delete it on GitHub (Fine-grained tokens > the key > Delete
 
 ## Honest limits
 
-- The key is only lightly scrambled inside DeepCarve.dll so it is not plain text. **Anyone who has the add-on can get it out** and download the installers with it.
+- The key is only lightly scrambled inside DeepCarve.dll so it is not plain text. **Anyone who has the Full add-on can get it out** and download the installers with it. The Trial edition carries no key (2026-12-12, above), so the Trial setup handed to anyone who registers gives no way into the repo.
 - It **cannot read the code repo** (the key is only for Ethan4025/DeepCarveForCorel-Releases) and it **cannot change anything** (Contents: Read-only).
 - So: put nothing in that releases repo that you would not hand to a DeepCarve customer.
 - The download is checked against the size and SHA-256 in release.json, and the installer checks its own files, so a damaged download is never installed. This does not protect against someone who can publish to the releases repo; only you can.

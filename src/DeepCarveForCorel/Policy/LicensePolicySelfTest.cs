@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using DeepCarve.Corel.Updates;
 using DeepCarve.Corel.Policy;
 
 namespace DeepCarve.Corel.Tools
@@ -26,6 +29,7 @@ namespace DeepCarve.Corel.Tools
                 var decided = policy.Decides(out var open, out _);
                 return new[] { decided, open };
             }));
+            NoKey(asm, Check);
 #else
             Check(policy is FullPolicy && policy.Name == "Full", "a Full build does not use the Full policy");
             Check(!policy.Decides(out var open, out var words) && open && words == null, "the Full policy decides");
@@ -34,6 +38,8 @@ namespace DeepCarve.Corel.Tools
             foreach (var t in SafeTypes(asm))
                 if (t.Namespace == "DeepCarve.Licensing") { Check(false, "a Full build carries trial code: " + t.FullName); break; }
             Check(SubscriptionLock.Open(out _), "the Full edition locks the tools without a sign-in (it never did)");
+            Check(asm.GetType("DeepCarve.Corel.Updates.UpdateKey") != null && asm.GetType("DeepCarve.Corel.Updates.GitHubReleaseSource") != null
+                  && asm.GetType("DeepCarve.Corel.Updates.SiteUpdateSource") == null, "a Full build lost its releases-repo update code, or carries the Trial update source");
 #endif
             Releases(Check);
             return fails.ToArray();
@@ -60,15 +66,62 @@ namespace DeepCarve.Corel.Tools
                 Rel("trial-v0.1.30", trial.SetupFile, trial.InfoFile),
                 Rel("trial-v0.1.31", full.SetupFile, full.InfoFile),     // a trial tag with Full files: neither takes it
                 Rel("v0.1.40", trial.SetupFile, trial.InfoFile)) + "]";   // a Full tag with trial files: neither takes it
+#if !DEEPCARVE_NO_UPDATE_KEY
             check(Updates.GitHubReleaseSource.PickNewest(list, "beta", full) == "v0.1.20", "a Full build takes a trial release: " + Updates.GitHubReleaseSource.PickNewest(list, "beta", full));
             check(Updates.GitHubReleaseSource.PickNewest(list, "beta", trial) == "trial-v0.1.30", "a Trial build takes a Full release: " + Updates.GitHubReleaseSource.PickNewest(list, "beta", trial));
             check(Updates.GitHubReleaseSource.PickNewest(list, "beta") == Updates.GitHubReleaseSource.PickNewest(list, "beta", Updates.ReleaseNames.Current), "the update check does not take this build's own releases");
+#endif
             string Info(string file) => "{\"version\":\"0.1.30\",\"channel\":\"beta\",\"file\":\"" + file + "\",\"sha256\":\"" + new string('a', 64) + "\",\"size\":3}";
             check(Updates.ReleaseInfo.Parse(Info(trial.SetupFile), trial, out _) != null && Updates.ReleaseInfo.Parse(Info(trial.SetupFile), full, out _) == null,
                 "release-trial.json: a Full build reads it, or a Trial build does not");
             check(Updates.ReleaseInfo.Parse(Info(full.SetupFile), full, out _) != null && Updates.ReleaseInfo.Parse(Info(full.SetupFile), trial, out _) == null,
                 "release.json: a Trial build reads it, or a Full build does not");
         }
+
+#if DEEPCARVE_TRIAL
+        // The Trial edition carries no GitHub key (owner, 2026-12-12): no key-reading code, no GitHub source, no key
+        // resource in DeepCarve.dll or DeepCarveLicense.dll; its updates come from deepcarve.design (Policy\UpdatePolicy.cs).
+        private static void NoKey(System.Reflection.Assembly asm, Action<bool, string> check)
+        {
+            var license = typeof(DeepCarve.Licensing.TrialUpdates).Assembly;
+            foreach (var a in new[] { asm, license })
+            {
+                var name = a.GetName().Name;
+                check(a.GetType("DeepCarve.Corel.Updates.UpdateKey") == null, "a Trial " + name + " carries the key reader (UpdateKey)");
+                check(a.GetType("DeepCarve.Corel.Updates.GitHubReleaseSource") == null, "a Trial " + name + " carries the GitHub source");
+                foreach (var t in SafeTypes(a))
+                    if (t.Name == "UpdateKey" || t.Name == "GitHubReleaseSource") { check(false, "a Trial " + name + " carries " + t.FullName); break; }
+                check(Array.IndexOf(a.GetManifestResourceNames(), string.Join(".", "DeepCarve", "update", "key")) < 0, "a Trial " + name + " carries the update key resource");
+            }
+            check(asm.GetType("DeepCarve.Corel.Updates.UpdateService")?.GetMethod("PickSource",
+                      System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic) == null,
+                  "a Trial build can still pick the GitHub source");
+            var made = Updates.UpdatePolicy.Make("github");
+            check(made == null && !DeepCarve.Licensing.TrialUpdates.HasKey || made is Updates.SiteUpdateSource,
+                  "a Trial build's updates do not come from deepcarve.design");
+            check(Updates.UpdatePolicy.SetUp == DeepCarve.Licensing.TrialUpdates.HasKey, "a Trial build is set up for updates without a trial key");
+
+            // the source on made-up answers (no network): newer -> the link; null -> nothing; expired -> no download
+            FoundRelease Find(DeepCarve.Licensing.TrialUpdateAnswer answer, out Exception error)
+            {
+                error = null;
+                var s = new Updates.SiteUpdateSource(c => Task.FromResult(answer), null);
+                try { return s.FindNewestAsync("beta", CancellationToken.None).GetAwaiter().GetResult(); }
+                catch (Exception ex) { error = ex; return null; }
+            }
+            var sha = new string('a', 64);
+            var f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.Newer, Url = "https://files.example.invalid/DeepCarveSetup-Trial.exe", Sha256 = sha, Size = 10, Version = "0.1.99" }, out var e1);
+            check(e1 == null && f != null && f.Version == "0.1.99" && f.Info.Sha256 == sha && f.Info.Size == 10, "a newer Trial build from deepcarve.design is not found");
+            f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.UpToDate }, out var e2);
+            check(f == null && e2 == null, "download null from deepcarve.design is not \"up to date\"");
+            f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.Ended, Status = 403, Error = "expired" }, out var e3);
+            check(f == null && e3 is UpdateCheckException, "403 expired from deepcarve.design gives a download");
+            f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.Waiting, RetryAfter = 60 }, out var e4);
+            check(f == null && e4 is UpdateCheckException, "a wait asked by deepcarve.design gives a download");
+            f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.NoAnswer }, out var e5);
+            check(f == null && e5 is System.Net.Http.HttpRequestException, "no answer from deepcarve.design is not \"could not reach\"");
+        }
+#endif
 
         private static IEnumerable<Type> SafeTypes(System.Reflection.Assembly asm)
         {

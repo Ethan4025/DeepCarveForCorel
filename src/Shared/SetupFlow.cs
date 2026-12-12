@@ -277,6 +277,17 @@ namespace DeepCarve.Shared
         public HttpClient Http { get; set; }
         /// <summary>Makes the download source; called only after the sign-in is confirmed. Null from it: this setup has no key.</summary>
         public Func<IUpdateSource> Source { get; set; }
+        /// <summary>
+        /// A download source that needs the confirmed sign-in's access token (the add-on's restore, 2026-12-12: the site
+        /// gives the download link to a signed-in subscriber). When set it takes the place of <see cref="Source"/>. The token
+        /// is handed over once, right after the check, and is never kept, written or put in a message here. Null from it:
+        /// no source (<see cref="NoKeyWords"/>).
+        /// </summary>
+        public Func<string, IUpdateSource> SignedInSource { get; set; }
+        /// <summary>A file the download must NOT carry (the restore: the license file, so only the full DeepCarve is put in
+        /// place). Carried: the file is deleted and <see cref="RefusedFileWords"/> show.</summary>
+        public string RefusedFile { get; set; }
+        public string RefusedFileWords { get; set; }
         public string Channel { get; set; } = "beta";
         /// <summary>Where the download is kept while setup runs.</summary>
         public string Folder { get; set; }
@@ -343,10 +354,12 @@ namespace DeepCarve.Shared
             // 2. DeepCarve says whether it is good (the same question the add-on asks)
             Say(SetupStep.Checking, "Checking your sign-in");
             SessionCheck.State state;
+            string token = null;
             try
             {
                 var answer = await SessionCheck.AskAsync(Http, Web, cookie, CheckLimit, cancel).ConfigureAwait(false);
                 state = SessionCheck.Judge(answer, NowUtc());
+                if (state == SessionCheck.State.SignedIn && SignedInSource != null) SessionCheck.Read(answer.Body, out _, out token, out _);
             }
             catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException)
             {
@@ -355,7 +368,13 @@ namespace DeepCarve.Shared
             finally { cookie = null; }
             if (state == SessionCheck.State.NoAnswer) return Stop(SetupStep.Checking, NoAnswerWords);
             if (state != SessionCheck.State.SignedIn) return Stop(SetupStep.Checking, RefusedWords);
-            return await DownloadAsync(cancel).ConfigureAwait(false);
+            if (SignedInSource == null) return await DownloadAsync(cancel).ConfigureAwait(false);
+            // the token goes only to the source it is meant for, once; it is dropped here right after
+            IUpdateSource signedIn;
+            try { signedIn = SignedInSource(token); }
+            finally { token = null; }
+            if (signedIn == null) return Stop(SetupStep.Finding, NoKeyWords);
+            return await DownloadAsync(cancel, signedIn).ConfigureAwait(false);
         }
 
         /// <summary>Steps 3 to 6, once the sign-in (or the registration) is confirmed.</summary>
@@ -409,6 +428,12 @@ namespace DeepCarve.Shared
                 var wrong = Stop(SetupStep.Verifying, string.IsNullOrWhiteSpace(reg.WrongBuildWords) ? WrongBuildWords : reg.WrongBuildWords, version);
                 wrong.NeedsHelp = true;
                 return wrong;
+            }
+            // 8. a file the download must not carry (RefusedFile: the restore takes only the full DeepCarve)
+            if (!string.IsNullOrEmpty(RefusedFile) && HasFile(payload, RefusedFile))
+            {
+                try { File.Delete(file); } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { /* the folder is cleaned at the next try */ }
+                return Stop(SetupStep.Verifying, string.IsNullOrWhiteSpace(RefusedFileWords) ? WrongBuildWords : RefusedFileWords, version);
             }
             Say(SetupStep.Ready, "DeepCarve " + version + " is downloaded and checked");
             return new Outcome

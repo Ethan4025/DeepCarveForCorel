@@ -36,6 +36,8 @@ $proj = @"
     <!-- the Trial edition only (-p:DeepCarveEdition=Trial, tools\check-license.ps1 builds a copy of this project so):
          the trial gate's sources, so Policy\TrialPolicy.cs is checked (docs\Trial-Merge.md). A Full build has none. -->
     <Compile Include="$root\src\Licensing\**\*.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <!-- the Trial edition carries no GitHub key (2026-12-12): as DeepCarveForCorel.csproj, no key-reading code in it -->
+    <Compile Remove="$src\Updates\UpdateKey.cs;$src\Updates\GitHubReleaseSource.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Reference Include="System.Security" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="`$(DcWebView2Version)" />
     <PackageReference Include="Newtonsoft.Json" Version="`$(DcNewtonsoftJsonVersion)" />
@@ -264,10 +266,10 @@ $setupProj = @"
     <Compile Include="$root\src\Licensing\RestoreConfig.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\Licensing\LicenseWords.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\IUpdateSource.cs" />
-    <Compile Include="$root\src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" Condition="'`$(DeepCarveEdition)' != 'Trial'" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\ReleaseInfo.cs" />
     <Compile Include="$root\src\DeepCarveForCorel\Policy\ReleaseNames.cs" />
-    <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateKey.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateKey.cs" Condition="'`$(DeepCarveEdition)' != 'Trial'" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateVersion.cs" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />

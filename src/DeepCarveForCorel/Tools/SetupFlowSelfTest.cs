@@ -79,6 +79,67 @@ namespace DeepCarve.Corel.Tools
                 => Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
         }
 
+        /// <summary>The releases-repo source on the made-up server: the add-on's own (GitHubReleaseSource, with a made-up key)
+        /// where it is compiled in; in a copy built without the key code (DEEPCARVE_NO_UPDATE_KEY) a stand-in that asks the
+        /// same made-up API the same way, without any key, so the setup flow is checked the same in every build.</summary>
+        private static IUpdateSource Repo(HttpClient http, string api)
+#if DEEPCARVE_NO_UPDATE_KEY
+            => new StandInRepo(http, api);
+#else
+            => new GitHubReleaseSource(Key, "0", http, api);
+#endif
+
+#if DEEPCARVE_NO_UPDATE_KEY
+        /// <summary>The made-up releases API read as the add-on's releases-repo source reads it (the list, the newest
+        /// release with both files, release.json, then the setup through the storage redirect), with no key at all.</summary>
+        private sealed class StandInRepo : IUpdateSource
+        {
+            private readonly HttpClient _http;
+            private readonly string _api;
+            private static readonly ReleaseNames Names = ReleaseNames.Current;
+            public StandInRepo(HttpClient http, string api) { _http = http; _api = api; }
+            public string Name => "stand-in releases";
+
+            private async Task<HttpResponseMessage> GetAsync(string url, CancellationToken cancel)
+            {
+                var res = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
+                int code = (int)res.StatusCode;
+                if (code >= 300 && code < 400 && res.Headers.Location != null)
+                {
+                    var to = res.Headers.Location;
+                    res.Dispose();
+                    if (to.Scheme != Uri.UriSchemeHttps) throw new UpdateCheckException("the download address is not https");
+                    res = await _http.GetAsync(to, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
+                }
+                if (!res.IsSuccessStatusCode) { var c = (int)res.StatusCode; res.Dispose(); throw new UpdateCheckException("HTTP " + c); }
+                return res;
+            }
+
+            public async Task<FoundRelease> FindNewestAsync(string channel, CancellationToken cancel)
+            {
+                string list;
+                using (var res = await GetAsync(_api + "/releases?per_page=30", cancel).ConfigureAwait(false)) list = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var rel = Newtonsoft.Json.Linq.JArray.Parse(list).OfType<Newtonsoft.Json.Linq.JObject>().FirstOrDefault(o => Names.IsTag((string)o["tag_name"]));
+                if (rel == null) return null;
+                var assets = ((Newtonsoft.Json.Linq.JArray)rel["assets"]).OfType<Newtonsoft.Json.Linq.JObject>().ToList();
+                var exe = assets.First(a => (string)a["name"] == Names.SetupFile);
+                var infoAsset = assets.First(a => (string)a["name"] == Names.InfoFile);
+                string text;
+                using (var res = await GetAsync(_api + "/releases/assets/" + (long)infoAsset["id"], cancel).ConfigureAwait(false)) text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var info = ReleaseInfo.Parse(text, Names, out var error);
+                if (info == null) throw new UpdateCheckException(error);
+                return new FoundRelease { Tag = (string)rel["tag_name"], Version = Names.VersionOf((string)rel["tag_name"]), AssetId = (long)exe["id"], AssetSize = (long)exe["size"], Info = info };
+            }
+
+            public async Task DownloadAsync(FoundRelease release, string assetName, Stream target, IProgress<long> progress, CancellationToken cancel)
+            {
+                using (var res = await GetAsync(_api + "/releases/assets/" + release.AssetId, cancel).ConfigureAwait(false))
+                using (var body = await res.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    await body.CopyToAsync(target).ConfigureAwait(false);
+            }
+        }
+#endif
+
         /// <summary>A payload.zip as tools\make-setup.ps1 makes it: the add-on files under "DeepCarve/", in this order.</summary>
         private static byte[] Zip(params (string Name, string Text)[] files)
         {
@@ -180,7 +241,7 @@ namespace DeepCarve.Corel.Tools
                 {
                     Web = Web, Http = http, Folder = down, Channel = "beta",
                     SignIn = c => Task.FromResult(cookie),
-                    Source = () => { sources++; return new GitHubReleaseSource(Key, "0", http, Api); },
+                    Source = () => { sources++; return Repo(http, Api); },
                     OpenDownload = f => SetupPayload.FromZipFile(f),
                     Tell = (s, line) => steps.Add(s),
                     NowUtc = () => now
@@ -240,7 +301,7 @@ namespace DeepCarve.Corel.Tools
                 r = Run(badInside);
                 Check(!r.Ok && r.Step == SetupStep.Verifying && r.Message == SetupPayload.DamagedWords, "files inside that do not match their check code: refused");
                 // the release list cannot be used
-                var gone = Flow(Cookie); gone.Source = () => new GitHubReleaseSource(Key, "0", http, "https://releases.test/nothing-here");
+                var gone = Flow(Cookie); gone.Source = () => Repo(http, "https://releases.test/nothing-here");
                 r = Run(gone);
                 Check(!r.Ok && r.Step == SetupStep.Finding && r.Message == SetupFlow.SourceRefusedWords, "a download source that refuses: says so");
                 foreach (var f in Directory.GetFiles(down)) File.Delete(f);
@@ -366,7 +427,7 @@ namespace DeepCarve.Corel.Tools
                         var signal = form();
                         return Task.FromResult(new Registration { Done = signal == HubSpotForm.Signal.Submitted, Message = signal == HubSpotForm.Signal.LoadFailed ? "form did not load" : null });
                     },
-                    Source = () => { sources++; return new GitHubReleaseSource(Key, "0", http, Api); },
+                    Source = () => { sources++; return Repo(http, Api); },
                     OpenDownload = f => SetupPayload.FromZipFile(f),
                     Tell = (st, line) => steps.Add(st),
                     NowUtc = () => now

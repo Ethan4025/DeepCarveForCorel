@@ -70,10 +70,10 @@ namespace DeepCarve.Setup
 
         /// <summary>The releases repo with the read-only key built into this setup (tools\make-setup.ps1); null without one.
         /// The registration setup has no key and none of this code (DEEPCARVE_REGISTER_SETUP): its only download is the
-        /// link deepcarve.design gives with the trial key.</summary>
+        /// link deepcarve.design gives with the trial key. No Trial build has a key (DEEPCARVE_NO_UPDATE_KEY, 2026-12-12).</summary>
         public static IUpdateSource Source()
         {
-#if DEEPCARVE_REGISTER_SETUP
+#if DEEPCARVE_REGISTER_SETUP || DEEPCARVE_NO_UPDATE_KEY
             return null;
 #else
             var key = UpdateKey.Read();

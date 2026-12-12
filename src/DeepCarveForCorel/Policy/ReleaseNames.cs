@@ -9,7 +9,7 @@ namespace DeepCarve.Corel.Updates
     ///   Trial  tag trial-v&lt;version&gt;  DeepCarveSetup-Trial.exe  release-trial.json
     /// A Full build never takes a trial release (its tag does not start with "v", its files have other names) and a Trial
     /// build takes only trial releases. The one exception is deliberate: a Trial install whose deepcarve.online sign-in is
-    /// confirmed moves to Full (src\Licensing\RestoreFlow.cs asks for <see cref="Full"/>). In the policy folder because it
+    /// confirmed moves to Full (src\Licensing\RestoreFlow.cs; since 2026-12-12 through deepcarve.design, no key). In the policy folder because it
     /// is the only edition-dependent part of the update code; linked into setup and DeepCarveLicense.dll with it.
     /// </summary>
     internal sealed class ReleaseNames

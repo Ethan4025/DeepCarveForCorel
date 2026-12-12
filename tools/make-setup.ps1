@@ -21,6 +21,10 @@
 #       add-on with the trial gate DeepCarveLicense.dll and its helper) and dist\DeepCarveSetup-Trial-Full.exe, the setup that
 #       carries it (tools\publish-release.ps1 -Edition Trial publishes it as DeepCarveSetup-Trial.exe in a trial-v<version>
 #       release). No small sign-in setup for the Trial edition: its website file is the registration setup below.
+#   The Trial edition carries NO GitHub key (owner, 2026-12-12: DeepCarveSetup-Trial.exe goes to anyone who registers):
+#       no key is written or embedded for it, and tools\check-no-key.ps1 checks DeepCarve.dll, DeepCarveLicense.dll and
+#       the helper, and (with -Full) dist\DeepCarveSetup-Trial-Full.exe and every file inside its payload.zip; a key
+#       anywhere stops the build. Its updates and the restore come from deepcarve.design (src\Licensing\TrialUpdates.cs).
 #   The registration setup (-Register) is always the Trial edition (2026-12-11: registration setup = Trial setup):
 #       dist\DeepCarveSetup-Trial-Register.exe (was dist\DeepCarveSetup-Register.exe). It downloads trial releases only.
 #   (-MlcFonts <folder> takes the MLC monument fonts from another folder; -NoFonts builds without them on
@@ -54,7 +58,7 @@ if ($fontCount -eq 0 -and -not $NoFonts) {
 
 # 0b. the read-only update key (owner, 2026-12-09): tools\update-key.txt -> src\DeepCarveForCorel\obj\update.key, which
 # the add-on build embeds. Without the key file the add-on is built with updates off. Never prints the key.
-& (Join-Path $PSScriptRoot 'make-update-key.ps1')
+if ($Edition -eq 'Trial') { 'Update key: not used (the Trial edition carries no GitHub key)' } else { & (Join-Path $PSScriptRoot 'make-update-key.ps1') }
 # 0c. the small setup's key (2026-12-10): tools\setup-key.txt -> src\DeepCarveSetup\obj\setup.key, a key of its own,
 # because the small setup is a public file and its key can be taken out of it. Without tools\setup-key.txt it gets the
 # add-on's key (said below: fine for a test, not for the website); without either it says it can't download.
@@ -80,6 +84,19 @@ $gateFiles = @('DeepCarveLicense.dll', 'DeepCarveLicenseHelper.exe') | Where-Obj
 if ($Edition -eq 'Trial' -and $gateFiles.Count -ne 2) { throw "The Trial add-on in $addonName lacks the trial gate (DeepCarveLicense.dll, DeepCarveLicenseHelper.exe)." }
 if ($Edition -eq 'Full' -and $gateFiles.Count -gt 0) { throw "The Full add-on in $addonName carries trial files: $($gateFiles -join ', ')." }
 "Add-on: the $Edition edition in $addonName"
+# the Trial edition carries no GitHub key (2026-12-12): its programs are looked through for one (never printed)
+function Assert-NoKey([string[]]$KeyArgs, [string]$What) {
+  $o = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-no-key.ps1') @KeyArgs)
+  $code = $LASTEXITCODE
+  $o
+  if ($code -ne 0) { throw "$What carries a download key. The Trial edition must carry none: do not hand it out." }
+}
+if ($Edition -eq 'Trial') {
+  foreach ($p in 'DeepCarve.dll', 'DeepCarveLicense.dll', 'DeepCarveLicenseHelper.exe', 'DeepCarveFiles.exe') {
+    $pf = Join-Path $addon $p
+    if (Test-Path -LiteralPath $pf) { Assert-NoKey @('-Exe', $pf) "$addonName\$p" }
+  }
+}
 
 # 1b. the MLC monument fonts (found in step 0), in Fonts\MLC beside the add-on, so they go into the
 # setup payload with it.
@@ -153,6 +170,11 @@ if ($Full) {
   Remove-Item $out -Recurse -Force
   if ((Get-SetupResources $fullExe) -notcontains 'payload.zip') { throw "$fullExe holds no add-on files (payload.zip). Do not publish it." }
   "Made $fullExe with $($files.Count) add-on files ($([Math]::Round((Get-Item $fullExe).Length / 1MB, 1)) MB)"
+  # the Trial setup: its own bytes and every file inside its payload.zip, looked through for a key
+  if ($Edition -eq 'Trial') {
+    Assert-NoKey @('-Exe', $fullExe) $fullExe
+    Assert-NoKey @('-Zip', $zipFile) "A file inside $fullExe"
+  }
 }
 
 # 4. the small setup for the website (the Full edition only): no add-on files inside; it signs in to DeepCarve, then

@@ -16,8 +16,23 @@
 # stamps it in dryrun.json (no end-to-end install test exists for the Trial edition: the stamp is the dry run's own, made
 # only after all its checks passed). -Edition Trial -FromPreview publishes exactly those files (Test-DcTrialPreview).
 #
+# The Trial edition carries NO GitHub key (owner, 2026-12-12): its setup and every file in its payload.zip must pass
+# tools\check-no-key.ps1 (Test-DcTrialSetupKeys), and the add-on inside must have no key resource ("no update key").
+#
 # Nothing here prints a key: only whether a resource of that name is there.
-param([string]$Inspect = '', [string]$InspectRegister = '')
+param([string]$Inspect = '', [string]$InspectRegister = '', [string]$ExtractPayload = '', [string]$To = '')
+
+if ($ExtractPayload) {
+  # the payload.zip a setup carries, written to -To (in a process of its own: an assembly is loaded once per process)
+  $ErrorActionPreference = 'Stop'
+  $a = [Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($ExtractPayload))
+  $s = $a.GetManifestResourceStream('payload.zip')
+  if (-not $s) { 'payload=False'; exit 0 }
+  $fs = [IO.File]::Create($To)
+  try { $s.CopyTo($fs) } finally { $fs.Dispose(); $s.Dispose() }
+  'payload=True'
+  exit 0
+}
 
 if ($InspectRegister) {
   # the registration setup, looked into without starting it: its marker, no add-on files, no download key resource, its
@@ -64,6 +79,12 @@ if ($Inspect) {
         'addon=' + $d.GetName().Version.ToString(3)
         'key=' + (@($d.GetManifestResourceNames()) -contains 'DeepCarve.update.key')
       } else { 'addon=(no DeepCarve/DeepCarve.dll)'; 'key=False' }
+      $lic = $zip.GetEntry('DeepCarve/DeepCarveLicense.dll')
+      if ($lic) {
+        $ls = New-Object IO.MemoryStream
+        $s = $lic.Open(); try { $s.CopyTo($ls) } finally { $s.Dispose() }
+        'licensekey=' + (@([Reflection.Assembly]::ReflectionOnlyLoad($ls.ToArray()).GetManifestResourceNames()) -contains 'DeepCarve.update.key')
+      } else { 'licensekey=False' }
     } finally { $zip.Dispose() }
   }
   exit 0
@@ -193,6 +214,33 @@ function Test-DcRegisterSetup {
   return [pscustomobject]@{ Problems = $problems; Seen = $seen }
 }
 
+# The Trial setup and EVERY file in its payload.zip (owner, 2026-12-12: no GitHub key in any Trial file): tools\check-no-key.ps1
+# on the setup's own bytes and, through -Zip, on each file inside (the key as text, UTF-16 or embedded, the key resource,
+# and in programs the key-reading code). Returns the problems (none = no key anywhere) and what it saw.
+function Test-DcTrialSetupKeys {
+  param([string]$Exe)
+  $problems = New-Object Collections.Generic.List[string]
+  $seen = New-Object Collections.Generic.List[string]
+  $leaf = Split-Path $Exe -Leaf
+  if (-not (Test-Path -LiteralPath $Exe)) { $problems.Add("$Exe is not there."); return [pscustomobject]@{ Problems = $problems; Seen = $seen } }
+  $zipOut = Join-Path ([IO.Path]::GetTempPath()) ('deepcarve-trial-payload-' + [Guid]::NewGuid().ToString('N') + '.zip')
+  $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try {
+    $noKey = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-no-key.ps1') -Exe $Exe 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -ne 0) { $problems.Add("$leaf carries a download key: " + ($noKey -join ' ')) } else { $seen.Add("key check ${leaf}: " + ($noKey -join ' ')) }
+    $got = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'release-preview.ps1') -ExtractPayload $Exe -To $zipOut 2>&1 | ForEach-Object { "$_" })
+    if (($got -join ' ') -notmatch 'payload=True' -or -not (Test-Path -LiteralPath $zipOut)) { $problems.Add("$leaf holds no payload.zip to look through. " + ($got -join ' ')) }
+    else {
+      $inZip = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-no-key.ps1') -Zip $zipOut 2>&1 | ForEach-Object { "$_" })
+      if ($LASTEXITCODE -ne 0) { $problems.Add("a file inside $leaf carries a download key: " + ($inZip -join ' ')) } else { $seen.Add("key check inside ${leaf}: " + ($inZip -join ' ')) }
+    }
+  } finally {
+    $ErrorActionPreference = $eap
+    Remove-Item -LiteralPath $zipOut -Force -ErrorAction SilentlyContinue
+  }
+  return [pscustomobject]@{ Problems = $problems; Seen = $seen }
+}
+
 function Get-DcTrialPreviewFiles([string]$Preview) {
   return [ordered]@{
     setup       = (Join-Path $Preview 'DeepCarveSetup-Trial.exe')
@@ -249,7 +297,7 @@ function Test-DcTrialPreview {
   if ("$($info.register.file)" -ne 'DeepCarveRegister.exe' -or "$($info.register.sha256)" -ne (Get-DcSha256 $files.register) -or [int64]$info.register.size -ne (Get-Item -LiteralPath $files.register).Length) {
     $problems.Add('release-trial.json''s register entry (file, size, SHA-256) is not that of DeepCarveRegister.exe.')
   }
-  # 4. inside the Trial setup: the add-on files with the trial gate, this version, the update key, no MLC fonts with -NoFonts
+  # 4. inside the Trial setup: the add-on files with the trial gate, this version, NO update key (2026-12-12), no MLC fonts with -NoFonts
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   $look = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'release-preview.ps1') -Inspect $files.setup 2>&1 | ForEach-Object { "$_" })
   $ErrorActionPreference = $eap
@@ -259,9 +307,14 @@ function Test-DcTrialPreview {
     if ($val['gate'] -ne 'True') { $problems.Add('DeepCarveSetup-Trial.exe carries no trial gate (DeepCarve/DeepCarveLicense.dll): it is not the Trial edition.') }
     if ($val['addon'] -ne $Version) { $problems.Add("The add-on inside is version '$($val['addon'])', not $Version.") }
     if ($NoFonts -and $val['mlc'] -ne '0') { $problems.Add("-NoFonts, but the setup carries $($val['mlc']) files in DeepCarve/Fonts/MLC.") }
-    if ($val['key'] -ne 'True' -and -not $AllowNoKey) { $problems.Add('The add-on inside has no update key, so it could never update itself (or add -AllowNoKey).') }
-    $seen.Add("inside DeepCarveSetup-Trial.exe: add-on $($val['addon']), $($val['files']) files, trial gate " + $(if ($val['gate'] -eq 'True') { 'inside' } else { 'MISSING' }) + ', ' + $(if ($val['mlc'] -eq '0') { 'no MLC fonts' } else { "$($val['mlc']) MLC font files" }) + ', update key ' + $(if ($val['key'] -eq 'True') { 'embedded (not printed)' } else { 'MISSING' }))
+    # the Trial edition carries no GitHub key (its updates come from deepcarve.design): a key resource is a stop
+    if ($val['key'] -ne 'False' -or $val['licensekey'] -ne 'False') { $problems.Add('The add-on inside carries the update key resource (DeepCarve.update.key): the Trial edition must carry no GitHub key.') }
+    $seen.Add("inside DeepCarveSetup-Trial.exe: add-on $($val['addon']), $($val['files']) files, trial gate " + $(if ($val['gate'] -eq 'True') { 'inside' } else { 'MISSING' }) + ', ' + $(if ($val['mlc'] -eq '0') { 'no MLC fonts' } else { "$($val['mlc']) MLC font files" }) + ', ' + $(if ($val['key'] -eq 'False' -and $val['licensekey'] -eq 'False') { 'no update key' } else { 'UPDATE KEY INSIDE' }))
   }
+  # 4b. no key in the Trial setup's bytes or in any file of its payload.zip
+  $keys = Test-DcTrialSetupKeys -Exe $files.setup
+  foreach ($p in $keys.Problems) { $problems.Add($p) }
+  foreach ($s in $keys.Seen) { $seen.Add($s) }
   # 5. the registration setup
   $reg = Test-DcRegisterSetup -Exe $files.register -Version $Version
   foreach ($p in $reg.Problems) { $problems.Add($p) }
