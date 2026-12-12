@@ -173,24 +173,37 @@ namespace DeepCarve.Licensing
             check(g1.Decide().State == GateState.ClockBack, "clock: a clock set back is not noticed");
             now = now.AddDays(2);
 
-            // past the 30 days with no internet: the kept answer ran out, so only this PC's clock says so: a lock, not a
-            // removal; back online deepcarve.design's "expired" ends it (files removed)
-            // (its own folder: the "good" one is copied to another PC below)
+            // past the 30 days with no internet (owner 2026-12-11: "No, remove on day 30"): once this PC's clock reaches the
+            // signed end date the trial is over, offline too, whether or not the kept answer ran out: Ended, files removed
+            // (its own folder for the sign-in below: the "good" one is copied to another PC further down)
             site.Answer = null;
+            now = ends.AddMinutes(-1);
+            check(g1.Decide().State == GateState.Offline && !g1.Decide().RemoveFiles, "before day 30 offline: a run-out answer removes the files before the 30 days are over");
             now = ends.AddMinutes(1);
             d = g1.Decide();
-            check(d.State == GateState.Offline && !d.Open && !d.RemoveFiles, "expired offline: after the 30 days the trial still works, or the PC clock alone removes the files");
+            check(d.State == GateState.Ended && d.RemoveFiles && d.Words == LicenseWords.Ended, "day 30 offline: a run-out answer past the 30 days keeps the files (" + d.State + ")");
             now = start.AddDays(25);
             var gOff = Engine(Path.Combine(folder, "expired-offline"));
             site.Answer = good;
             Run(gOff.ActivateAsync(Key, CancellationToken.None));   // its expires is the end of the 30 days
             site.Answer = null;
+            now = ends.AddMinutes(-1);
+            check(gOff.Decide().State == GateState.Trial, "day 30 offline: the answer kept on day 25 does not work up to the end");
             now = ends.AddMinutes(1);
-            check(gOff.Decide().State == GateState.Offline && !gOff.Decide().RemoveFiles, "expired offline: an answer that runs out with the 30 days removes the files by the PC clock alone");
+            check(CheckIn(gOff, true) == ActivateKind.NoAnswer, "day 30 offline: no internet is not reported as no answer");
+            d = gOff.Decide();
+            check(d.State == GateState.Ended && d.RemoveFiles, "day 30 offline: past the 30 days without internet the files are kept (" + d.State + ")");
+            now = ends.AddDays(40);
+            check(gOff.Decide().State == GateState.Ended && gOff.Decide().RemoveFiles, "day 30 offline: weeks later the trial is not ended");
             site.Answer = body => Reply((HttpStatusCode)403, new JObject { ["error"] = "expired" });
             check(CheckIn(gOff, true) == ActivateKind.Expired, "expired offline: back online the check-in does not get \"expired\"");
             d = gOff.Decide();
             check(d.State == GateState.Ended && d.RemoveFiles && d.Words == LicenseWords.Ended, "expired: after the 30 days and the website's \"expired\" the trial still works");
+            // the restore config stays, and a confirmed deepcarve.online sign-in still opens the tools (and keeps them open)
+            check(RestoreConfig.Load(gOff.Folder).Key == Key, "day 30 offline: the restore config lost the key");
+            gOff.SignedIn();
+            d = gOff.Decide();
+            check(d.State == GateState.Subscription && !d.RemoveFiles, "day 30 offline: a deepcarve.online sign-in does not open the tools after the trial ended");
 
             // a signed answer still inside its validity that says the trial is over (not active): Ended, files removed
             now = start.AddDays(2);
@@ -201,7 +214,8 @@ namespace DeepCarve.Licensing
             check(d.State == GateState.Ended && d.RemoveFiles, "signed ended: a signed answer saying not active does not end the trial");
 
             // a PC clock more than 30 days ahead (dead CMOS battery, wrong year): online, the website answers Ok, but the
-            // fresh answer has run out by this clock: locked (clock), never removed, on the first start or later
+            // fresh answer has run out and the 30 days look over by this clock. Proven ahead (over a day ahead of the website's
+            // issued time when the answer came in): locked (clock), never removed, on the first start or later
             now = start;
             var fast = start.AddDays(45);
             var gFast = new LicenseEngine(Path.Combine(folder, "clock-ahead"), () => fast, n, e, Pc, new TrialClient(new HttpClient(site), "https://site.invalid/api/license/activate"));
@@ -214,6 +228,12 @@ namespace DeepCarve.Licensing
             check(CheckIn(gFast, true) == ActivateKind.Ok && gFast.Decide().State == GateState.ClockBack && !gFast.Decide().RemoveFiles, "clock ahead (10 days): not a clock lock");
             fast = start.AddHours(2);    // the clock put right (the next start checks in): works again
             check(CheckIn(gFast, true) == ActivateKind.Ok && gFast.Decide().State == GateState.Trial, "clock ahead: with the clock put right the trial does not work again");
+            // not proven: a clock put ahead past the 30 days after a right answer came in (no check-in) is taken for day 30:
+            // Ended, files removed (an honest limit, docs\Trial-Merge.md; a deepcarve.online sign-in brings them back)
+            site.Answer = null;
+            fast = ends.AddDays(1);
+            check(gFast.Decide().State == GateState.Ended, "clock ahead after a right answer: past the 30 days by this PC's clock the trial is not ended");
+            site.Answer = good;
 
             // a PC clock 10 to 60 minutes slow: the answer is kept (setup says "in place"), and it is not a clock set back
             foreach (var slowBy in new[] { 11, 30, 59 })

@@ -77,7 +77,7 @@ reused. Two fields; `payload` is a **string** holding JSON:
 | `licenseKey` | The key it was asked for. DeepCarve checks it matches the key it holds. |
 | `machineId` | The machine id it was asked for. DeepCarve checks it matches this PC, so an answer copied to another PC does not work there. |
 | `subscription.active` | `true` while the trial runs. |
-| `subscription.ends` | When the 30 days end (UTC). DeepCarve treats a past `ends` as not active, whatever `active` says. |
+| `subscription.ends` | When the 30 days end (UTC). DeepCarve treats a past `ends` (by the PC clock) as not active, whatever `active` says: the trial ends and the files are removed on day 30, with or without internet, also after the kept answer ran out (only a PC clock that was over a day ahead of `issued` when the answer came in just locks). |
 | `offlineDays` | How long the answer is good without checking in. |
 | `issued` | When the website made it (UTC). |
 | `expires` | When this answer stops being good: `issued + offlineDays`, but never later than `subscription.ends`. |
