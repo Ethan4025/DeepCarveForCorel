@@ -219,6 +219,9 @@ body { -webkit-user-select: none; user-select: none; cursor: default; }
   });
 
   frame(0);
+  // the video intro (intro-video.html) falls here, held on the end frame (the logo with the wordmark), when its film
+  // cannot play or prefers-reduced-motion is set: #end jumps straight to the last frame and tells setup at once.
+  if (location.hash === '#end') { held = true; end(); }
   // starts once the words' font is ready (never more than a moment later), so the film does not jump
   var go = false;
   function start() { if (!go) { go = true; play(); } }

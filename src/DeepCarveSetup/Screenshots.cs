@@ -19,8 +19,10 @@ namespace DeepCarve.Setup
     /// install): opens each screen of the registration setup and of the small and full setups for a moment, writes it as a
     /// PNG into the folder, and closes. Nothing is downloaded, installed, signed in or sent, and nothing is asked of the
     /// network: the windows are made in their picture mode (no flow behind the buttons), the registration form is setup's
-    /// own (filled with made-up words and checked here, never sent), and the only browser page is the animation, served
-    /// from memory. What it saw goes to check.txt in the folder.
+    /// own (filled with made-up words and checked here, never sent), and the only browser pages are the film (hello.mp4
+    /// played by intro-video.html) and its recreation fallback, both served from memory. The screenshot drives the film to
+    /// its end state and the fallback to its end frame, so it never needs the video to decode. What it saw goes to
+    /// check.txt in the folder.
     /// </summary>
     internal static class Screenshots
     {
@@ -69,14 +71,21 @@ namespace DeepCarve.Setup
             }
             Check(RegisterPage.For("https://" + RegisterForm.Host + "/register.html") == null && RegisterPage.For("https://" + RegisterForm.Host + "/stand-in.html") == null
                   && RegisterPage.For("https://" + RegisterForm.Host + "/other.html") == null,
-                  "setup's browser serves only the animation (no form page, no stand-in: the form is setup's own window)");
+                  "setup's browser serves only the film page and its recreation fallback (no form page, no stand-in: the form is setup's own window)");
 
-            // ---- the registration setup
-            Check(RegisterPage.Intro() != null && RegisterPage.For(RegisterForm.IntroUrl) == RegisterPage.Intro() && !RegisterPage.Intro().Contains("%LOGO_SVG%")
-                  && !RegisterPage.Intro().Contains("http://") && !RegisterPage.Intro().Contains("https://") && !RegisterPage.Intro().Contains("<audio"),
-                  "the intro animation's page is inside setup, with the logo; it asks nothing of the network and plays no sound");
-            Seen.Add((RegisterPage.HasGeist ? "ok    the animation's words are in Geist (built in from ui\\fonts\\Geist-Variable.woff2, its OFL text beside it: "
-                      + (RegisterPage.GeistLicence() ?? "").Split('\n')[0].Trim() + ")" : "note  Geist is not inside this setup: the animation's words are in Segoe UI Variable Display"));
+            // ---- the registration setup (owner, 2026-12-12: the owner's exported hello film as a video WITH SOUND, from memory)
+            Check(RegisterPage.Intro() != null && RegisterPage.For(RegisterForm.IntroUrl) == RegisterPage.Intro()
+                  && RegisterPage.Intro().Contains("<video") && RegisterPage.Intro().Contains("hello.mp4") && !RegisterPage.Intro().Contains("<audio")
+                  && !RegisterPage.Intro().Contains("http://") && !RegisterPage.Intro().Contains("https://"),
+                  "the film page is inside setup and plays hello.mp4; it asks nothing of the network");
+            Check(RegisterPage.HasVideo && RegisterPage.Mp4().Length > 10000000 && RegisterPage.For(RegisterForm.Mp4Url) == null,
+                  "the exported film (hello.mp4, " + (RegisterPage.HasVideo ? (RegisterPage.Mp4().Length / 1024 / 1024) + " MB" : "missing") + ") is built in as bytes, served from memory, not as a page");
+            // the no-video / reduced-motion fallback: the hand-built recreation, with the logo AND the wordmark, from memory
+            Check(RegisterPage.Recreation() != null && RegisterPage.For(RegisterForm.RecreationUrl) == RegisterPage.Recreation() && !RegisterPage.Recreation().Contains("%LOGO_SVG%")
+                  && !RegisterPage.Recreation().Contains("http://") && !RegisterPage.Recreation().Contains("https://"),
+                  "the fallback recreation (the logo with the wordmark) is inside setup; it asks nothing of the network");
+            Seen.Add((RegisterPage.HasGeist ? "ok    the fallback's words are in Geist (built in from ui\\fonts\\Geist-Variable.woff2, its OFL text beside it: "
+                      + (RegisterPage.GeistLicence() ?? "").Split('\n')[0].Trim() + ")" : "note  Geist is not inside this setup: the fallback's words are in Segoe UI Variable Display"));
 
             using (var f = new RegisterForm(picture: true))
             {
@@ -84,38 +93,57 @@ namespace DeepCarve.Setup
                 Fits(f, Check);
                 var webOk = Installer.WebView2Version() != null;
                 Check(webOk, "the WebView2 runtime is on this PC (" + (Installer.WebView2Version() ?? "none") + ")");
-                // owner, 2026-12-11: the animation is first (no header, no step bar), Get started only at its end
-                Check(f.Showing == RegisterScreen.Intro && f.PrimaryText == "Get started" && !f.PrimaryEnabled, "the window opens on the animation; Get started waits for its end");
+                // owner, 2026-12-12: the film is first (no header, no step bar), Get started only at its end / Skip
+                Check(f.Showing == RegisterScreen.Intro && f.PrimaryText == "Get started" && !f.PrimaryEnabled, "the window opens on the film; Get started waits for its end");
                 if (webOk)
                 {
                     var loaded = await Until(() => f.Browser != null && f.Browser.Source == RegisterForm.IntroUrl, 15000);
                     for (int i = 0; loaded && i < 50 && await f.Browser.ExecuteScriptAsync("typeof window.intro") != "\"object\""; i++) await Task.Delay(100);
-                    Check(loaded, "the animation's page opens in the setup window (" + (f.Browser?.Source ?? "no browser") + ")");
-                    foreach (var t in new[] { 0.5, 1.5, 3.0 })
-                    {
-                        await f.Browser.ExecuteScriptAsync("intro.seek(" + t.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
-                        await Task.Delay(250);
-                        await Snap(f, "register-1-intro-" + t.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "s.png");
-                    }
-                    Check(!f.PrimaryEnabled, "Get started is not yet pressable during the animation (3.0 s)");
-                    await f.Browser.ExecuteScriptAsync("intro.seek(6)");
-                    Check(await Until(() => f.PrimaryEnabled, 3000), "at the end (6.0 s) the animation holds its last frame and Get started can be pressed");
+                    await f.Browser.ExecuteScriptAsync("intro.hold()");   // the screenshots drive it: never let the stall guard fall back under them
+                    Check(loaded, "the film page opens in the setup window (" + (f.Browser?.Source ?? "no browser") + ")");
+                    // the <video> is set to autoplay WITH SOUND, inline, no controls (WebView2's autoplay policy is relaxed in WebSetup.Options)
+                    var video = (await f.Browser.ExecuteScriptAsync("intro.video()")).Trim('"');
+                    Check(video.StartsWith("autoplay sound") && video.Contains("no-controls") && video.Contains("inline") && video.EndsWith("hello.mp4"),
+                          "the film autoplays with sound, inline, no controls, from hello.mp4 (" + video + ")");
+                    Check(!f.PrimaryEnabled, "Get started is not yet pressable while the film plays");
+                    await Snap(f, "register-1-intro-video.png");
+                    // Skip / the film's end: it holds the clean solid tail (#F0F7FF) and Get started can be pressed
+                    await f.Browser.ExecuteScriptAsync("intro.end()");
+                    Check(await Until(() => f.PrimaryEnabled, 3000), "at the film's end (or Skip) it holds the clean tail and Get started can be pressed (no fixed timer)");
                     await Task.Delay(250);
-                    await Snap(f, "register-1-intro-6.0s-end.png");
-                    var font = await f.Browser.ExecuteScriptAsync("document.fonts.check('600 136px Geist') && getComputedStyle(document.querySelector('.wordmark')).fontFamily");
-                    Seen.Add("note  the animation's word mark is set in: " + font);
-                    // review, 2026-12-11: the film fills the window (no flat bands above and below), its art whole inside it,
-                    // and the still welcome is laid out by the same rule
-                    var layout = (await f.Browser.ExecuteScriptAsync("intro.layout()")).Trim('"').Split(' ');
-                    float.TryParse(layout.Length == 5 ? layout[2] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lw);
-                    float.TryParse(layout.Length == 5 ? layout[3] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lh);
-                    float.TryParse(layout.Length == 5 ? layout[4] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lk);
-                    Check(layout.Length == 5 && layout[0] == "covers" && layout[1] == "inside",
-                          "the animation fills the setup window (" + string.Join(" ", layout) + "): no empty bands, the logo, the word, the line and the rule whole");
-                    Check(lw > 0 && Math.Abs(IntroStill.Fit(lw, lh) - lk) < 0.001f, "the still welcome is scaled by the same rule as the animation (" + IntroStill.Fit(lw, lh).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) + ")");
-                    Check(IntroStill.Fit(1920, 1080) == 1f && IntroStill.Fit(762, 791) > 0.73f && IntroStill.Fit(3000, 500) * 840 <= 500.01f && IntroStill.Fit(500, 3000) * 800 <= 500.01f,
-                          "the fit: a 16:9 window shows the whole stage; setup's tall window is filled from top to bottom; odd shapes keep the art whole");
+                    await Snap(f, "register-1-intro-end.png");
+
+                    // the fallback path itself (no video / reduced motion): the recreation held on its end frame, the logo
+                    // WITH the wordmark, Get started at once. Driven on a fresh window so the still needs no film to decode.
+                    using (var g = new RegisterForm(picture: true))
+                    {
+                        await Open(g);
+                        var gl = await Until(() => g.Browser != null && g.Browser.Source == RegisterForm.IntroUrl, 15000);
+                        for (int i = 0; gl && i < 50 && await g.Browser.ExecuteScriptAsync("typeof window.intro") != "\"object\""; i++) await Task.Delay(100);
+                        await g.Browser.ExecuteScriptAsync("intro.hold()");
+                        await g.Browser.ExecuteScriptAsync("intro.fallback()");   // the real fallback: go to the recreation held on its end frame
+                        var onRec = await Until(() => g.Browser?.Source != null && g.Browser.Source.StartsWith(RegisterForm.RecreationUrl), 8000);
+                        for (int i = 0; onRec && i < 50 && await g.Browser.ExecuteScriptAsync("typeof window.intro") != "\"object\""; i++) await Task.Delay(100);
+                        Check(onRec && await Until(() => g.PrimaryEnabled, 3000), "the film cannot play / reduced motion: the recreation holds its end frame and Get started can be pressed at once");
+                        var font = await g.Browser.ExecuteScriptAsync("document.fonts.check('600 136px Geist') && getComputedStyle(document.querySelector('.wordmark')).fontFamily");
+                        Seen.Add("note  the fallback's word mark is set in: " + font);
+                        var markShown = (await g.Browser.ExecuteScriptAsync("!!document.querySelector('.hello-logo img') && !!document.querySelector('.wordmark')")) == "true";
+                        Check(markShown, "the fallback shows the logo together with the wordmark (memory rule: the wordmark never shown alone)");
+                        // review, 2026-12-11: the recreation fills the window (no flat bands above and below), its art whole inside it,
+                        // and the still welcome is laid out by the same rule
+                        var layout = (await g.Browser.ExecuteScriptAsync("intro.layout()")).Trim('"').Split(' ');
+                        float.TryParse(layout.Length == 5 ? layout[2] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lw);
+                        float.TryParse(layout.Length == 5 ? layout[3] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lh);
+                        float.TryParse(layout.Length == 5 ? layout[4] : "0", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lk);
+                        Check(layout.Length == 5 && layout[0] == "covers" && layout[1] == "inside",
+                              "the fallback fills the setup window (" + string.Join(" ", layout) + "): no empty bands, the logo, the word, the line and the rule whole");
+                        Check(lw > 0 && Math.Abs(IntroStill.Fit(lw, lh) - lk) < 0.001f, "the fallback is scaled by the same rule as the still welcome (" + IntroStill.Fit(lw, lh).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) + ")");
+                        await Snap(g, "register-1-intro-fallback.png");
+                        g.Close();
+                    }
                 }
+                Check(IntroStill.Fit(1920, 1080) == 1f && IntroStill.Fit(762, 791) > 0.73f && IntroStill.Fit(3000, 500) * 840 <= 500.01f && IntroStill.Fit(500, 3000) * 800 <= 500.01f,
+                      "the fit: a 16:9 window shows the whole stage; setup's tall window is filled from top to bottom; odd shapes keep the art whole");
                 // without WebView2: the still welcome, with Get started at once
                 f.ShowIntroStill();
                 Check(f.Showing == RegisterScreen.Intro && f.PrimaryEnabled && f.PrimaryText == "Get started", "without WebView2: the still welcome, Get started at once");
@@ -128,7 +156,8 @@ namespace DeepCarve.Setup
                 await Snap(f, "register-1b-where-is-coreldraw.png");
                 f.CorelFolder = found;
 
-                Check(f.DataFolder == null || !Directory.EnumerateFiles(f.DataFolder, "*.html", SearchOption.AllDirectories).Any(), "no page file is written to the temp folder (the animation comes from memory)");
+                Check(f.DataFolder == null || (!Directory.EnumerateFiles(f.DataFolder, "*.html", SearchOption.AllDirectories).Any() && !Directory.EnumerateFiles(f.DataFolder, "*.mp4", SearchOption.AllDirectories).Any()),
+                      "no page or film file is written to the temp folder (the film and its pages come from memory)");
 #if DEEPCARVE_TRIAL
                 // ---- the registration form (owner, 2026-12-12: setup's own branded form; made-up words, never sent)
                 f.FillForm("", "", "", "", "");

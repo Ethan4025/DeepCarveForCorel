@@ -70,10 +70,15 @@
     <EmbeddedResource Include="register.txt" LogicalName="DeepCarve.register" />
   </ItemGroup>
 
-  <!-- the registration setup's first screen (owner, 2026-12-11: the owner's intro animation, then the form): the page, the
-       owner's logo and Geist (SIL Open Font License, its text beside it), served from memory by RegisterForm.cs. In every
-       build, so the screenshot mode of any of the three setups shows it (about 80 KB). -->
+  <!-- the registration setup's first screen (owner, 2026-12-12: the owner's exported hello film as a video WITH SOUND,
+       then the form): the film page (intro-video.html) and the film itself (hello.mp4, ~10 MB, owner accepted the size),
+       and the hand-built recreation (intro.html) with the owner's logo and Geist (SIL Open Font License, its text beside
+       it) as the no-video / reduced-motion fallback. All served from memory by RegisterForm.cs (the mp4 is a byte[]
+       resource on setup's own virtual host, no temp file, no network). In every build, so the screenshot mode of any of
+       the three setups shows it. -->
   <ItemGroup>
+    <EmbeddedResource Include="Intro\intro-video.html" LogicalName="DeepCarve.intro-video.html" />
+    <EmbeddedResource Include="Intro\hello.mp4" LogicalName="DeepCarve.intro.mp4" />
     <EmbeddedResource Include="Intro\intro.html" LogicalName="DeepCarve.intro.html" />
     <EmbeddedResource Include="Intro\logo.svg" LogicalName="DeepCarve.intro-logo.svg" />
     <EmbeddedResource Include="..\..\ui\fonts\Geist-Variable.woff2" LogicalName="DeepCarve.intro-geist.woff2" Link="Intro\Geist-Variable.woff2" />

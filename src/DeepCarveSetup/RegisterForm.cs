@@ -19,11 +19,14 @@ namespace DeepCarve.Setup
     /// The registration setup's window (owner, 2026-12-11: "for now we just need the .exe to build an installer for the main
     /// version that is branded and collects emails and does not require a log in"; dist\DeepCarveSetup-Trial-Register.exe, built
     /// by tools\make-setup.ps1 -Register). The order (RegisterSteps in SetupFlow.cs):
-    ///   1. the owner's intro animation (Intro\intro.html, 6 s, no sound), filling the window without the header and the
-    ///      step bar; then it holds on its last frame and Get started can be pressed (or Enter). Without WebView2: a still
-    ///      welcome (the logo and "Welcome. Let's get you set up.") with Get started. The animation is the ONLY page in a
-    ///      browser (served from memory at https://setup.deepcarve.example, a name that never resolves; it loads nothing
-    ///      from the network);
+    ///   1. the owner's exported hello film (Intro\hello.mp4, H.264 + AAC, ~12.4 s, music baked in), played full-window
+    ///      WITH SOUND without the header and the step bar; then it holds on the film's clean solid tail (#F0F7FF) and
+    ///      Get started can be pressed (or Enter). The video and the page are served from memory at
+    ///      https://setup.deepcarve.example (a name that never resolves; nothing is loaded from the network). If the video
+    ///      cannot play or prefers-reduced-motion is set, the hand-built recreation (Intro\intro.html) is shown held on its
+    ///      end frame (the logo with the wordmark); without WebView2, a still welcome (the logo and
+    ///      "Welcome. Let's get you set up.") is drawn instead. Get started waits for the film's end (its postMessage
+    ///      "intro|end"), or the fallback, or Skip: never a fixed timer;
     ///   (only when CorelDRAW 2026 was not found in its usual place: "Where is CorelDRAW?", the folder box and Browse;)
     ///   2. setup's own registration form (owner, 2026-12-12: no embedded third-party form; RegisterTrial.cs): first name, last
     ///      name, company (optional), email and mobile phone, checked here with the website's own rules, then sent only to
@@ -41,14 +44,22 @@ namespace DeepCarve.Setup
     internal sealed partial class RegisterForm : Form
     {
         internal const string Host = "setup.deepcarve.example";
-        /// <summary>The intro animation (Intro\intro.html), served from memory (never from a file or the network).</summary>
+        /// <summary>The intro: the exported hello film (intro-video.html plays Intro\hello.mp4), served from memory (never
+        /// from a file or the network).</summary>
         internal const string IntroUrl = "https://" + Host + "/intro.html";
+        /// <summary>The hand-built recreation (Intro\intro.html), the intro's fallback: served from memory, held on its end
+        /// frame (recreation.html#end) when the video cannot play or prefers-reduced-motion is set.</summary>
+        internal const string RecreationUrl = "https://" + Host + "/recreation.html";
+        /// <summary>The exported film itself (Intro\hello.mp4), served from memory as a byte[] resource (no temp file, no
+        /// network); intro-video.html names it by this address.</summary>
+        internal const string Mp4Url = "https://" + Host + "/hello.mp4";
         internal const string WelcomeWords = "Welcome. Let’s get you set up.";
         /// <summary>The registration is the Trial edition's (the registration setup is always built as Trial).</summary>
         internal const string NotTrialWords = "This registration setup was not built as the DeepCarve trial, so it can't register. Ask DeepCarve for a new setup.";
-        /// <summary>Get started can be pressed this long after the animation opened even when its page never said it ended
-        /// (the animation itself is 6 s).</summary>
-        internal static TimeSpan IntroLimit = TimeSpan.FromSeconds(10);
+        /// <summary>A last-ditch safety only: Get started can be pressed this long after the film opened even if its page
+        /// never said it ended and never fell back (the film is ~12.4 s; the end message, the fallback and Skip are the real
+        /// gate, so this is well above the film's length and never gates it early).</summary>
+        internal static TimeSpan IntroLimit = TimeSpan.FromSeconds(20);
         /// <summary>The film's ground colour, around the animation and behind the still welcome.</summary>
         internal static readonly Color Ground = Color.FromArgb(0xF0, 0xF7, 0xFF);
 
@@ -544,9 +555,27 @@ namespace DeepCarve.Setup
             return core;
         }
 
+        /// <summary>One of the two pages served from memory for this window (the film page or its recreation fallback),
+        /// ignoring any #fragment the browser adds (recreation.html#end).</summary>
+        private static bool IsIntroUrl(string uri)
+        {
+            if (string.IsNullOrEmpty(uri)) return false;
+            int cut = uri.IndexOfAny(new[] { '#', '?' });
+            if (cut >= 0) uri = uri.Substring(0, cut);
+            return uri == IntroUrl || uri == RecreationUrl;
+        }
+
         private void OnPageRequested(object sender, CoreWebView2WebResourceRequestedEventArgs e)
         {
             var env = _env ?? ((CoreWebView2)sender).Environment;
+            // the exported film itself: the mp4 bytes from memory (no temp file, no network), with byte-range support
+            // so WebView2's media pipeline can start playing it
+            if (e.Request.Uri == Mp4Url)
+            {
+                var mp4 = RegisterPage.Mp4();
+                e.Response = mp4 == null ? env.CreateWebResourceResponse(null, 404, "Not Found", "") : Mp4Response(env, e.Request, mp4);
+                return;
+            }
             var html = RegisterPage.For(e.Request.Uri);
             e.Response = html == null
                 ? env.CreateWebResourceResponse(null, 404, "Not Found", "")
@@ -554,17 +583,46 @@ namespace DeepCarve.Setup
                                                 "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
         }
 
-        // only the animation's page in this window; nothing else opens, here or in another window
+        /// <summary>The film's bytes as a resource response, serving a byte range (206) when the media pipeline asks for
+        /// one, else the whole file (200). The mp4 is ~10 MB, well within int range for a MemoryStream window.</summary>
+        private static CoreWebView2WebResourceResponse Mp4Response(CoreWebView2Environment env, CoreWebView2WebResourceRequest req, byte[] mp4)
+        {
+            long total = mp4.LongLength, start = 0, end = total - 1;
+            bool partial = false;
+            string range = null;
+            try { if (req.Headers.Contains("Range")) range = req.Headers.GetHeader("Range"); } catch { /* no Range header */ }
+            if (range != null)
+            {
+                var m = Regex.Match(range, @"bytes=(\d*)-(\d*)");
+                if (m.Success)
+                {
+                    string s = m.Groups[1].Value, en = m.Groups[2].Value;
+                    if (s.Length > 0) { long.TryParse(s, out start); partial = true; }
+                    else if (en.Length > 0) { long n; long.TryParse(en, out n); start = Math.Max(0, total - n); partial = true; }   // bytes=-N (suffix)
+                    if (s.Length > 0 && en.Length > 0) long.TryParse(en, out end);
+                    if (start < 0) start = 0;
+                    if (end >= total) end = total - 1;
+                    if (start > end) { start = 0; end = total - 1; partial = false; }
+                }
+            }
+            long len = end - start + 1;
+            var body = new MemoryStream(mp4, (int)start, (int)len, false, false);
+            var headers = "Content-Type: video/mp4\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nContent-Length: " + len +
+                          (partial ? "\r\nContent-Range: bytes " + start + "-" + end + "/" + total : "");
+            return env.CreateWebResourceResponse(body, partial ? 206 : 200, partial ? "Partial Content" : "OK", headers);
+        }
+
+        // only the two pages served from memory open in this window; nothing else opens, here or in another window
         private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
         {
-            if (e.Uri == IntroUrl) return;
+            if (IsIntroUrl(e.Uri)) return;
             e.Cancel = true;
         }
 
         private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            // the animation's page did not open: the still welcome
-            if (!e.IsSuccess && Showing == RegisterScreen.Intro && !_introEnded && ((CoreWebView2)sender).Source == IntroUrl) ShowIntroStill();
+            // neither the film page nor its recreation could open: the still welcome drawn by Windows Forms
+            if (!e.IsSuccess && Showing == RegisterScreen.Intro && !_introEnded && IsIntroUrl(((CoreWebView2)sender).Source)) ShowIntroStill();
         }
 
         private void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e) => e.Handled = true;
@@ -573,8 +631,8 @@ namespace DeepCarve.Setup
         {
             string line;
             try { line = e.TryGetWebMessageAsString(); } catch { return; }
-            // the animation's page says only that it ended, and Enter
-            if (e.Source == IntroUrl) OnIntro(line);
+            // the film page (or its recreation fallback) says only that it ended, and Enter
+            if (IsIntroUrl(e.Source)) OnIntro(line);
         }
 
         private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
@@ -670,27 +728,67 @@ namespace DeepCarve.Setup
         }
     }
 
-    /// <summary>The one page the registration setup's browser shows: the animation (served from memory; never written
-    /// to disk).</summary>
+    /// <summary>The pages the registration setup's browser shows, and the film itself, all served from memory (never
+    /// written to disk): the film page (intro-video.html, which plays Intro\hello.mp4), the hand-built recreation
+    /// (intro.html, the fallback) and the mp4 bytes.</summary>
     internal static class RegisterPage
     {
-        /// <summary>The page for an address of setup's own host: only the animation. Anything else is null (not found).</summary>
-        internal static string For(string uri) => uri == RegisterForm.IntroUrl ? Intro() : null;
+        /// <summary>The page for an address of setup's own host: the film page, or its recreation fallback. The mp4 itself
+        /// is bytes (see <see cref="Mp4"/>), served by RegisterForm.OnPageRequested, not here. Anything else is null.</summary>
+        internal static string For(string uri)
+        {
+            if (uri == RegisterForm.IntroUrl) return Intro();
+            if (uri == RegisterForm.RecreationUrl) return Recreation();
+            return null;
+        }
 
         private static string _intro;
         private static bool _introMade;
 
         /// <summary>
-        /// The owner's intro animation (Intro\intro.html, built into setup as DeepCarve.intro.html) with its two pictures
-        /// put in as data addresses, so the page needs nothing from the network or the disk: the owner's logo.svg, and Geist
-        /// (ui\fonts\Geist-Variable.woff2, SIL Open Font License; its license text is built in beside it as
-        /// DeepCarve.intro-geist-OFL.txt). Without the font inside, the page uses Segoe UI Variable Display. Null when the
-        /// page itself is not inside this setup (then the still welcome shows).
+        /// The film page (Intro\intro-video.html, built into setup as DeepCarve.intro-video.html): it plays the owner's
+        /// exported film with sound, served from memory. The page carries no logo or font of its own (its fallback, the
+        /// recreation, holds them), so it is served verbatim. Null when the page itself is not inside this setup (then the
+        /// still welcome shows).
         /// </summary>
         internal static string Intro()
         {
             if (_introMade) return _intro;
             _introMade = true;
+            var page = Resource("DeepCarve.intro-video.html");
+            return _intro = page == null ? null : Encoding.UTF8.GetString(page);
+        }
+
+        private static byte[] _mp4;
+        private static bool _mp4Made;
+
+        /// <summary>The exported film's bytes (Intro\hello.mp4, built in as DeepCarve.intro.mp4), held in memory while setup
+        /// runs and served on setup's virtual host; null when it is not inside this setup (then the video errors and the
+        /// recreation fallback shows). ~10 MB (owner accepted the size).</summary>
+        internal static byte[] Mp4()
+        {
+            if (_mp4Made) return _mp4;
+            _mp4Made = true;
+            return _mp4 = Resource("DeepCarve.intro.mp4");
+        }
+
+        /// <summary>Whether the exported film is inside this setup (for the screenshots' note).</summary>
+        internal static bool HasVideo => Mp4() != null && Mp4().Length > 0;
+
+        private static string _recreation;
+        private static bool _recreationMade;
+
+        /// <summary>
+        /// The hand-built recreation (Intro\intro.html, built in as DeepCarve.intro.html), the intro's fallback when the
+        /// video cannot play or prefers-reduced-motion is set, with its two pictures put in as data addresses so the page
+        /// needs nothing from the network or the disk: the owner's logo.svg, and Geist (ui\fonts\Geist-Variable.woff2, SIL
+        /// Open Font License; its license text is built in beside it as DeepCarve.intro-geist-OFL.txt). Without the font
+        /// inside, the page uses Segoe UI Variable Display. Null when the page itself is not inside this setup.
+        /// </summary>
+        internal static string Recreation()
+        {
+            if (_recreationMade) return _recreation;
+            _recreationMade = true;
             var page = Resource("DeepCarve.intro.html");
             if (page == null) return null;
             var html = Encoding.UTF8.GetString(page);
@@ -700,7 +798,7 @@ namespace DeepCarve.Setup
             html = font != null && GeistLicence() != null
                 ? html.Replace("%GEIST_WOFF2%", "data:font/woff2;base64," + Convert.ToBase64String(font))
                 : Regex.Replace(html, @"@font-face[^\n]*%GEIST_WOFF2%[^\n]*\n", "");
-            return _intro = html;
+            return _recreation = html;
         }
 
         /// <summary>Geist's license text built into setup with the font (null when it is not inside).</summary>
@@ -710,8 +808,8 @@ namespace DeepCarve.Setup
             return b == null ? null : Encoding.UTF8.GetString(b);
         }
 
-        /// <summary>Whether the animation's page carries Geist (for the screenshots' note).</summary>
-        internal static bool HasGeist => Intro() != null && !Intro().Contains("%GEIST_WOFF2%") && Intro().Contains("data:font/woff2;base64,");
+        /// <summary>Whether the recreation fallback carries Geist (for the screenshots' note).</summary>
+        internal static bool HasGeist => Recreation() != null && !Recreation().Contains("%GEIST_WOFF2%") && Recreation().Contains("data:font/woff2;base64,");
 
         private static byte[] Resource(string name)
         {

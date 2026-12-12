@@ -88,20 +88,29 @@ namespace DeepCarve.Setup
         private static Task<CoreWebView2Environment> _env;
         private static bool _loaderReady;
 
+        /// <summary>
+        /// The browser's options. The registration setup's first screen is the owner's exported film played WITH SOUND
+        /// (owner, 2026-12-12); WebView2 blocks autoplay-with-audio by default, so --autoplay-policy=no-user-gesture-required
+        /// is set here, where every WebView2 environment in setup is created. Nothing else is changed (no new host, no
+        /// network): the film is a local embedded resource served from memory.
+        /// </summary>
+        private static CoreWebView2EnvironmentOptions Options()
+            => new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required" };
+
         /// <summary>The browser on <see cref="SignInStore"/>, with the same options DeepCarve Files uses.</summary>
         public static Task<CoreWebView2Environment> EnvironmentAsync()
         {
             if (_env != null) return _env;
             PrepareLoader();
-            return _env = CoreWebView2Environment.CreateAsync(null, SignInStore());
+            return _env = CoreWebView2Environment.CreateAsync(null, SignInStore(), Options());
         }
 
-        /// <summary>A browser on a data folder of its own (the registration setup's animation: a fresh temp folder, so the
+        /// <summary>A browser on a data folder of its own (the registration setup's film: a fresh temp folder, so the
         /// sign-in store of DeepCarve Files is never touched and nothing is kept).</summary>
         public static Task<CoreWebView2Environment> EnvironmentAsync(string dataFolder)
         {
             PrepareLoader();
-            return CoreWebView2Environment.CreateAsync(null, dataFolder);
+            return CoreWebView2Environment.CreateAsync(null, dataFolder, Options());
         }
 
         private static void PrepareLoader()

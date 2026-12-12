@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light" />
+<title>Welcome to DeepCarve</title>
+<!--
+  The registration setup's first screen (owner, 2026-12-12: "embed the real exported hello animation AS A VIDEO, WITH
+  SOUND, as the registration setup's first screen"). This page plays the owner's exported film (Intro\hello.mp4,
+  H.264 + AAC, ~12.4 s, 1920x1080, music baked in) full-window, with sound. Setup serves this page and the mp4 from
+  memory (RegisterForm.cs, RegisterPage); the mp4 is referenced by a relative address on setup's own virtual host, so
+  the page asks nothing of the network or the disk. The video is sized at 1920x1080 and scaled to cover the window (its
+  sides cut off, never so far that the middle 800x840 where the art sits is cut) with the same rule as the hand-built
+  recreation (intro.html fitScale / IntroStill.Fit). At the end it holds on the film's clean solid tail (#F0F7FF) and
+  tells setup (postMessage "intro|end"), so Get started can be pressed; Enter then says "intro|start". Skip goes to the
+  end. If the video cannot play, or prefers-reduced-motion is set, it falls back to the hand-built recreation held on
+  its end frame (recreation.html#end, the logo with the wordmark). intro.end()/intro.fallback() are for the screenshots.
+  The video carries no logo or font of its own: the fallback recreation holds them, so this page is served verbatim.
+-->
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #F0F7FF; }
+body { -webkit-user-select: none; user-select: none; cursor: default; }
+#film { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; background: #F0F7FF; }
+#skip { position: fixed; top: 10px; right: 14px; z-index: 2; margin: 0; padding: 4px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: #0B3B6F; opacity: .65; font: 500 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; cursor: pointer; }
+#skip:hover, #skip:focus-visible { opacity: 1; background: rgba(1, 84, 167, .08); outline: none; }
+#skip[hidden] { display: none; }
+</style>
+</head>
+<body>
+<video id="film" autoplay playsinline preload="auto" disablepictureinpicture>
+  <source src="hello.mp4" type="video/mp4" />
+</video>
+<button id="skip" type="button">Skip</button>
+<script>
+(function () {
+  'use strict';
+  // the same cover rule as the recreation (intro.html fitScale) and IntroStill.Fit: cover the window but never so far
+  // that the middle 800x840, where all the film's art sits, is cut
+  var SAFE_W = 800, SAFE_H = 840;
+  function fitScale(w, h) { return Math.min(Math.max(w / 1920, h / 1080), w / SAFE_W, h / SAFE_H); }
+  var film = document.getElementById('film');
+  function fit() {
+    var w = window.innerWidth, h = window.innerHeight, k = fitScale(w, h);
+    film.style.transform = 'translate(' + ((w - 1920 * k) / 2).toFixed(2) + 'px,' + ((h - 1080 * k) / 2).toFixed(2) + 'px) scale(' + k.toFixed(5) + ')';
+    var mask = 1080 * k < h - 1 ? 'linear-gradient(180deg, transparent 0, #000 5%, #000 95%, transparent 100%)'
+             : 1920 * k < w - 1 ? 'linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%)' : 'none';
+    film.style.webkitMaskImage = mask;
+    film.style.maskImage = mask;
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  function tell(line) { try { window.chrome.webview.postMessage(line); } catch (e) { } }
+
+  var skip = document.getElementById('skip');
+  var ended = false, gone = false;
+  // the clean end state: the film's solid tail (#F0F7FF). Hold it, stop the sound, let Get started be pressed.
+  function end() {
+    if (ended) return;
+    ended = true;
+    skip.hidden = true;
+    try { film.pause(); } catch (e) { }
+    tell('intro|end');
+  }
+  // the fallback: the hand-built recreation, held on its end frame (the logo with the wordmark). Used when the video
+  // cannot play or prefers-reduced-motion is set. It posts intro|end by itself as soon as it is up.
+  function fallback() {
+    if (gone || ended) return;
+    gone = true;
+    try { film.pause(); } catch (e) { }
+    window.location.replace('recreation.html#end');
+  }
+
+  skip.addEventListener('click', end);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target === skip && !ended) return;      // the Skip button itself
+    e.preventDefault();
+    if (ended) tell('intro|start'); else end();
+  });
+
+  film.addEventListener('ended', end);
+  film.addEventListener('error', fallback);
+  film.querySelector('source').addEventListener('error', fallback);
+  // the video stalled before it ever played: fall back (never leave Get started stuck behind a video that will not play)
+  var guard = setTimeout(function () { if (!ended && !gone && film.currentTime === 0 && film.readyState < 2) fallback(); }, 4000);
+  film.addEventListener('playing', function () { clearTimeout(guard); });
+
+  var reduce = false;
+  try { reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { }
+  if (reduce) { clearTimeout(guard); fallback(); }
+  else {
+    var p = film.play();
+    if (p && p.catch) p.catch(function () { /* autoplay refused: let the stall guard or an error fall back */ });
+  }
+
+  // the screenshots (Screenshots.cs): go straight to the end state, or to the recreation fallback, without waiting on
+  // the video to decode (it may not, headless)
+  window.intro = {
+    // the screenshots drive the page: stop the stall guard so it never falls back under them while they read the film
+    hold: function () { clearTimeout(guard); return 'held'; },
+    end: function () { clearTimeout(guard); end(); return 'end'; },
+    fallback: function () { clearTimeout(guard); fallback(); return 'fallback'; },
+    ended: function () { return ended; },
+    // whether the film element is set to autoplay with sound, inline, no controls (the screenshots' check)
+    video: function () {
+      return (film.autoplay ? 'autoplay' : 'no-autoplay') + ' ' + (film.muted ? 'muted' : 'sound') + ' ' +
+        (film.controls ? 'controls' : 'no-controls') + ' ' + (film.hasAttribute('playsinline') ? 'inline' : 'not-inline') +
+        ' ' + (film.getElementsByTagName('source')[0] || {}).getAttribute('src');
+    }
+  };
+})();
+</script>
+</body>
+</html>

@@ -208,6 +208,20 @@ only with `DeepCarveEdition=Trial`), so it has no gate, no call to deepcarve.des
 
 - **Not tried inside CorelDRAW yet**: the locked docker, the WebView2 sign-in window, and the helper started by
   packaged CorelDRAW were only built and self-tested, not run in CorelDRAW.
+- **The registration setup's first screen is the exported hello film, played as a video with sound** (owner,
+  2026-12-12; code only, not yet tried on a convention PC): `Intro\hello.mp4` (~10 MB, H.264 + AAC, music baked in,
+  ~12.4 s) is embedded as `DeepCarve.intro.mp4` and served from memory on setup's virtual host
+  (`setup.deepcarve.example`, a reserved name that never resolves) by `RegisterForm.OnPageRequested` with byte-range
+  support; no temp file, no network. The page is `Intro\intro-video.html`. WebView2 blocks autoplay-with-audio by
+  default, so `WebSetup.Options` adds `--autoplay-policy=no-user-gesture-required` wherever the environment is created.
+  Get started is gated on the film's `intro|end` message (its natural end, Skip, or the fallback), not a fixed timer;
+  the old ~6 s length no longer gates it. Fallbacks, logo always with the wordmark: if the video errors / cannot load
+  or `prefers-reduced-motion` is set, the page falls back to the hand-built recreation (`Intro\intro.html`) held on its
+  end frame (`recreation.html#end`); if WebView2 is absent or the pages cannot open, the drawn `IntroStill` welcome
+  shows. The setup `.exe` grows ~10 MB (owner accepted). Only the intro was swapped: the licensing / download flow,
+  the `/open` launch-time flow and the obfuscator are untouched (a separate later pass). The film plays in WebView2
+  only as built and self-tested (screenshot mode drives the end state and the fallback, not a real decode); it was not
+  watched play on a convention PC.
 - **The registration setup's trial start follows the website's code** (`docs\trial-key.md`, "Installer trial start",
   checked against deepcarve.design's code 2026-12-11), but it was tested only against a made-up site on 127.0.0.1 that
   answers as that code does, never against the deployed site. No text message was sent and no lead was made.
