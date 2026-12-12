@@ -205,7 +205,10 @@ only with `DeepCarveEdition=Trial`), so it has no gate, no call to deepcarve.des
 - The sign-in mark (DPAPI) is not a signed answer from deepcarve.online; it stops casual editing and copying only.
 - **No GitHub key in the Trial edition** (2026-12-12; code only, not yet tried): its updates and the restore need
   deepcarve.design's two proposed calls (`docs\trial-key.md`, "Updates and restore (proposed)"). Until the website
-  answers them, a Trial add-on finds no update ("Could not reach the update server.") and the restore cannot download.
+  answers them, a Trial add-on finds no update ("The update server gave an answer DeepCarve could not use." for a 404
+  page, "Could not reach the update server." with no answer) and the restore cannot download. Since review: an
+  expired or revoked trial, too many computers, an unknown key and a wait asked for (429) each have their own line in
+  Settings instead of "Could not reach the update server." (`SiteUpdateSource.Words`, `UpdateService.CheckFailedWords`).
   Tested only against a made-up site on this PC. The Full edition still carries its key (docs\Updates.md).
 - Giving Users Modify on the add-on folder means other programs on that PC could change DeepCarve's files too. After a
   restore to Full (sign-in) the rule usually stays until the next Full update or Full setup takes it away (the restore

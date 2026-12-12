@@ -120,6 +120,23 @@ namespace DeepCarve.Corel.Tools
             check(f == null && e4 is UpdateCheckException, "a wait asked by deepcarve.design gives a download");
             f = Find(new DeepCarve.Licensing.TrialUpdateAnswer { Kind = DeepCarve.Licensing.TrialUpdateKind.NoAnswer }, out var e5);
             check(f == null && e5 is System.Net.Http.HttpRequestException, "no answer from deepcarve.design is not \"could not reach\"");
+
+            // what Settings says (UpdateService.CheckFailedWords): only no answer / a server error is "could not reach"
+            string Said(DeepCarve.Licensing.TrialUpdateAnswer answer) { Find(answer, out var e); return e == null ? null : UpdateService.CheckFailedWords(e); }
+            DeepCarve.Licensing.TrialUpdateAnswer A(DeepCarve.Licensing.TrialUpdateKind k, int status = 0, string error = null, int? retry = null)
+                => new DeepCarve.Licensing.TrialUpdateAnswer { Kind = k, Status = status, Error = error, RetryAfter = retry };
+            check(Said(A(DeepCarve.Licensing.TrialUpdateKind.Ended, 403, "expired")) == Updates.SiteUpdateSource.EndedWords, "403 expired says \"could not reach the update server\"");
+            check(Said(A(DeepCarve.Licensing.TrialUpdateKind.Ended, 403, "revoked")) == Updates.SiteUpdateSource.RevokedWords, "403 revoked does not say the key is no longer active");
+            check(Said(A(DeepCarve.Licensing.TrialUpdateKind.TooManyComputers, 403, "too_many_computers")) == Updates.SiteUpdateSource.TooManyComputersWords, "403 too_many_computers says \"could not reach\"");
+            check(Said(A(DeepCarve.Licensing.TrialUpdateKind.UnknownKey, 404, "unknown_key")) == Updates.SiteUpdateSource.UnknownKeyWords, "404 unknown_key says \"could not reach\"");
+            check(Said(A(DeepCarve.Licensing.TrialUpdateKind.BadAnswer, 404)) == Updates.SiteUpdateSource.BadAnswerWords, "a 404 page (no route yet) says \"could not reach\"");
+            var held = Said(A(DeepCarve.Licensing.TrialUpdateKind.SlowDown, 429, null, 3600));
+            check(held != null && held.StartsWith("The update server asked DeepCarve to wait") && held != UpdateService.NoServerWords, "429 says \"could not reach\": " + held);
+            check((Said(A(DeepCarve.Licensing.TrialUpdateKind.Waiting, 0, null, 60)) ?? "").StartsWith("The update server asked DeepCarve to wait"), "a wait still running says \"could not reach\"");
+            check(Updates.SiteUpdateSource.HeldWords(90, new DateTime(2026, 12, 12, 14, 0, 0)).EndsWith("after Dec 12, 2:01 PM."), "the wait's end time is wrong: " + Updates.SiteUpdateSource.HeldWords(90, new DateTime(2026, 12, 12, 14, 0, 0)));
+            check(Said(A(DeepCarve.Licensing.TrialUpdateKind.NoAnswer)) == UpdateService.NoServerWords && Said(A(DeepCarve.Licensing.TrialUpdateKind.ServerError, 500, "server_error")) == UpdateService.NoServerWords,
+                  "no answer / 500 no longer says \"could not reach the update server\"");
+            check(UpdateService.CheckFailedWords(new UpdateCheckException("HTTP 404")) == UpdateService.NoServerWords, "a plain check failure lost \"could not reach\"");
         }
 #endif
 

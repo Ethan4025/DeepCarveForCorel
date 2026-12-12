@@ -71,6 +71,9 @@ namespace DeepCarve.Corel.Updates
         internal const string PostponedWords = "The last update was put off because Windows was shutting down or CorelDRAW was opened again. Nothing was changed. Click Update to try again.";
         internal const string CancelWords = "Cancel requested. The update will not install when you close CorelDRAW.";
         internal const string CancelFailedWords = "The update could not be cancelled, so it will still install when you close CorelDRAW.";
+        /// <summary>What Settings says when the check failed: the source's own words when it gave some (the server was
+        /// reached and said no, or asked to wait; Policy\UpdatePolicy.cs), else <see cref="NoServerWords"/>.</summary>
+        internal static string CheckFailedWords(Exception ex) => (ex as UpdateCheckException)?.Words ?? NoServerWords;
         internal static string ReadyWords(string v) => "DeepCarve " + v + " is ready. Click Update to install it when you close CorelDRAW.";
 
         /// <summary>Raised (on a background thread) each time the note should change. Listeners post it on their own thread.</summary>
@@ -215,7 +218,7 @@ namespace DeepCarve.Corel.Updates
             {
                 // the HTTP status or the kind of exception only: never a header, never the key
                 Log.Write("Updates: check failed: " + (ex is UpdateCheckException ? ex.Message : ex.GetType().Name));
-                result = NoServerWords;
+                result = CheckFailedWords(ex);
                 SetFromCheck(before.State == UpdateState.Error ? before : new UpdateState());
             }
             finally { Interlocked.Exchange(ref _checking, 0); }

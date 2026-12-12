@@ -23,7 +23,9 @@ embeds no key; `tools\make-setup.ps1 -Edition Trial` writes none and runs `tools
 programs, `DeepCarveSetup-Trial-Full.exe` and every file in its payload.zip; `tools\publish-release.ps1 -Edition Trial`
 and its `-FromPreview` gate check the same ("no update key"). The Trial add-on asks deepcarve.design instead
 (`POST /api/trial/update` with its trial key, same schedule: 25 s after CorelDRAW opens, and Check now), takes the
-link it gives (https, size and SHA-256), installs only a Trial build, and waits as long as a `429 retryAfter` says. The
+link it gives (https, size and SHA-256), installs only a Trial build, and waits as long as a `429 retryAfter` says
+(Settings then says when it will look again; an ended trial, too many computers or an unknown key each get their own
+line, not "Could not reach the update server.", which is kept for no answer and server errors). The
 restore after a paid sign-in asks `POST /api/full/restore` with the sign-in's token. Both calls are proposed to the
 website (`docs\trial-key.md`, "Updates and restore (proposed)"); code only, not yet tried.
 

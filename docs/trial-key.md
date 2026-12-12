@@ -283,7 +283,8 @@ What the add-on side does with the answer:
   publishes one (with the owner's `-Approved` each time), carrying `DeepCarveSetup-Trial.exe` and the registration setup
   as `DeepCarveRegister.exe`, the file https://download.deepcarve.design/ hands the public (`docs\Trial-Merge.md`).
 - **The two calls that replace the GitHub key** (2026-12-12): `/api/trial/update` and `/api/full/restore`, below in
-  "Updates and restore (proposed)". Until the website answers them, a Trial add-on finds no update and the restore
+  "Updates and restore (proposed)". Until the website answers them, a Trial add-on finds no update (Settings says
+  the update server gave an answer DeepCarve could not use, or could not be reached) and the restore
   from the prompt cannot download (it says deepcarve.design could not be reached, or did not take the sign-in).
 - **The deployment's domains**: the code has no redirects, but `deepcarve.design` must be the primary domain in Vercel
   (www redirecting to it, never the other way), or every call is a 3xx and setup shows the help screen.
@@ -323,10 +324,13 @@ PC's id, as `/api/trial/activate`; no key on the PC: the add-on does not call).
 |---|---|---|
 | `200 { "download": { "url", "sha256", "size", "version" } }` | a newer Trial build: `DeepCarveSetup-Trial.exe` of the newest `trial-v` release, as `/api/trial/verify` gives it | shows "DeepCarve x is ready"; Update downloads it (size and SHA-256 checked), takes it only when its payload carries `DeepCarve/DeepCarveLicense.dll` (a Full build is deleted), then installs it quietly when CorelDRAW closes, as before |
 | `200 { "download": null }` | nothing newer for this version | "Up to date." |
-| `403 { "error": "expired" \| "revoked" \| "too_many_computers" }` | no update for this key | nothing downloaded |
-| `404 { "error": "unknown_key" }` | | nothing downloaded |
-| `429 { "retryAfter": <seconds> }` | slow down | no update check before then (kept in `update-hold.txt` in the license folder, so also not at the next CorelDRAW start; at most 7 days; 1 hour without `retryAfter`) |
-| `500 { "error": "server_error" }` | | "Could not reach the update server." |
+| `403 { "error": "expired" }` | no update for this key | nothing downloaded; Settings: "This trial has ended, so it gets no more updates." |
+| `403 { "error": "revoked" }` | | nothing downloaded; "This trial key is no longer active, so it gets no updates." |
+| `403 { "error": "too_many_computers" }` | | nothing downloaded; "This trial key is in use on too many computers, so no update was looked for." |
+| `404 { "error": "unknown_key" }` | | nothing downloaded; "The update server does not know this trial key, so no update was looked for." |
+| `429 { "retryAfter": <seconds> }` | slow down | no update check before then (kept in `update-hold.txt` in the license folder, so also not at the next CorelDRAW start; at most 7 days; 1 hour without `retryAfter`); "The update server asked DeepCarve to wait, so no update was looked for. It will look again after Dec 12, 2:01 PM." (this PC's time), also for each check while the wait runs |
+| `500 { "error": "server_error" }`, or no answer | | "Could not reach the update server." |
+| anything else (a 404 page while the route does not exist, an unreadable body) | | "The update server gave an answer DeepCarve could not use. Nothing was downloaded." |
 
 `url` must be https, `sha256` 64 hex, `size` > 0, `version` a.b.c. The website should answer `download` only for a
 version newer than `appVersion` (the add-on also compares).

@@ -50,7 +50,8 @@ namespace DeepCarve.Corel.Updates
     /// The Trial add-on's update source: asks deepcarve.design (POST /api/trial/update with the trial key, the PC id and
     /// this version; TrialUpdates.AskAsync) and, for a newer build, hands the link to <see cref="LinkReleaseSource"/>. Up
     /// to date (download null): no release. expired, revoked, too_many_computers, unknown_key, a wait asked for (429, kept
-    /// until then), or an answer it can't use: the check fails quietly and nothing is downloaded.
+    /// until then), or an answer it can't use: the check fails quietly and nothing is downloaded. Settings then says
+    /// which (the words below), not "Could not reach the update server.": that is kept for no answer and server errors.
     /// </summary>
     internal sealed class SiteUpdateSource : IUpdateSource
     {
@@ -67,6 +68,20 @@ namespace DeepCarve.Corel.Updates
         }
 
         public string Name => "deepcarve.design";
+
+        internal const string EndedWords = "This trial has ended, so it gets no more updates.";
+        internal const string RevokedWords = "This trial key is no longer active, so it gets no updates.";
+        internal const string TooManyComputersWords = "This trial key is in use on too many computers, so no update was looked for.";
+        internal const string UnknownKeyWords = "The update server does not know this trial key, so no update was looked for.";
+        internal const string NoKeyWords = "No trial key is kept on this computer, so no update was looked for.";
+        internal const string BadAnswerWords = "The update server gave an answer DeepCarve could not use. Nothing was downloaded.";
+        /// <summary>A 429 (or the wait it set, still running): when the next check may ask, in this PC's time.</summary>
+        internal static string HeldWords(int? retryAfter, DateTime now)
+        {
+            var when = now.AddSeconds(Math.Max(0, retryAfter ?? 0));
+            return "The update server asked DeepCarve to wait, so no update was looked for. It will look again after "
+                   + when.ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + ".";
+        }
 
         /// <summary>What deepcarve.design said last (for the log and the self-test).</summary>
         public TrialUpdateKind? Last { get; private set; }
@@ -87,10 +102,23 @@ namespace DeepCarve.Corel.Updates
                     throw new HttpRequestException("deepcarve.design: " + a.Kind);
                 case TrialUpdateKind.SlowDown:
                 case TrialUpdateKind.Waiting:
-                    throw new UpdateCheckException("deepcarve.design asked to wait " + (a.RetryAfter ?? 0) + " s");
+                    throw new UpdateCheckException("deepcarve.design asked to wait " + (a.RetryAfter ?? 0) + " s", HeldWords(a.RetryAfter, DateTime.Now));
                 default:
                     // the kind only: never the key, the PC id or the link
-                    throw new UpdateCheckException("deepcarve.design: " + (a == null ? "no answer" : a.Kind + (a.Status > 0 ? " (HTTP " + a.Status + ")" : "")));
+                    throw new UpdateCheckException("deepcarve.design: " + (a == null ? "no answer" : a.Kind + (a.Status > 0 ? " (HTTP " + a.Status + ")" : "")), Words(a));
+            }
+        }
+
+        /// <summary>Settings' words for a refused check (403, 404, an answer it can't use, no key).</summary>
+        internal static string Words(TrialUpdateAnswer a)
+        {
+            switch (a?.Kind)
+            {
+                case TrialUpdateKind.Ended: return a.Error == "revoked" ? RevokedWords : EndedWords;
+                case TrialUpdateKind.TooManyComputers: return TooManyComputersWords;
+                case TrialUpdateKind.UnknownKey: return UnknownKeyWords;
+                case TrialUpdateKind.NoKey: return NoKeyWords;
+                default: return BadAnswerWords;
             }
         }
 
