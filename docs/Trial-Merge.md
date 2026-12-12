@@ -65,6 +65,8 @@ From the DeepCarve source folder, with everything committed, `tools\update-key.t
    Nothing is published.
 3. **-FromPreview -Approved** publishes exactly those files, or nothing. **-Approved means the owner said yes to this
    Trial release**; without it the script stops. A Trial release is also refused without the trial public key built in.
+   A real Trial run without -FromPreview (`-Edition Trial -Approved` alone, which would rebuild, could bump the
+   version and publish from uncommitted source) is refused (review, 2026-12-12): only -FromPreview checks the commit.
 
 There is no end-to-end install test for the Trial release (`tools\test-small-setup.ps1` is the Full edition's). After
 publishing, check on GitHub that both `.exe` assets show a sha256 digest; the website skips a release without one.

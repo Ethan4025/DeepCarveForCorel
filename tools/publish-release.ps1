@@ -54,7 +54,8 @@
 #                             sha256, size} of DeepCarveRegister.exe
 # A Full add-on never takes a trial release and a Trial add-on takes only trial releases (Policy\ReleaseNames.cs).
 # Publishing a Trial release needs the trial public key built in (src\Licensing\TrialPublicKey.cs) and the owner's OK
-# for that release each time: -Approved (without it the script stops before anything is built or published).
+# for that release each time: -Approved (without it the script stops before anything is built or published). A real
+# Trial run is -FromPreview only (2026-12-12): -Approved without it is refused, since only -FromPreview checks the commit.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -Bump none -DryRun
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -WhatIf
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish-release.ps1 -Edition Trial -NoFonts -FromPreview -Approved
@@ -125,6 +126,10 @@ if ($isTrial -and -not $trialKeyBuilt -and ($FromPreview -or -not ($WhatIf -or $
 # Trial releases may be published (2026-12-11: the website serves DeepCarveRegister.exe and links DeepCarveSetup-Trial.exe
 # from the newest trial-v release), but only with the owner's OK for that release each time: -Approved.
 if ($isTrial -and -not $Approved -and -not ($WhatIf -or $DryRun)) { throw 'A Trial release needs the owner''s OK each time: add -Approved once the owner has said yes to publishing this Trial release (dry run and -FromPreview -WhatIf first). Nothing was published.' }
+# A real Trial publish is -FromPreview only (review, 2026-12-12): only that route checks the commit (no uncommitted
+# changes), the version and the SHA-256 of the files the dry run stamped. A direct rebuild-and-publish could bump
+# src\Directory.Build.props and publish from a working tree that matches no commit.
+if ($isTrial -and -not ($WhatIf -or $DryRun) -and -not $FromPreview) { throw 'A real Trial release is published only from its dry run: run -Edition Trial -NoFonts -Bump none -DryRun, then -FromPreview -WhatIf, then (with the owner''s yes) -FromPreview -Approved. Nothing was built or published.' }
 if ($FromPreview -and $DryRun) { throw '-FromPreview publishes the preview a dry run made; it cannot be a dry run itself.' }
 if ($FromPreview -and $PSBoundParameters.ContainsKey('Bump') -and $Bump -ne 'none') { throw '-FromPreview never changes the version: the preview was built with the version in src\Directory.Build.props. Leave out -Bump.' }
 
