@@ -47,6 +47,12 @@ try {
   if ($locked -match 'DeepCarve\.dll') { $bad += 'locked workspace: AppUI.xslt still names DeepCarve.dll (removed with the working files)' }
 } catch { $bad += 'locked workspace: ' + $_.Exception.Message }
 if ($bad.Count) { $bad } else { 'license self-test OK' }
+# the registration setup's trial start (phone check -> key -> download) against a made-up deepcarve.design on 127.0.0.1
+$signup = @()
+try {
+  $signup += @($asm.GetType('DeepCarve.Licensing.TrialSignupSelfTest', $true).GetMethod('SelfTest').Invoke($null, @())) | ForEach-Object { "installer trial flow FAILED: $_" }
+} catch { $signup += 'installer trial flow not run: ' + $(if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }) }
+if ($signup.Count) { $signup } else { 'installer trial flow OK' }
 '@
 $script = Join-Path $dir 'licensetest.ps1'
 [IO.File]::WriteAllText($script, $test)

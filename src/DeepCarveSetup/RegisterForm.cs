@@ -18,7 +18,7 @@ namespace DeepCarve.Setup
 {
     /// <summary>
     /// The registration setup's window (owner, 2026-12-11: "for now we just need the .exe to build an installer for the main
-    /// version that is branded and collects emails and does not require a log in"; dist\DeepCarveSetup-Register.exe, built
+    /// version that is branded and collects emails and does not require a log in"; dist\DeepCarveSetup-Trial-Register.exe, built
     /// by tools\make-setup.ps1 -Register). The order (owner, 2026-12-11: "Remove the also add, and the heads up about the
     /// form, and move the form to be the second thing that opens this animation is first"; RegisterSteps in SetupFlow.cs):
     ///   1. the owner's intro animation (Intro\intro.html, 6 s, no sound), filling the window without the header and the
@@ -29,18 +29,22 @@ namespace DeepCarve.Setup
     ///      that setup serves from memory at https://setup.deepcarve.example (so HubSpot's embed script runs as on a web
     ///      page). No page file is written to disk (owner, 2026-12-11, after a review: a page file in the temp folder could
     ///      be swapped for one that says "sent" without HubSpot). The person types first name, last name, company, phone
-    ///      and email into HubSpot's own form; HubSpot keeps the contact. Setup never reads, keeps, logs or sends what was typed: the page passes only the
-    ///      name of HubSpot's events, the form id and who sent them, judged by HubSpotForm.Judge;
+    ///      and email into HubSpot's own form; HubSpot keeps the contact. The page passes the name of HubSpot's events, the
+    ///      form id and who sent them, judged by HubSpotForm.Judge; in the Trial edition also, once the form is sent, those
+    ///      five fields for the phone check (kept in memory, never logged or written, sent only to deepcarve.design);
+    ///   2b. Trial edition (RegisterTrial.cs): the phone check, a 4-digit code by text message, then this computer's trial
+    ///      key from deepcarve.design. No key: the help screen with DeepCarve's phone and email, and nothing downloads;
     ///   3. when HubSpot reports the form as sent, the download starts by itself: the same flow, download, SHA-256 check
     ///      and install as the small setup (src\Shared\SetupFlow.cs with Register in place of the sign-in; InstallSteps.cs),
     ///      always with the DeepCarve workspace and the DeepCarve Files shortcuts (no "Also add" ticks any more);
     ///   4. what was installed, and "restart CorelDRAW".
     /// No internet, or the form does not load: plain words and Try again. Nothing is downloaded or installed before HubSpot
-    /// says the form went in; there is no way around the form (owner: registration first). Nothing is stored on this PC
-    /// about the registration (no "registered" mark either). The browser's data folder is a new temp folder each run,
+    /// says the form went in (and, in the Trial edition, the trial key was given); there is no way around the form (owner:
+    /// registration first). Nothing is stored on this PC about the registration (no "registered" mark either) except, in
+    /// the Trial edition, the trial key and its signed answer after the install (Documents\DeepCarve\License). The browser's data folder is a new temp folder each run,
     /// deleted when setup closes.
     /// </summary>
-    internal sealed class RegisterForm : Form
+    internal sealed partial class RegisterForm : Form
     {
         internal const string Host = "setup.deepcarve.example";
         internal const string PageUrl = "https://" + Host + "/register.html";
@@ -108,7 +112,7 @@ namespace DeepCarve.Setup
         private readonly ProgressBar _bar = new ProgressBar { Dock = DockStyle.Fill, Height = 12, Minimum = 0, Maximum = 100, Margin = new Padding(0, 6, 0, 18) };
         private readonly TextBox _log = new TextBox { Multiline = true, ReadOnly = true, TabStop = false, ScrollBars = ScrollBars.Vertical, BackColor = Brand.Soft, BorderStyle = BorderStyle.FixedSingle, Dock = DockStyle.Fill };
 
-        private bool _busy, _registeredThisRun, _installing;
+        private bool _busy, _formSent, _installing;
         private string _version;
         private Action _primaryAction, _secondaryAction;
 
@@ -189,7 +193,11 @@ namespace DeepCarve.Setup
             _problemText.ForeColor = Brand.Ink;
 
             // every page is in the window from the start (hidden), so Windows Forms scales them all with the display
-            foreach (var page in new Control[] { _still, _folderPage, _formPage, _progressPage, _donePage, _problemPage })
+            var pages = new List<Control> { _still, _folderPage, _formPage, _progressPage, _donePage, _problemPage };
+#if DEEPCARVE_TRIAL
+            pages.AddRange(MakeTrialPages());   // the phone check and the help screen (RegisterTrial.cs)
+#endif
+            foreach (var page in pages)
             {
                 page.Visible = false;
                 _content.Controls.Add(page);
@@ -369,7 +377,7 @@ namespace DeepCarve.Setup
             Buttons(null, null, null, null);
         }
 
-        internal void ShowDone(string version, IList<string> installed, bool noMlcFonts)
+        internal void ShowDone(string version, IList<string> installed, bool noMlcFonts, string extra = "")
         {
             Showing = RegisterScreen.Done;
             ShowPage(_donePage, RegisterSteps.BarStep(RegisterScreen.Done));
@@ -378,7 +386,7 @@ namespace DeepCarve.Setup
                              string.Join(Environment.NewLine, System.Linq.Enumerable.Select(installed, l => "  •  " + l));
             _doneNext.Text = "Restart CorelDRAW: if it is open, close it and start it again. The DeepCarve Orders docker is under " +
                              "Window > Dockers > DeepCarve Orders" + (RegisterSteps.AddWorkspace ? ", and the DeepCarve layout under Window > Workspace > DeepCarve." : ".") +
-                             (noMlcFonts ? Environment.NewLine + Environment.NewLine + SetupForm.NoMlcFontsWords : "");
+                             (noMlcFonts ? Environment.NewLine + Environment.NewLine + SetupForm.NoMlcFontsWords : "") + (extra ?? "");
             _footNote.Text = "Thank you for registering DeepCarve.";
             Buttons("Close", Close, null, null);
         }
@@ -418,8 +426,8 @@ namespace DeepCarve.Setup
                     Http = WebSetup.Http,
                     Folder = WebSetup.DownloadFolder(),
                     Channel = WebSetup.Channel,
-                    // registered once in this run: Try again after a failed download does not ask for the form again
-                    Register = cancel => _registeredThisRun ? Task.FromResult(new Registration { Done = true }) : AskFormAsync(),
+                    // the form sent once in this run: Try again after a failed download does not ask for it again
+                    Register = cancel => RegisterAsync(),
                     Source = WebSetup.Source,
                     Tell = (step, line) =>
                     {
@@ -436,6 +444,10 @@ namespace DeepCarve.Setup
                 if (!r.Ok)
                 {
                     Say(r.Message);
+#if DEEPCARVE_TRIAL
+                    // no trial key for this computer: nothing was downloaded; DeepCarve's phone and email (RegisterTrial.cs)
+                    if (r.NeedsHelp) { ShowHelp(r.Message); return; }
+#endif
                     ShowProblem(r.Message, r.Step == SetupStep.Register ? 0 : 1, "Try again", StartFlow);
                     return;
                 }
@@ -481,12 +493,35 @@ namespace DeepCarve.Setup
                 if (result.Failed)
                     ShowProblem("Setup finished with a problem. " + string.Join(" ", System.Linq.Enumerable.Where(_log.Lines, l => l.StartsWith("Not installed") || l.Contains("were not") || l.Contains("was not"))).Trim() +
                                 " Close what may be using DeepCarve's files, then press Try again.", 2, "Try again", () => _ = InstallAsync(true));
-                else ShowDone(_version, result.Installed, fonts == 0);
+                else
+                {
+                    var extra = "";
+#if DEEPCARVE_TRIAL
+                    extra = KeepTrialKey();   // the trial key where the add-on reads it (RegisterTrial.cs)
+#endif
+                    ShowDone(_version, result.Installed, fonts == 0, extra);
+                }
             }
             finally { _busy = false; }
         }
 
         // ---- the form
+
+        /// <summary>The registration: the form (once per run), then in the Trial edition the phone check that gets this
+        /// computer its trial key (RegisterTrial.cs). Window thread.</summary>
+        private async Task<Registration> RegisterAsync()
+        {
+            if (!_formSent)
+            {
+                var form = await AskFormAsync();
+                if (form == null || !form.Done) return form;
+            }
+#if DEEPCARVE_TRIAL
+            return await AskPhoneAsync();
+#else
+            return new Registration { Done = true };
+#endif
+        }
 
         /// <summary>Shows the form and waits for HubSpot to say it went in (or for the form to fail to load). Window thread.</summary>
         private Task<Registration> AskFormAsync()
@@ -608,6 +643,10 @@ namespace DeepCarve.Setup
             if (e.Source == IntroUrl) { OnIntro(line); return; }
             // only from setup's own form page in this window (never a page that got in some other way)
             if (e.Source != _pageUrl) return;
+#if DEEPCARVE_TRIAL
+            // the five fields of the sent form, for the phone check (kept in memory only; RegisterTrial.cs)
+            if (line != null && line.StartsWith("fields|", StringComparison.Ordinal)) { OnFields(line.Substring(7)); return; }
+#endif
             OnSignal(_watch.Next(line));
         }
 
@@ -664,7 +703,7 @@ namespace DeepCarve.Setup
                     break;
                 case HubSpotForm.Signal.Submitted:
                     _loadTimer.Stop();
-                    _registeredThisRun = !_picture;
+                    _formSent = !_picture;
                     _formStatus.Text = "Thank you, the form is sent. Starting the download…";
                     _formStatus.ForeColor = Brand.Good;
                     _formStatus.Visible = true;
@@ -835,8 +874,9 @@ namespace DeepCarve.Setup
 
         /// <summary>
         /// What the page tells setup, and nothing more: the name of a HubSpot form event with the form id, a legacy
-        /// hsFormCallback message's name with its form id and sender, or that the form script did not load. Never the
-        /// fields (a legacy "sent" message carries what was typed: it is not passed on). Listeners are in place before the
+        /// hsFormCallback message's name with its form id and sender, or that the form script did not load. Not the fields
+        /// (a legacy "sent" message carries what was typed: it is not passed on), except the five the Trial edition's phone
+        /// check starts from (<see cref="FieldsBridge"/>). Listeners are in place before the
         /// embed script runs, as HubSpot's docs ask. A script that did not load is told with its address (no query), and
         /// HubSpotForm.Judge counts only HubSpot's embed script (reCAPTCHA's google.com script may fail and fall back).
         /// </summary>
@@ -855,7 +895,41 @@ namespace DeepCarve.Setup
   window.addEventListener('error', function (e) { var t = e && e.target; if (t && t.tagName === 'SCRIPT') post('load-failed|script|' + clean(String(t.src || '').split(/[?#]/)[0])); }, true);
   if (navigator.onLine === false) post('load-failed|offline');
 })();
+</script>" + FieldsBridge;
+
+#if DEEPCARVE_TRIAL
+        /// <summary>
+        /// The Trial edition's phone check starts from what was typed into the form: once HubSpot says it was sent, the page
+        /// passes the five fields (first name, last name, company, phone, email; nothing else) as "fields|{json}", read with
+        /// HubSpot's own form API (HubSpotFormsV4.getFormFromEvent(e).getFormFieldValues()). Setup keeps them in memory, shows
+        /// them on the phone check and sends them only to deepcarve.design. When HubSpot gives none, they are typed there.
+        /// </summary>
+        private const string FieldsBridge = @"
+<script>
+(function () {
+  var NAMES = ['firstname', 'lastname', 'company', 'phone', 'email'];
+  function send(list) {
+    try {
+      var o = {}, any = false;
+      (list || []).forEach(function (f) {
+        var n = String((f && f.name) || '').split('/').pop().toLowerCase(), v = f && f.value;
+        if (NAMES.indexOf(n) >= 0 && (typeof v === 'string' || typeof v === 'number')) { o[n] = String(v).slice(0, 200); any = true; }
+      });
+      if (any) window.chrome.webview.postMessage('fields|' + JSON.stringify(o));
+    } catch (e) { }
+  }
+  window.addEventListener('hs-form-event:on-submission:success', function (e) {
+    try {
+      var form = window.HubSpotFormsV4 && window.HubSpotFormsV4.getFormFromEvent(e);
+      if (form && form.getFormFieldValues) Promise.resolve(form.getFormFieldValues()).then(send, function () { });
+    } catch (x) { }
+  }, true);
+  window.deepcarveFields = send;
+})();
 </script>";
+#else
+        private const string FieldsBridge = "";
+#endif
 
         private const string Style = @"<style>
   :root { color-scheme: light; }
@@ -895,6 +969,7 @@ namespace DeepCarve.Setup
   window.standIn = { raise: raise, formId: frame.getAttribute('data-form-id') };
   document.getElementById('f').addEventListener('submit', function (e) {
     e.preventDefault();
+    if (window.deepcarveFields) window.deepcarveFields(Array.prototype.map.call(document.querySelectorAll('#f input'), function (i) { return { name: '0-1/' + i.name, value: i.value }; }));
     raise('hs-form-event:on-submission:success', window.standIn.formId);
   });
   setTimeout(function () { raise('hs-form-event:on-ready', window.standIn.formId); }, 50);

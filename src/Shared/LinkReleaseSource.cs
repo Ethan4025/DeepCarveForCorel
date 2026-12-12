@@ -1,0 +1,74 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using DeepCarve.Corel.Updates;
+
+namespace DeepCarve.Shared
+{
+    /// <summary>
+    /// One download given as a link with its check code, size and version (a registration may hand one over,
+    /// docs\Updates.md): the same IUpdateSource the setup flow downloads from, so the download is checked exactly like a
+    /// release (size and SHA-256 first, then the add-on files inside, SetupFlow / VerifiedDownload). Only an https link,
+    /// or one on this PC for the tests. No key or cookie is sent with it.
+    /// </summary>
+    internal sealed class LinkReleaseSource : IUpdateSource
+    {
+        private static readonly TimeSpan FileTimeout = TimeSpan.FromMinutes(15);
+        private readonly HttpClient _http;
+        private readonly Uri _url;
+        private readonly ReleaseInfo _info;
+
+        public LinkReleaseSource(HttpClient http, string url, string sha256, long size, string version)
+        {
+            _http = http ?? throw new ArgumentNullException(nameof(http));
+            if (!Usable(url, sha256, size, version)) throw new ArgumentException("not a usable download link");
+            _url = new Uri(url);
+            _info = new ReleaseInfo { Version = UpdateVersion.Clean(version), Channel = "link", File = FileName, Sha256 = sha256.ToLowerInvariant(), Size = size, Notes = "", Date = "" };
+        }
+
+        /// <summary>The name the download is checked and kept under.</summary>
+        public const string FileName = "DeepCarveSetup-download.exe";
+
+        public string Name => "link";
+
+        /// <summary>An https address (or http on this PC), a 64-character SHA-256, a size and a version.</summary>
+        public static bool Usable(string url, string sha256, long size, string version)
+        {
+            if (!Uri.TryCreate(url ?? "", UriKind.Absolute, out var u)) return false;
+            if (!(u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp && u.IsLoopback)) return false;
+            return ReleaseInfo.IsSha256(sha256) && size > 0 && UpdateVersion.IsVersion(version);
+        }
+
+        public Task<FoundRelease> FindNewestAsync(string channel, CancellationToken cancel)
+            => Task.FromResult(new FoundRelease { Tag = "link", Version = _info.Version, Info = _info, AssetSize = _info.Size });
+
+        public async Task DownloadAsync(FoundRelease release, string assetName, Stream target, IProgress<long> progress, CancellationToken cancel)
+        {
+            if (!string.Equals(assetName, FileName, StringComparison.OrdinalIgnoreCase)) throw new UpdateCheckException("only the linked file is downloaded");
+            using (var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+            {
+                cts.CancelAfter(FileTimeout);
+                using (var res = await _http.GetAsync(_url, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false))
+                {
+                    if (!res.IsSuccessStatusCode) throw new UpdateCheckException("HTTP " + (int)res.StatusCode);
+                    using (var s = await res.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    {
+                        var buffer = new byte[81920];
+                        long total = 0;
+                        int n;
+                        while ((n = await s.ReadAsync(buffer, 0, buffer.Length, cts.Token).ConfigureAwait(false)) > 0)
+                        {
+                            // never more than release says: a longer file can't match anyway
+                            if (total + n > _info.Size) throw new UpdateCheckException("the download is larger than it should be");
+                            await target.WriteAsync(buffer, 0, n, cts.Token).ConfigureAwait(false);
+                            total += n;
+                            progress?.Report(total);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

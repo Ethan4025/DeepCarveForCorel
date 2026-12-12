@@ -81,6 +81,7 @@
     <Compile Include="..\Shared\SetupFlow.cs" Link="Shared\SetupFlow.cs" />
     <Compile Include="..\Shared\SessionCheck.cs" Link="Shared\SessionCheck.cs" />
     <Compile Include="..\Shared\VerifiedDownload.cs" Link="Shared\VerifiedDownload.cs" />
+    <Compile Include="..\Shared\LinkReleaseSource.cs" Link="Shared\LinkReleaseSource.cs" />
     <!-- the add-on's own update source (the releases repo, release.json, the key, version compare): the small setup
          finds and downloads a release through the very same code -->
     <Compile Include="..\DeepCarveForCorel\Updates\IUpdateSource.cs" Link="Updates\IUpdateSource.cs" />
@@ -89,6 +90,21 @@
     <Compile Include="..\DeepCarveForCorel\Policy\ReleaseNames.cs" Link="Updates\ReleaseNames.cs" />
     <Compile Include="..\DeepCarveForCorel\Updates\UpdateKey.cs" Link="Updates\UpdateKey.cs" />
     <Compile Include="..\DeepCarveForCorel\Updates\UpdateVersion.cs" Link="Updates\UpdateVersion.cs" />
+  </ItemGroup>
+
+  <!-- The Trial edition only (-p:DeepCarveEdition=Trial; the registration setup is always built so): the phone check
+       that gets the trial key from deepcarve.design (src\Licensing\TrialStart.cs) and the code that writes the key where
+       the add-on reads it. The Full setup has none of it. -->
+  <ItemGroup Condition="'$(DeepCarveEdition)' == 'Trial'">
+    <Compile Include="..\Licensing\TrialStart.cs" Link="Licensing\TrialStart.cs" />
+    <Compile Include="..\Licensing\TrialStore.cs" Link="Licensing\TrialStore.cs" />
+    <Compile Include="..\Licensing\TrialClient.cs" Link="Licensing\TrialClient.cs" />
+    <Compile Include="..\Licensing\TrialKey.cs" Link="Licensing\TrialKey.cs" />
+    <Compile Include="..\Licensing\TrialPublicKey.cs" Link="Licensing\TrialPublicKey.cs" />
+    <Compile Include="..\Licensing\SignedAnswer.cs" Link="Licensing\SignedAnswer.cs" />
+    <Compile Include="..\Licensing\MachineId.cs" Link="Licensing\MachineId.cs" />
+    <Compile Include="..\Licensing\RestoreConfig.cs" Link="Licensing\RestoreConfig.cs" />
+    <Compile Include="..\Licensing\LicenseWords.cs" Link="Licensing\LicenseWords.cs" />
   </ItemGroup>
 
   <!-- The shop setup file (*.dcsetup): the add-on's own reading / backup / merge code, linked in so setup

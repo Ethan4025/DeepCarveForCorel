@@ -43,7 +43,7 @@ namespace DeepCarve.Shared
     internal enum SetupStep { SignIn, Checking, Finding, Downloading, Verifying, Ready, Register }
 
     /// <summary>The screens of the registration setup (src\DeepCarveSetup\RegisterForm.cs).</summary>
-    internal enum RegisterScreen { Intro, CorelFolder, Form, Download, Install, Done, Problem }
+    internal enum RegisterScreen { Intro, CorelFolder, Form, PhoneCheck, Download, Install, Done, Problem, Help }
 
     /// <summary>
     /// The order of the registration setup's screens (owner, 2026-12-11: "Remove the also add, and the heads up about the
@@ -68,7 +68,8 @@ namespace DeepCarve.Shared
             {
                 case RegisterScreen.Intro:
                 case RegisterScreen.CorelFolder: return corelFound ? RegisterScreen.Form : RegisterScreen.CorelFolder;
-                case RegisterScreen.Form: return RegisterScreen.Download;
+                case RegisterScreen.Form: return RegisterScreen.PhoneCheck;
+                case RegisterScreen.PhoneCheck: return RegisterScreen.Download;
                 case RegisterScreen.Download: return RegisterScreen.Install;
                 default: return RegisterScreen.Done;
             }
@@ -81,7 +82,9 @@ namespace DeepCarve.Shared
             {
                 case RegisterScreen.Intro: return -1;
                 case RegisterScreen.CorelFolder:
-                case RegisterScreen.Form: return 0;
+                case RegisterScreen.Form:
+                case RegisterScreen.PhoneCheck:
+                case RegisterScreen.Help: return 0;
                 case RegisterScreen.Download: return 1;
                 case RegisterScreen.Install: return 2;
                 default: return Bar.Length;
@@ -109,11 +112,19 @@ namespace DeepCarve.Shared
         }
     }
 
-    /// <summary>How the registration form ended (the registration setup, owner 2026-12-11). Only whether HubSpot said the
-    /// form went in, and plain words when it did not: never a name, an email or anything else typed into the form.</summary>
+    /// <summary>How the registration ended (the registration setup, owner 2026-12-11): the form, then the phone check that
+    /// gets the key from the website (src\DeepCarveSetup\RegisterForm.cs). Never holds a name, an email or anything else
+    /// typed: those stay in the window and go only to the website that gives the key.</summary>
     internal sealed class Registration
     {
-        /// <summary>HubSpot reported a successful submission of the owner's form.</summary>
+        /// <summary>The registration could not be finished for a reason the person can't fix here (the website could not
+        /// give this PC its key): the window shows the help screen with DeepCarve's phone and email, and nothing downloads.</summary>
+        public bool NeedsHelp { get; set; }
+        /// <summary>A download the registration's answer handed over (a link with its check code, LinkReleaseSource); null:
+        /// the newest release from <see cref="SetupFlow.Source"/>, as before.</summary>
+        public IUpdateSource Download { get; set; }
+        /// <summary>HubSpot reported a successful submission of the owner's form (and, in the registration setup, the
+        /// phone check gave the key).</summary>
         public bool Done { get; set; }
         /// <summary>Plain words for the window when it is not done (the form did not load, the window was closed).</summary>
         public string Message { get; set; }
@@ -274,6 +285,8 @@ namespace DeepCarve.Shared
             public SetupStep Step { get; set; }
             /// <summary>Plain words for the window.</summary>
             public string Message { get; set; }
+            /// <summary>The registration needs DeepCarve's help (Registration.NeedsHelp): the help screen, not Try again.</summary>
+            public bool NeedsHelp { get; set; }
             public string Version { get; set; }
             public string Notes { get; set; }
             /// <summary>The checked download, and its check code (for the part that copies with administrator rights).</summary>
@@ -292,8 +305,13 @@ namespace DeepCarve.Shared
                 try { reg = await Register(cancel).ConfigureAwait(false); }
                 // the form window could not be shown at all (no WebView2 runtime): its own plain words
                 catch (InvalidOperationException ex) { return Stop(SetupStep.Register, ex.Message); }
-                if (reg == null || !reg.Done) return Stop(SetupStep.Register, string.IsNullOrWhiteSpace(reg?.Message) ? NotRegisteredWords : reg.Message);
-                return await DownloadAsync(cancel).ConfigureAwait(false);
+                if (reg == null || !reg.Done)
+                {
+                    var stop = Stop(SetupStep.Register, string.IsNullOrWhiteSpace(reg?.Message) ? NotRegisteredWords : reg.Message);
+                    stop.NeedsHelp = reg?.NeedsHelp == true;
+                    return stop;
+                }
+                return await DownloadAsync(cancel, reg.Download).ConfigureAwait(false);
             }
 
             // 1. the sign-in
@@ -323,11 +341,11 @@ namespace DeepCarve.Shared
         }
 
         /// <summary>Steps 3 to 6, once the sign-in (or the registration) is confirmed.</summary>
-        private async Task<Outcome> DownloadAsync(CancellationToken cancel)
+        private async Task<Outcome> DownloadAsync(CancellationToken cancel, IUpdateSource handed = null)
         {
             // 3. only now the download source
             Say(SetupStep.Finding, "Looking for the newest DeepCarve");
-            IUpdateSource source = Source?.Invoke();
+            IUpdateSource source = handed ?? Source?.Invoke();
             if (source == null) return Stop(SetupStep.Finding, NoKeyWords);
             FoundRelease found;
             try { found = await source.FindNewestAsync(Channel, cancel).ConfigureAwait(false); }

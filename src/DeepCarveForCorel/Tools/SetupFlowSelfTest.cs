@@ -383,6 +383,12 @@ namespace DeepCarve.Corel.Tools
                 var nullForm = RegFlow(() => HubSpotForm.Signal.None); nullForm.Register = c => Task.FromResult<Registration>(null);
                 r = Run(nullForm);
                 Check(!r.Ok && r.Message == SetupFlow.NotRegisteredWords && NoDownload2(), "registration: a window closed without an answer downloads nothing");
+                // a registration that needs DeepCarve's help (the key could not be had): its words, the help screen, no download
+                var helpForm = RegFlow(() => HubSpotForm.Signal.None); helpForm.Register = c => Task.FromResult(new Registration { Done = false, NeedsHelp = true, Message = "call DeepCarve" });
+                r = Run(helpForm);
+                Check(!r.Ok && r.Step == SetupStep.Register && r.NeedsHelp && r.Message == "call DeepCarve" && NoDownload2(), "registration: needs help: the help screen, nothing looked for or downloaded");
+                r = Run(RegFlow(() => HubSpotForm.Signal.None));
+                Check(!r.NeedsHelp, "registration: a form not sent is not the help screen");
                 server.Offline = true;
                 r = Run(RegFlow(() => HubSpotForm.Judge(ok)));
                 Check(!r.Ok && r.Step == SetupStep.Finding && r.Message == SetupFlow.NoServerWords && !Directory.Exists(target2), "registration sent, then no internet: says so, nothing installed");
@@ -395,8 +401,10 @@ namespace DeepCarve.Corel.Tools
                 // owner, 2026-12-11: the animation first, then the form (Get started leads to it); "Where is CorelDRAW?" only
                 // when it was not found; no "Also add" ticks, the workspace and the shortcuts are always in the install
                 Check(RegisterSteps.First == RegisterScreen.Intro && RegisterSteps.Next(RegisterScreen.Intro, true) == RegisterScreen.Form
-                      && RegisterSteps.Next(RegisterScreen.Form, true) == RegisterScreen.Download && RegisterSteps.Next(RegisterScreen.Download, true) == RegisterScreen.Install,
-                      "registration: the animation comes first, Get started leads to the form, the form to the download");
+                      && RegisterSteps.Next(RegisterScreen.Form, true) == RegisterScreen.PhoneCheck && RegisterSteps.Next(RegisterScreen.PhoneCheck, true) == RegisterScreen.Download
+                      && RegisterSteps.Next(RegisterScreen.Download, true) == RegisterScreen.Install,
+                      "registration: the animation comes first, Get started leads to the form, the form to the phone check, then the download");
+                Check(RegisterSteps.BarStep(RegisterScreen.PhoneCheck) == 0 && RegisterSteps.BarStep(RegisterScreen.Help) == 0, "registration: the phone check and the help screen are under Register in the step bar");
                 Check(RegisterSteps.Next(RegisterScreen.Intro, false) == RegisterScreen.CorelFolder && RegisterSteps.Next(RegisterScreen.CorelFolder, false) == RegisterScreen.CorelFolder
                       && RegisterSteps.Next(RegisterScreen.CorelFolder, true) == RegisterScreen.Form, "registration: CorelDRAW not found: \"Where is CorelDRAW?\" before the form, until a CorelDRAW folder is chosen");
                 Check(RegisterSteps.BarStep(RegisterScreen.Intro) == -1 && RegisterSteps.BarStep(RegisterScreen.CorelFolder) == 0 && RegisterSteps.BarStep(RegisterScreen.Form) == 0

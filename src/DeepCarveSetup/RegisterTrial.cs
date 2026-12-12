@@ -1,0 +1,229 @@
+#if DEEPCARVE_TRIAL
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using DeepCarve.Licensing;
+using DeepCarve.Shared;
+using Newtonsoft.Json.Linq;
+
+namespace DeepCarve.Setup
+{
+    /// <summary>The steps of the phone check (for the screenshots).</summary>
+    internal enum PhoneStage { Details, Code, NewNumber }
+
+    /// <summary>
+    /// The registration setup's trial start (Trial edition only; owner, 2026-12-11: "after filling out the form the phone
+    /// number they entered should go to twillo to send a code to, and the code from twillo should then authenticate the
+    /// phone number from the form with a 4 digit number, if the phone number can not recieve a test then they should be
+    /// allowed to go back and set a new phone number ... after they have set their phone number the download will start
+    /// and the license key for the demo version will be applied"):
+    ///   after HubSpot says the form went in: "Check your phone number", with what was typed into the form (when the form
+    ///   page could read it; else typed here), Send code; deepcarve.design texts a 4-digit code (through Twilio; setup has
+    ///   no Twilio or HubSpot credentials) and gives this computer its trial key once the code is right (TrialSignup,
+    ///   src\Licensing\TrialStart.cs). Send again; Use a different number (the website adds it to HubSpot).
+    ///   No key (no internet, the website closed or refused, one computer per key): nothing is downloaded, the help screen
+    ///   "Contact DeepCarve: 330 222 8060, support@deepcarve.online" with Try again and Close.
+    ///   After the install: the key and its signed answer are written to Documents\DeepCarve\License (TrialStore), where
+    ///   the add-on reads them, so CorelDRAW never asks for a key.
+    /// What was typed is kept in memory only and sent only to deepcarve.design (or, for the tests, a server on this PC
+    /// given with --trial-site).
+    /// </summary>
+    internal sealed partial class RegisterForm
+    {
+        private TableLayoutPanel _phonePage, _helpPage;
+        private readonly TextBox _first = Box(), _last = Box(), _company = Box(), _email = Box(), _phone = Box();
+        private readonly TextBox _code = new TextBox { MaxLength = 4, Width = 110, Font = Brand.Strong(14f), TextAlign = HorizontalAlignment.Center, Margin = new Padding(0, 2, 0, 8) };
+        private readonly Label _codeHeading = Heading("Code from the text message");
+        private readonly FlowLayoutPanel _codeRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
+        private readonly LinkLabel _again = new LinkLabel { Text = "Send again", AutoSize = true, Margin = new Padding(18, 12, 0, 0) };
+        private readonly LinkLabel _other = new LinkLabel { Text = "Use a different number", AutoSize = true, Margin = new Padding(18, 12, 0, 0) };
+        private readonly Label _phoneIntro = Para(""), _phoneMessage = Para("");
+        private readonly Label _helpText = Para(TrialSignup.HelpWords);
+        private TaskCompletionSource<Registration> _phoneDone;
+        private TrialSignup _signup;
+        private PhoneStage _stage;
+        private bool _phoneBusy;
+        /// <summary>What the form page passed on (only first name, last name, company, phone and email; memory only).</summary>
+        private readonly Dictionary<string, string> _formFields = new Dictionary<string, string>();
+
+        private static TextBox Box() => new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 12, 10) };
+
+        /// <summary>The trial start's address: deepcarve.design, or a server on this PC given with --trial-site (tests).</summary>
+        internal static string TrialBase => TrialSite.Pick(TrialSite.FromArgs(Environment.GetCommandLineArgs()));
+
+        private IEnumerable<Control> MakeTrialPages()
+        {
+            var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = new Padding(0) };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            void Field(string label, TextBox box, int col, int row, int span = 1)
+            {
+                var l = new Label { Text = label, AutoSize = true, ForeColor = Brand.Ink, Margin = new Padding(0, 2, 0, 0) };
+                grid.Controls.Add(l, col, row * 2);
+                grid.Controls.Add(box, col, row * 2 + 1);
+                if (span > 1) { grid.SetColumnSpan(l, span); grid.SetColumnSpan(box, span); }
+            }
+            Field("First name", _first, 0, 0);
+            Field("Last name", _last, 1, 0);
+            Field("Company name", _company, 0, 1, 2);
+            Field("Email", _email, 0, 2, 2);
+            Field("Mobile phone number (it gets the text message)", _phone, 0, 3, 2);
+            _codeRow.Controls.Add(_code);
+            _codeRow.Controls.Add(_again);
+            _codeRow.Controls.Add(_other);
+            _code.KeyPress += (s, e) => { if (!char.IsDigit(e.KeyChar) && !char.IsControl(e.KeyChar)) e.Handled = true; };
+            _again.LinkClicked += (s, e) => { if (!_picture) _ = SendAgainAsync(); };
+            _other.LinkClicked += (s, e) => { if (!_picture) ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code."); };
+            _phoneIntro.Text = "DeepCarve texts a 4-digit code to your phone. Once the code is typed here, deepcarve.design gives this " +
+                               "computer its 30-day trial key, and the download starts.";
+            _phonePage = Page(Title("Check your phone number"), _phoneIntro, grid, _codeHeading, _codeRow, _phoneMessage);
+
+            var phone = new Label { Text = LicenseWords.Phone, Font = Brand.Strong(17f), ForeColor = Brand.Ink, AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
+            var email = new Label { Text = LicenseWords.Email, Font = Brand.Strong(17f), ForeColor = Brand.Ink, AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
+            _helpPage = Page(Title("Contact DeepCarve"), _helpText, Heading("Phone"), phone, Heading("Email"), email);
+            return new Control[] { _phonePage, _helpPage };
+        }
+
+        /// <summary>A "fields|{...}" line of the form page: only the five fields, kept in memory for the phone check.</summary>
+        private void OnFields(string json)
+        {
+            try
+            {
+                if (!(JToken.Parse(json) is JObject o)) return;
+                foreach (var name in new[] { "firstname", "lastname", "company", "phone", "email" })
+                    if (o[name] != null && o[name].Type == JTokenType.String) _formFields[name] = ((string)o[name]).Trim();
+            }
+            catch (Newtonsoft.Json.JsonException) { return; }
+            // a phone check already on screen and not yet sent: its empty boxes get what the form had
+            if (Showing == RegisterScreen.PhoneCheck && _stage == PhoneStage.Details) FillFromForm();
+        }
+
+        /// <summary>What the form page passed on (for the screenshots' check).</summary>
+        internal IReadOnlyDictionary<string, string> FormFields => _formFields;
+
+        private void FillFromForm()
+        {
+            void Put(TextBox b, string key) { if (b.Text.Trim().Length == 0 && _formFields.TryGetValue(key, out var v)) b.Text = v; }
+            Put(_first, "firstname"); Put(_last, "lastname"); Put(_company, "company"); Put(_email, "email"); Put(_phone, "phone");
+        }
+
+        private TrialContact Typed() => new TrialContact { FirstName = _first.Text, LastName = _last.Text, Company = _company.Text, Email = _email.Text, Phone = _phone.Text };
+
+        /// <summary>The phone check until the key is had (Done, with the download link when the website gave one) or the
+        /// help screen is needed (NeedsHelp: nothing downloads). The key had once in this run is kept for Try again.</summary>
+        private Task<Registration> AskPhoneAsync()
+        {
+            if (_signup != null && _signup.Done) return Task.FromResult(KeyRegistration());
+            _signup = new TrialSignup(new TrialStartClient(WebSetup.Http, TrialBase), MachineId.Current(), Brand.Version);
+            _phoneDone = new TaskCompletionSource<Registration>(TaskCreationOptions.RunContinuationsAsynchronously);
+            FillFromForm();
+            ShowPhoneCheck(PhoneStage.Details, null);
+            return _phoneDone.Task;
+        }
+
+        private Registration KeyRegistration()
+        {
+            var d = _signup.Download;
+            return new Registration { Done = true, Download = d == null ? null : new LinkReleaseSource(WebSetup.Http, d.Url, d.Sha256, d.Size, d.Version) };
+        }
+
+        /// <summary>The phone check screen at one of its steps, with plain words under it (null: none).</summary>
+        internal void ShowPhoneCheck(PhoneStage stage, string message, bool bad = true)
+        {
+            Showing = RegisterScreen.PhoneCheck;
+            _stage = stage;
+            ShowPage(_phonePage, RegisterSteps.BarStep(RegisterScreen.PhoneCheck));
+            bool code = stage == PhoneStage.Code;
+            foreach (var b in new[] { _first, _last, _company, _email }) b.ReadOnly = stage != PhoneStage.Details;
+            _phone.ReadOnly = code;
+            _codeHeading.Visible = _codeRow.Visible = code;
+            _phoneMessage.Text = message ?? "";
+            _phoneMessage.ForeColor = bad ? Brand.Bad : Brand.Good;
+            _phoneMessage.Visible = !string.IsNullOrEmpty(message);
+            _footNote.Text = "What you type here goes only to deepcarve.design. Message and data rates may apply.";
+            if (code) Buttons("Confirm", () => _ = VerifyAsync(), "Cancel", Close);
+            else Buttons("Send code", () => _ = SendAsync(), "Cancel", Close);
+            (code ? _code : stage == PhoneStage.NewNumber ? _phone : _first.Text.Length == 0 ? _first : _phone).Focus();
+        }
+
+        /// <summary>The fields as the screenshots fill them in (made-up words), and the code box.</summary>
+        internal void FillPhoneCheck(string first, string last, string company, string email, string phone, string code)
+        {
+            _first.Text = first; _last.Text = last; _company.Text = company; _email.Text = email; _phone.Text = phone; _code.Text = code ?? "";
+        }
+
+        private async Task SendAsync()
+        {
+            if (_phoneBusy || _signup == null) return;
+            _phoneBusy = true;
+            _primary.Enabled = false;
+            try
+            {
+                var wasSent = _signup.CodeSent;
+                var words = wasSent ? await _signup.ChangeNumberAsync(_phone.Text, CancellationToken.None)
+                                    : await _signup.SendCodeAsync(Typed(), CancellationToken.None);
+                if (IsDisposed) return;
+                if (_signup.NeedsHelp) { _phoneDone?.TrySetResult(new Registration { Done = false, NeedsHelp = true, Message = words }); return; }
+                if (words != null) { ShowPhoneCheck(_stage, words); return; }
+                _code.Text = "";
+                ShowPhoneCheck(PhoneStage.Code, "A code was sent by text message to " + _signup.Contact.Phone + ". " + TrialSignup.CodeWords, bad: false);
+            }
+            finally { _phoneBusy = false; if (!IsDisposed) _primary.Enabled = true; }
+        }
+
+        private async Task SendAgainAsync()
+        {
+            if (_phoneBusy || _signup == null || !_signup.CodeSent) return;
+            _phoneBusy = true;
+            try
+            {
+                var words = await _signup.SendAgainAsync(CancellationToken.None);
+                if (IsDisposed) return;
+                if (_signup.NeedsHelp) { _phoneDone?.TrySetResult(new Registration { Done = false, NeedsHelp = true, Message = words }); return; }
+                ShowPhoneCheck(PhoneStage.Code, words ?? "A new code was sent to " + _signup.Contact.Phone + ".", bad: words != null);
+            }
+            finally { _phoneBusy = false; }
+        }
+
+        private async Task VerifyAsync()
+        {
+            if (_phoneBusy || _signup == null) return;
+            _phoneBusy = true;
+            _primary.Enabled = false;
+            try
+            {
+                var words = await _signup.VerifyAsync(_code.Text, CancellationToken.None);
+                if (IsDisposed) return;
+                if (_signup.NeedsHelp) { _phoneDone?.TrySetResult(new Registration { Done = false, NeedsHelp = true, Message = words }); return; }
+                if (words != null) { ShowPhoneCheck(PhoneStage.Code, words); return; }
+                _phoneDone?.TrySetResult(KeyRegistration());
+            }
+            finally { _phoneBusy = false; if (!IsDisposed) _primary.Enabled = true; }
+        }
+
+        /// <summary>The key could not be had: nothing was downloaded; DeepCarve's phone and email, Try again and Close.</summary>
+        internal void ShowHelp(string words)
+        {
+            if (InvokeRequired) { BeginInvoke(new Action<string>(ShowHelp), words); return; }
+            Showing = RegisterScreen.Help;
+            ShowPage(_helpPage, RegisterSteps.BarStep(RegisterScreen.Help), true);
+            _helpText.Text = string.IsNullOrWhiteSpace(words) ? TrialSignup.HelpWords : words;
+            _footNote.Text = "Setup version " + Brand.Version + ". Nothing was downloaded or installed.";
+            Buttons("Try again", () => { _signup = null; StartFlow(); }, "Close", Close);
+        }
+
+        /// <summary>After the install: the key (and its signed answer) where the add-on reads it. Words for the done page.</summary>
+        private string KeepTrialKey()
+        {
+            if (_signup == null || !_signup.Done) return "";
+            var why = _signup.Keep(TrialStore.DefaultFolder, DateTime.UtcNow);
+            if (why != null) Say("The trial key could not be written to " + TrialStore.DefaultFolder + ": " + why);
+            return Environment.NewLine + Environment.NewLine + "Your 30-day DeepCarve trial key is " + _signup.Key + "." +
+                   (why == null ? " It is already in place: CorelDRAW will not ask for it." : " Type it into DeepCarve when CorelDRAW asks for it.");
+        }
+    }
+}
+#endif

@@ -30,6 +30,7 @@
     <Compile Include="..\Licensing\**\*.cs" Link="Licensing\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\Shared\SessionCheck.cs" Link="Shared\SessionCheck.cs" />
     <Compile Include="..\Shared\VerifiedDownload.cs" Link="Shared\VerifiedDownload.cs" />
+    <Compile Include="..\Shared\LinkReleaseSource.cs" Link="Shared\LinkReleaseSource.cs" />
     <Compile Include="..\Shared\SetupPayload.cs" Link="Shared\SetupPayload.cs" />
     <Compile Include="..\Shared\SetupFlow.cs" Link="Shared\SetupFlow.cs" />
     <Compile Include="..\Shared\UpdateArgs.cs" Link="Shared\UpdateArgs.cs" />

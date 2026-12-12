@@ -8,6 +8,9 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using DeepCarve.Shared;
+#if DEEPCARVE_TRIAL
+using DeepCarve.Licensing;
+#endif
 
 namespace DeepCarve.Setup
 {
@@ -159,7 +162,30 @@ namespace DeepCarve.Setup
                     Check(await Until(() => form.IsCompleted, 5000) && form.Result != null && form.Result.Done, "the stand-in's 'sent' for the owner's form ends the form as registered");
                     await Task.Delay(300);
                     await Snap(f, "register-2b-form-sent.png");
+#if DEEPCARVE_TRIAL
+                    Check(await Until(() => f.FormFields.Count == 5, 3000) && f.FormFields["firstname"] == "Pat" && f.FormFields["phone"] == "555 0100" && f.FormFields["email"] == "pat@example.invalid",
+                          "the sent form's five fields reach the phone check (in memory only): " + string.Join(", ", f.FormFields.Keys));
+#endif
                 }
+#if DEEPCARVE_TRIAL
+                // the phone check (made-up words; nothing is sent: picture mode has no flow behind the buttons)
+                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0100", "");
+                f.ShowPhoneCheck(PhoneStage.Details, null);
+                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Send code", "phone check: the form's fields and the phone number, Send code");
+                await Snap(f, "register-2c-phone-check.png");
+                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0100", "1111");
+                f.ShowPhoneCheck(PhoneStage.Code, TrialSignup.WrongCodeWords);
+                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Confirm", "phone check: a wrong code is said, the code can be typed again (Send again, Use a different number)");
+                await Snap(f, "register-2d-wrong-code.png");
+                f.FillPhoneCheck("Pat", "Sample", "Sample Monuments", "pat@example.invalid", "330 555 0142", "");
+                f.ShowPhoneCheck(PhoneStage.NewNumber, "Type the number that can get text messages, then press Send code.");
+                Check(f.Showing == RegisterScreen.PhoneCheck && f.PrimaryText == "Send code", "phone check: Use a different number lets a new number be typed and sent");
+                await Snap(f, "register-2e-change-number.png");
+                f.ShowHelp(TrialSignup.HelpWords);
+                Check(f.Showing == RegisterScreen.Help && f.PrimaryText == "Try again" && TrialSignup.HelpWords.Contains("330 222 8060") && TrialSignup.HelpWords.Contains("support@deepcarve.online"),
+                      "no trial key: the help screen with DeepCarve's phone and email, Try again and Close; nothing downloaded");
+                await Snap(f, "register-6-help-no-key.png");
+#endif
 
                 f.ShowProgress("Downloading DeepCarve", "Downloading DeepCarve 0.1.12: 43%", 43, false);
                 foreach (var l in new[] { "Looking for the newest DeepCarve.", "Downloading DeepCarve 0.1.12." }) f.Say(l);
@@ -172,7 +198,11 @@ namespace DeepCarve.Setup
                     "The Geist fonts the proofs use",
                     "DeepCarve Files, with shortcuts on the desktop and in the Start menu",
                     "The DeepCarve workspace (Window > Workspace > DeepCarve in CorelDRAW)"
-                }, true);
+                }, true
+#if DEEPCARVE_TRIAL
+                , Environment.NewLine + Environment.NewLine + "Your 30-day DeepCarve trial key is DCT-7K3P-9QXM-2HFD. It is already in place: CorelDRAW will not ask for it."
+#endif
+                );
                 await Snap(f, "register-5-done.png");
                 f.ShowProblem(RegisterForm.FormFailedWords, 0, "Try again", null);
                 await Snap(f, "register-6-problem-no-form.png");

@@ -54,6 +54,9 @@ namespace DeepCarve.Licensing
     internal sealed class TrialStore
     {
         public const string FileName = "trial.json";
+        /// <summary>Where the add-on's trial gate keeps trial.json (and restore.json): Documents\DeepCarve\License. The
+        /// registration setup writes the key here too, so the add-on never asks for it (TrialSignup.Keep).</summary>
+        public static string DefaultFolder => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DeepCarve", "License");
         internal static readonly TimeSpan ClockSlack = TimeSpan.FromMinutes(10);
         internal static readonly TimeSpan IssuedSlack = TimeSpan.FromHours(1);
 

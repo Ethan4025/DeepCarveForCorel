@@ -40,7 +40,7 @@ namespace DeepCarve.Licensing
 
         /// <summary>Documents\DeepCarve\License: the kept answers, the config file and the settings copy. In Documents (not
         /// AppData) because CorelDRAW runs as a packaged app and the helper that removes and restores runs outside it.</summary>
-        public static string Folder => _testFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "DeepCarve", "License");
+        public static string Folder => _testFolder ?? TrialStore.DefaultFolder;
 
         /// <summary>Raised when the decision may have changed (a key activated, a check-in, a sign-in).</summary>
         public static event EventHandler Changed;

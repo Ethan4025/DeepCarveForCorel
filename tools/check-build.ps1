@@ -250,6 +250,17 @@ $setupProj = @"
     <Compile Include="$root\src\Shared\SetupFlow.cs" />
     <Compile Include="$root\src\Shared\SessionCheck.cs" />
     <Compile Include="$root\src\Shared\VerifiedDownload.cs" />
+    <Compile Include="$root\src\Shared\LinkReleaseSource.cs" />
+    <!-- the Trial setup only: the phone check and the trial key (as src\DeepCarveSetup\DeepCarveSetup.csproj) -->
+    <Compile Include="$root\src\Licensing\TrialStart.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\TrialStore.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\TrialClient.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\TrialKey.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\TrialPublicKey.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\SignedAnswer.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\MachineId.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\RestoreConfig.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\LicenseWords.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\IUpdateSource.cs" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\ReleaseInfo.cs" />
