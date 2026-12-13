@@ -77,6 +77,7 @@ function openEditor({kind,slot=null,typeId=null,asCopy=false,back=null}){
   $('#editor').hidden=false; $('#stage').classList.add('editing');
   if(window.matchMedia('(max-width:900px)').matches) window.scrollTo({top:0,behavior:'smooth'});
   edRender(); refresh(true);
+  applyLayout();
   /* a brand-new shape (no source type) opens the gallery to pick a starting shape; editing an existing one does not */
   if(t) closeGallery(); else openGallery();
 }
@@ -88,7 +89,7 @@ function crownUI(){
   [['#edProfFront',!side],['#edProfSide',side]].forEach(([id,act])=>{$(id).classList.toggle('on',act);$(id).setAttribute('aria-pressed',act?'true':'false');});
   $('#edSym').checked=ED.sym;
 }
-function closeEditor(){ED.open=false;$('#editor').hidden=true;$('#stage').classList.remove('editing');if(edDims)edDims.innerHTML='';dimsKey=null;if(edGallery){edGallery.hidden=true;edGallery.innerHTML='';}if(ED.back){LIVE.PAGE=ED.back;ED.back=null;}refresh(true);}
+function closeEditor(){ED.open=false;$('#editor').hidden=true;$('#stage').classList.remove('editing');if(edDims)edDims.innerHTML='';dimsKey=null;if(edGallery){edGallery.hidden=true;edGallery.innerHTML='';}{const st=$('#stage');if(st)st.classList.remove('ed-split');}if(ED.back){LIVE.PAGE=ED.back;ED.back=null;}refresh(true);}
 function setSlot(slot,id){
   setPath(LIVE.P,slot,id);
   if(slot==='outline') LIVE.P.outlineMode='special';
@@ -261,6 +262,19 @@ function openGallery(){
 }
 const edStartBtn=$('#edStart');
 if(edStartBtn) edStartBtn.addEventListener('click',()=>{ if(edGallery&&!edGallery.hidden) closeGallery(); else openGallery(); });
+/* ---------- Phase 3 (owner, 2026-12-12): editor/preview layout ----------
+   Stacked (editor above the preview) or side by side, remembered per browser. Side by side lets you watch the 3D result
+   next to the editor instead of below the fold. Narrow screens stay stacked (the CSS only splits at >=900px). */
+const LAYOUT_KEY='sb.edLayout';
+function layoutGet(){ try{ return localStorage.getItem(LAYOUT_KEY)==='split'?'split':'stack'; }catch(e){ return 'stack'; } }
+function layoutSet(v){ try{ localStorage.setItem(LAYOUT_KEY,v); }catch(e){} }
+function applyLayout(){
+  const split=layoutGet()==='split', st=$('#stage'), b=$('#edLayout');
+  if(st) st.classList.toggle('ed-split',split&&ED.open);
+  if(b){ b.textContent=split?'Stacked':'Side by side'; b.setAttribute('aria-pressed',split?'true':'false'); }
+}
+const edLayoutBtn=$('#edLayout');
+if(edLayoutBtn) edLayoutBtn.addEventListener('click',()=>{ layoutSet(layoutGet()==='split'?'stack':'split'); applyLayout(); });
 function svgPt(ev){const p=edSvg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;const r=p.matrixTransform(edSvg.getScreenCTM().inverse());return V(r.x,r.y);}
 function segCtrl(i){const a=ED.nodes[i],b=ED.nodes[i+1];return [V(a.x,a.y),a.ho?V(a.x+a.ho[0],a.y+a.ho[1]):V(a.x,a.y),b.hi?V(b.x+b.hi[0],b.y+b.hi[1]):V(b.x,b.y),V(b.x,b.y)];}
 function bez(c,t){const u=1-t;return V(u*u*u*c[0].x+3*u*u*t*c[1].x+3*u*t*t*c[2].x+t*t*t*c[3].x,u*u*u*c[0].y+3*u*u*t*c[1].y+3*u*t*t*c[2].y+t*t*t*c[3].y);}

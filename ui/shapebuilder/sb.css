@@ -107,6 +107,16 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .ed-gallery .gcard svg{width:78px;height:58px;display:block}
 .ed-gallery .gcard .gn{font:500 11px/1.2 var(--font);color:var(--body);text-align:center;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ed-gallery .gcard.blank svg{border:1px dashed var(--guide);border-radius:6px;box-sizing:border-box}
+/* Phase 3 (owner, 2026-12-12: "give the options of the editor and preview either side by side or top and bottom").
+   Stacked (editor above the preview) is the default, from the flex column above. Side-by-side is a grid: the view toolbar
+   spans the top, the editor and the stone preview share the row below. Only on wide screens; narrow stays stacked. */
+@media (min-width:900px){
+  .stage.editing.ed-split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .stage.editing.ed-split .viewbar{grid-column:1 / -1;grid-row:1}
+  .stage.editing.ed-split .editor{grid-column:1;grid-row:2;min-width:0;min-height:0}
+  .stage.editing.ed-split .view{grid-column:2;grid-row:2;min-width:0;min-height:0;border-top:0;border-left:1px solid var(--hairline)}
+}
+@media (max-width:899px){#edLayout{display:none}}
 .ed-path{fill:none;stroke:var(--pen);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
 .ed-grid{stroke:var(--grid);stroke-width:1;vector-effect:non-scaling-stroke}
 .ed-guide{stroke:var(--guide);stroke-width:1;stroke-dasharray:4 3;vector-effect:non-scaling-stroke;fill:none}
