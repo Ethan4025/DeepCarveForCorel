@@ -120,6 +120,10 @@ const BUILTIN=[
      side profile?"). A triangle front with a triangle side is an apex, a trapezoid front with a triangle side a ridge */
   {id:'top:ridge',kind:'top',name:'Ridge Top',group:'apex',crown:true,nodes:[N(0,0),N(0.2,1),N(0.8,1),N(1,0)],side:[N(0,0),N(0.5,1),N(1,0)]},
   {id:'top:apex',kind:'top',name:'Apex Top',group:'apex',crown:true,nodes:[N(0,0),N(0.5,1),N(1,0)],side:[N(0,0),N(0.5,1),N(1,0)]},
+  /* owner, 2026-12-12 (Phase 4, the proof the editor can make a book top): an Open Book. The front line is two page tops
+     with the spine gutter dipping between them (the top is the lower of the two lines, so the gutter runs front to back);
+     the side line bevels from a high back down to a low front, so the open pages tilt toward the reader. */
+  {id:'top:openbook',kind:'top',name:'Open Book',group:'apex',crown:true,nodes:[N(0,0.55),N(0.26,0.92,[-0.12,0],[0.12,0],1),N(0.5,0.42,[-0.14,0],[0.14,0],1),N(0.74,0.92,[-0.12,0],[0.12,0],1),N(1,0.55)],side:[N(0,0.4),N(0.7,1),N(1,0.95)]},
   {id:'side:straight',kind:'side',name:'Straight',nodes:[N(0,0),N(0,1)],noAmount:true},
   {id:'side:taperIn',kind:'side',name:'Tapered In',nodes:[N(0,0),N(-1,1)]},
   {id:'side:taperOut',kind:'side',name:'Tapered Out',nodes:[N(0,0),N(1,1)]},
