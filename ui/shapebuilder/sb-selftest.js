@@ -145,6 +145,26 @@ function loadBuilder() { return kit.loadBuilder().C; }
 let B = null;
 try { B = loadBuilder(); } catch (e) { check(false, 'the builder did not load in node: ' + e.message); }
 if (B && B.LAST) {
+  // Phase 1 (owner, 2026-12-12): the editor's dimension frame turns the 0..1 node box into real inches, so points and the
+  // box size can be typed. The stored shape is unchanged; this is only how the editor shows and reads sizes.
+  {
+    const F = B.edFrame;
+    let fr = F('edge', { w: 2, h: 2 }, null);
+    check(fr.abs === true && fr.w === 2 && fr.h === 2, 'edFrame: a 2x2 edge box is not 2 x 2 inches');
+    fr = F('edge', { w: 2, h: 3 }, null);
+    check(Math.abs(1 * fr.w - 2) < 1e-9 && Math.abs(0.5 * fr.h - 1.5) < 1e-9, 'edFrame: a point at (1, 0.5) on a 2x3 edge is not 2" across, 1.5" down');
+    // the Bevel Front: w is the set-in typed, h is a rule resolved against the preview height
+    fr = F('edge', { w: 2, h: { from: 'height', minus: 1.5, label: 'Nosing' } }, { w: 3, h: 8 });
+    check(fr.abs === true && fr.w === 2 && fr.yRule === true && Math.abs(fr.h - 6.5) < 1e-9, 'edFrame: a ruled nosing does not resolve to height - 1.5 at the preview (6.5)');
+    // a relative kind (top) is dimensioned against the editor preview size, not the type
+    fr = F('top', null, { w: 36, h: 8 });
+    check(fr.abs === false && fr.w === 36 && fr.h === 8, 'edFrame: a top is not dimensioned against its preview size');
+    // typing an inch and reading it back is a round trip: inch / frame.w = the normalized x
+    check(Math.abs((3 / F('edge', { w: 6, h: 6 }, null).w) - 0.5) < 1e-9, 'edFrame: 3" on a 6" box is not the halfway point');
+    // a custom edge saved from the editor keeps the box size (def) it was given
+    const t = B.decodeType(B.encodeType({ kind: 'edge', name: 'Test Bevel', def: { w: 2.5, h: 1.75 }, nodes: [{ x: 1, y: 0 }, { x: 0, y: 1 }] }));
+    check(t && t.def && Math.abs(t.def.w - 2.5) < 1e-9 && Math.abs(t.def.h - 1.75) < 1e-9, 'edge type: a typed box size (def) does not survive encode/decode');
+  }
   // owner, 2026-12-10: the edge, border and model builder, step 1
   {
     // the Bevel Front on a base: set 2" in on top, down the front to a 1.5" nosing; both can be typed

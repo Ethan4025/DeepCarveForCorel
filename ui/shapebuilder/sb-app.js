@@ -414,7 +414,7 @@ async function backToStd(cat,id,name){
 const stat=(word,color,tip)=>h('span',{class:'sbstatus '+(color||''),title:tip||null},h('i',{class:'sbdot'}),word);
 function typeOf(id,kind){
   if(id==='__model'&&MED.open&&MED.draft) return MED.draft;
-  if(id==='__edit'&&(ED.open||ED.inplace)) return {id:'__edit',kind:ED.kind,name:ED.name||'Custom',nodes:edFront(),crown:edCrownOn(),side:edSide(),sizing:ED.sizing,group:ED.group,custom:true};
+  if(id==='__edit'&&(ED.open||ED.inplace)) return Object.assign({id:'__edit',kind:ED.kind,name:ED.name||'Custom',nodes:edFront(),crown:edCrownOn(),side:edSide(),sizing:ED.sizing,group:ED.group,custom:true},(ED.kind==='edge'||ED.kind==='extra')&&ED.def&&typeof ED.def==='object'?{def:clone(ED.def)}:{});
   const std=stdTypes();
   return std.find(t=>t.id===id)||customTypes().find(t=>t.id===id)||jobTypes[id]||std.find(t=>t.kind===kind)||null;
 }
@@ -568,7 +568,26 @@ const newWing=()=>({width:8,height:16,rise:0,top:'top:flat',recess:1});
 const newWings=()=>({on:false,sides:'both',match:true,faces:'front',L:newWing(),R:newWing()});
 /* owner, 2026-12-10: the Model Builder (modelEditor): the model being made (draft), shown on the stone as type '__model' */
 const MED={open:false,draft:null,typeId:null,srcId:null,keep:null,back:null,msg:''};
-const ED={inplace:false,open:false,kind:'top',slot:null,typeId:null,stdId:null,srcId:null,back:null,nodes:[],sym:false,sel:-1,name:'',sizing:null,group:'',crown:false,prof:'front',other:null};
+const ED={inplace:false,open:false,kind:'top',slot:null,typeId:null,stdId:null,srcId:null,back:null,nodes:[],sym:false,sel:-1,name:'',sizing:null,group:'',crown:false,prof:'front',other:null,def:null,preview:null,snap:0.0625};
+/* Phase 1 (owner, 2026-12-12: "not enough dimensions... type exact sizes"): the editor's dimension frame. A shape's nodes
+   are in a 0..1 box; edFrame says how wide and tall that box is in inches, so a point can be shown and typed in real sizes.
+   An edge or extra has a real size in the type (def.w across, def.h down); a ruled size (the Bevel Front's nosing) is
+   resolved against the preview piece. Every other kind is relative to the piece it goes on, so the box is the editor's
+   preview size (ED.preview, not saved) and the inches shown are "at that preview size". The stored data never changes:
+   nodes stay 0..1, def stays as it is. */
+const ED_PREVIEW={edge:{w:3,h:3},extra:{w:12,h:12},corner:{w:4,h:4},top:{w:36,h:8},outline:{w:24,h:24},side:{w:8,h:24},profile:{w:14,h:8}};
+const edPrevDef=kind=>Object.assign({},ED_PREVIEW[kind]||{w:24,h:12});
+function edFrame(kind,def,prev){
+  prev=prev||edPrevDef(kind);
+  const abs=(kind==='edge'||kind==='extra')&&def&&(+def.w>0||sizeRule(def.w));
+  if(abs){
+    const pv={dims:{length:prev.w,width:prev.w,height:prev.h}};
+    const w=sizeRule(def.w)?sizeOf(def.w,pv):(+def.w||1), hh=sizeRule(def.h)?sizeOf(def.h,pv):(+def.h||+def.w||1);
+    return {w:w||1,h:hh||1,abs:true,xl:kind==='edge'?'Across the face':'Across',yl:kind==='edge'?'Down the side':'Down',xRule:sizeRule(def.w),yRule:sizeRule(def.h)};
+  }
+  const L={top:['Across','Rise'],side:['Out','Up'],outline:['Across','Up'],profile:['Front to back','Up'],corner:['Width','Depth']}[kind]||['Across','Up'];
+  return {w:+prev.w||1,h:+prev.h||1,abs:false,xl:L[0],yl:L[1],xRule:false,yRule:false};
+}
 /* owner, 2026-12-10 ("wouldn't it need a front and side profile?"): a top that slopes to the front and back (a crown top)
    has two drawn lines, the front profile and the side profile. The editor draws one at a time with the same tools:
    ED.nodes is the one being drawn (ED.prof: 'front' or 'side'), ED.other the one put aside. ED.crown is the switch
@@ -591,8 +610,13 @@ function edSetCrown(on){
   if(!on&&ED.prof==='side') edSetProfile('front');
   ED.crown=!!on; if(ED.crown&&!(ED.other&&ED.other.length>1)) ED.other=SIDE_DEFAULT(ED.nodes);
 }
-/* what a type saved from the editor carries of the two profiles */
-const edTopFields=()=>ED.kind==='top'?{nodes:clone(edFront()),crown:edCrownOn(),side:edCrownOn()?clone(edSide()):null}:{nodes:clone(ED.nodes)};
+/* what a type saved from the editor carries of the two profiles, and (edge/extra) the box size typed in the editor */
+function edTopFields(){
+  if(ED.kind==='top') return {nodes:clone(edFront()),crown:edCrownOn(),side:edCrownOn()?clone(edSide()):null};
+  const o={nodes:clone(ED.nodes)};
+  if((ED.kind==='edge'||ED.kind==='extra')&&ED.def&&typeof ED.def==='object') o.def=clone(ED.def);
+  return o;
+}
 const newCorner=()=>({type:'corner:sharp',w:2,d:2,r:1,finish:finOpts('')[0]});
 function newPiece(itemId){
   const it=itemOf(itemId);
@@ -4404,7 +4428,8 @@ new MutationObserver(()=>{const d=$('#dlg');if(!d||!d.firstChild||d.querySelecto
 /* ---------- pen tool editor: in shapebuilder/sb-pen.js (SB.makePen), moved there unchanged on 2026-12-07 ---------- */
 const {canSym,isLeftHalf,isCenter,partnerOf,openEditor,setSlot,insertCore,dragCore,smoothCore,deleteCore}=window.SB.makePen({
   $,h,V,lerp,dist,norm,clone,N,DEFAULTS,KIND_ONE,mirrorVec,mirrorNode,isSym,sampleNodes,sayErr,storeSet,encodeType,jobTypes,customTypes,stdTypes,
-  typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked});
+  typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked,
+  edFrame,edPrevDef,parseDim,fmtIn,frac,snapQ});
 
 /* ================= DeepCarve for CorelDRAW: what the add-on side (shapebuilder/sb-corel.js) may use =================
    New code, written for the port. It only reads the builder's results; it does not change how a piece is built. */
@@ -4715,7 +4740,7 @@ const facesSVGStone=(e,parts,o)=>(LAST&&e===LAST.e&&parts===LAST.parts&&!o&&sbMa
 window.SBCore={
   get P(){return P;}, set P(v){P=v;}, get LAST(){return LAST;}, get ADMIN(){return ADMIN;}, set ADMIN(v){ADMIN=!!v;},
   get ROOT(){return ROOT||P;}, get ACTIVE(){return ACTIVE;}, get VIEW(){return VIEW;}, get T3(){return T3;}, render3D:()=>render3D(), setActive, pieceName, eachPiece:fn=>allPieces().forEach(x=>fn(x.piece,x.uid)),
-  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
+  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, edFrame, edPrevDef, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks, baseOf, isBasePart,
   GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelProblems, modelRefusal, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, saveModel, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,
