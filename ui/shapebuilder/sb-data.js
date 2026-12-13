@@ -129,7 +129,7 @@ const BUILTIN=[
      page tops and the spine crease between them; the side line is a flat plateau (0 at the front and back edges), so the
      book is a level slab with a stone margin all the way round, not a top that slopes to the edges. The spine runs front to
      back. Its sibling Open Book above is the tented one (pages tilt toward the reader). */
-  {id:'top:bookflat',kind:'top',name:'Flat Book',group:'apex',crown:true,nodes:[N(0,0),N(0.1,0),N(0.15,1),N(0.5,0.68,[-0.16,0],[0.16,0],1),N(0.85,1),N(0.9,0),N(1,0)],side:[N(0,0),N(0.15,1),N(0.85,1),N(1,0)]},
+  {id:'top:bookflat',kind:'top',name:'Flat Book',group:'apex',crown:true,nodes:[N(0,0),N(0.12,0),N(0.17,1),N(0.5,0.55,[-0.2,0],[0.2,0],1),N(0.83,1),N(0.88,0),N(1,0)],side:[N(0,0),N(0.12,1),N(0.88,1),N(1,0)]},
   /* owner, 2026-12-12 (the Kissner stone, and their note): a Mountain top is a crown, not a flat face — it points up the
      middle between the front and back (a ridge side profile), and the front line is a craggy range that rises and falls, so
      each peak is a 3D mountain whose front and back slopes carry the Rock Pitch finish and read as natural rock. Sharp
