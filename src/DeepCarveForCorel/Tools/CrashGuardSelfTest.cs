@@ -31,7 +31,7 @@ namespace DeepCarve.Corel.Tools
                 Check(CrashGuard.ParseTrail(null) == null && CrashGuard.ParseTrail("") == null && CrashGuard.ParseTrail("a|b|c") == null
                     && CrashGuard.ParseTrail("a||done|" + t0.ToString("o")) == null && CrashGuard.ParseTrail("a|b|done|not a time") == null, "trail: garbled is null");
                 Check(CrashGuard.Word(new string('x', 90)).Length == 40, "trail: a name is cut to 40");
-                Check(CrashGuard.Word("me@example.com") == "meexample.com", "trail: only plain characters are kept");
+                Check(CrashGuard.Word("me@example.test") == "meexample.test", "trail: only plain characters are kept");
             });
 
             Try("running flag", () =>

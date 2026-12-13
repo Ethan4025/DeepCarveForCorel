@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Trial edition only (-p:DeepCarveEdition=Trial; docs\Trial-Merge.md): DeepCarveLicense.dll, the 30-day trial key, the lock after it,
+       the removal and the restore. Kept apart from the feature code: the sources are src\Licensing\*.cs; DeepCarve.dll
+       only calls it through src\DeepCarveForCorel\Trial\TrialHooks.cs. It stays in the add-on folder after a removal
+       (with Locked\*.xslt, Newtonsoft.Json and WebView2 for the sign-in), so it uses nothing from DeepCarve.dll: the
+       download and install steps are the small setup's own shared files, linked in below. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>DeepCarveLicense</AssemblyName>
+    <RootNamespace>DeepCarve.Licensing</RootNamespace>
+    <Company>G3 Innovations (Gemstone Memorials)</Company>
+    <Product>DeepCarve for CorelDRAW</Product>
+    <PlatformTarget>x64</PlatformTarget>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <!-- the helper (DeepCarveLicenseHelper.exe) uses the internal removal / restore and setup payload code -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>DeepCarveLicenseHelper</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Licensing\**\*.cs" Link="Licensing\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\SessionCheck.cs" Link="Shared\SessionCheck.cs" />
+    <Compile Include="..\Shared\VerifiedDownload.cs" Link="Shared\VerifiedDownload.cs" />
+    <Compile Include="..\Shared\LinkReleaseSource.cs" Link="Shared\LinkReleaseSource.cs" />
+    <Compile Include="..\Shared\SetupPayload.cs" Link="Shared\SetupPayload.cs" />
+    <Compile Include="..\Shared\SetupFlow.cs" Link="Shared\SetupFlow.cs" />
+    <Compile Include="..\Shared\AddonFolderAccess.cs" Link="Shared\AddonFolderAccess.cs" />
+    <Compile Include="..\Shared\UpdateArgs.cs" Link="Shared\UpdateArgs.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\IUpdateSource.cs" Link="Updates\IUpdateSource.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\ReleaseInfo.cs" Link="Updates\ReleaseInfo.cs" />
+    <Compile Include="..\DeepCarveForCorel\Policy\ReleaseNames.cs" Link="Updates\ReleaseNames.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\UpdateVersion.cs" Link="Updates\UpdateVersion.cs" />
+    <PackageReference Include="Newtonsoft.Json" Version="$(DcNewtonsoftJsonVersion)" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="$(DcWebView2Version)" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+  </ItemGroup>
+
+  <!-- NO GitHub key in here (owner, 2026-12-12: "take the GitHub update key out of the Trial edition"): no UpdateKey.cs,
+       no GitHubReleaseSource.cs, no update.key resource. The restore asks deepcarve.design (TrialUpdates.cs,
+       FullRestoreSource) with the sign-in's token; tools\check-no-key.ps1 checks the built files. -->
+
+  <!-- the prompt's workspace files, beside the DLL in the add-on folder (Locked\AppUI.xslt, Locked\UserUI.xslt) -->
+  <ItemGroup>
+    <Content Include="Locked\*.xslt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

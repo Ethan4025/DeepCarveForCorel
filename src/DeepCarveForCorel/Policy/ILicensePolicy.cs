@@ -1,0 +1,58 @@
+using System;
+
+namespace DeepCarve.Corel.Policy
+{
+    /// <summary>
+    /// "May this install run?" (docs\Trial-Merge.md, "Two editions on main"). The one interface the add-on asks; the
+    /// feature code never asks anything else and never names an edition. Two policies, chosen when the add-on is built
+    /// (src\Directory.Build.props, DeepCarveEdition):
+    ///   FullPolicy   (Full, the default)  decides nothing: the add-on's own subscription check (Shared\Subscription.cs,
+    ///                                     through Tools\SubscriptionLock.cs) works exactly as it always did;
+    ///   TrialPolicy  (Trial)              the 30-day trial gate (src\Licensing, DeepCarveLicense.dll).
+    /// Everything here is called only through Tools\SubscriptionLock.cs and AddonRuntime.EnsureStarted.
+    /// </summary>
+    internal interface ILicensePolicy
+    {
+        /// <summary>"Full" or "Trial", for the log and the self-tests.</summary>
+        string Name { get; }
+
+        /// <summary>At the add-on's start (every program that loads DeepCarve.dll calls it; a policy that needs
+        /// CorelDRAW checks for it itself). Never throws.</summary>
+        void Start();
+
+        /// <summary>
+        /// True when this policy makes the decision: <paramref name="open"/> says whether the tools may run and
+        /// <paramref name="words"/> what to show when not. False: the add-on's own subscription check decides.
+        /// </summary>
+        bool Decides(out bool open, out string words);
+
+        /// <summary>For a locked tool run: shows this policy's own prompt. True when it did (the caller stops).</summary>
+        bool Prompt();
+
+        /// <summary>Raised when this policy's decision may have changed (the pages refresh their "locked" note).</summary>
+        event Action Changed;
+    }
+
+    /// <summary>The policy of this build (src\Directory.Build.props, DeepCarveEdition).</summary>
+    internal static class LicensePolicy
+    {
+#if DEEPCARVE_TRIAL
+        public static readonly ILicensePolicy Current = new TrialPolicy();
+#else
+        public static readonly ILicensePolicy Current = new FullPolicy();
+#endif
+    }
+
+    /// <summary>
+    /// The Full edition: decides nothing, prompts nothing, starts nothing, asks no website. The add-on behaves exactly as
+    /// it did before there were two editions.
+    /// </summary>
+    internal sealed class FullPolicy : ILicensePolicy
+    {
+        public string Name => "Full";
+        public void Start() { }
+        public bool Decides(out bool open, out string words) { open = true; words = null; return false; }
+        public bool Prompt() => false;
+        public event Action Changed { add { } remove { } }
+    }
+}

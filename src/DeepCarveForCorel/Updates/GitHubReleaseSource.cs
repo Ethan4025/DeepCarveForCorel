@@ -30,13 +30,18 @@ namespace DeepCarve.Corel.Updates
         private readonly string _agent;
         private readonly HttpClient _own;      // a client given for this source alone (the self-test's made-up server)
         private readonly string _api;
+        private readonly ReleaseNames _names;  // which releases this source takes (Policy\ReleaseNames.cs)
 
-        public GitHubReleaseSource(string key, string version) : this(key, version, null, null) { }
+        public GitHubReleaseSource(string key, string version) : this(key, version, null, null, null) { }
+
+        /// <summary>The releases of <paramref name="names"/> (Policy\ReleaseNames.cs says which).</summary>
+        public GitHubReleaseSource(string key, string version, ReleaseNames names) : this(key, version, null, null, names) { }
 
         /// <summary>For the self-test (and nothing else): the same source asking <paramref name="http"/> at
         /// <paramref name="api"/> instead of GitHub. The client must not follow redirects by itself.</summary>
-        internal GitHubReleaseSource(string key, string version, HttpClient http, string api)
+        internal GitHubReleaseSource(string key, string version, HttpClient http, string api, ReleaseNames names = null)
         {
+            _names = names ?? ReleaseNames.Current;
             _key = key ?? throw new ArgumentNullException(nameof(key));
             _agent = "DeepCarveForCorel/" + (string.IsNullOrWhiteSpace(version) ? "0" : version);
             _own = http;
@@ -89,15 +94,15 @@ namespace DeepCarve.Corel.Updates
                     json = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
                 }
             }
-            var rel = PickNewestRelease(json, channel);
+            var rel = PickNewestRelease(json, channel, _names);
             if (rel == null) return null;
 
             var tag = (string)rel["tag_name"];
-            JObject exe = Asset(rel, ReleaseInfo.SetupFile), info = Asset(rel, ReleaseInfo.InfoFile);
+            JObject exe = Asset(rel, _names.SetupFile), info = Asset(rel, _names.InfoFile);
             var found = new FoundRelease
             {
                 Tag = tag,
-                Version = UpdateVersion.Clean(tag),
+                Version = _names.VersionOf(tag),
                 Prerelease = rel["prerelease"]?.Type == JTokenType.Boolean && (bool)rel["prerelease"],
                 AssetId = (long)exe["id"],
                 AssetSize = exe["size"]?.Type == JTokenType.Integer ? (long)exe["size"] : 0
@@ -110,10 +115,10 @@ namespace DeepCarve.Corel.Updates
                 await DownloadAssetAsync((long)info["id"], ms, null, ApiTimeout, cancel).ConfigureAwait(false);
                 infoText = System.Text.Encoding.UTF8.GetString(ms.ToArray()).TrimStart('﻿');
             }
-            var parsed = ReleaseInfo.Parse(infoText, out var error);
+            var parsed = ReleaseInfo.Parse(infoText, _names, out var error);
             if (parsed == null) throw new UpdateCheckException(tag + ": " + error);
-            if (UpdateVersion.Compare(parsed.Version, tag) != 0) throw new UpdateCheckException(tag + ": release.json is for version " + parsed.Version);
-            if (parsed.Size != found.AssetSize) throw new UpdateCheckException(tag + ": release.json size does not match " + ReleaseInfo.SetupFile);
+            if (UpdateVersion.Compare(parsed.Version, found.Version) != 0) throw new UpdateCheckException(tag + ": " + _names.InfoFile + " is for version " + parsed.Version);
+            if (parsed.Size != found.AssetSize) throw new UpdateCheckException(tag + ": " + _names.InfoFile + " size does not match " + _names.SetupFile);
             found.Info = parsed;
             return found;
         }
@@ -121,8 +126,8 @@ namespace DeepCarve.Corel.Updates
         public Task DownloadAsync(FoundRelease release, string assetName, Stream target, IProgress<long> progress, CancellationToken cancel)
         {
             if (release == null) throw new ArgumentNullException(nameof(release));
-            if (!string.Equals(assetName, ReleaseInfo.SetupFile, StringComparison.OrdinalIgnoreCase))
-                throw new UpdateCheckException("only " + ReleaseInfo.SetupFile + " is downloaded");
+            if (!string.Equals(assetName, _names.SetupFile, StringComparison.OrdinalIgnoreCase))
+                throw new UpdateCheckException("only " + _names.SetupFile + " is downloaded");
             return DownloadAssetAsync(release.AssetId, target, progress, FileTimeout, cancel);
         }
 
@@ -187,11 +192,12 @@ namespace DeepCarve.Corel.Updates
         /// "stable" skips test releases (prerelease); a release needs a tag v&lt;version&gt; and both DeepCarveSetup.exe and
         /// release.json. Pure, for the self-test.
         /// </summary>
-        public static string PickNewest(string releasesJson, string channel)
-            => (string)PickNewestRelease(releasesJson, channel)?["tag_name"];
+        public static string PickNewest(string releasesJson, string channel, ReleaseNames names = null)
+            => (string)PickNewestRelease(releasesJson, channel, names)?["tag_name"];
 
-        internal static JObject PickNewestRelease(string releasesJson, string channel)
+        internal static JObject PickNewestRelease(string releasesJson, string channel, ReleaseNames names = null)
         {
+            names = names ?? ReleaseNames.Current;
             JArray list;
             try { list = JArray.Parse(releasesJson ?? "[]"); }
             catch (Exception) { throw new UpdateCheckException("the release list is not readable"); }
@@ -204,9 +210,9 @@ namespace DeepCarve.Corel.Updates
                 if (Flag(r, "draft")) continue;
                 if (stableOnly && Flag(r, "prerelease")) continue;
                 var tag = (string)r["tag_name"];
-                if (string.IsNullOrWhiteSpace(tag) || !tag.Trim().StartsWith("v", StringComparison.OrdinalIgnoreCase) || !UpdateVersion.IsVersion(tag)) continue;
-                if (Asset(r, ReleaseInfo.SetupFile) == null || Asset(r, ReleaseInfo.InfoFile) == null) continue;
-                if (best == null || UpdateVersion.Compare(tag, bestTag) > 0) { best = r; bestTag = tag; }
+                if (!names.IsTag(tag)) continue;
+                if (Asset(r, names.SetupFile) == null || Asset(r, names.InfoFile) == null) continue;
+                if (best == null || UpdateVersion.Compare(names.VersionOf(tag), names.VersionOf(bestTag)) > 0) { best = r; bestTag = tag; }
             }
             return best;
         }

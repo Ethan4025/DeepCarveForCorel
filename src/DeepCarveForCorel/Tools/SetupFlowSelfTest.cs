@@ -41,6 +41,8 @@ namespace DeepCarve.Corel.Tools
             public byte[] Served;
             public string Version = "9.9.9";
             public bool KeyLeft, CookieLeft;   // the key or the cookie went to a host it must never reach
+            /// <summary>The release names of this build (Policy\ReleaseNames.cs): the same test runs in every build.</summary>
+            private static readonly ReleaseNames Names = ReleaseNames.Current;
 
             public int AskedOf(string host) => Asked.Count(a => new Uri(a).Host == host);
 
@@ -56,10 +58,10 @@ namespace DeepCarve.Corel.Tools
                     return Text(SessionStatus, Session);
                 bool repo = u.Host == "releases.test" && u.AbsolutePath.StartsWith("/repos/");
                 if (repo && u.AbsolutePath.EndsWith("/releases"))
-                    return Text(HttpStatusCode.OK, "[{\"tag_name\":\"v" + Version + "\",\"prerelease\":true,\"draft\":false,\"assets\":[" +
-                        "{\"id\":1,\"name\":\"DeepCarveSetup.exe\",\"size\":" + Setup.Length + "},{\"id\":2,\"name\":\"release.json\",\"size\":200}]}]");
+                    return Text(HttpStatusCode.OK, "[{\"tag_name\":\"" + Names.TagPrefix + Version + "\",\"prerelease\":true,\"draft\":false,\"assets\":[" +
+                        "{\"id\":1,\"name\":\"" + Names.SetupFile + "\",\"size\":" + Setup.Length + "},{\"id\":2,\"name\":\"" + Names.InfoFile + "\",\"size\":200}]}]");
                 if (repo && u.AbsolutePath.EndsWith("/releases/assets/2"))
-                    return Text(HttpStatusCode.OK, "{\"version\":\"" + Version + "\",\"channel\":\"beta\",\"file\":\"DeepCarveSetup.exe\",\"sha256\":\"" +
+                    return Text(HttpStatusCode.OK, "{\"version\":\"" + Version + "\",\"channel\":\"beta\",\"file\":\"" + Names.SetupFile + "\",\"sha256\":\"" +
                         VerifiedDownload.Sha256Hex(Setup) + "\",\"size\":" + Setup.Length + ",\"date\":\"2026-12-10T00:00:00Z\",\"notes\":\"Self-test.\"}");
                 if (repo && u.AbsolutePath.EndsWith("/releases/assets/1"))
                 {
@@ -76,6 +78,67 @@ namespace DeepCarve.Corel.Tools
             private static Task<HttpResponseMessage> Text(HttpStatusCode code, string body)
                 => Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
         }
+
+        /// <summary>The releases-repo source on the made-up server: the add-on's own (GitHubReleaseSource, with a made-up key)
+        /// where it is compiled in; in a copy built without the key code (DEEPCARVE_NO_UPDATE_KEY) a stand-in that asks the
+        /// same made-up API the same way, without any key, so the setup flow is checked the same in every build.</summary>
+        private static IUpdateSource Repo(HttpClient http, string api)
+#if DEEPCARVE_NO_UPDATE_KEY
+            => new StandInRepo(http, api);
+#else
+            => new GitHubReleaseSource(Key, "0", http, api);
+#endif
+
+#if DEEPCARVE_NO_UPDATE_KEY
+        /// <summary>The made-up releases API read as the add-on's releases-repo source reads it (the list, the newest
+        /// release with both files, release.json, then the setup through the storage redirect), with no key at all.</summary>
+        private sealed class StandInRepo : IUpdateSource
+        {
+            private readonly HttpClient _http;
+            private readonly string _api;
+            private static readonly ReleaseNames Names = ReleaseNames.Current;
+            public StandInRepo(HttpClient http, string api) { _http = http; _api = api; }
+            public string Name => "stand-in releases";
+
+            private async Task<HttpResponseMessage> GetAsync(string url, CancellationToken cancel)
+            {
+                var res = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
+                int code = (int)res.StatusCode;
+                if (code >= 300 && code < 400 && res.Headers.Location != null)
+                {
+                    var to = res.Headers.Location;
+                    res.Dispose();
+                    if (to.Scheme != Uri.UriSchemeHttps) throw new UpdateCheckException("the download address is not https");
+                    res = await _http.GetAsync(to, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
+                }
+                if (!res.IsSuccessStatusCode) { var c = (int)res.StatusCode; res.Dispose(); throw new UpdateCheckException("HTTP " + c); }
+                return res;
+            }
+
+            public async Task<FoundRelease> FindNewestAsync(string channel, CancellationToken cancel)
+            {
+                string list;
+                using (var res = await GetAsync(_api + "/releases?per_page=30", cancel).ConfigureAwait(false)) list = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var rel = Newtonsoft.Json.Linq.JArray.Parse(list).OfType<Newtonsoft.Json.Linq.JObject>().FirstOrDefault(o => Names.IsTag((string)o["tag_name"]));
+                if (rel == null) return null;
+                var assets = ((Newtonsoft.Json.Linq.JArray)rel["assets"]).OfType<Newtonsoft.Json.Linq.JObject>().ToList();
+                var exe = assets.First(a => (string)a["name"] == Names.SetupFile);
+                var infoAsset = assets.First(a => (string)a["name"] == Names.InfoFile);
+                string text;
+                using (var res = await GetAsync(_api + "/releases/assets/" + (long)infoAsset["id"], cancel).ConfigureAwait(false)) text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var info = ReleaseInfo.Parse(text, Names, out var error);
+                if (info == null) throw new UpdateCheckException(error);
+                return new FoundRelease { Tag = (string)rel["tag_name"], Version = Names.VersionOf((string)rel["tag_name"]), AssetId = (long)exe["id"], AssetSize = (long)exe["size"], Info = info };
+            }
+
+            public async Task DownloadAsync(FoundRelease release, string assetName, Stream target, IProgress<long> progress, CancellationToken cancel)
+            {
+                using (var res = await GetAsync(_api + "/releases/assets/" + release.AssetId, cancel).ConfigureAwait(false))
+                using (var body = await res.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    await body.CopyToAsync(target).ConfigureAwait(false);
+            }
+        }
+#endif
 
         /// <summary>A payload.zip as tools\make-setup.ps1 makes it: the add-on files under "DeepCarve/", in this order.</summary>
         private static byte[] Zip(params (string Name, string Text)[] files)
@@ -178,7 +241,7 @@ namespace DeepCarve.Corel.Tools
                 {
                     Web = Web, Http = http, Folder = down, Channel = "beta",
                     SignIn = c => Task.FromResult(cookie),
-                    Source = () => { sources++; return new GitHubReleaseSource(Key, "0", http, Api); },
+                    Source = () => { sources++; return Repo(http, Api); },
                     OpenDownload = f => SetupPayload.FromZipFile(f),
                     Tell = (s, line) => steps.Add(s),
                     NowUtc = () => now
@@ -195,8 +258,8 @@ namespace DeepCarve.Corel.Tools
                 var noWindow = Flow(Cookie); noWindow.SignIn = c => throw new InvalidOperationException("no browser on this PC");
                 r = Run(noWindow);
                 Check(!r.Ok && r.Step == SetupStep.SignIn && r.Message == "no browser on this PC" && server.Asked.Count == 0, "a sign-in window that can't open: its own words, nothing asked");
-                Check(SessionCheck.IsSitePage("https://deepcarve.online/login") && SessionCheck.IsSitePage("https://auth.deepcarve.online/x") && SessionCheck.IsSitePage("about:blank")
-                      && !SessionCheck.IsSitePage("http://deepcarve.online/login") && !SessionCheck.IsSitePage("https://deepcarve.online.example.com/") && !SessionCheck.IsSitePage("https://notdeepcarve.online/"),
+                Check(SessionCheck.IsSitePage("https://deepcarve.online/login") && SessionCheck.IsSitePage("https://api.deepcarve.online/x") && SessionCheck.IsSitePage("about:blank")
+                      && !SessionCheck.IsSitePage("http://deepcarve.online/login") && !SessionCheck.IsSitePage("https://deepcarve.online.example.com/") && !SessionCheck.IsSitePage(new UriBuilder("https", "not" + new Uri(SessionCheck.ProductionWeb).Host).Uri.AbsoluteUri),
                       "only DeepCarve's own https pages open in the sign-in window");
 
                 // ---- 2. DeepCarve says signed out, run out, or nothing: the download source is never asked
@@ -238,7 +301,7 @@ namespace DeepCarve.Corel.Tools
                 r = Run(badInside);
                 Check(!r.Ok && r.Step == SetupStep.Verifying && r.Message == SetupPayload.DamagedWords, "files inside that do not match their check code: refused");
                 // the release list cannot be used
-                var gone = Flow(Cookie); gone.Source = () => new GitHubReleaseSource(Key, "0", http, "https://releases.test/nothing-here");
+                var gone = Flow(Cookie); gone.Source = () => Repo(http, "https://releases.test/nothing-here");
                 r = Run(gone);
                 Check(!r.Ok && r.Step == SetupStep.Finding && r.Message == SetupFlow.SourceRefusedWords, "a download source that refuses: says so");
                 foreach (var f in Directory.GetFiles(down)) File.Delete(f);
@@ -301,6 +364,119 @@ namespace DeepCarve.Corel.Tools
                       && kept.Contains("Fonts\\MLC\\Roman.ttf"), "the MLC fonts in the add-on folder stay (and stay listed) when the new version has none");
                 Check(SetupInstall.IsKept("Fonts/MLC/x.otf") && SetupInstall.IsKept("fonts\\mlc\\x.ttf") && !SetupInstall.IsKept("Fonts\\Geist\\Geist.ttf")
                       && !SetupInstall.IsKept("ui\\Fonts\\MLC\\x.ttf") && !SetupInstall.IsKept(null), "only Fonts\\MLC is kept");
+
+                // ---- 9. the registration setup (owner, 2026-12-11: "collects emails and does not require a log in"; 2026-12-12:
+                // setup's own form, no embedded form page). The form not sent, the window closed, the key not had: nothing
+                // is asked of the download source. Registered: downloaded, checked and installed (into a temp "Corel" folder).
+                // A stand-in Register step: never the real form, never the website.
+                string corel2 = Path.Combine(temp, "Corel2"), down2 = Path.Combine(temp, "Download2");
+                Directory.CreateDirectory(Path.Combine(corel2, "Programs64"));
+                File.WriteAllText(Path.Combine(corel2, "Programs64", "CorelDRW.exe"), "not a program (self-test)");
+                var target2 = SetupInstall.AddonTarget(corel2);
+                bool NoDownload2() => sources == 0 && server.AskedOf("releases.test") == 0 && server.AskedOf(FilesHost) == 0 && server.AskedOf("deepcarve.test") == 0
+                                      && (!Directory.Exists(down2) || !Directory.EnumerateFileSystemEntries(down2).Any());
+                SetupFlow RegFlow(Func<bool> registered) => new SetupFlow
+                {
+                    Web = Web, Http = http, Folder = down2, Channel = "beta",
+                    // no sign-in in this setup: a sign-in asked for would fail the test
+                    SignIn = c => throw new InvalidOperationException("the registration setup asked for a sign-in"),
+                    // a stand-in for the form window and the phone check
+                    Register = c => Task.FromResult(new Registration { Done = registered() }),
+                    Source = () => { sources++; return Repo(http, Api); },
+                    OpenDownload = f => SetupPayload.FromZipFile(f),
+                    Tell = (st, line) => steps.Add(st),
+                    NowUtc = () => now
+                };
+                r = Run(RegFlow(() => false));
+                Check(!r.Ok && r.Step == SetupStep.Register && r.Message == SetupFlow.NotRegisteredWords && server.Asked.Count == 0 && NoDownload2() && !Directory.Exists(target2), "registration: not registered, nothing downloaded");
+                var noForm = RegFlow(() => false); noForm.Register = c => throw new InvalidOperationException("no form on this PC");
+                r = Run(noForm);
+                Check(!r.Ok && r.Step == SetupStep.Register && r.Message == "no form on this PC" && NoDownload2(), "registration: no form window: its own words, nothing downloaded");
+                var nullForm = RegFlow(() => false); nullForm.Register = c => Task.FromResult<Registration>(null);
+                r = Run(nullForm);
+                Check(!r.Ok && r.Message == SetupFlow.NotRegisteredWords && NoDownload2(), "registration: a window closed without an answer downloads nothing");
+                // a registration that needs DeepCarve's help (the key could not be had): its words, the help screen, no download
+                var helpForm = RegFlow(() => false); helpForm.Register = c => Task.FromResult(new Registration { Done = false, NeedsHelp = true, Message = "call DeepCarve" });
+                r = Run(helpForm);
+                Check(!r.Ok && r.Step == SetupStep.Register && r.NeedsHelp && r.Message == "call DeepCarve" && NoDownload2(), "registration: needs help: the help screen, nothing looked for or downloaded");
+                r = Run(RegFlow(() => false));
+                Check(!r.NeedsHelp && !r.NotAvailable, "registration: a form not sent is not the help screen");
+                // not available (owner, 2026-12-12: the block list): its own screen, not the help screen, nothing downloaded
+                var notAvail = RegFlow(() => false); notAvail.Register = c => Task.FromResult(new Registration { Done = false, NotAvailable = true, NeedsHelp = true, Message = "not available" });
+                r = Run(notAvail);
+                Check(!r.Ok && r.Step == SetupStep.Register && r.NotAvailable && !r.NeedsHelp && r.Message == "not available" && NoDownload2(), "registration: not available: its own screen, nothing looked for or downloaded");
+                server.Offline = true;
+                r = Run(RegFlow(() => true));
+                Check(!r.Ok && r.Step == SetupStep.Finding && r.Message == SetupFlow.NoServerWords && !Directory.Exists(target2), "registration sent, then no internet: says so, nothing installed");
+                server.Offline = false;
+                r = Run(RegFlow(() => true));
+                Check(r.Ok && r.Version == "9.9.9" && r.Sha256 == VerifiedDownload.Sha256Hex(v2) && server.AskedOf("deepcarve.test") == 0 && sources == 1,
+                      "registration sent: the newest release is downloaded and checked, no sign-in asked (" + r.Message + ")");
+                Check(steps.SequenceEqual(new[] { SetupStep.Register, SetupStep.Finding, SetupStep.Downloading, SetupStep.Verifying, SetupStep.Ready }), "registration: the steps come in order: " + string.Join(" ", steps));
+                Check(!server.KeyLeft && !server.CookieLeft, "registration: the download key goes to the releases API only");
+                // owner, 2026-12-11: the animation first, then the form (Get started leads to it); "Where is CorelDRAW?" only
+                // when it was not found; no "Also add" ticks, the workspace and the shortcuts are always in the install
+                Check(RegisterSteps.First == RegisterScreen.Intro && RegisterSteps.Next(RegisterScreen.Intro, true) == RegisterScreen.Form
+                      && RegisterSteps.Next(RegisterScreen.Form, true) == RegisterScreen.PhoneCheck && RegisterSteps.Next(RegisterScreen.PhoneCheck, true) == RegisterScreen.Download
+                      && RegisterSteps.Next(RegisterScreen.Download, true) == RegisterScreen.Install,
+                      "registration: the animation comes first, Get started leads to the form, the form to the phone check, then the download");
+                Check(RegisterSteps.BarStep(RegisterScreen.PhoneCheck) == 0 && RegisterSteps.BarStep(RegisterScreen.Help) == 0 && RegisterSteps.BarStep(RegisterScreen.NotAvailable) == 0,
+                      "registration: the phone check, the help screen and \"not available\" are under Register in the step bar");
+                Check(RegisterSteps.Next(RegisterScreen.Intro, false) == RegisterScreen.CorelFolder && RegisterSteps.Next(RegisterScreen.CorelFolder, false) == RegisterScreen.CorelFolder
+                      && RegisterSteps.Next(RegisterScreen.CorelFolder, true) == RegisterScreen.Form, "registration: CorelDRAW not found: \"Where is CorelDRAW?\" before the form, until a CorelDRAW folder is chosen");
+                Check(RegisterSteps.BarStep(RegisterScreen.Intro) == -1 && RegisterSteps.BarStep(RegisterScreen.CorelFolder) == 0 && RegisterSteps.BarStep(RegisterScreen.Form) == 0
+                      && RegisterSteps.BarStep(RegisterScreen.Download) == 1 && RegisterSteps.BarStep(RegisterScreen.Install) == 2 && RegisterSteps.BarStep(RegisterScreen.Done) == 4
+                      && string.Join(",", RegisterSteps.Bar) == "Register,Download,Install,Done", "registration: the step bar is Register, Download, Install, Done; the animation has none");
+                Check(RegisterSteps.AddWorkspace && RegisterSteps.AddShortcuts, "registration: no ticks, the DeepCarve workspace and the DeepCarve Files shortcuts are always installed");
+                // review, 2026-12-11: the form's browser is started once and shared, but a failed start is not kept, so Try
+                // again starts it again (a busy temp folder or a slow first start of WebView2 does not end the registration)
+                {
+                    int starts = 0;
+                    var pending = new TaskCompletionSource<int>();
+                    var outcomes = new Queue<Func<Task<int>>>(new Func<Task<int>>[]
+                    {
+                        () => { var f = new TaskCompletionSource<int>(); f.SetException(new IOException("busy temp folder")); return f.Task; },
+                        () => { var c = new TaskCompletionSource<int>(); c.SetCanceled(); return c.Task; },
+                        () => pending.Task,
+                    });
+                    var once = new StartOnce<int>(() => { starts++; return outcomes.Dequeue()(); });
+                    var first = once.Get();
+                    var second = once.Get();
+                    var third = once.Get();
+                    var shared = once.Get();
+                    pending.SetResult(7);
+                    var after = once.Get();
+                    Check(first.IsFaulted && second.IsCanceled && third == shared && shared == after && after.Result == 7 && starts == 3,
+                          "registration: a failed or cancelled browser start is made again on Try again; one under way or done is shared (" + starts + " starts)");
+                }
+                Check(r.Ok && SetupInstall.InstallAddon(r.Payload, corel2) == "4" && File.ReadAllText(Path.Combine(target2, "DeepCarve.dll")) == "two", "registration: the checked download installs into the temp CorelDRAW folder");
+
+                // a registration that names a file the download must carry (review, 2026-12-11): a download without it is
+                // deleted, nothing is installed, and the help screen shows; with it, the download is used as before
+                SetupFlow Needs(string file) { var f = RegFlow(() => false); f.Register = c => Task.FromResult(new Registration { Done = true, RequiredFile = file, WrongBuildWords = "not this build" }); return f; }
+                var wrongBuild = Run(Needs("DeepCarve/NotInThisDownload.dll"));
+                Check(!wrongBuild.Ok && wrongBuild.NeedsHelp && wrongBuild.Step == SetupStep.Verifying && wrongBuild.Message == "not this build" && wrongBuild.Payload == null
+                      && !File.Exists(Path.Combine(down2, "DeepCarveSetup-9.9.9.exe")), "registration: a download without the file it must carry is kept or installed (" + wrongBuild.Message + ")");
+                var rightBuild = Run(Needs("DeepCarve/DeepCarve.dll"));
+                Check(rightBuild.Ok && rightBuild.Payload != null && File.Exists(rightBuild.File), "registration: a download with the file it must carry is refused (" + rightBuild.Message + ")");
+                var plain = RegFlow(() => false); plain.Register = c => Task.FromResult(new Registration { Done = true });
+                Check(Run(plain).Ok, "registration: a registration that names no file refuses the download");
+
+                // the add-on folder's "Users: Modify" rule (src\Shared\AddonFolderAccess.cs): added on a temp folder as a setup
+                // adds it, then taken away; the folder's other rules stay
+                var aclDir = Path.Combine(temp, "AclFolder");
+                Directory.CreateDirectory(aclDir);
+                Check(!AddonFolderAccess.HasUsersModify(aclDir) && AddonFolderAccess.RemoveUsersModify(aclDir) == null, "folder rule: a folder without it is left as it is");
+                var aclInfo = new DirectoryInfo(aclDir);
+                int RuleCount() => aclInfo.GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count;
+                int rulesBefore = RuleCount();
+                var acl = aclInfo.GetAccessControl();
+                acl.AddAccessRule(AddonFolderAccess.UsersModifyRule());
+                aclInfo.SetAccessControl(acl);
+                Check(AddonFolderAccess.HasUsersModify(aclDir), "folder rule: the rule a setup adds is not seen");
+                var removed = AddonFolderAccess.RemoveUsersModify(aclDir);
+                Check(removed == null && !AddonFolderAccess.HasUsersModify(aclDir) && RuleCount() == rulesBefore, "folder rule: not taken away, or other rules changed (" + removed + ")");
+                Check(AddonFolderAccess.RemoveUsersModify(Path.Combine(temp, "NoSuchFolder")) == null, "folder rule: a missing folder is an error");
 
                 // DeepCarve Files: its program is in the add-on folder, its shortcuts go where they are told
                 var made = new List<string>();

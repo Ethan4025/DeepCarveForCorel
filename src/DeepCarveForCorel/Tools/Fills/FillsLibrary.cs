@@ -47,6 +47,27 @@ namespace DeepCarve.Corel.Tools
         public static bool Stretched(GraniteFinish f) => f == GraniteFinish.Starburst || f == GraniteFinish.Pitched;
 
         /// <summary>
+        /// Owner, 2026-12-10: Rock Pitch on a TOP piece (anything but a base or sub-base) is the granite's rock face photo
+        /// (Rough.fil), one picture over the face kept in its own proportion (sized to cover the face's box, never squashed):
+        /// a square photo of a broken rock face stretched to a 6" x 24" side would look wrong. A base keeps its long strip
+        /// (Horizontal.fil / Vertical.fil) stretched to the box as before.
+        /// </summary>
+        public static bool Covered(GraniteFinish f, bool basePiece) => Picture(f) == GraniteFinish.Pitched && !basePiece;
+
+        /// <summary>
+        /// The size one stretched picture is given on a box of <paramref name="w"/> × <paramref name="h"/>: the box itself,
+        /// or for a covered picture (<see cref="Covered"/>; <paramref name="aspect"/> = its height ÷ width) the smallest size
+        /// in the picture's own proportion that covers the box.
+        /// </summary>
+        public static (double W, double H) StretchSize(GraniteFinish f, bool basePiece, double aspect, double w, double h)
+        {
+            if (!Covered(f, basePiece)) return (w, h);
+            if (!(aspect > 0.01 && aspect < 100)) aspect = 1;
+            double cw = Math.Max(w, h / aspect);
+            return (cw, cw * aspect);
+        }
+
+        /// <summary>
         /// The finish's words, the same as the Shape Builder's (owner, 2026-12-05): Polished, Steeled, Sawn, Rock Pitch,
         /// Starburst. Only the words shown: tags, settings and library files keep the enum names (Polish, Frost, Rough,
         /// Pitched; Polish.fil, Frost.fil, Rough.fil) and <see cref="Parse"/> reads both the old words and these.
@@ -78,9 +99,10 @@ namespace DeepCarve.Corel.Tools
         public static readonly GraniteFinish[] Picker = { GraniteFinish.Polish, GraniteFinish.Frost, GraniteFinish.Dusted, GraniteFinish.Rough, GraniteFinish.Pitched, GraniteFinish.Starburst };
 
         /// <summary>
-        /// The finish whose library picture a finish shows on a granite: Dusted has no file of its own and shows the Steeled
-        /// picture (Frost.fil), as dusted lettering always did; every other finish its own. A picture read back from a
-        /// shape (<see cref="FromFileName"/>) is Steeled, so a granite tag saying Dusted on a Frost.fil picture is in step.
+        /// The finish whose picture a finish shows on a granite: Dusted has no picture of its own and shows the Steeled
+        /// picture (Steeled.fil since 2026-12-10, <see cref="FillsSteeled"/>; Frost.fil before), as dusted lettering always
+        /// did; every other finish its own. A picture read back from a shape (<see cref="FromFileName"/>) is Steeled, so a
+        /// granite tag saying Dusted on the Steeled picture is in step.
         /// </summary>
         public static GraniteFinish Picture(GraniteFinish f) => f == GraniteFinish.Dusted ? GraniteFinish.Frost : f;
 
@@ -104,7 +126,15 @@ namespace DeepCarve.Corel.Tools
             return Label(f) + " shade";
         }
 
-        /// <summary>The finish a library file stands for ("Polish.fil" is Polish, "Horizontal.fil" Pitched), or null.</summary>
+        /// <summary>
+        /// The finish a picture file stands for now, or null. Owner, 2026-12-10 ("The rock pitch that you are using for the
+        /// tablets and other top pieces is only for bases, the swatch you have for the sawn finish is the texture for rock
+        /// pitch on top pieces. The sawn finish should be the steeled finish and the steeled finish should have a very fine
+        /// texture to it that makes it a little brighter then the sawn"): Rough.fil is Rock Pitch (top pieces), Frost.fil
+        /// is Sawn, Steeled.fil (made by DeepCarve, <see cref="FillsSteeled"/>) is Steeled, Horizontal.fil / Vertical.fil
+        /// Rock Pitch (bases), Polish.fil Polished, Starburst.fil Starburst. A drawing filled before that change says what
+        /// it meant then: <see cref="FromFileNameBefore"/>.
+        /// </summary>
         public static GraniteFinish? FromFileName(string file)
         {
             string name;
@@ -112,26 +142,77 @@ namespace DeepCarve.Corel.Tools
             switch (name)
             {
                 case "starburst.fil": return GraniteFinish.Starburst;
-                case "rough.fil": return GraniteFinish.Rough;
+                case "rough.fil": return GraniteFinish.Pitched;
                 case "polish.fil": return GraniteFinish.Polish;
-                case "frost.fil": return GraniteFinish.Frost;
+                case "frost.fil": return GraniteFinish.Rough;
+                case "steeled.fil": return GraniteFinish.Frost;
                 case "horizontal.fil":
                 case "vertical.fil": return GraniteFinish.Pitched;
                 default: return null;
             }
         }
 
-        /// <summary>The library file of a finish. Pitched uses Horizontal.fil on a wide shape, Vertical.fil otherwise.</summary>
-        public static string FileName(GraniteFinish f, bool wide)
+        /// <summary>
+        /// What a picture file stood for until 2026-12-10 (Rough.fil Sawn, Frost.fil Steeled), so a granite tag written then
+        /// is still in step with the picture it put on (<see cref="Fits"/>); null for a file that means the same now.
+        /// </summary>
+        public static GraniteFinish? FromFileNameBefore(string file)
+        {
+            string name;
+            try { name = Path.GetFileName((file ?? "").Trim()).ToLowerInvariant(); } catch { return null; }
+            if (name == "rough.fil") return GraniteFinish.Rough;
+            if (name == "frost.fil") return GraniteFinish.Frost;
+            return null;
+        }
+
+        /// <summary>
+        /// True when a shape showing the picture <paramref name="file"/> goes with a tag naming <paramref name="tagged"/>:
+        /// the picture of that finish now, or the one it had before 2026-12-10 (an older drawing's Sawn on Rough.fil, its
+        /// Steeled or Dusted on Frost.fil), or Frost.fil for Steeled when DeepCarve could not make the Steeled picture.
+        /// </summary>
+        public static bool Fits(GraniteFinish? tagged, string file)
+        {
+            if (!(tagged is GraniteFinish t)) return false;
+            var p = Picture(t);
+            var now = FromFileName(file);
+            if (now == null) return false;
+            return now == p || FromFileNameBefore(file) == p;
+        }
+
+        /// <summary>
+        /// The library file of a finish (owner, 2026-12-10): Polished Polish.fil, Sawn Frost.fil, Starburst Starburst.fil,
+        /// Rock Pitch Rough.fil on a top piece and on a base (<paramref name="basePiece"/>) Horizontal.fil on a wide shape,
+        /// Vertical.fil otherwise. Steeled (and Dusted) has no library file: its picture is made from the granite's own
+        /// pictures (<see cref="FillsSteeled"/>); "Frost.fil" is returned for it, the file it falls back to.
+        /// </summary>
+        public static string FileName(GraniteFinish f, bool wide, bool basePiece = false)
         {
             switch (Picture(f))
             {
                 case GraniteFinish.Starburst: return "Starburst.fil";
-                case GraniteFinish.Rough: return "Rough.fil";
+                case GraniteFinish.Rough: return "Frost.fil";
                 case GraniteFinish.Polish: return "Polish.fil";
                 case GraniteFinish.Frost: return "Frost.fil";
-                case GraniteFinish.Pitched: return wide ? "Horizontal.fil" : "Vertical.fil";
+                case GraniteFinish.Pitched: return basePiece ? (wide ? "Horizontal.fil" : "Vertical.fil") : "Rough.fil";
                 default: return null;
+            }
+        }
+
+        /// <summary>
+        /// The pieces that count as BASES for the pictures (owner, 2026-12-10): a base (first, second, third), a sub-base, a
+        /// columbarium's base part. Every other piece (tablet, slant, flat marker, cap, columbarium walls and doors, bench
+        /// parts...) is a top piece. Takes a piece type key or name (Tools\Pieces: "base1", "Sub-base") or a Shape Builder
+        /// role ("base", "sub-base", "subbase").
+        /// </summary>
+        public static bool IsBaseRole(string role)
+        {
+            if (string.IsNullOrWhiteSpace(role)) return false;
+            var r = Regex.Replace(role.Trim().ToLowerInvariant(), @"[^a-z0-9]", "");
+            switch (r)
+            {
+                case "base": case "base1": case "base2": case "base3": case "firstbase": case "secondbase": case "thirdbase":
+                case "subbase": case "basemargin": return true;
+                default: return false;
             }
         }
 
@@ -349,16 +430,38 @@ namespace DeepCarve.Corel.Tools
         /// <summary>The thumbnail's address for the docker page.</summary>
         public string Thumb;
 
-        /// <summary>The finish's file, or null when this granite has none.</summary>
-        public string File(GraniteFinish f, bool wide)
+        /// <summary>
+        /// The finish's picture file, or null when this granite has none. <paramref name="basePiece"/>: the shape is a base
+        /// or sub-base (only Rock Pitch differs: <see cref="FillsFinish.FileName"/>). Steeled (and Dusted) is the picture
+        /// DeepCarve makes from the granite's own (<see cref="FillsSteeled.For"/>: made on first use, Frost.fil if it cannot be).
+        /// </summary>
+        public string File(GraniteFinish f, bool wide, bool basePiece = false)
         {
-            var name = FillsFinish.FileName(f, wide);
+            if (FillsFinish.Picture(f) == GraniteFinish.Frost) return FillsSteeled.For(this);
+            return LibraryFile(f, wide, basePiece);
+        }
+
+        /// <summary>The finish's file in the granite's own folder (for Steeled: the Frost.fil it falls back to), or null.</summary>
+        public string LibraryFile(GraniteFinish f, bool wide, bool basePiece = false)
+        {
+            var name = FillsFinish.FileName(f, wide, basePiece);
             if (name == null) return null;
             var p = Path.Combine(Folder, name);
             return System.IO.File.Exists(p) ? p : null;
         }
 
-        /// <summary>The finishes with no file in the folder (e.g. "Sawn").</summary>
+        /// <summary>
+        /// True when the granite has a picture for the finish, without making one: for Steeled, when it has a picture the
+        /// Steeled one is made from (<see cref="FillsSteeled.CanMake"/>). For lists and checks of many granites.
+        /// </summary>
+        public bool Has(GraniteFinish f, bool wide, bool basePiece = false)
+        {
+            if (FillsFinish.IsPlain(f)) return false;
+            if (FillsFinish.Picture(f) == GraniteFinish.Frost) return FillsSteeled.CanMake(this);
+            return LibraryFile(f, wide, basePiece) != null;
+        }
+
+        /// <summary>The finishes with no picture (e.g. "Sawn"; Rock Pitch is checked for top pieces and for bases).</summary>
         public IEnumerable<string> Missing()
         {
             foreach (GraniteFinish f in Enum.GetValues(typeof(GraniteFinish)))
@@ -366,10 +469,11 @@ namespace DeepCarve.Corel.Tools
                 if (FillsFinish.IsPlain(f) || FillsFinish.Picture(f) != f) continue;   // Dusted uses the Steeled picture
                 if (f == GraniteFinish.Pitched)
                 {
-                    if (File(f, true) == null) yield return "Rock Pitch across";
-                    if (File(f, false) == null) yield return "Rock Pitch down";
+                    if (!Has(f, true)) yield return "Rock Pitch on top pieces";
+                    if (!Has(f, true, true)) yield return "Rock Pitch across (bases)";
+                    if (!Has(f, false, true)) yield return "Rock Pitch down (bases)";
                 }
-                else if (File(f, true) == null) yield return FillsFinish.Words(f);
+                else if (!Has(f, true)) yield return FillsFinish.Words(f);
             }
         }
     }
@@ -435,6 +539,16 @@ namespace DeepCarve.Corel.Tools
             if (string.IsNullOrWhiteSpace(file)) return false;
             var f = FillsFinish.FromFileName(file);
             if (f == null) return false;
+            // owner, 2026-12-10: a Steeled picture DeepCarve made (Granite Fills\Steeled\gt|dc\<folder>\Steeled.fil) belongs to
+            // the granite its place names
+            var made = FillsSteeled.KeyOf(file);
+            if (made != null)
+            {
+                var mg = Find(made);
+                if (mg == null) return false;
+                granite = mg; finish = f.Value;
+                return true;
+            }
             string dir, name;
             try { dir = Path.GetDirectoryName(file.Trim()); name = Path.GetFileName((dir ?? "").TrimEnd('\\', '/')); } catch { return false; }
             if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(name)) return false;

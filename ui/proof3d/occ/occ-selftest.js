@@ -467,6 +467,11 @@ if (core) {
   //          pitch face and reads back as one solid of the same volume. A Shell Rock band is a line on the face: the band
   //          and the panel are two faces, the volume the stone's without the band, the band's area the face's less the
   //          panel's.
+  //          owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"". A band below
+  //          the polish (3/8" unless another depth is typed) is cut down: the panel stays at the face, the band's face is
+  //          that far below it (chipped between that and a little deeper), the volume is the stone's less the band's area
+  //          times the depth, and the band's area seen from the front plus the panel's is still the face's. A band typed
+  //          level with the face (0) is the line on the face, as before.
   {
     const meshArea = m => { let a = 0; for (let t = 0; t < m.idx.length; t += 3) { const P = i => [m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]], A = P(m.idx[t]), B = P(m.idx[t + 1]), D = P(m.idx[t + 2]), u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [D[0] - A[0], D[1] - A[1], D[2] - A[2]]; a += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2; } return a; };
     // how far a mesh stands off a plane: the smallest side of its box (a flat face of the stone: 0)
@@ -476,7 +481,12 @@ if (core) {
     const shoelace = p => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; } return Math.abs(a) / 2; };
     const stdVolume = async setup => { const K = kit.loadBuilder({ real: true, pictures: true }), { C } = K; setup(C); for (let i = 0; i < 4; i++) await tick(); const root = new K.THREE.Group(); root.add(C.T3.group); const c = X.collect(root, K.THREE); return M.statsOfParts(c.parts.filter(p => p.kind === 'stone')).volume; };
     const tab = (more, pol) => C => { const P = C.newPiece('tablet'); if (more) more(P); if (pol) POL(P); C.P = P; C.refresh(true); };
-    const shell = (where, faces, top) => P => { if (top) P.top = top; P.border = { type: 'border:shell', where, pitch: '', depth: '', band: '', faces }; };
+    const shell = (where, faces, top, below) => P => { if (top) P.top = top; P.border = { type: 'border:shell', where, pitch: '', depth: '', band: '', faces }; if (below != null) P.border.below = below; };
+    // the area of a mesh seen along z (the front): a step across the face counts nothing
+    const zArea = m => { let a = 0; for (let t = 0; t < m.idx.length; t += 3) { const P = i => [m.pos[i * 3], m.pos[i * 3 + 1]], A = P(m.idx[t]), B = P(m.idx[t + 1]), D = P(m.idx[t + 2]); a += Math.abs((B[0] - A[0]) * (D[1] - A[1]) - (B[1] - A[1]) * (D[0] - A[0])) / 2; } return a; };
+    const inPoly = (poly, x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / ((b[1] - a[1]) || 1e-12) + a[0]) c = !c; } return c; };
+    const toPoly = (poly, x, y) => { let d = 1e9; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, s = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0; d = Math.min(d, Math.hypot(x - a[0] - dx * s, y - a[1] - dy * s)); } return d; };
+    const RC = P => ['tl', 'tr'].forEach(k => { P.corners[k].type = 'corner:round'; P.corners[k].r = 3; }), OG = P => ['tl', 'tr'].forEach(k => { P.corners[k].type = 'corner:og'; });
     const cases = [
       // label, setup, the same stone polished with no band (its volume), the faces built polished (the rest of the builder's default is rock pitch)
       ['rock pitch tablet', tab(), tab(null, true)],
@@ -486,7 +496,15 @@ if (core) {
       ['rock pitch apex', tab(P => { P.top = 'top:apex'; }), tab(P => { P.top = 'top:apex'; }, true)],
       ['shell rock tablet (front)', C => { const P = C.newPiece('tablet'); shell('all', 'front', 'top:oval')(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:oval'; }, true)],
       ['shell rock tablet (both)', C => { const P = C.newPiece('tablet'); shell('all', 'both', 'top:oval')(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:oval'; }, true)],
-      ['shell rock along the top, rock pitch sides', tab(shell('top', 'front')), tab(null, true)]
+      ['shell rock along the top, rock pitch sides', tab(shell('top', 'front')), tab(null, true)],
+      ['shell rock tablet (front, 1/4" below the polish)', C => { const P = C.newPiece('tablet'); shell('all', 'front', 'top:serp', 0.25)(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:serp'; }, true)],
+      ['shell rock tablet (front, level with the face)', C => { const P = C.newPiece('tablet'); shell('all', 'front', 'top:oval', 0)(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:oval'; }, true)],
+      ['shell rock along the top, a notch, rock pitch sides', tab(P => { P.top = 'top:flat'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; shell('top', 'front', null)(P); P.border.band = 5; }), tab(P => { P.top = 'top:flat'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; }, true)],
+      // review, 2026-12-10: the band's contour close to a curved outline (the plain Oval, round corners) gave a solid not
+      // valid, and a contour that leaves the outline along it (where OG corners start) cut nothing
+      ['shell rock along the top of an Oval (below the polish)', C => { const P = C.newPiece('tablet'); shell('top', 'front', 'top:oval')(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:oval'; }, true)],
+      ['shell rock all round, round corners (below the polish)', C => { const P = C.newPiece('tablet'); shell('all', 'front', 'top:flat')(P); RC(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:flat'; RC(P); }, true)],
+      ['shell rock along the top, OG corners (below the polish)', C => { const P = C.newPiece('tablet'); shell('top', 'front', 'top:flat')(P); OG(P); POL(P); C.P = P; C.refresh(true); }, tab(P => { P.top = 'top:flat'; OG(P); }, true)]
     ];
     for (const [label, setup, polished] of cases) {
       const t0 = performance.now();
@@ -499,7 +517,9 @@ if (core) {
       check(x.r.ok && x.r.check && x.r.check.valid && x.r.check.solids === 1 && !(x.r.notes || []).length, label + ': not built exact: ' + (x.r.why || JSON.stringify(x.r.check)) + ' ' + (x.r.notes || []).join(' '));
       check(!S.C.T3.occNotes.length, label + ': notes: ' + S.C.T3.occNotes.join(' | '));
       check(sp && sp.rock && Object.keys(sp.rock).length > 0, label + ': no rock pitch face in the spec');
-      check(x.r.check && Math.abs(x.r.check.volume - v0) / v0 < 0.005, label + ': the exact volume ' + (x.r.check && x.r.check.volume.toFixed(3)) + ' is not the polished stone\'s ' + v0.toFixed(3));
+      // (a band below the polish takes its area times its depth off: checked against the same solid without the band below)
+      const sunk = sp && sp.bands ? sp.bands.reduce((s, b) => s + (b.depth > 0 ? (shoelace([].concat(...sp.loop.map(pc => pc.p.slice(0, -1)))) - shoelace(b.panel)) * b.depth : 0), 0) : 0;
+      check(x.r.check && Math.abs(x.r.check.volume + sunk - v0) / v0 < 0.005, label + ': the exact volume ' + (x.r.check && x.r.check.volume.toFixed(3)) + ' and the band below the polish ' + sunk.toFixed(3) + ' are not the polished stone\'s ' + v0.toFixed(3));
       // every rock pitch face that comes out is drawn chipped, and the view has an exact mesh for it
       const om = occMeshes(S.C), byKey = new Map(om.map(m => [m.userData.key, m]));
       const rockOut = x.r.meshes.filter(m => sp && sp.rock && sp.rock[m.key]);
@@ -518,13 +538,27 @@ if (core) {
         const plain = JSON.parse(JSON.stringify(sp)); delete plain.bands; delete plain.rock;
         const flat = JSON.parse(JSON.stringify(sp)); delete flat.rock; flat.bands.forEach(b => { flat.looks[b.key] = 'polished'; });
         const p = core.build(plain, it.sig + '-plain'), f = core.build(flat, it.sig + '-flat');
-        // the same surfaces: the meshes' volumes the same (OpenCascade's own measure of a face cut in two differs by its rounding, 1e-5)
+        // the same surfaces: the meshes' volumes the same (OpenCascade's own measure of a face cut in two differs by its rounding,
+        // 1e-5). A band below the polish: the volume is the plain stone's less the band's area times its depth (the band's
+        // outline is the stone's own drawn points, its curves a B-spline through them in the solid: within 2% of what is cut)
         const pv = p.ok ? meshVolume(p.meshes) : 0, fv = f.ok ? meshVolume(f.meshes) : 0;
-        check(p.ok && f.ok && Math.abs(fv - pv) <= 1e-6 * pv && Math.abs(x.r.check.volume - p.check.volume) <= 1e-5 * p.check.volume, label + ': the band changed the volume: ' + pv + ' / ' + fv + ' (measured ' + (p.check && p.check.volume) + ' / ' + x.r.check.volume + ')');
+        if (sunk > 0) check(p.ok && f.ok && Math.abs(f.check.volume - x.r.check.volume) <= 1e-5 * f.check.volume && Math.abs(p.check.volume - sunk - x.r.check.volume) <= 0.02 * sunk, label + ': the band below the polish took ' + (p.check && (p.check.volume - x.r.check.volume).toFixed(3)) + ' cu in off, not its area times its depth ' + sunk.toFixed(3) + ' (mesh ' + fv.toFixed(3) + ', solid ' + x.r.check.volume.toFixed(3) + ')');
+        else check(p.ok && f.ok && Math.abs(fv - pv) <= 1e-6 * pv && Math.abs(x.r.check.volume - p.check.volume) <= 1e-5 * p.check.volume, label + ': the band changed the volume: ' + pv + ' / ' + fv + ' (measured ' + (p.check && p.check.volume) + ' / ' + x.r.check.volume + ')');
         if (p.ok && f.ok) sp.bands.forEach(b => {
-          const cap = b.cap === 'hi' ? sp.keys.hi : sp.keys.lo, A = k => f.meshes.filter(m => m.key === k).reduce((s, m) => s + meshArea(m), 0);
-          const whole = p.meshes.filter(m => m.key === cap).reduce((s, m) => s + meshArea(m), 0), band = A(b.key), panel = A(cap);
+          const cap = b.cap === 'hi' ? sp.keys.hi : sp.keys.lo, A = (ms, k, fn) => ms.filter(m => m.key === k).reduce((s, m) => s + fn(m), 0);
+          const whole = A(p.meshes, cap, meshArea), band = A(f.meshes, b.key, zArea), panel = A(f.meshes, cap, meshArea);
           check(Math.abs(band + panel - whole) <= 1e-3 * whole && Math.abs(panel - shoelace(b.panel)) <= 0.01 * shoelace(b.panel) && band > 0, label + ': the band ' + band.toFixed(3) + ' and the panel ' + panel.toFixed(3) + ' sq in are not the face ' + whole.toFixed(3) + ' (panel drawn ' + shoelace(b.panel).toFixed(3) + ')');
+          if (!(b.depth > 0)) return;
+          // the panel at the face; the band's face (built flat) at the depth, its step from the face down to it, nothing
+          // deeper; drawn chipped, its points well inside the band between the depth and a little deeper
+          const z0 = sp.frame.o[2] + (b.cap === 'hi' ? sp.T : 0), sg = b.cap === 'hi' ? 1 : -1, x0 = sp.frame.o[0], y0 = sp.frame.o[1];
+          const below = (ms, k) => { const o = []; ms.filter(m => m.key === k).forEach(m => { for (let i = 0; i < m.pos.length; i += 3) o.push({ x: m.pos[i] - x0, y: m.pos[i + 1] - y0, d: sg * (z0 - m.pos[i + 2]) }); }); return o; };
+          const fb = below(f.meshes, b.key), fp = below(f.meshes, cap), cb = below(x.r.meshes, b.key);
+          check(fp.length && fp.every(q => Math.abs(q.d) < 1e-4), label + ': the panel is not at the face');
+          check(fb.length && fb.every(q => q.d > -1e-4 && q.d < b.depth + 1e-4) && fb.some(q => Math.abs(q.d - b.depth) < 1e-4) && fb.filter(q => q.d < b.depth - 1e-4).every(q => toPoly(b.panel, q.x, q.y) < 3e-3), label + ': the band is not ' + b.depth + '" below the polish with its step on the interior contour');
+          const deep = cb.filter(q => !inPoly(b.panel, q.x, q.y) && toPoly(b.panel, q.x, q.y) > 0.5);
+          // (the chips go back in by up to 0.35" times the builder's chip height, about 1.6 at most: sb-3d.js rockCap)
+          check(deep.length > 10 && deep.every(q => q.d > b.depth - 1e-4 && q.d < b.depth + 0.6), label + ': the chipped band is not between ' + b.depth + '" and a little deeper below the polish (' + (deep.length ? Math.min(...deep.map(q => q.d)).toFixed(3) + ' to ' + Math.max(...deep.map(q => q.d)).toFixed(3) : 'no points') + ')');
         });
       }
       // STEP: each rock pitch face named at its nominal plane, read back as one solid of the same volume

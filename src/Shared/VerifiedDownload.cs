@@ -53,7 +53,7 @@ namespace DeepCarve.Shared
                             shown = pc;
                             percent?.Invoke(pc);
                         });
-                        await source.DownloadAsync(found, ReleaseInfo.SetupFile, crypto, progress, cancel).ConfigureAwait(false);
+                        await source.DownloadAsync(found, found.Info.File ?? ReleaseInfo.SetupFile, crypto, progress, cancel).ConfigureAwait(false);
                         crypto.FlushFinalBlock();
                     }
                     sha = Hex(hash.Hash);

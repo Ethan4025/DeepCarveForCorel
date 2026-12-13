@@ -33,6 +33,12 @@ $proj = @"
     </AssemblyAttribute>
     <Compile Include="$src\**\*.cs" Exclude="$src\obj\**;$src\bin\**" />
     <Compile Include="$root\src\Shared\*.cs" />
+    <!-- the Trial edition only (-p:DeepCarveEdition=Trial, tools\check-license.ps1 builds a copy of this project so):
+         the trial gate's sources, so Policy\TrialPolicy.cs is checked (docs\Trial-Merge.md). A Full build has none. -->
+    <Compile Include="$root\src\Licensing\**\*.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <!-- the Trial edition carries no GitHub key (2026-12-12): as DeepCarveForCorel.csproj, no key-reading code in it -->
+    <Compile Remove="$src\Updates\UpdateKey.cs;$src\Updates\GitHubReleaseSource.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Reference Include="System.Security" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="`$(DcWebView2Version)" />
     <PackageReference Include="Newtonsoft.Json" Version="`$(DcNewtonsoftJsonVersion)" />
     <Reference Include="System.Net.Http" />
@@ -58,7 +64,7 @@ param([string]$Dll, [string]$Src, [string]$Root, [string]$Dir)
 $ErrorActionPreference = 'Stop'
 $asm = [Reflection.Assembly]::LoadFrom($Dll)
 $bad = 0
-foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','Proof3DStepsSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest','UpdateSelfTest','LibrarySelfTest','EmblemSelfTest','SbProjectSelfTest','WebServeSelfTest','WindowFitSelfTest','CrashGuardSelfTest','FaceVectorSelfTest','StageTabsSelfTest','SetupFlowSelfTest') {
+foreach ($n in 'PiecesGeometry','PieceRoles','ShapesBand','ShapesIso','ShapesLine','ShopSetup','SubscriptionSelfTest','PictureSelfTest','FinishShades','EngravingTypes','OrderLayoutSelfTest','WindowSelfTest','FaceLinksSelfTest','SbGranitesSelfTest','FinishPicturesSelfTest','SbQuoteSelfTest','LengthText','InscriptionSelfTest','Proof3DSelfTest','Proof3DStepsSelfTest','PricingSelfTest','OrderWatchSelfTest','OrderChangeSelfTest','MonuCadSelfTest','DateTextSelfTest','LetteringStyleSelfTest','UpdateSelfTest','LibrarySelfTest','EmblemSelfTest','SbProjectSelfTest','WebServeSelfTest','WindowFitSelfTest','CrashGuardSelfTest','FaceVectorSelfTest','StageTabsSelfTest','SetupFlowSelfTest','LicensePolicySelfTest') {
   try {
     $t = $asm.GetType('DeepCarve.Corel.Tools.' + $n, $true)
     $m = $t.GetMethod('SelfTest', [Reflection.BindingFlags]'Public,NonPublic,Static', $null, [Type[]]@(), $null)
@@ -246,10 +252,25 @@ $setupProj = @"
     <Compile Include="$root\src\Shared\SetupFlow.cs" />
     <Compile Include="$root\src\Shared\SessionCheck.cs" />
     <Compile Include="$root\src\Shared\VerifiedDownload.cs" />
+    <Compile Include="$root\src\Shared\LinkReleaseSource.cs" />
+    <Compile Include="$root\src\Shared\AddonFolderAccess.cs" />
+    <Compile Remove="$root\src\DeepCarveSetup\TrialFolderAccess.cs" Condition="'`$(DeepCarveEdition)' != 'Trial'" />
+    <!-- the Trial setup only: the phone check and the trial key (as src\DeepCarveSetup\DeepCarveSetup.csproj) -->
+    <Compile Include="$root\src\Licensing\TrialStart.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\TrialStore.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\TrialClient.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\TrialKey.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\TrialPublicKey.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\SignedAnswer.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\MachineId.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\DiskSerial.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\RestoreConfig.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
+    <Compile Include="$root\src\Licensing\LicenseWords.cs" Condition="'`$(DeepCarveEdition)' == 'Trial'" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\IUpdateSource.cs" />
-    <Compile Include="$root\src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" Condition="'`$(DeepCarveEdition)' != 'Trial'" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\ReleaseInfo.cs" />
-    <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateKey.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Policy\ReleaseNames.cs" />
+    <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateKey.cs" Condition="'`$(DeepCarveEdition)' != 'Trial'" />
     <Compile Include="$root\src\DeepCarveForCorel\Updates\UpdateVersion.cs" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
@@ -583,6 +604,21 @@ try {
   if ((KeyRun $addonKey $addonKey 'twice.key') -notlike '*add-on*update key embedded*') { $bad += 'key script: the same key saved twice counts as a key of its own' }
   [IO.File]::WriteAllText((Join-Path $keys 'gone.key'), 'old')
   if ((KeyRun $none $none 'gone.key') -ne 'Setup key: not found, the small setup cannot download' -or (KeyHex 'gone.key')) { $bad += 'key script: without any key an old key file is left for the build' }
+  # tools\check-no-key.ps1 (make-setup.ps1 -Register runs it on the registration setup): finds a made-up key embedded the
+  # way the builds embed it (and as text), never prints it, and passes a file without it
+  $scan = Join-Path $Root 'tools\check-no-key.ps1'
+  $held = Join-Path $keys 'held.exe'; $clean = Join-Path $keys 'clean.exe'
+  $junk = [byte[]](1..200 | ForEach-Object { $_ % 251 })
+  [IO.File]::WriteAllBytes($held, [byte[]]($junk + [IO.File]::ReadAllBytes((Join-Path $keys 'plain.key')) + $junk))
+  [IO.File]::WriteAllBytes($clean, [byte[]]($junk + $junk))
+  $o1 = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $scan -Exe $held -KeyFile $addonKey)"; $c1 = $LASTEXITCODE
+  $o2 = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $scan -Exe $clean -KeyFile $addonKey)"; $c2 = $LASTEXITCODE
+  [IO.File]::WriteAllBytes($held, [byte[]]($junk + [Text.Encoding]::UTF8.GetBytes('x selftest-not-a-real-key-addon y')))
+  $o3 = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $scan -Exe $held -KeyFile $addonKey)"; $c3 = $LASTEXITCODE
+  if ($c1 -ne 1 -or $o1 -notlike '*download key is inside*embedded*') { $bad += 'no-key check: a key embedded as the builds embed it is not found' }
+  if ($c3 -ne 1 -or $o3 -notlike '*download key is inside*as text*') { $bad += 'no-key check: a key as text is not found' }
+  if ($c2 -ne 0 -or $o2 -notlike 'No download key in clean.exe (1 key looked for*') { $bad += 'no-key check: a file without the key is refused' }
+  if (($o1 + $o2 + $o3) -like '*selftest-not-a-real-key*') { $bad += 'no-key check: the key is printed' }
   Remove-Item -LiteralPath $keys -Recurse -Force
 } catch { $bad += "key script: stopped: $($_.Exception.Message)" }
 if ($bad.Count) { $bad | ForEach-Object { 'workspace script: ' + $_ } } else { 'workspace script OK' }
@@ -595,3 +631,5 @@ function Invoke-WorkspaceCheck {
 }
 
 if ($LASTEXITCODE -eq 0 -and -not ($lines | Where-Object { $_ -match ': error ' })) { $lines; 'check build OK'; Invoke-OtherBuilds; Invoke-SelfTests; Invoke-PageCheck; Invoke-ShapeBuilderIdCheck; Invoke-Proof3DPageCheck; Invoke-WorkspaceCheck } else { $lines; "check build FAILED ($(@($lines | Where-Object { $_ -match ': error ' }).Count) errors)" }
+# the Trial edition: the trial gate's own builds and its self-test (key check, removal / restore in a temp folder): tools\check-license.ps1 (docs\Trial-Merge.md)
+if (-not ($lines | Where-Object { $_ -match ': error ' })) { & (Join-Path $PSScriptRoot 'check-license.ps1') -Name $Name }

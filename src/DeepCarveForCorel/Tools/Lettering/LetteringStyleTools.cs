@@ -325,7 +325,7 @@ namespace DeepCarve.Corel.Tools
                 var tag = FillsGranite.ReadTag(s);
                 if (FillsGranite.Shows(s, out var g, out var shown))
                 {
-                    var fin = tag?.FinishValue is GraniteFinish tf && FillsFinish.SamePicture(tf, shown) ? tf : shown;
+                    var fin = tag?.FinishValue is GraniteFinish tf && FillsFinish.Fits(tf, FillsGranite.PatternFile(s)) ? tf : shown;
                     return new StyleFill { Kind = "granite", Granite = g.Key, GraniteName = g.Name, Finish = fin.ToString() };
                 }
                 int k = FillsGranite.ShapeK(s);

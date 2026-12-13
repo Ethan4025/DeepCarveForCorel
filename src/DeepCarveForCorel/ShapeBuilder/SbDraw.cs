@@ -541,8 +541,14 @@ namespace DeepCarve.Corel.ShapeBuilder
                 shape.Fill.ApplyUniformFill(ToolKit.Shade(FillsFinish.K(f)));
                 return;
             }
-            p.Granite = FillPiece(shape, p.Granite, f, p.Name, notes) ?? p.Granite;
+            p.Granite = FillPiece(shape, p.Granite, f, p.Name, notes, IsBasePart(p)) ?? p.Granite;
         }
+
+        // owner, 2026-12-10: a base, a sub-base or a columbarium's base part takes the base's Rock Pitch picture (the long strip);
+        // every other part is a top piece (the rock face photo). The part's role ("base", "sub-base", "base margin") or the
+        // assembly's piece role ("base", "subbase")
+        private static bool IsBasePart(Part p) =>
+            p != null && (FillsFinish.IsBaseRole(p.Role) || FillsFinish.IsBaseRole(PieceType(p.Role)) || FillsFinish.IsBaseRole(p.PieceRole));
 
         /// <summary>
         /// Fills one granite piece the way the Shape Builder does (the stone's parts, and the engraving faces put on new
@@ -551,10 +557,11 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// granite tag ("DeepCarveGranite"), so every Granite and Finishes tool treats the shape as granite.
         /// <paramref name="granite"/>: library key or name; null gives the finish's gray with a finish-only tag (granite
         /// pending: the next granite click fills it in this finish). A granite not in the library keeps the gray and a
-        /// name-only tag. <paramref name="what"/>: the piece's name for the notes. Returns the granite's library key, or
-        /// null when none was found.
+        /// name-only tag. <paramref name="what"/>: the piece's name for the notes. <paramref name="basePiece"/>: the piece is a
+        /// base (Rock Pitch: the base strip) or a top piece (the rock face photo), owner 2026-12-10; null: worked out from the
+        /// shape's tags (FillsGranite.IsBasePiece). Returns the granite's library key, or null when none was found.
         /// </summary>
-        internal static string FillPiece(Shape shape, string granite, GraniteFinish f, string what, List<string> notes)
+        internal static string FillPiece(Shape shape, string granite, GraniteFinish f, string what, List<string> notes, bool? basePiece = null)
         {
             int k = FillsFinish.K(f);
             shape.Fill.ApplyUniformFill(ToolKit.Shade(k));
@@ -565,7 +572,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             }
             // g: where the picture comes from; owner: the granite the piece is (tag, return). They differ only when a granite
             // of another spelling lends its picture (SbGranites.Twin: Georgia Grey takes Georgia Gray's Rock Pitch picture)
-            var g = SbGranites.Resolve(granite, f, out var note, out var owner);
+            var g = SbGranites.Resolve(granite, f, out var note, out var owner, basePiece);
             if (note != null) notes?.Add(note);
             if (g == null)
             {
@@ -577,7 +584,7 @@ namespace DeepCarve.Corel.ShapeBuilder
             owner = owner ?? g;
             var tag = new GraniteTag { Key = owner.Key, Name = owner.Name, Finish = f.ToString(), K = k };
             bool ok;
-            try { ok = FillsGranite.Put(shape, g, f, tag, null); }
+            try { ok = FillsGranite.Put(shape, g, f, tag, null, basePiece); }
             catch (Exception ex) { ok = false; Log.Write("shape builder: granite not put on: " + ex.Message); }
             if (!ok) notes?.Add(owner.Name + " has no " + FillsFinish.Words(f) + " picture, so the " + what + " is shown in its finish shade (Granite > Bring back granite fills it once the picture is there).");
             FillsGranite.WriteTag(shape, tag);
@@ -599,7 +606,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                     granite = g?.Key ?? g?.Name;
                 }
                 var f = body?.EndFinish != null ? MapFinish(body.EndFinish, body.EndLook) : MapFinish(body?.Finish, body?.Look);
-                FillPiece(shape, granite, f, "end view", null);
+                FillPiece(shape, granite, f, "end view", null, IsBasePart(body));
             }
             catch (Exception ex)
             {
@@ -649,7 +656,7 @@ namespace DeepCarve.Corel.ShapeBuilder
                         // crash review 2026-12-09 (0.1.5, a base's polished margin): a sliver under 0.05" is never given a
                         // granite picture (a picture fill sized to almost nothing); it shows its finish shade
                         if (string.IsNullOrWhiteSpace(p.Granite) || !BandPictureFits(b.Path.Width, b.Path.Height)) bs.Fill.ApplyUniformFill(ToolKit.Shade(FillsFinish.K(f)));
-                        else FillPiece(bs, p.Granite, f, p.Name + " " + b.Name, notes);
+                        else FillPiece(bs, p.Granite, f, p.Name + " " + b.Name, notes, IsBasePart(p));
                     }
                     else { try { bs.Fill.ApplyNoFill(); } catch { } }
                     try

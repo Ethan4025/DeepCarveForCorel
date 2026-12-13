@@ -648,14 +648,14 @@ if (B && B.LAST) {
         check(near(bands.reduce((t, b) => t + area(b.points.map(q => ({ x: q[0], y: q[1] }))), 0), area(o.poly) - area(pl), 0.05), what + ': the band drawn is not the strip between the outline and the panel');
         // the quote: one line, by the foot of the run, through the Shell Rock Border group
         const ln = line();
-        check(ln && ln.label === 'Border: Shell Rock, 2"' && ln.group === 'b_shell' && ln.unit === 'linft' && ln.finish === 'rock' && ln.shape === 'border:shell' && near(ln.qty, ftOf(o.border.run)) && B.LAST.q.lines.filter(l => /Border/.test(l.label)).length === 1, what + ': the quote line is ' + JSON.stringify(ln));
+        check(ln && ln.label === 'Border: Shell Rock, 2", 3/8" below the polish' && ln.group === 'b_shell' && ln.unit === 'linft' && ln.finish === 'rock' && ln.shape === 'border:shell' && near(ln.qty, ftOf(o.border.run)) && B.LAST.q.lines.filter(l => /Border/.test(l.label)).length === 1, what + ': the quote line is ' + JSON.stringify(ln));
         check(o.border.run > (where === 'all' ? 70 : 34) && o.border.run < (where === 'all' ? 86 : 42), what + ': the run is ' + o.border.run);
       }
       // the width typed, and the front and the back: the back gets its own band and panel, and the run counts both
       {
         const pt = mk(T => { T.top = 'top:serp'; T.border = shell('all', { band: 3, faces: 'both' }); }), o = pt.front, ln = line();
         check(o.border.band.w === 3 && near(face('front').w, 30) && near(face('back').w, 30) && near(face('front').h, face('back').h), 'shell rock 3", front and back: the panels are ' + face('front').w + ' and ' + face('back').w + ' wide');
-        check(near(o.border.run, 2 * runOf(o, ['top', 'left', 'right'])) && ln.label === 'Border: Shell Rock, 3"' && near(ln.qty, ftOf(o.border.run)) && ln.qty > 12, 'shell rock, front and back: the run does not count both faces: ' + o.border.run + ', ' + ln.qty + ' ft');
+        check(near(o.border.run, 2 * runOf(o, ['top', 'left', 'right'])) && ln.label === 'Border: Shell Rock, 3", 3/8" below the polish' && near(ln.qty, ftOf(o.border.run)) && ln.qty > 12, 'shell rock, front and back: the run does not count both faces: ' + o.border.run + ', ' + ln.qty + ' ft');
         check(B.engraveForKey(B.LAST.e, B.LAST.parts, 'main.b_back').ok === false, 'shell rock, front and back: the back band can be engraved');
         // a width of nothing is the type's own 2"; one wider than the stone can take is held to three tenths of its height
         check(mk(T => { T.top = 'top:serp'; T.border = shell('all', { band: 0 }); }).front.border.band.w === 2 && near(mk(T => { T.top = 'top:serp'; T.border = shell('all', { band: 40 }); }).front.border.band.w, 7.2), 'shell rock: a width of 0 or of 40 is not held to a size the stone can take');
@@ -708,6 +708,60 @@ if (B && B.LAST) {
         B.loadAsset({ itemType: 'tablet', piece: { top: 'top:serp', dims: { length: 36, width: 8, height: 24 }, border: { type: 'border:shell', where: 'all', pitch: '', depth: '' } }, types: [] }); B.refresh(true);
         const bd = B.LAST.parts[0].front.border;
         check(bd && bd.band && bd.band.w === 2 && bd.band.faces.join() === 'front' && near(face('front').w, 32), 'shell rock: a stone saved with only the type and where does not get a 2" band on the front');
+        // (owner, 2026-12-10) and 3/8" below the polish, the type's own
+        check(bd && bd.band && bd.band.depth === 0.375, 'shell rock: a stone saved before Below the Polish is not 3/8" below the polish: ' + (bd && bd.band && bd.band.depth));
+      }
+      // owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"". Below the Polish is a
+      // typed setting of the border (P.border.below, '' the type's own: Shell Rock 3/8"), 0 to 1" (and never more than three
+      // tenths of the thickness). It is saved with the stone and read back, its type carries its depth, the panel is the same
+      // panel whatever the depth, the band is drawn and sent to CorelDRAW with it, the quote line says it (per linear foot as
+      // before), and the sides and the top laid flat are that much narrower where the band lies
+      {
+        const tShell = B.decodeType(Object.assign({}, B.encodeType({ kind: 'border', name: 'x', band: { w: 2, finish: 'rock', depth: 0.25 }, repeat: false, nodes: [{ x: 0, y: 1 }, { x: 1, y: 1 }] }), { id: 'x' }));
+        check(tShell && tShell.band && tShell.band.depth === 0.25, 'a border type loses its band\'s depth when it is saved and read back');
+        const tOld = B.decodeType(Object.assign({}, B.encodeType({ kind: 'border', name: 'x', band: { w: 2, finish: 'rock' }, repeat: false, nodes: [{ x: 0, y: 1 }, { x: 1, y: 1 }] }), { id: 'x' }));
+        check(tOld && tOld.band && !('depth' in tOld.band), 'a band type with no depth comes back with one');
+        const depthOf = more => mk(T => { T.top = 'top:serp'; T.border = shell('all', more); }).front.border.band.depth;
+        check(depthOf() === 0.375 && depthOf({ below: '' }) === 0.375 && depthOf({ below: 0.25 }) === 0.25 && depthOf({ below: 0 }) === 0 && depthOf({ below: 3 }) === 1 && depthOf({ below: -1 }) === 0.375,
+          'Below the Polish: the type\'s own, 1/4", 0, 3" and -1 give ' + [depthOf(), depthOf({ below: 0.25 }), depthOf({ below: 0 }), depthOf({ below: 3 }), depthOf({ below: -1 })].join(', '));
+        check(mk(T => { T.top = 'top:flat'; T.dims.width = 2; T.border = shell('all', { below: 1 }); }).front.border.band.depth === 0.6, 'Below the Polish is not held to three tenths of a 2" stone');
+        check(typeof B.newBorder !== 'function' || B.newBorder('border:shell', null).below === '', 'a new border does not start with the type\'s own Below the Polish');
+        // the panel is the same whatever the depth
+        const pan = more => { mk(T => { T.top = 'top:oval'; T.corners.tl.type = T.corners.tr.type = 'corner:og'; T.border = shell('top', more); }); return face('front').items[0].sh.poly.map(p => p.x.toFixed(4) + ',' + p.y.toFixed(4)).join(' '); };
+        check(pan({ below: 0 }) === pan() && pan() === pan({ below: 0.25 }), 'Below the Polish changed the panel');
+        // saved and read back, with its type
+        mk(T => { T.top = 'top:serp'; T.border = shell('all', { band: 2.5, below: 0.25, faces: 'both' }); });
+        const ut = B.usedTypes().find(t => t.id === 'border:shell');
+        check(ut && ut.band && ut.band.depth === 0.375, 'shell rock: the type sent with the stone has no depth: ' + JSON.stringify(ut && ut.band));
+        B.loadAsset({ itemType: 'tablet', piece: JSON.parse(JSON.stringify(B.P)), types: JSON.parse(JSON.stringify(B.usedTypes())) }); B.refresh(true);
+        const bd = B.LAST.parts[0].front.border;
+        check(B.P.border.below === 0.25 && bd && bd.band.depth === 0.25 && bd.band.faces.length === 2, 'Below the Polish is not read back with the stone: ' + JSON.stringify(B.P.border));
+        // the drawing (2D view and CorelDRAW) and the quote
+        const bands = B.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.b_front');
+        check(bands.length >= 1 && bands.every(b => b.below === 0.25), 'CorelDRAW is not sent how far the band lies below the polish: ' + JSON.stringify(bands.map(b => b.below)));
+        const ln = line();
+        check(ln && ln.label === 'Border: Shell Rock, 2 1/2", 1/4" below the polish' && ln.unit === 'linft' && ln.size === '2.5', 'the quote line does not say how far below the polish: ' + JSON.stringify(ln && ln.label));
+        mk(T => { T.top = 'top:serp'; T.border = shell('all', { below: 0 }); });
+        check(line().label === 'Border: Shell Rock, 2"' && B.exportDesign().parts[0].front.bands.every(b => !('below' in b)), 'a band level with the face says it is below the polish');
+        // laid flat: a side and the top are as much narrower where the band lies (a 2" band all round, 3/8" below)
+        mk(T => { T.top = 'top:flat'; T.border = shell('all'); });
+        const tp = face('top'), lf = face('left'), bt = face('bottom');
+        check(tp && near(Math.min(tp.w, tp.h), 8 - 0.375, 1e-4) && lf && near(Math.min(lf.w, lf.h), 8 - 0.375, 1e-4) && bt && near(Math.min(bt.w, bt.h), 8, 1e-4), 'laid flat, the top, a side and the bottom are ' + [tp, lf, bt].map(f => f && f.w.toFixed(3) + ' x ' + f.h.toFixed(3)).join(', '));
+        // review, 2026-12-10: a band along the top only. The side laid flat steps out where the band ends, as the 3D view
+        // lowers that stretch whole (sb-3d.js wallRuns): no point of it slopes between 3/8" in and the full width
+        for (const [what, set] of [['flat, top', T => { T.top = 'top:flat'; T.border = shell('top'); }], ['serp, top', T => { T.top = 'top:serp'; T.border = shell('top'); }],
+          ['round corners, top', T => { T.top = 'top:flat'; ['tl', 'tr'].forEach(k => { T.corners[k].type = 'corner:round'; T.corners[k].r = 3; }); T.border = shell('top'); }]]) {
+          mk(set);
+          const fs2 = facets().filter(f => /^main\.(left|right|c_tl|c_tr)$/.test(f.key));
+          check(fs2.length >= 2, 'laid flat, ' + what + ': no side: ' + facets().map(f => f.key).join());
+          fs2.forEach(f => f.items.forEach(it => { const P = it.sh.poly;
+            // every edge of the outline that is not across the face runs straight along it (a slope changes its width)
+            const slope = P.some((q, i) => { const r = P[(i + 1) % P.length], dx = Math.abs(r.x - q.x), dy = Math.abs(r.y - q.y); return dx > 1e-4 && dy > 1e-4; });
+            check(!slope, 'laid flat, ' + what + ': the ' + f.key + ' slopes where the band ends instead of stepping: ' + P.map(q => q.x.toFixed(3) + ',' + q.y.toFixed(3)).join(' '));
+          }));
+          const lf2 = face('left'), xs2 = lf2 ? lf2.items[0].sh.poly.map(q => q.x) : [];
+          if (what === 'flat, top') check(lf2 && xs2.some(x => near(x, 8 - 0.375, 1e-4)) && xs2.some(x => near(x, 8, 1e-4)), 'laid flat, flat, top: the left side does not keep both its widths: ' + xs2.join());
+        }
       }
       // a type may have both: the outline is cut by its repeat AND the band comes onto the face from that outline
       {
@@ -795,7 +849,13 @@ if (B && B.LAST) {
             check(bandsM.length === nb && bf.length === 1 && bandsM.every(m => m.userData.look === 'rock' && m.geometry.userData.rock === true), what + ': the band is not one rock pitch surface on each face that carries it: ' + bandsM.map(m => m.userData.key + ' ' + m.userData.look).join());
             if (bf.length !== 1 || fr.length !== 1) continue;
             const zb = zs(bf[0]), zf = zs(fr[0]);
-            check(Math.max(...zb) < 4 + 1e-6 && Math.max(...zb) > 4 - 1e-6 && Math.min(...zb) < 4 - 0.05 && Math.min(...zb) > 4 - 0.75, what + ': the band is not level with the face at its lines and chipped a little back between them (z ' + Math.min(...zb).toFixed(3) + ' to ' + Math.max(...zb).toFixed(3) + ')');
+            // owner, 2026-12-10: the band lies below the polish (3/8", Shell Rock's own): its surface between that and a
+            // little deeper (the chips go back in), the step up to the face only on the interior contour (the panel's edge)
+            const dep = C.LAST.parts[0].front.border.band.depth, pnl = C.facesSVG(C.LAST.e, C.LAST.parts).facets.find(f => f.key === 'main.front').items[0].sh.poly.map(p => ({ x: p.x + (36 - C.facesSVG(C.LAST.e, C.LAST.parts).facets.find(f => f.key === 'main.front').w) / 2 - 18, y: p.y }));
+            const onPanel = (x, y) => { let d = 1e9; for (let i = 0; i < pnl.length; i++) { const a = pnl[i], b = pnl[(i + 1) % pnl.length]; d = Math.min(d, segD({ x, y }, a, b)); } return d; };
+            const pb = bf[0].geometry.attributes.position, up = []; for (let i = 0; i < pb.count; i++) if (pb.getZ(i) > 4 - dep + 1e-5) up.push(onPanel(pb.getX(i), pb.getY(i)));
+            check(dep === 0.375 && Math.max(...zb) < 4 + 1e-6 && Math.max(...zb) > 4 - 1e-6 && Math.min(...zb) < 4 - dep - 0.05 && Math.min(...zb) > 4 - dep - 0.6 && zb.filter(z => z < 4 - 1e-5).every(z => z < 4 - dep + 1e-5 || up.length), what + ': the band is not ' + dep + '" below the polish and chipped a little further back (z ' + Math.min(...zb).toFixed(3) + ' to ' + Math.max(...zb).toFixed(3) + ')');
+            check(up.length > 2 && up.every(d => d < 0.03), what + ': the band stands above ' + dep + '" below the polish away from the interior contour (' + (up.length ? Math.max(...up).toFixed(3) : 'no step') + '" from it)');
             check(zf.every(z => near(z, 4, 1e-5)) && fr[0].userData.look === 'polished' && !fr[0].geometry.userData.rock, what + ': the panel is not a flat polished face');
             const o = C.LAST.parts[0].front, pl = C.facesSVG(C.LAST.e, C.LAST.parts).facets.find(f => f.key === 'main.front').items[0].sh.poly;
             check(near(a2(fr[0]), area(pl), 0.5) && near(a2(bf[0]) + a2(fr[0]), area(o.poly), 0.05), what + ': the band and the panel do not cover the front exactly once (band ' + a2(bf[0]).toFixed(2) + ', panel ' + a2(fr[0]).toFixed(2) + ', outline ' + area(o.poly).toFixed(2) + ')');
@@ -821,6 +881,12 @@ if (B && B.LAST) {
             // (a band wider than the notch beside it is deep is cut straight down the wall of the notch)
             ['serp, a notch, all, 5"', P => { P.top = 'top:serp'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; P.border = shell('all', { band: 5 }); }],
             ['a notch, top, 5"', P => { P.top = 'top:flat'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; P.border = shell('top', { band: 5 }); }],
+            // (owner, 2026-12-10) the band below the polish: an edge cut beside it, the most allowed, and level with the face
+            ['a bevel on the bottom edge, all, 3/8" below the polish', P => { P.top = 'top:flat'; P.edges = { 'main.front~bottom': { type: 'edge:bevel', size: '1', finish: 'polished' } }; P.border = shell('all'); }],
+            ['a bevel on the left end, top, 3/8" below the polish', P => { P.top = 'top:flat'; P.edges = { 'main.front~left': { type: 'edge:bevel', size: '1', finish: 'polished' } }; P.border = shell('top'); }],
+            ['serp, a notch, all, 2", 1" below the polish', P => { P.top = 'top:serp'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; P.border = shell('all', { band: 2, below: 1 }); }],
+            ['a notch, top, 5", level with the face', P => { P.top = 'top:flat'; P.additions = [{ uid: 'a1', def: 'notch', variant: 'center', finish: 'steeled', qty: 1, face: null, dx: 0, dy: 0 }]; P.border = shell('top', { band: 5, below: 0 }); }],
+            ['ridge, top, front and back, 1/4" below the polish', P => { P.top = 'top:ridge'; P.rise = 4; P.border = shell('top', { faces: 'both', below: 0.25 }); }],
             ['a cutout inside the band, all, 5"', P => { P.top = 'top:flat'; P.additions = [{ uid: 'h1', def: 'cutout', variant: 'cross', x: 18, y: 21.5, w: 3, h: 3 }]; P.border = shell('all', { band: 5 }); }],
             ['ridge, a bevel on the front and left end only', P => { P.top = 'top:ridge'; P.rise = 4; P.edges = { 'main.front~left': { type: 'edge:bevel', size: '1', finish: 'polished' } }; }],
             ['apex, a round on the back and left end only', P => { P.top = 'top:apex'; P.rise = 4; P.edges = { 'main.back~left': { type: 'edge:round', size: '1', finish: 'polished' } }; }],
@@ -836,7 +902,8 @@ if (B && B.LAST) {
             const pt = C.LAST.parts[0], o = pt.front, holes = (pt.holes || []).reduce((t, hh) => t + area(hh), 0);
             if (P.border) {
               const cov = ms.filter(m => /^main\.(b_front|front)$/.test(m.userData.key)).reduce((t, m) => t + a2(m), 0);
-              check(near(cov, area(o.poly) - holes, 0.05), what + ': the band and the panel cover ' + cov.toFixed(2) + ' of the front, not ' + (area(o.poly) - holes).toFixed(2) + ' (the outline less its cutouts)');
+              // (an edge cut on the front takes its own strip of it)
+              if (!P.edges) check(near(cov, area(o.poly) - holes, 0.05), what + ': the band and the panel cover ' + cov.toFixed(2) + ' of the front, not ' + (area(o.poly) - holes).toFixed(2) + ' (the outline less its cutouts)');
             } else {
               // a crown top: no leftover level face under the Top's key, every slope from the full front line
               const tf = ms.filter(m => m.userData.key === 'main.t_front'), keys = ['t_front', 't_back', 't_left', 't_right'];
@@ -1382,7 +1449,7 @@ if (B && B.LAST) {
   // the pictures are read with CORS: crossOrigin set before src (sb-corel.js artImage and fillImg, sb-3d.js tex)
   const before = (text, fn) => { const i = text.indexOf(fn); const seg = i < 0 ? '' : text.slice(i, i + 900); const a = seg.indexOf("crossOrigin = 'anonymous'"), b = seg.search(/\.src = /); return i >= 0 && a >= 0 && b > a; };
   check(before(corel, 'function artImage(url)'), 'sb-corel.js artImage: crossOrigin is not set before src');
-  check(before(corel, 'function fillImg(url)'), 'sb-corel.js fillImg: crossOrigin is not set before src');
+  check(before(corel, 'function fillImg(url, bright)'), 'sb-corel.js fillImg: crossOrigin is not set before src');
   const s3 = fs.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8'), ti = s3.indexOf('function tex(g)'), seg3 = s3.slice(ti, ti + 900);
   check(ti >= 0 && seg3.indexOf("img.crossOrigin='anonymous'") >= 0 && seg3.indexOf("img.crossOrigin='anonymous'") < seg3.indexOf('img.src='), 'sb-3d.js tex: crossOrigin is not set before src');
   // P3Map.loadImage (the 3D Proof's reader) with a stub Image: crossOrigin before src
@@ -2317,6 +2384,85 @@ if (B && B.LAST) {
     let sec = ''; try { C.modelSection(); } catch (e) { sec = e.message; }
     check(!sec, 'models: Model Settings throws: ' + sec);
   }
+}
+
+// owner, 2026-12-10: the granite finish pictures. Rock Pitch on a top piece (tablet, slant, cap, a columbarium's walls and
+// doors...) is the granite's rock face photo (Rough.fil, laid over the face in its own proportion); on a base, a sub-base or a
+// columbarium's base part it is the long base strip (Horizontal.fil wider than tall, else Vertical.fil). Bridge 3.12 sends
+// both: wide / tall for top pieces, baseWide / baseTall for bases (SbGranites.BridgeFills).
+{
+  const fs = require('fs');
+  const corel = fs.readFileSync(path.join(__dirname, 'sb-corel.js'), 'utf8'), s3 = fs.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8'), app = fs.readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
+  const m = corel.match(/const picOf = ([^\n]+);\n/);
+  check(!!m, 'finish pictures: sb-corel.js has no picOf');
+  if (m) {
+    const picOf = new Function('return ' + m[1])();
+    const pic = n => ({ url: 'https://dcart.local/fills/textures/GeorgiaGray/' + n + '.fil' });
+    const rock = { finish: 'Pitched', stretch: true, wide: Object.assign(pic('Rough'), { cover: true }), tall: Object.assign(pic('Rough'), { cover: true }), baseWide: pic('Horizontal'), baseTall: pic('Vertical') };
+    const name = p => (p && p.url ? p.url.split('/').pop() : null);
+    check(name(picOf(rock, 36, 6, false)) === 'Rough.fil' && name(picOf(rock, 6, 30, false)) === 'Rough.fil', 'finish pictures: a tablet\'s rock pitch face does not take the rock face photo (Rough.fil)');
+    check(name(picOf(rock, 36, 6, true)) === 'Horizontal.fil' && name(picOf(rock, 6, 10, true)) === 'Vertical.fil', 'finish pictures: a base\'s rock pitch face does not take Horizontal.fil / Vertical.fil');
+    const older = { finish: 'Pitched', stretch: true, wide: pic('Horizontal'), tall: pic('Vertical') };
+    check(name(picOf(older, 36, 6, true)) === 'Horizontal.fil' && name(picOf(older, 6, 36, false)) === 'Vertical.fil', 'finish pictures: an older add-on (no baseWide) is not read as before');
+    const noBase = { finish: 'Pitched', stretch: true, wide: pic('Rough'), tall: pic('Rough'), baseWide: null, baseTall: null };
+    check(picOf(noBase, 36, 6, true) === null, 'finish pictures: a base whose granite has no Horizontal.fil does not show the finish shade');
+    const saw = { finish: 'Rough', wide: pic('Frost'), tall: pic('Frost'), baseWide: pic('Frost'), baseTall: pic('Frost') };
+    check(name(picOf(saw, 36, 6, true)) === 'Frost.fil' && name(picOf(saw, 6, 36, false)) === 'Frost.fil', 'finish pictures: Sawn does not take the same picture on a base and a top piece');
+  }
+  // a granite with the base strips but no Rough.fil (Granite Textures Bronze, Ground): a base shows the strip, a top piece the shade
+  {
+    const grab = n => { const i = corel.indexOf('function ' + n + '('); let d = 0; for (let k = corel.indexOf('{', i); k < corel.length; k++) { if (corel[k] === '{') d++; else if (corel[k] === '}' && !--d) return corel.slice(i, k + 1); } return ''; };
+    const R = { library: true, finishes: { rock: { finish: 'Pitched', k: 60, plain: false, stretch: true, wide: null, tall: null,
+      baseWide: { url: 'https://dcart.local/fills/textures/Bronze/Horizontal.fil', tileIn: 12, tileH: 3 }, baseTall: { url: 'https://dcart.local/fills/textures/Bronze/Vertical.fil', tileIn: 3, tileH: 12 } } } };
+    let lib = null;
+    try {
+      lib = new Function('R', 'const fillsOf = () => R, grayOf = (r, f) => ({ gray: true, k: f.k }), fillUrlOk = () => true, fillImg = u => ({ url: u, img: {} });\nconst picOf = ' + (m ? m[1] : 'null') + ';\n'
+        + grab('libInfo') + '\n' + grab('libFill') + '\nreturn { libInfo, libFill };')(R);
+    } catch (e) { check(false, 'finish pictures: libInfo / libFill could not be read from sb-corel.js: ' + e.message); }
+    if (lib) {
+      const info = lib.libInfo('bronze', 'rock'), onBase = lib.libFill('bronze', 'rock', 36, 8, true), onTop = lib.libFill('bronze', 'rock', 24, 30, false);
+      check(info && !info.gray && onBase && /Horizontal\.fil$/.test(onBase.url || ''), 'finish pictures: a base in Rock Pitch shows the shade when its granite has Horizontal.fil but no Rough.fil: ' + JSON.stringify(onBase));
+      check(onTop && onTop.gray && onTop.k === 60, 'finish pictures: a top piece in Rock Pitch without Rough.fil does not show the shade: ' + JSON.stringify(onTop));
+    }
+  }
+  check(/function libFill\(id, fin, w, h, base\)[\s\S]{0,300}picOf\(f, w, h, !!base\)/.test(corel) && /cover: !!\(f\.stretch && p\.cover\)/.test(corel),
+    'finish pictures: sb-corel.js libFill does not pick by base / top piece, or loses the cover flag');
+  check(/fillImg\(p\.url, !!p\.bright\)/.test(corel) && /brightness\(1\.\d+\)/.test(corel), 'finish pictures: a Steeled that stands in with Frost.fil (bright) is not shown brighter');
+  check(/SBX\.libFill\(gid,fin,1,1,!!base\)/.test(s3) && /SBX\.libFill\(gid,fin,fit\.W,fit\.H,!!base\)/.test(s3) && /if\(pic\.cover\)q=coverUV/.test(s3),
+    'finish pictures: sb-3d.js libFace does not pass base / top piece, or does not lay a cover picture in its own proportion');
+  check((app.match(/base:baseOf\(e,pt,''\),pieces:/g) || []).length === 3 && /SBX\.libFill\(graniteId\(g\),fin,x1-x0,y1-y0,!!base\)/.test(app) && /sh\.base=isBasePart\(a\.e,/.test(app),
+    'finish pictures: the 2D views do not tell a base\'s faces from a top piece\'s');
+  const cm = s3.match(/function coverUV\(q,W,H,aspect\)\{[^\n]+\}/);
+  check(!!cm, 'finish pictures: sb-3d.js has no coverUV');
+  if (cm) {
+    const coverUV = new Function(cm[0] + '; return coverUV;')();
+    const a = coverUV([0, 0], 6, 24, 1), b = coverUV([1, 1], 6, 24, 1), c = coverUV([0, 0], 24, 24, 1);
+    check(Math.abs(a[0] - 0.375) < 1e-9 && Math.abs(b[0] - 0.625) < 1e-9 && a[1] === 0 && b[1] === 1 && c[0] === 0 && c[1] === 0,
+      'finish pictures: a 6" x 24" face does not show a 6" wide strip of the square rock photo, centred: ' + JSON.stringify([a, b, c]));
+  }
+  // the builder's looks with no picture: Steeled a little brighter than Sawn (3D emissive, 2D overlay)
+  const em = k => { const r = s3.match(new RegExp("look==='" + k + "'\\)\\{[^}]*emissive\\.set\\(0x([0-9a-f]{6})\\);m\\.emissiveIntensity=([0-9.]+)")); if (!r) return null; const v = parseInt(r[1], 16); return (((v >> 16) & 255) * 0.299 + ((v >> 8) & 255) * 0.587 + (v & 255) * 0.114) * +r[2]; };
+  check(em('steeled') != null && em('sawn') != null && em('steeled') > em('sawn') + 5 && em('steeled') < em('sawn') + 20, 'finish pictures: the 3D Steeled look is not a little brighter than Sawn: ' + em('steeled') + ' / ' + em('sawn'));
+  const ov = k => { const r = app.match(new RegExp("if\\(look==='" + k + "'\\) return `<path d=\"\\$\\{d\\}\" fill-rule=\"evenodd\" fill=\"#([0-9a-f]{3,6})\" fill-opacity=\"([0-9.]+)\"")); if (!r) return null; const hx = r[1].length === 3 ? r[1].replace(/./g, x => x + x) : r[1], v = parseInt(hx, 16), op = +r[2]; return [((v >> 16) & 255), op]; };
+  const os = ov('steeled'), on = ov('sawn');
+  check(os && on && [0, 100, 200].every(b => b * (1 - os[1]) + os[0] * os[1] > b * (1 - on[1]) + on[0] * on[1]), 'finish pictures: the 2D Steeled look is not brighter than Sawn on every stone: ' + JSON.stringify([os, on]));
+  // which pieces are bases: a Base, a Sub-base, a columbarium's base part; never a tablet, a columbarium's cap, walls or doors
+  const C = loadBuilder();
+  if (C && C.isBasePart) {
+    C.P = C.newPiece('tablet'); C.refresh(true);
+    const tab = C.LAST.parts[0];
+    check(!C.baseOf(C.P, tab, '') && !C.isBasePart(C.P, tab, 'die'), 'finish pictures: a tablet is taken for a base');
+    check(C.isBasePart(C.P, tab, 'base') && C.isBasePart(C.P, tab, 'subbase'), 'finish pictures: a base or sub-base of an assembly is not a base');
+    C.P = C.newPiece('base'); C.refresh(true);
+    check(C.baseOf(C.P, C.LAST.parts[0], '') && C.baseOf(C.P, C.LAST.parts[0].id, ''), 'finish pictures: a Base on its own is not a base');
+    C.P = C.newPiece('slant'); C.refresh(true);
+    check(!C.baseOf(C.P, C.LAST.parts[0], ''), 'finish pictures: a slant is taken for a base');
+    C.P = C.newPiece('columbarium'); C.refresh(true);
+    const cp = id => C.LAST.parts.find(p => p.id === id);
+    check(cp('base') && C.baseOf(C.P, cp('base'), '') && cp('cap') && !C.baseOf(C.P, cp('cap'), '') && !C.baseOf(C.P, cp('lwall'), '') && !C.baseOf(C.P, cp('door1'), ''),
+      'finish pictures: a columbarium\'s base part is not a base, or its cap, walls or doors are: ' + JSON.stringify(['base', 'cap', 'lwall', 'door1'].map(i => cp(i) ? C.baseOf(C.P, cp(i), '') : 'none')));
+    C.P = C.newPiece('tablet'); C.refresh(true);
+  } else check(false, 'finish pictures: SBCore has no isBasePart / baseOf');
 }
 
 bad.forEach(b => console.log('sb-selftest: ' + b));

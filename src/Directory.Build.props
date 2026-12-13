@@ -4,10 +4,32 @@
        DeepCarveSetup.exe). MSBuild reads this file by itself before each .csproj; tools\check-build.ps1 imports it
        into its private check projects, so the check compiles with the same versions. -->
   <PropertyGroup>
-    <Version>0.1.11</Version>
+    <Version>0.1.13</Version>
     <LangVersion>9.0</LangVersion>
     <DcWebView2Version>1.0.2957.106</DcWebView2Version>
     <DcNewtonsoftJsonVersion>13.0.3</DcNewtonsoftJsonVersion>
+  </PropertyGroup>
+
+  <!-- The two editions of DeepCarve, from one codebase (docs\Trial-Merge.md):
+       Full  (the default) the add-on as it always was: no key, no check with deepcarve.design, nothing removed.
+       Trial the 30-day trial: the same features, with the trial gate (src\Licensing, DeepCarveLicense.dll) behind the one
+             license policy of the add-on (src\DeepCarveForCorel\Policy). Build it with -p:DeepCarveEdition=Trial
+             (tools\make-setup.ps1 -Edition Trial). The constant DEEPCARVE_TRIAL is set for it; only the policy folder,
+             src\Licensing and setup use it.
+       The Trial edition carries NO GitHub key (owner, 2026-12-12: the Trial setup goes to anyone who registers, and the
+       key reads the whole releases repo): DEEPCARVE_NO_UPDATE_KEY is set for it, UpdateKey.cs and GitHubReleaseSource.cs
+       are not compiled (DeepCarveForCorel.csproj, DeepCarveSetup.csproj; DeepCarveLicense.dll never has them) and no key
+       resource is embedded. Its updates and the restore come from deepcarve.design (src\Licensing\TrialUpdates.cs).
+       The feature files name only DEEPCARVE_NO_UPDATE_KEY, never the edition.
+       The Trial edition is pinned to its hosts (owner, 2026-12-12; tools\check-hosts.ps1): download.deepcarve.design for
+       every trial, license, update, restore and download call, deepcarve.online and api.deepcarve.online for the sign-in
+       and the subscription only. DEEPCARVE_PINNED_HOSTS is set for it: the feature code then leaves out every other site
+       (the stage tabs' DeepCarve beta: SiteProfile.cs). -->
+  <PropertyGroup>
+    <DeepCarveEdition Condition="'$(DeepCarveEdition)' == ''">Full</DeepCarveEdition>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DeepCarveEdition)' == 'Trial'">
+    <DefineConstants>$(DefineConstants);DEEPCARVE_TRIAL;DEEPCARVE_NO_UPDATE_KEY;DEEPCARVE_PINNED_HOSTS</DefineConstants>
   </PropertyGroup>
 
 </Project>

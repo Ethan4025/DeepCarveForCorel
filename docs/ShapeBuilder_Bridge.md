@@ -808,14 +808,20 @@ result: {
                      k: 30,                // the finish's shop gray (CMYK K): what CorelDRAW shows when there is no picture
                      plain: false,         // true: Lettering / White, a plain gray, never a picture
                      stretch: false,       // true (Pitched, Starburst): one picture covers the face's box; false: repeated tiles
-                     wide: PIC | null,     // the picture of a face wider than tall
-                     tall: PIC | null }    // the picture of any other face (the same file except Rock Pitch)
+                     wide: PIC | null,     // the picture of a top piece's face wider than tall
+                     tall: PIC | null,     // the picture of any other face of a top piece (the same file, Rough.fil for Rock Pitch)
+                     baseWide: PIC | null, // since 2026-12-10, Rock Pitch only: a base piece's face wider than tall (Horizontal.fil)
+                     baseTall: PIC | null }// and any other base face (Vertical.fil); absent (older add-on): wide / tall serve both
   },
   notes: ["American Black: the Steeled picture comes from the Granite textures folder."]
 }
 PIC = { url: "https://deepcarve.local/fills/textures/AmericanBlack/Horizontal.fil?v=1c9...",   // ?v= the file's time
         key: "gt/AmericanBlack", name: "American Black",   // the granite the picture comes from
-        tileIn: 8, tileH: 8.0 }                         // one tile, inches (Granite.Size; Size × the picture's height ÷ width)
+        tileIn: 8, tileH: 8.0,                          // one tile, inches (Granite.Size; Size × the picture's height ÷ width)
+        cover: true,      // since 2026-12-10 (a top piece's Rock Pitch): one picture over the face in its own proportion, centred
+        bright: true }    // since 2026-12-10 (Steeled, Dusted): the Steeled picture is not made; this is Frost.fil, shown brighter
+// a made Steeled picture: https://deepcarve.local/fills/steeled-textures/<folder>/Steeled.fil (or steeled-dc/), served only
+// from Documents\DeepCarve\Granite Fills\Steeled\{gt|dc}\<folder>\Steeled.fil (SbGranites.FillFile)
 ```
 
 The host works it out with the code that fills the drawing in `insert` (`SbDraw.Finish` → `FillsGranite.Put`):
@@ -830,7 +836,8 @@ the two libraries name differently (`SbGranites.SameStone`, exact names only): I
 pictures of Impala Black HD (folder NightBlackHD); the note names the granite it came from;
 the twin only lends its picture: in a CorelDRAW drawing `SbDraw.FillPiece` tags the piece, and the builder saves it, as
 the granite asked for (`Resolve`'s `owner`), while `PIC.key`/`name` here are the twin's), `FillsGranite.PictureFor` (the finish's
-file; Rock Pitch `Horizontal.fil` when the shape's box is wider than tall, else `Vertical.fil`) and
+file; Rock Pitch on a base piece `Horizontal.fil` when the shape's box is wider than tall, else `Vertical.fil`; on a top
+piece `Rough.fil`, owner 2026-12-10; Sawn `Frost.fil`; Steeled the made `Steeled.fil`, `FillsSteeled`) and
 `FillsGranite.TileSize`. `wide`/`tall` null: no such picture (CorelDRAW shows the finish's gray). A host error
 answers `{ finishes: {} }`.
 
@@ -854,7 +861,10 @@ How the page uses it (`SBX.libInfo`, `SBX.libFill` in `sb-corel.js`; `libFin`, `
   `PictureFor` does.
 - `stretch: false`: repeated tiles `tileIn` × `tileH` inches (2D: an SVG pattern in drawing inches; 3D: the surface's
   inch uv with repeat 1/tileIn, 1/tileH). `stretch: true`: one picture over the face's box (2D: an
-  objectBoundingBox pattern; 3D: the surface's uv set to 0..1 over its box). Rock Pitch keeps its chipped 3D shape;
+  objectBoundingBox pattern; 3D: the surface's uv set to 0..1 over its box); with `cover` the picture keeps its own
+  proportion and is centred on the box, the rest cut off (2D: a userSpaceOnUse pattern the size of the cover; 3D:
+  `coverUV`). Base or top piece: `baseOf` / `isBasePart` in `sb-app.js` (a model part by its role, else the piece's
+  role in the assembly, else its item type). Rock Pitch keeps its chipped 3D shape;
   its chip shading is not laid over a library picture.
 - no tint over a library picture: the picture shows the finish, as on the artboard.
 - no picture there (`library: false`, a plain-gray finish, or `wide`/`tall` null for that face's box): the

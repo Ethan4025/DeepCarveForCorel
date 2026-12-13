@@ -37,9 +37,15 @@ namespace DeepCarve.Corel.Updates
         public long AssetSize { get; set; }
     }
 
-    /// <summary>The update source answered, but not usefully. Its message is for the log only (never the key).</summary>
+    /// <summary>The update source answered, but not usefully. Its message is for the log only (never the key).
+    /// <see cref="Words"/>, when set, is the plain-English line Settings shows instead of "Could not reach the update
+    /// server." (the source was reached and said no: the copy's key is no longer valid, or the server asked to wait).</summary>
     internal sealed class UpdateCheckException : Exception
     {
         public UpdateCheckException(string message) : base(message) { }
+        public UpdateCheckException(string message, string words) : base(message) { Words = words; }
+
+        /// <summary>What Settings says about this failure; null: <c>UpdateService.NoServerWords</c>.</summary>
+        public string Words { get; }
     }
 }

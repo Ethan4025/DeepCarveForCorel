@@ -8,7 +8,8 @@ namespace DeepCarve.Corel
     /// the main docker, and DeepCarve Files. Every one of them asks <see cref="Open"/> (or <see cref="Check"/> for a
     /// CorelDRAW tool run, which also shows the message with a Sign in button).
     ///
-    /// The decision itself is made in one place only: <c>DeepCarve.Shared.Subscription.Allowed</c> (src\Shared\Subscription.cs).
+    /// The decision itself is made in one place only: the license policy of this build (Policy\ILicensePolicy.cs) when it
+    /// has a rule of its own, else <c>DeepCarve.Shared.Subscription.Allowed</c> (src\Shared\Subscription.cs).
     /// While DeepCarve's subscription check is switched off there (its compile-time switch), that answers "allowed" every
     /// time and nothing here changes anything for the user.
     ///
@@ -32,6 +33,9 @@ namespace DeepCarve.Corel
         {
             // the DeepCarve window's live check (WindowLiveTest) closes it for one call; nothing is saved
             if (TestClosed) { why = Message; return false; }
+            // the license policy of this build decides first when it has its own rule (Policy\ILicensePolicy.cs)
+            try { if (Policy.LicensePolicy.Current.Decides(out var policyOpen, out var policyWords)) { why = policyOpen ? null : policyWords; return policyOpen; } }
+            catch (Exception ex) { Log.Write("license: check failed: " + ex.GetType().Name); why = Message; return false; }
             try
             {
                 if (global::DeepCarve.Shared.Subscription.Allowed(out var reason)) { why = null; return true; }
@@ -57,6 +61,7 @@ namespace DeepCarve.Corel
         public static bool Check(string title)
         {
             if (Open(out var why)) return true;
+            if (Policy.LicensePolicy.Current.Prompt()) return false;   // the policy's own prompt, when it has one
             Log.Write("subscription: locked: " + (title ?? "a tool"));
             try
             {
@@ -147,6 +152,7 @@ namespace DeepCarve.Corel
             if (_hooked) return;
             _hooked = true;
             global::DeepCarve.Shared.Subscription.Changed += (s, e) => Raise();
+            Policy.LicensePolicy.Current.Changed += Raise;
         }
     }
 }

@@ -6,7 +6,13 @@
          shows the DeepCarve sign-in, and only after DeepCarve confirms it downloads the newest release and installs it.
        - the full setup (-p:FullSetup=true; dist\DeepCarveSetup-Full.exe, and the DeepCarveSetup.exe of each release):
          carries payload.zip, which make-setup.ps1 -Full makes first. No sign-in, no internet needed. It is what the
-         add-on's updater and the small setup download. -->
+         add-on's updater and the small setup download.
+       - the registration setup (-p:RegisterSetup=true; dist\DeepCarveSetup-Trial-Register.exe, owner 2026-12-11): the small
+         setup with the marker "DeepCarve.register" inside, so it shows setup's own registration form in place of the sign-in
+         (RegisterForm.cs). No add-on files inside and NO download key (2026-12-11): its only download is the link
+         deepcarve.design gives with the trial key (checked by size and SHA-256). DEEPCARVE_REGISTER_SETUP is set for it,
+         and the code that reads a built-in key (UpdateKey.cs, GitHubReleaseSource.cs) is not compiled into it.
+       No Trial build of this setup has a key either (2026-12-12, DEEPCARVE_NO_UPDATE_KEY from ..\Directory.Build.props). -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
@@ -21,6 +27,8 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- the DeepCarve wave mark (DeepCarve Files' own icon) on every setup program and its windows (owner, 2026-12-11) -->
+    <ApplicationIcon>..\DeepCarveFiles\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -49,7 +57,32 @@
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.Core.dll" LogicalName="lib.Microsoft.Web.WebView2.Core.dll" Link="lib\Microsoft.Web.WebView2.Core.dll" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\lib\net462\Microsoft.Web.WebView2.WinForms.dll" LogicalName="lib.Microsoft.Web.WebView2.WinForms.dll" Link="lib\Microsoft.Web.WebView2.WinForms.dll" />
     <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" LogicalName="lib.WebView2Loader.dll" Link="lib\WebView2Loader.dll" />
-    <EmbeddedResource Include="obj\setup.key" LogicalName="DeepCarve.update.key" Link="setup.key" Condition="Exists('obj\setup.key')" />
+    <EmbeddedResource Include="obj\setup.key" LogicalName="DeepCarve.update.key" Link="setup.key" Condition="Exists('obj\setup.key') And '$(RegisterSetup)' != 'true' And '$(DeepCarveEdition)' != 'Trial'" />
+  </ItemGroup>
+
+  <!-- the registration setup: no download key at all (tools\make-setup.ps1 -Register checks the built file for it) -->
+  <PropertyGroup Condition="'$(RegisterSetup)' == 'true' And '$(FullSetup)' != 'true'">
+    <DefineConstants>$(DefineConstants);DEEPCARVE_REGISTER_SETUP</DefineConstants>
+  </PropertyGroup>
+
+  <!-- the registration setup (owner, 2026-12-11): only its marker differs from the small setup -->
+  <ItemGroup Condition="'$(RegisterSetup)' == 'true' And '$(FullSetup)' != 'true'">
+    <EmbeddedResource Include="register.txt" LogicalName="DeepCarve.register" />
+  </ItemGroup>
+
+  <!-- the registration setup's first screen (owner, 2026-12-12: the owner's exported hello film as a video WITH SOUND,
+       then the form): the film page (intro-video.html) and the film itself (hello.mp4, ~10 MB, owner accepted the size),
+       and the hand-built recreation (intro.html) with the owner's logo and Geist (SIL Open Font License, its text beside
+       it) as the no-video / reduced-motion fallback. All served from memory by RegisterForm.cs (the mp4 is a byte[]
+       resource on setup's own virtual host, no temp file, no network). In every build, so the screenshot mode of any of
+       the three setups shows it. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Intro\intro-video.html" LogicalName="DeepCarve.intro-video.html" />
+    <EmbeddedResource Include="Intro\hello.mp4" LogicalName="DeepCarve.intro.mp4" />
+    <EmbeddedResource Include="Intro\intro.html" LogicalName="DeepCarve.intro.html" />
+    <EmbeddedResource Include="Intro\logo.svg" LogicalName="DeepCarve.intro-logo.svg" />
+    <EmbeddedResource Include="..\..\ui\fonts\Geist-Variable.woff2" LogicalName="DeepCarve.intro-geist.woff2" Link="Intro\Geist-Variable.woff2" />
+    <EmbeddedResource Include="..\..\ui\fonts\OFL.txt" LogicalName="DeepCarve.intro-geist-OFL.txt" Link="Intro\Geist-OFL.txt" />
   </ItemGroup>
 
   <!-- the update mode's command line (/waitpid /quiet /log), shared with the add-on (owner, 2026-12-09) -->
@@ -61,13 +94,37 @@
     <Compile Include="..\Shared\SetupFlow.cs" Link="Shared\SetupFlow.cs" />
     <Compile Include="..\Shared\SessionCheck.cs" Link="Shared\SessionCheck.cs" />
     <Compile Include="..\Shared\VerifiedDownload.cs" Link="Shared\VerifiedDownload.cs" />
+    <Compile Include="..\Shared\LinkReleaseSource.cs" Link="Shared\LinkReleaseSource.cs" />
+    <!-- the add-on folder's "Users: Modify" rule: the Trial setup adds it (TrialFolderAccess.cs), the Full setup takes it
+         away again (review, 2026-12-11) -->
+    <Compile Include="..\Shared\AddonFolderAccess.cs" Link="Shared\AddonFolderAccess.cs" />
     <!-- the add-on's own update source (the releases repo, release.json, the key, version compare): the small setup
          finds and downloads a release through the very same code -->
     <Compile Include="..\DeepCarveForCorel\Updates\IUpdateSource.cs" Link="Updates\IUpdateSource.cs" />
-    <Compile Include="..\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" Link="Updates\GitHubReleaseSource.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\GitHubReleaseSource.cs" Link="Updates\GitHubReleaseSource.cs" Condition="'$(RegisterSetup)' != 'true' And '$(DeepCarveEdition)' != 'Trial'" />
     <Compile Include="..\DeepCarveForCorel\Updates\ReleaseInfo.cs" Link="Updates\ReleaseInfo.cs" />
-    <Compile Include="..\DeepCarveForCorel\Updates\UpdateKey.cs" Link="Updates\UpdateKey.cs" />
+    <Compile Include="..\DeepCarveForCorel\Policy\ReleaseNames.cs" Link="Updates\ReleaseNames.cs" />
+    <Compile Include="..\DeepCarveForCorel\Updates\UpdateKey.cs" Link="Updates\UpdateKey.cs" Condition="'$(RegisterSetup)' != 'true' And '$(DeepCarveEdition)' != 'Trial'" />
     <Compile Include="..\DeepCarveForCorel\Updates\UpdateVersion.cs" Link="Updates\UpdateVersion.cs" />
+  </ItemGroup>
+
+  <!-- The Trial edition only (-p:DeepCarveEdition=Trial; the registration setup is always built so): the phone check
+       that gets the trial key from deepcarve.design (src\Licensing\TrialStart.cs) and the code that writes the key where
+       the add-on reads it. The Full setup has none of it. -->
+  <ItemGroup Condition="'$(DeepCarveEdition)' != 'Trial'">
+    <Compile Remove="TrialFolderAccess.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DeepCarveEdition)' == 'Trial'">
+    <Compile Include="..\Licensing\TrialStart.cs" Link="Licensing\TrialStart.cs" />
+    <Compile Include="..\Licensing\TrialStore.cs" Link="Licensing\TrialStore.cs" />
+    <Compile Include="..\Licensing\TrialClient.cs" Link="Licensing\TrialClient.cs" />
+    <Compile Include="..\Licensing\TrialKey.cs" Link="Licensing\TrialKey.cs" />
+    <Compile Include="..\Licensing\TrialPublicKey.cs" Link="Licensing\TrialPublicKey.cs" />
+    <Compile Include="..\Licensing\SignedAnswer.cs" Link="Licensing\SignedAnswer.cs" />
+    <Compile Include="..\Licensing\MachineId.cs" Link="Licensing\MachineId.cs" />
+    <Compile Include="..\Licensing\DiskSerial.cs" Link="Licensing\DiskSerial.cs" />
+    <Compile Include="..\Licensing\RestoreConfig.cs" Link="Licensing\RestoreConfig.cs" />
+    <Compile Include="..\Licensing\LicenseWords.cs" Link="Licensing\LicenseWords.cs" />
   </ItemGroup>
 
   <!-- The shop setup file (*.dcsetup): the add-on's own reading / backup / merge code, linked in so setup

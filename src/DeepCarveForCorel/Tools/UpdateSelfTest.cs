@@ -18,6 +18,9 @@ namespace DeepCarve.Corel.Tools
             var fails = new List<string>();
             void Check(bool ok, string what) { if (!ok) fails.Add(what); }
             const string AbcSha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            // the release names this build takes (Policy\ReleaseNames.cs), so the same test runs in every build
+            var names = ReleaseNames.Current;
+            string Tag(string version) => names.TagPrefix + version;
             try
             {
                 // version compare
@@ -29,8 +32,8 @@ namespace DeepCarve.Corel.Tools
                 Check(UpdateVersion.IsVersion("v0.1.2") && !UpdateVersion.IsVersion("latest") && !UpdateVersion.IsVersion(""), "what a version is");
 
                 // release.json
-                string Json(string sha = AbcSha, string file = "DeepCarveSetup.exe", string size = "3", string version = "\"0.1.3\"")
-                    => "{\"version\":" + version + ",\"channel\":\"beta\",\"file\":\"" + file + "\"" + (sha == null ? "" : ",\"sha256\":\"" + sha + "\"") +
+                string Json(string sha = AbcSha, string file = null, string size = "3", string version = "\"0.1.3\"")
+                    => "{\"version\":" + version + ",\"channel\":\"beta\",\"file\":\"" + (file ?? names.SetupFile) + "\"" + (sha == null ? "" : ",\"sha256\":\"" + sha + "\"") +
                        ",\"size\":" + size + ",\"date\":\"2026-12-09T12:00:00Z\",\"notes\":\"Fixes.\"}";
                 var good = ReleaseInfo.Parse(Json(), out var err);
                 Check(good != null && err == null && good.Version == "0.1.3" && good.Size == 3 && good.Sha256 == AbcSha && good.Notes == "Fixes." && good.Channel == "beta",
@@ -52,18 +55,21 @@ namespace DeepCarve.Corel.Tools
                 // picking the newest release
                 string Rel(string tag, bool pre, bool draft = false, bool exe = true, bool info = true)
                     => "{\"tag_name\":\"" + tag + "\",\"prerelease\":" + (pre ? "true" : "false") + ",\"draft\":" + (draft ? "true" : "false") + ",\"assets\":[" +
-                       (exe ? "{\"id\":1,\"name\":\"DeepCarveSetup.exe\",\"size\":3}" : "") + (exe && info ? "," : "") +
-                       (info ? "{\"id\":2,\"name\":\"release.json\",\"size\":200}" : "") + "]}";
-                var list = "[" + string.Join(",", Rel("v0.1.9", true), Rel("v0.1.12", true, draft: true), Rel("v0.1.10", true),
-                                                  Rel("v0.1.4", false), Rel("v0.1.11", true, exe: false), Rel("v0.1.5", false, info: false), Rel("latest", false)) + "]";
-                Check(GitHubReleaseSource.PickNewest(list, "beta") == "v0.1.10", "beta takes the highest test release (drafts and releases missing a file skipped): " + GitHubReleaseSource.PickNewest(list, "beta"));
-                Check(GitHubReleaseSource.PickNewest(list, "stable") == "v0.1.4", "stable skips test releases: " + GitHubReleaseSource.PickNewest(list, "stable"));
-                Check(GitHubReleaseSource.PickNewest("[" + Rel("v0.1.2", true, draft: true) + "]", "beta") == null, "a draft is never picked");
+                       (exe ? "{\"id\":1,\"name\":\"" + names.SetupFile + "\",\"size\":3}" : "") + (exe && info ? "," : "") +
+                       (info ? "{\"id\":2,\"name\":\"" + names.InfoFile + "\",\"size\":200}" : "") + "]}";
+                var list = "[" + string.Join(",", Rel(Tag("0.1.9"), true), Rel(Tag("0.1.12"), true, draft: true), Rel(Tag("0.1.10"), true),
+                                                  Rel(Tag("0.1.4"), false), Rel(Tag("0.1.11"), true, exe: false), Rel(Tag("0.1.5"), false, info: false), Rel("latest", false)) + "]";
+#if !DEEPCARVE_NO_UPDATE_KEY
+                Check(GitHubReleaseSource.PickNewest(list, "beta") == Tag("0.1.10"), "beta takes the highest test release (drafts and releases missing a file skipped): " + GitHubReleaseSource.PickNewest(list, "beta"));
+                Check(GitHubReleaseSource.PickNewest(list, "stable") == Tag("0.1.4"), "stable skips test releases: " + GitHubReleaseSource.PickNewest(list, "stable"));
+                Check(GitHubReleaseSource.PickNewest("[" + Rel(Tag("0.1.2"), true, draft: true) + "]", "beta") == null, "a draft is never picked");
                 Check(GitHubReleaseSource.PickNewest("[]", "beta") == null, "an empty list has no release");
 
                 // choosing the source; no key: updates are off
                 Check(UpdateService.PickSource(null, "github") == null && UpdateService.PickSource("", "deepcarve") == null, "no key: no source");
+#endif
                 Check(UpdateService.NotSetUpWords == "Updates are not set up on this copy.", "the words for a copy without a key");
+#if !DEEPCARVE_NO_UPDATE_KEY
                 Check(UpdateService.PickSource("test-only-key", "github") is GitHubReleaseSource, "github with a key");
                 Check(UpdateService.PickSource("test-only-key", "deepcarve") is DeepCarveSource, "deepcarve with a key");
                 Check(UpdateKey.Read() != null || !UpdateService.SetUp, "a copy without a key is not set up");
@@ -76,6 +82,10 @@ namespace DeepCarve.Corel.Tools
                 var bad = (byte[])data.Clone(); bad[3] = (byte)'2';
                 Check(UpdateKey.Decode(bad) == null, "a bad magic gives no key");
                 Check(UpdateKey.Decode(new byte[] { (byte)'D', (byte)'C', (byte)'K', (byte)'1' }) == null && UpdateKey.Decode(null) == null, "an empty file gives no key");
+#else
+                // a copy built without a key (DEEPCARVE_NO_UPDATE_KEY): its updates come from Policy\UpdatePolicy.cs alone
+                Check(UpdateService.SetUp == UpdatePolicy.SetUp, "a copy without a key asks the update policy");
+#endif
 
                 // setup's command line
                 var a = UpdateArgs.Parse(new[] { "/waitpid", "123", "/quiet", "/log", "x" });

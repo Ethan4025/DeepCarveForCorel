@@ -68,23 +68,55 @@ namespace DeepCarve.Setup
             return dir;
         }
 
-        /// <summary>The releases repo with the read-only key built into this setup (tools\make-setup.ps1); null without one.</summary>
+        /// <summary>The releases repo with the read-only key built into this setup (tools\make-setup.ps1); null without one.
+        /// The registration setup has no key and none of this code (DEEPCARVE_REGISTER_SETUP): its only download is the
+        /// link deepcarve.design gives with the trial key. No Trial build has a key (DEEPCARVE_NO_UPDATE_KEY, 2026-12-12).</summary>
         public static IUpdateSource Source()
         {
+#if DEEPCARVE_REGISTER_SETUP || DEEPCARVE_NO_UPDATE_KEY
+            return null;
+#else
             var key = UpdateKey.Read();
             return key == null ? null : new GitHubReleaseSource(key, UpdateVersion.Current());
+#endif
         }
 
         public const string NoBrowserWords =
             "The Microsoft WebView2 runtime was not found on this PC. The DeepCarve sign-in needs it, and so does DeepCarve itself. " +
-            "Install the \"Evergreen\" WebView2 runtime from Microsoft (developer.microsoft.com/microsoft-edge/webview2), then start setup again. Nothing was downloaded.";
+            "Install the \"Evergreen\" WebView2 Runtime from Microsoft (search Microsoft's website for \"WebView2 Runtime\"), then start setup again. Nothing was downloaded.";
 
         private static Task<CoreWebView2Environment> _env;
+        private static bool _loaderReady;
+
+        /// <summary>
+        /// The browser's options. The registration setup's first screen is the owner's exported film played WITH SOUND
+        /// (owner, 2026-12-12); WebView2 blocks autoplay-with-audio by default, so --autoplay-policy=no-user-gesture-required
+        /// is set here, where every WebView2 environment in setup is created. Nothing else is changed (no new host, no
+        /// network): the film is a local embedded resource served from memory.
+        /// </summary>
+        private static CoreWebView2EnvironmentOptions Options()
+            => new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required" };
 
         /// <summary>The browser on <see cref="SignInStore"/>, with the same options DeepCarve Files uses.</summary>
         public static Task<CoreWebView2Environment> EnvironmentAsync()
         {
             if (_env != null) return _env;
+            PrepareLoader();
+            return _env = CoreWebView2Environment.CreateAsync(null, SignInStore(), Options());
+        }
+
+        /// <summary>A browser on a data folder of its own (the registration setup's film: a fresh temp folder, so the
+        /// sign-in store of DeepCarve Files is never touched and nothing is kept).</summary>
+        public static Task<CoreWebView2Environment> EnvironmentAsync(string dataFolder)
+        {
+            PrepareLoader();
+            return CoreWebView2Environment.CreateAsync(null, dataFolder, Options());
+        }
+
+        private static void PrepareLoader()
+        {
+            if (_loaderReady) return;
+            _loaderReady = true;
             // setup is one file: WebView2's own small loader DLL is written into a folder of its own in the user's temp
             // folder (a new one each run, so nothing that lay there before is ever loaded)
             var loader = PayloadAssemblies.Library("WebView2Loader.dll");
@@ -96,7 +128,6 @@ namespace DeepCarve.Setup
                 CoreWebView2Environment.SetLoaderDllFolderPath(dir);
                 Application.ApplicationExit += (s, e) => { try { Directory.Delete(dir, true); } catch { /* still loaded: a small file in temp */ } };
             }
-            return _env = CoreWebView2Environment.CreateAsync(null, SignInStore());
         }
     }
 
@@ -114,7 +145,7 @@ namespace DeepCarve.Setup
         private readonly Label _status = new Label();
         private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer { Interval = 1500 };
         private readonly TaskCompletionSource<string> _done = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        private bool _closed, _checking;
+        private bool _closed, _checking, _picture;
         private string _lastAsked;
         private DateTime _lastAskedAt;
 
@@ -140,9 +171,15 @@ namespace DeepCarve.Setup
             return f._done.Task;
         }
 
+        /// <summary>Only for the screenshots (Screenshots.cs): the window as it opens, without its browser (nothing is
+        /// asked of DeepCarve).</summary>
+        internal static Form ForPicture() => new SignInForm { _picture = true };
+
         private SignInForm()
         {
+            SuspendLayout();   // so the sizes below scale with the display (100-200%), as the setup window does
             Text = "Sign in to DeepCarve";
+            Icon = Brand.AppIcon() ?? Icon;
             Font = new Font("Segoe UI", 9f);
             BackColor = Color.White;
             StartPosition = FormStartPosition.CenterParent;
@@ -150,8 +187,9 @@ namespace DeepCarve.Setup
             MinimizeBox = false;
             AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
-            var area = Screen.PrimaryScreen.WorkingArea;
-            ClientSize = new Size(520, Math.Max(420, Math.Min(720, area.Height - 120)));
+            // at 96 dpi, then scaled: the room is the work area divided by the display scale (owner, 2026-12-11, after a
+            // review: the height limit was in screen pixels and ran off the screen at 150%)
+            ClientSize = new Size(520, Brand.FitHeight(720, 420, Screen.PrimaryScreen.WorkingArea.Height, Brand.Scale(this), 120));
             MinimumSize = new Size(360, 420);
 
             _status.Text = "Looking for a DeepCarve sign-in on this PC.";
@@ -164,7 +202,17 @@ namespace DeepCarve.Setup
             _web.Visible = false;      // shown once it is known that the sign-in has to be typed
             Controls.Add(_web);
             Controls.Add(_status);
+            Controls.Add(new BrandHeader("Sign in") { Height = 64 });   // the DeepCarve look (owner, 2026-12-11)
             _timer.Tick += (s, e) => Check();
+            ResumeLayout(false);
+            PerformLayout();
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            // after Windows Forms scaled the window: the status line, once (a docked label is scaled twice otherwise)
+            _status.Height = (int)Math.Round(52 * Brand.Scale(this));
         }
 
         protected override void OnShown(EventArgs e)
@@ -177,7 +225,7 @@ namespace DeepCarve.Setup
                 var area = Screen.FromControl(Owner).WorkingArea;
                 Location = new Point(Math.Max(area.Left, o.Left + (o.Width - Width) / 2), Math.Max(area.Top, Math.Min(o.Top + (o.Height - Height) / 2, area.Bottom - Height)));
             }
-            Start();
+            if (!_picture) Start();
         }
 
         private async void Start()

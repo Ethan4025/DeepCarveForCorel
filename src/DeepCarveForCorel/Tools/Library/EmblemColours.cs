@@ -498,7 +498,7 @@ namespace DeepCarve.Corel.Tools
             if (g == null) return list;
             foreach (var f in FillsFinish.Picker)
             {
-                try { if (FillsGranite.PictureFor(g, f, 1, 2) != null || FillsGranite.PictureFor(g, f, 2, 1) != null) list.Add(f); } catch { }
+                try { if (g.Has(f, false) || g.Has(f, true)) list.Add(f); } catch { }
             }
             return list;
         }

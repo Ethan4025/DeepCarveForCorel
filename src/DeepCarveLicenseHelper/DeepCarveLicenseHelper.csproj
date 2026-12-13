@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Trial edition only (-p:DeepCarveEdition=Trial; docs\Trial-Merge.md): DeepCarveLicenseHelper.exe waits for CorelDRAW to close, then
+       removes DeepCarve's working files (trial over) or puts a checked download in place (restore). Started by
+       DeepCarveLicense.dll from a copy in the temp folder, so it never holds a file of the folder it changes. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>DeepCarveLicenseHelper</AssemblyName>
+    <RootNamespace>DeepCarve.Licensing.Helper</RootNamespace>
+    <Company>G3 Innovations (Gemstone Memorials)</Company>
+    <Product>DeepCarve for CorelDRAW</Product>
+    <PlatformTarget>x64</PlatformTarget>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationIcon>..\DeepCarveFiles\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DeepCarveLicense\DeepCarveLicense.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -52,6 +52,7 @@
     <Compile Include="..\Shared\VerifiedDownload.cs" Link="Shared\VerifiedDownload.cs" />
     <Compile Include="..\Shared\SetupPayload.cs" Link="Shared\SetupPayload.cs" />
     <Compile Include="..\Shared\SetupFlow.cs" Link="Shared\SetupFlow.cs" />
+    <Compile Include="..\Shared\AddonFolderAccess.cs" Link="Shared\AddonFolderAccess.cs" />
     <!-- part of .NET Framework 4.8 (adds no files): the zip of add-on files that Shared\SetupPayload.cs reads -->
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
@@ -59,9 +60,23 @@
 
   <!-- The read-only key for the private releases repo (owner, 2026-12-09), written by tools\make-update-key.ps1 from
        tools\update-key.txt (never in git). Without it the copy has no key and updates are off. tools\check-build.ps1
-       never embeds it. -->
-  <ItemGroup>
+       never embeds it. The Full edition only: a Trial build carries NO key (owner, 2026-12-12) and does not compile the
+       code that reads one; its updates come from deepcarve.design (Policy\UpdatePolicy.cs). -->
+  <ItemGroup Condition="'$(DeepCarveEdition)' != 'Trial'">
     <EmbeddedResource Include="obj\update.key" LogicalName="DeepCarve.update.key" Condition="Exists('obj\update.key')" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DeepCarveEdition)' == 'Trial'">
+    <Compile Remove="Updates\UpdateKey.cs;Updates\GitHubReleaseSource.cs" />
+    <!-- the download link deepcarve.design gives (https, redirects, size and SHA-256), shared with setup -->
+    <Compile Include="..\Shared\LinkReleaseSource.cs" Link="Shared\LinkReleaseSource.cs" />
+  </ItemGroup>
+
+  <!-- The Trial edition only (src\Directory.Build.props, docs\Trial-Merge.md): the trial gate DeepCarveLicense.dll
+       (src\Licensing) and its helper DeepCarveLicenseHelper.exe, built beside DeepCarve.dll with the prompt's
+       Locked\*.xslt. Only Policy\TrialPolicy.cs uses them. A Full build ships neither. -->
+  <ItemGroup Condition="'$(DeepCarveEdition)' == 'Trial'">
+    <ProjectReference Include="..\DeepCarveLicense\DeepCarveLicense.csproj" />
+    <ProjectReference Include="..\DeepCarveLicenseHelper\DeepCarveLicenseHelper.csproj" />
   </ItemGroup>
 
   <!-- CorelDRAW object model (installed with the suite; lives in the GAC at runtime). -->

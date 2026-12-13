@@ -167,7 +167,7 @@ namespace DeepCarve.Corel.Tools
             if (grayed)
             {
                 Box(s, out double bw, out double bh);
-                if (own.File(f, bw > bh) == null) grayed = false;   // no picture for this finish: gray, granite pending (below)
+                if (!own.Has(f, bw > bh, FillsFinish.Picture(f) == GraniteFinish.Pitched && IsBasePiece(s))) grayed = false;   // no picture for this finish: gray, granite pending (below)
             }
             // a text with letters of several fills becomes one fill first (all its letters take the finish)
             if (MixedRuns(s) != null) s.Fill.ApplyUniformFill(ToolKit.Shade(k));
@@ -239,8 +239,11 @@ namespace DeepCarve.Corel.Tools
         /// Lettering (K100) and White (K0) are no granite picture: the shape keeps its plain gray, and paint or leaf on
         /// it stays. An old drawing's stain colour on the tag (<see cref="FillsOldStains"/>) becomes the matching paint
         /// color (a plain-gray stain its gray), and the stain is dropped from the tag.
+        /// <paramref name="basePiece"/> (owner, 2026-12-10): the shape is a base or sub-base, so Rock Pitch is the long base
+        /// strip (Horizontal.fil / Vertical.fil); a top piece gets the rock face photo (Rough.fil). Null: worked out from the
+        /// shape (<see cref="IsBasePiece"/>; a shape that is not known to be a base is a top piece).
         /// </summary>
-        public static bool Put(Shape s, Granite g, GraniteFinish f, GraniteTag tag, TilePlace keep)
+        public static bool Put(Shape s, Granite g, GraniteFinish f, GraniteTag tag, TilePlace keep, bool? basePiece = null)
         {
             if (FillsFinish.IsPlain(f))
             {
@@ -248,10 +251,14 @@ namespace DeepCarve.Corel.Tools
                 return true;
             }
             Box(s, out double w, out double h);
-            var file = PictureFor(g, f, w, h);
+            bool onBase = FillsFinish.Picture(f) == GraniteFinish.Pitched && (basePiece ?? IsBasePiece(s));
+            var file = PictureFor(g, f, w, h, onBase);
             if (file == null) return false;
+            // the size one stretched picture is given: the box, or for the rock face photo on a top piece the box covered in
+            // the photo's own proportion (FillsFinish.Covered)
+            var (sw, sh) = FillsFinish.StretchSize(f, onBase, FillsFinish.Covered(f, onBase) ? FillsLibrary.Aspect(file) : 1, w, h);
 
-            if (FillsFinish.Stretched(f) && keep != null && (Math.Abs(keep.W - w) > w * 0.01 || Math.Abs(keep.H - h) > h * 0.01))
+            if (FillsFinish.Stretched(f) && keep != null && (Math.Abs(keep.W - sw) > sw * 0.01 || Math.Abs(keep.H - sh) > sh * 0.01))
                 keep = null;   // the shape changed size since: a stretched picture must fit it again
             bool text = ToolKit.IsText(s);
             if (text)
@@ -264,19 +271,19 @@ namespace DeepCarve.Corel.Tools
                     fill.ApplyPatternFill(cdrPatternFillType.cdrBitmapPattern, file);
                     var tp = fill.Pattern;
                     if (keep != null) Place(tp, keep);
-                    else if (FillsFinish.Stretched(f)) StretchText(tp, w, h);
+                    else if (FillsFinish.Stretched(f)) StretchText(tp, sw, sh);
                     else Tiles(tp, TileSize(g, file));
                 }
                 tag.Stain = null; tag.Paint = null;
                 tag.Tile = keep;   // kept in the tag, so Ctrl+Z of "Bring back granite" does not lose a moved tile
                 return true;
             }
-            if (FillsFinish.Stretched(f) && keep == null && Math.Max(w, h) > MaxTile) { Big(s, file, w, h); tag.Tile = null; return true; }
+            if (FillsFinish.Stretched(f) && keep == null && Math.Max(sw, sh) > MaxTile) { Big(s, file, w, h, sw, sh); tag.Tile = null; return true; }
 
             s.Fill.ApplyPatternFill(cdrPatternFillType.cdrBitmapPattern, file);
             var p = s.Fill.Pattern;
             if (keep != null) Place(p, keep);
-            else if (FillsFinish.Stretched(f)) Stretch(p, w, h);
+            else if (FillsFinish.Stretched(f)) Stretch(p, sw, sh);
             else Tiles(p, TileSize(g, file));
             tag.Stain = null; tag.Paint = null;
             tag.Tile = keep;
@@ -284,14 +291,42 @@ namespace DeepCarve.Corel.Tools
         }
 
         /// <summary>
-        /// The library picture <see cref="Put"/> fills a shape of this box (w × h inches) with: the finish's file, Rock pitch
-        /// Horizontal.fil when the box is wider than tall, else Vertical.fil. Null when the granite has none. The Shape
-        /// Builder docker uses the same pick for each face it shows (SbGranites.BridgeFills).
+        /// True when the shape is a base piece for the granite pictures (owner, 2026-12-10: a Base, a Sub-base, a
+        /// Columbarium's base part; <see cref="FillsFinish.IsBaseRole"/>): its piece type (Tools\Pieces, also worked out from
+        /// the stone builders' parts and the shape's name), or the Shape Builder's part role or piece role in its tag. Any
+        /// shape not known to be a base is a top piece.
         /// </summary>
-        public static string PictureFor(Granite g, GraniteFinish f, double w, double h) => g?.File(f, w > h);
+        public static bool IsBasePiece(Shape s)
+        {
+            try
+            {
+                var role = PieceRoles.Get(s);
+                if (role != null) return FillsFinish.IsBaseRole(role.Key);
+            }
+            catch { }
+            try
+            {
+                var t = ToolKit.GetTag(s, DeepCarve.Corel.ShapeBuilder.SbDraw.Tag);
+                if (!string.IsNullOrEmpty(t) && t.TrimStart().StartsWith("{"))
+                {
+                    var o = Newtonsoft.Json.Linq.JObject.Parse(t);
+                    return FillsFinish.IsBaseRole((string)o["pieceRole"]) || FillsFinish.IsBaseRole((string)o["part"]);
+                }
+            }
+            catch { }
+            return false;
+        }
 
         /// <summary>
-        /// One repeated tile of a granite picture (Polish, Frost, Rough), in inches: the granite's tile size wide, the
+        /// The picture <see cref="Put"/> fills a shape of this box (w × h inches) with: the finish's file (Steeled: the one
+        /// DeepCarve makes, FillsSteeled); Rock Pitch on a base (<paramref name="basePiece"/>) Horizontal.fil when the box is
+        /// wider than tall, else Vertical.fil, on a top piece Rough.fil. Null when the granite has none. The Shape Builder
+        /// docker uses the same pick for each face it shows (SbGranites.BridgeFills).
+        /// </summary>
+        public static string PictureFor(Granite g, GraniteFinish f, double w, double h, bool basePiece = false) => g?.File(f, w > h, basePiece);
+
+        /// <summary>
+        /// One repeated tile of a granite picture (Polished, Steeled, Sawn), in inches: the granite's tile size wide, the
         /// picture's own proportion high. Starburst and Rock pitch are not repeated: one picture covers the shape's box.
         /// </summary>
         public static (double W, double H) TileSize(Granite g, string file) => (g.Size, g.Size * FillsLibrary.Aspect(file));
@@ -383,16 +418,17 @@ namespace DeepCarve.Corel.Tools
         }
 
         // A stretched finish on a shape over the tile limit: shrink the shape, fill it, let the fill grow with it.
-        private static void Big(Shape s, string file, double w, double h)
+        // sw x sh: the picture's size on the full shape (the box, or covering it: FillsFinish.StretchSize)
+        private static void Big(Shape s, string file, double w, double h, double sw, double sh)
         {
-            double k = MaxTile / Math.Max(w, h);
+            double k = MaxTile / Math.Max(sw, sh);
             double cx = s.CenterX, cy = s.CenterY;
             s.SetSizeEx(cx, cy, w * k, h * k);
             try
             {
                 s.Fill.ApplyPatternFill(cdrPatternFillType.cdrBitmapPattern, file);
                 var p = s.Fill.Pattern;
-                Stretch(p, w * k, h * k);
+                Stretch(p, sw * k, sh * k);
                 p.TransformWithShape = true;
             }
             finally { s.SetSizeEx(cx, cy, w, h); }

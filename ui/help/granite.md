@@ -10,12 +10,14 @@ Each shape's finish comes from its flat shade. Since December 2026 the shades ar
 |---|---|
 | Black (K100) | Lettering (cut): lettering and V-cuts stay black |
 | C37 M22 Y0 K39 / K50 | Starburst (the darkest shade) |
-| C25 M15 Y0 K31 / K40 | Sawn |
+| C25 M15 Y0 K31 / K40 | Sawn (the granite's Sawn picture, a fine frosted look) |
 | C17 M10 Y0 K24 / K30 | Polished |
-| C10 M6 Y0 K16 / K20 | Rock Pitch (across on a wide shape, down otherwise) |
+| C10 M6 Y0 K16 / K20 | Rock Pitch: on a base or sub-base the long base strip (across on a wide shape, down otherwise); on a tablet, slant, cap and every other top piece the granite's rock face photo, one picture over the face |
 | C20 M8 Y0 K8 / K15 | Dusted (dusted lettering; a clearer light blue, between Steeled and Rock Pitch; it shows the Steeled granite picture) |
-| C6 M3 Y0 K8 / K10 | Steeled (the lightest shade) |
+| C6 M3 Y0 K8 / K10 | Steeled (the lightest shade; a very fine grain, a little brighter than Sawn) |
 | White (K0) | White: stays white |
+
+**The pictures** (owner, December 2026): **Sawn** shows the granite's Sawn picture, tiled. **Steeled** (and Dusted) shows a picture DeepCarve makes from it, a little brighter, with a very fine grain, in the granite's own colors; it is made the first time it is needed, kept in `Documents\DeepCarve\Granite Fills\Steeled`, and made again when the granite's pictures change (if it cannot be made, the Sawn picture stands in). A granite with only a Polished picture (the Gemstone granites the Shape Builder adds) takes its Steeled picture from the Sawn picture of the granite of the same name in the Granite textures, as its Sawn does; only when there is none is it made from the Polished picture. **Rock Pitch** on a **Base** or **Sub-base** (and a columbarium's base part) is the long base strip, as before; on every other piece it is the granite's rock face photo, laid over the face in its own proportion (never squashed, never repeated; the part of it that does not fit the face is cut off). A drawing made before this keeps its fills; giving a shape its finish again, or applying the granite again, puts on the new picture.
 
 Left alone: shapes in any other color; bevel and drop-shadow parts; black or white shapes with transparency; anything on a layer named **Notes**.
 
@@ -64,7 +66,7 @@ Drawings made with the old stain colors still open and work. When the granite go
 **Tile sample into shape**: select a small sample and the shape to fill. The sample is repeated inside the shape, starting at its top-left corner.
 
 **Add a granite**
-1. First click: a new drawing with six named boxes (Polished, Steeled, Sawn, Starburst, Rock Pitch across and Rock Pitch down). Dusted uses the Steeled picture, so it has no box of its own.
+1. First click: a new drawing with six named boxes (Polished, Sawn, Starburst, Rock Pitch on top pieces (a rock face photo), and Rock Pitch on bases, across and down). Steeled and Dusted are made a little brighter from the Sawn picture, so they have no box of their own.
 2. Put the granite picture into each box. Size the Polished box to one tile.
 3. Click again with that drawing open. Type a name and, if you like, search words, and pick its color group (or leave *Worked out from the picture*).
 

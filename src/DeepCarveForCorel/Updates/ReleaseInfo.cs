@@ -26,8 +26,13 @@ namespace DeepCarve.Corel.Updates
 
         /// <summary>Reads release.json. Null (and <paramref name="error"/>) when it has no version, is not for
         /// DeepCarveSetup.exe, has no 64-character SHA-256 or no size.</summary>
-        public static ReleaseInfo Parse(string json, out string error)
+        public static ReleaseInfo Parse(string json, out string error) => Parse(json, ReleaseNames.Current, out error);
+
+        /// <summary>The same for the release files of <paramref name="names"/> (Policy\ReleaseNames.cs): "file" must be its
+        /// setup file (ReleaseNames.SetupFile).</summary>
+        public static ReleaseInfo Parse(string json, ReleaseNames names, out string error)
         {
+            names = names ?? ReleaseNames.Current;
             error = null;
             JObject o;
             try { o = JObject.Parse(json ?? ""); }
@@ -46,7 +51,7 @@ namespace DeepCarve.Corel.Updates
             else if (size != null && size.Type == JTokenType.String && long.TryParse((string)size, out var n)) r.Size = n;
 
             if (string.IsNullOrWhiteSpace(r.Version) || !UpdateVersion.IsVersion(r.Version)) error = "release.json has no version";
-            else if (!string.Equals(r.File, SetupFile, StringComparison.OrdinalIgnoreCase)) error = "release.json is not for " + SetupFile;
+            else if (!string.Equals(r.File, names.SetupFile, StringComparison.OrdinalIgnoreCase)) error = "release.json is not for " + names.SetupFile;
             else if (!IsSha256(r.Sha256)) error = "release.json has no SHA-256 check code";
             else if (r.Size <= 0) error = "release.json has no size";
             return error == null ? r : null;

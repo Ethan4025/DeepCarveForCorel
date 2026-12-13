@@ -195,7 +195,8 @@ namespace DeepCarve.Corel.Tools
             }).ToList();
         }
 
-        // the address of a granite's picture for a finish, next to its thumbnail (Rock pitch: the across picture)
+        // the address of a granite's picture for a finish, next to its thumbnail (Rock Pitch: the top pieces' rock face
+        // photo; Steeled: the picture DeepCarve made, in Granite Fills\Steeled, owner 2026-12-10)
         private static string Picture(Granite g, GraniteFinish f)
         {
             try
@@ -203,6 +204,10 @@ namespace DeepCarve.Corel.Tools
                 if (g == null || string.IsNullOrEmpty(g.Thumb)) return null;
                 var file = g.File(f, true) ?? g.File(f, false);
                 if (file == null) return null;
+                // both libraries and the made Steeled pictures are inside the DeepCarve folder (https://dclib.local/)
+                if (FillsSteeled.IsMade(file))
+                    return "https://dclib.local/Granite%20Fills/Steeled/" + (g.Own ? FillsSteeled.OwnSub : FillsSteeled.TexturesSub) + "/"
+                           + Uri.EscapeDataString(System.IO.Path.GetFileName(g.Folder.TrimEnd('\\', '/'))) + "/" + FillsSteeled.FileName;
                 var at = g.Thumb.LastIndexOf('/');
                 return at < 0 ? null : g.Thumb.Substring(0, at + 1) + Uri.EscapeDataString(System.IO.Path.GetFileName(file));
             }

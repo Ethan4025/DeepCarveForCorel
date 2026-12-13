@@ -35,7 +35,7 @@ namespace DeepCarve.Corel.Updates
     ///
     /// 1. <see cref="EnsureStarted"/>: once per CorelDRAW process, 25 s after start-up, in the background (never on
     ///    CorelDRAW's thread, never throws). Skipped when "Check for updates when CorelDRAW opens" is off or this copy has
-    ///    no key (<see cref="UpdateKey"/>).
+    ///    no update source (<see cref="UpdatePolicy"/>: the built-in key, or none in a copy built without it).
     /// 2. A newer release: a small DeepCarve prompt shows by itself inside CorelDRAW (Docker\UpdatePrompt.cs, once per
     ///    CorelDRAW session per version, raised by <see cref="ReadyAtStart"/>), the DeepCarve window shows the same note,
     ///    and Settings > Updates has the Update button: "DeepCarve 0.1.x is ready." with Update, Later and What's new.
@@ -53,6 +53,7 @@ namespace DeepCarve.Corel.Updates
         private static readonly object Gate = new object();
         private static UpdateState _state = new UpdateState();
         private static FoundRelease _found;
+        private static IUpdateSource _foundBy;   // the source that found it: Update downloads through the same one
         private static int _checking;        // a check is running
         private static int _installing;      // a download and installer start is running (its own flag, so an Update
                                              // click while a check is finishing is never lost; owner, 2026-12-09)
@@ -62,6 +63,7 @@ namespace DeepCarve.Corel.Updates
         internal const string NotSetUpWords = "Updates are not set up on this copy.";
         internal const string UpToDateWords = "Up to date.";
         internal const string NoServerWords = "Could not reach the update server.";
+        internal const string WrongBuildWords = "The downloaded update is not the DeepCarve this copy takes, so it was deleted and nothing was installed.";
         internal const string MismatchWords = "The downloaded update did not match its check code, so it was deleted and nothing was installed.";
         internal const string RefusedWords = "Windows did not give permission, so the update was not installed. Click Update to try again.";
         internal const string LastFailedWords = "The last update did not install. The previous version is still in place. See Documents\\DeepCarve\\Updates\\update.log.";
@@ -69,6 +71,9 @@ namespace DeepCarve.Corel.Updates
         internal const string PostponedWords = "The last update was put off because Windows was shutting down or CorelDRAW was opened again. Nothing was changed. Click Update to try again.";
         internal const string CancelWords = "Cancel requested. The update will not install when you close CorelDRAW.";
         internal const string CancelFailedWords = "The update could not be cancelled, so it will still install when you close CorelDRAW.";
+        /// <summary>What Settings says when the check failed: the source's own words when it gave some (the server was
+        /// reached and said no, or asked to wait; Policy\UpdatePolicy.cs), else <see cref="NoServerWords"/>.</summary>
+        internal static string CheckFailedWords(Exception ex) => (ex as UpdateCheckException)?.Words ?? NoServerWords;
         internal static string ReadyWords(string v) => "DeepCarve " + v + " is ready. Click Update to install it when you close CorelDRAW.";
 
         /// <summary>Raised (on a background thread) each time the note should change. Listeners post it on their own thread.</summary>
@@ -140,16 +145,19 @@ namespace DeepCarve.Corel.Updates
 
         // ------------------------------------------------------------------ the source
 
-        /// <summary>The source for this copy: none without a key; "github" now, "deepcarve" later (owner, 2026-12-09).</summary>
+#if !DEEPCARVE_NO_UPDATE_KEY
+        /// <summary>The source for this copy: none without a key; "github" now, "deepcarve" later (owner, 2026-12-09).
+        /// Not compiled into a copy built without a key (DEEPCARVE_NO_UPDATE_KEY, src\Directory.Build.props).</summary>
         internal static IUpdateSource PickSource(string key, string sourceSetting)
         {
             if (string.IsNullOrEmpty(key)) return null;
             if (string.Equals(sourceSetting, "deepcarve", StringComparison.OrdinalIgnoreCase)) return new DeepCarveSource();
             return new GitHubReleaseSource(key, UpdateVersion.Current());
         }
+#endif
 
-        /// <summary>This copy has a key built in (updates can work).</summary>
-        public static bool SetUp => UpdateKey.Read() != null;
+        /// <summary>Updates can work in this copy (Policy\UpdatePolicy.cs).</summary>
+        public static bool SetUp => UpdatePolicy.SetUp;
 
         // ------------------------------------------------------------------ checking
 
@@ -159,7 +167,7 @@ namespace DeepCarve.Corel.Updates
         {
             var settings = AddonSettings.Current;
             IUpdateSource source;
-            try { source = PickSource(UpdateKey.Read(), settings.UpdatesSource); }
+            try { source = UpdatePolicy.Make(settings.UpdatesSource); }
             catch (Exception ex) { Log.Write("Updates: source not made: " + ex.GetType().Name); source = null; }
             if (source == null)
             {
@@ -185,14 +193,14 @@ namespace DeepCarve.Corel.Updates
                 if (found == null || UpdateVersion.Compare(found.Version, current) <= 0)
                 {
                     Log.Write("Updates: up to date (" + current + ")");
-                    lock (Gate) _found = null;
+                    lock (Gate) { _found = null; _foundBy = null; }
                     result = UpToDateWords;
                     SetFromCheck(before.State == UpdateState.Error ? before : new UpdateState());
                 }
                 else
                 {
                     Log.Write("Updates: " + found.Version + " is ready");
-                    lock (Gate) _found = found;
+                    lock (Gate) { _found = found; _foundBy = source; }
                     result = ReadyWords(found.Version);
                     var ready = new UpdateState
                     {
@@ -210,7 +218,7 @@ namespace DeepCarve.Corel.Updates
             {
                 // the HTTP status or the kind of exception only: never a header, never the key
                 Log.Write("Updates: check failed: " + (ex is UpdateCheckException ? ex.Message : ex.GetType().Name));
-                result = NoServerWords;
+                result = CheckFailedWords(ex);
                 SetFromCheck(before.State == UpdateState.Error ? before : new UpdateState());
             }
             finally { Interlocked.Exchange(ref _checking, 0); }
@@ -258,7 +266,8 @@ namespace DeepCarve.Corel.Updates
         public static async Task InstallAsync()
         {
             FoundRelease found;
-            lock (Gate) found = _found;
+            IUpdateSource foundBy;
+            lock (Gate) { found = _found; foundBy = _foundBy; }
             if (found == null || found.Info == null) return;
             // a second Update (Settings, the prompt or the DeepCarve window) after the first finished: nothing again
             if (!UpdatePromptRules.MayInstall(Current.State)) return;
@@ -266,7 +275,7 @@ namespace DeepCarve.Corel.Updates
             try
             {
                 var settings = AddonSettings.Current;
-                var source = PickSource(UpdateKey.Read(), settings.UpdatesSource);
+                var source = foundBy ?? UpdatePolicy.Make(settings.UpdatesSource);
                 if (source == null) { Set(new UpdateState { State = UpdateState.Off }); return; }
                 var ver = found.Version;
                 Directory.CreateDirectory(Folder);
@@ -287,6 +296,14 @@ namespace DeepCarve.Corel.Updates
                     return;
                 }
                 Log.Write("Updates: downloaded " + ver + " (" + got.Bytes + " bytes, sha256 ok)");
+                // 2b. the build this copy takes (Policy\UpdatePolicy.cs): anything else is deleted, nothing is installed
+                if (!UpdatePolicy.Accepts(exe))
+                {
+                    TryDelete(exe);
+                    Log.Write("Updates: " + ver + " is not the build this copy takes, file deleted");
+                    Set(new UpdateState { State = UpdateState.Error, Version = ver, Message = WrongBuildWords });
+                    return;
+                }
 
                 // 3. older setups and an old cancel go
                 foreach (var old in Directory.GetFiles(Folder, "DeepCarveSetup-*.exe"))

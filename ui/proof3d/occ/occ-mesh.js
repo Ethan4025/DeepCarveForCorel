@@ -8,11 +8,13 @@
  * owner, 2026-12-10: a face split by a border's band's interior contour (occ-band.js) is the band outside the panel, else the
  * face; the rock pitch faces (spec.rock) are drawn chipped (occ-rock.js; flagged rock, so the page draws them as the
  * builder's chips). faceKeys: each face of the solid's key, in the solid's order of faces (Save STEP names them).
+ * owner, 2026-12-10: a band below the polish is cut down (occ-band.js); its face at that depth is the band outside the
+ * panel, and the step along its interior contour is the band's too (bandStepKeyOf).
  *   tessellate(R, shape, spec, geo, { keysOnly }) -> { meshes, tris, zero, flipped, volume, faceKeys } (keysOnly: faceKeys alone)
  */
 import { capEdges } from './occ-edges.js';
 import { crownKeyOf, crownUnder, crownShoulder } from './occ-crown.js';
-import { bandKeyOf } from './occ-band.js';
+import { bandKeyOf, bandStepKeyOf } from './occ-band.js';
 import { chipRock } from './occ-rock.js';
 
 function inside(poly, x, y) {
@@ -78,6 +80,8 @@ export function tessellate(R, shape, spec, geo, opts) {
     }
     if (Math.abs(nz) < 0.05) {
       if (geo.holeSegs.length && nearHole(c[0], c[1]) < o.d) return spec.keys.hole;
+      // owner, 2026-12-10: the step down along a band below the polish is the band's
+      if (spec.bands) { const bk = bandStepKeyOf(spec, c[0], c[1], c[2], o.d); if (bk) return bk; }
       const h = E.hi[o.i], l = E.lo[o.i];
       if (h && dHi < h.d - 1e-3) return segKeyOf(h, 0, dHi);
       if (l && dLo < l.d - 1e-3) return segKeyOf(l, 0, dLo);
