@@ -124,6 +124,11 @@ const BUILTIN=[
      with the spine gutter dipping between them (the top is the lower of the two lines, so the gutter runs front to back);
      the side line bevels from a high back down to a low front, so the open pages tilt toward the reader. */
   {id:'top:openbook',kind:'top',name:'Open Book',group:'apex',crown:true,nodes:[N(0,0.55),N(0.26,0.92,[-0.12,0],[0.12,0],1),N(0.5,0.42,[-0.14,0],[0.14,0],1),N(0.74,0.92,[-0.12,0],[0.12,0],1),N(1,0.55)],side:[N(0,0.4),N(0.7,1),N(1,0.95)]},
+  /* owner, 2026-12-12 (the Kissner stone, and their note): a Mountain top is a crown, not a flat face — it points up the
+     middle between the front and back (a ridge side profile), and the front line is a craggy range that rises and falls, so
+     each peak is a 3D mountain whose front and back slopes carry the Rock Pitch finish and read as natural rock. Sharp
+     corners (no smooth) keep it jagged. */
+  {id:'top:mountain',kind:'top',name:'Mountain',group:'apex',crown:true,nodes:[N(0,0.3),N(0.12,0.8),N(0.23,0.52),N(0.37,1),N(0.52,0.62),N(0.66,0.9),N(0.8,0.5),N(0.9,0.74),N(1,0.34)],side:[N(0,0),N(0.5,1),N(1,0)]},
   {id:'side:straight',kind:'side',name:'Straight',nodes:[N(0,0),N(0,1)],noAmount:true},
   {id:'side:taperIn',kind:'side',name:'Tapered In',nodes:[N(0,0),N(-1,1)]},
   {id:'side:taperOut',kind:'side',name:'Tapered Out',nodes:[N(0,0),N(1,1)]},
