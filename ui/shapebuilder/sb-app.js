@@ -3448,6 +3448,14 @@ function thumb(t,w,hh){
   if(t.kind==='edge') guide=`<path d="M${P3(V(-1.3,0))}L${P3(V(0,0))}L${P3(V(0,1.3))}" fill="none" stroke="var(--grid)" stroke-width="2"/>`;
   return `<svg viewBox="0 0 ${w} ${hh}" width="${w}" height="${hh}" aria-hidden="true">${guide}<path d="M${pts.map(P3).join('L')}${closed?'Z':''}" fill="${closed?'var(--mb-100)':'none'}" stroke="var(--pen)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
+/* Phase 2 (owner, 2026-12-12: "hard to start from scratch"): the ready shapes the editor's "Start from" gallery offers for a
+   kind — the built-ins and the shop's own shapes of that kind that can seed a new drawing (end profiles include the shaped-end
+   gens). Each is loaded into the editor as a starting point, then dimensioned. */
+function edTemplates(kind){
+  const ok=t=>t&&t.kind===kind&&t.nodes&&t.nodes.length>1, seen=new Set(), out=[];
+  stdTypes().filter(ok).concat(latestCustom().filter(ok)).forEach(t=>{if(!seen.has(t.id)){seen.add(t.id);out.push(t);}});
+  return out;
+}
 /* owner decision, 2026-12-10 ("not then allowing engraving"): a new tablet's Top is Rock Pitch, and rock is never engraved,
    so every slope of a ridge or apex top picked on it was locked. When the user PICKS a top that slopes to the front and
    back (the tiles, the drop-down, Use in the Library, Use on This Piece in the editor) and the Top still has the item
@@ -4429,7 +4437,7 @@ new MutationObserver(()=>{const d=$('#dlg');if(!d||!d.firstChild||d.querySelecto
 const {canSym,isLeftHalf,isCenter,partnerOf,openEditor,setSlot,insertCore,dragCore,smoothCore,deleteCore}=window.SB.makePen({
   $,h,V,lerp,dist,norm,clone,N,DEFAULTS,KIND_ONE,mirrorVec,mirrorNode,isSym,sampleNodes,sayErr,storeSet,encodeType,jobTypes,customTypes,stdTypes,
   typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked,
-  edFrame,edPrevDef,parseDim,fmtIn,frac,snapQ});
+  edFrame,edPrevDef,parseDim,fmtIn,frac,snapQ,edTemplates,thumb});
 
 /* ================= DeepCarve for CorelDRAW: what the add-on side (shapebuilder/sb-corel.js) may use =================
    New code, written for the port. It only reads the builder's results; it does not change how a piece is built. */
@@ -4740,7 +4748,7 @@ const facesSVGStone=(e,parts,o)=>(LAST&&e===LAST.e&&parts===LAST.parts&&!o&&sbMa
 window.SBCore={
   get P(){return P;}, set P(v){P=v;}, get LAST(){return LAST;}, get ADMIN(){return ADMIN;}, set ADMIN(v){ADMIN=!!v;},
   get ROOT(){return ROOT||P;}, get ACTIVE(){return ACTIVE;}, get VIEW(){return VIEW;}, get T3(){return T3;}, render3D:()=>render3D(), setActive, pieceName, eachPiece:fn=>allPieces().forEach(x=>fn(x.piece,x.uid)),
-  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, edFrame, edPrevDef, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
+  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, edFrame, edPrevDef, edTemplates, thumb, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks, baseOf, isBasePart,
   GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelProblems, modelRefusal, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, saveModel, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,

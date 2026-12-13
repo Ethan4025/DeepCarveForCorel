@@ -96,6 +96,17 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .ed-dims .edread{align-self:center;color:var(--muted);font-size:12px;white-space:nowrap}
 .ed-dims .edhint{color:var(--muted);font-size:12px}
 .ed-dims .edf input.bad{border-color:var(--warn-ink,#b54708);outline-color:var(--warn-ink,#b54708)}
+/* Phase 2 (owner, 2026-12-12): the "Start from" gallery — pick a ready shape to begin, then change its sizes */
+.ed-gallery[hidden]{display:none}
+.ed-gallery{display:flex;flex-wrap:wrap;gap:10px;align-content:flex-start;padding:12px 20px;max-height:46%;overflow:auto;background:var(--rail);border-bottom:1px solid var(--hairline)}
+.ed-gallery .ghead{flex-basis:100%;display:flex;align-items:center;gap:10px;margin:-2px 0 2px}
+.ed-gallery .ghead .gt{font:500 13px/1.2 var(--font);color:var(--heading)}
+.ed-gallery .ghead .gx{margin-left:auto}
+.ed-gallery .gcard{display:flex;flex-direction:column;align-items:center;gap:5px;width:94px;padding:8px 6px;border:1px solid var(--hairline);border-radius:10px;background:var(--panel);cursor:pointer;color:var(--body)}
+.ed-gallery .gcard:hover{border-color:var(--pen);background:var(--mb-50)}
+.ed-gallery .gcard svg{width:78px;height:58px;display:block}
+.ed-gallery .gcard .gn{font:500 11px/1.2 var(--font);color:var(--body);text-align:center;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ed-gallery .gcard.blank svg{border:1px dashed var(--guide);border-radius:6px;box-sizing:border-box}
 .ed-path{fill:none;stroke:var(--pen);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
 .ed-grid{stroke:var(--grid);stroke-width:1;vector-effect:non-scaling-stroke}
 .ed-guide{stroke:var(--guide);stroke-width:1;stroke-dasharray:4 3;vector-effect:non-scaling-stroke;fill:none}

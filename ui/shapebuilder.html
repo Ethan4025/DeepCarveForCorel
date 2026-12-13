@@ -82,6 +82,8 @@
       <div class="ed-top">
         <strong id="edTitle">Editing</strong>
         <span class="vsep" aria-hidden="true"></span>
+        <button id="edStart" type="button" class="link" title="Start this shape from a ready one, then change its sizes">Start from…</button>
+        <span class="vsep" aria-hidden="true"></span>
         <button id="edSmooth" type="button" class="link" disabled>Make Curve</button>
         <button id="edDelete" type="button" class="link red" disabled>Delete Point</button>
         <span class="vsep" aria-hidden="true"></span>
@@ -92,6 +94,7 @@
         <label class="inl" id="edGroupWrap" title="The DeepCarve price group this shape is priced under">Price group <select id="edGroup"></select></label>
         <span class="qm" tabindex="0" role="img" aria-label="Help: click the line to add a point. Drag points and their handles to shape it. The view below updates as you edit." title="Click the line to add a point. Drag points and their handles to shape it. The view below updates as you edit.">?</span>
       </div>
+      <div class="ed-gallery" id="edgallery" aria-label="Start from a ready shape" hidden></div>
       <svg id="edsvg" role="application" aria-label="Point editor"></svg>
       <div class="ed-dims" id="eddims" aria-label="Dimensions"></div>
       <div class="ed-bar">

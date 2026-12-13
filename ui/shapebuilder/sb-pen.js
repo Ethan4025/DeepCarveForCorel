@@ -10,10 +10,11 @@ const SB=window.SB=window.SB||{};
 
 SB.makePen=function({$,h,V,lerp,dist,norm,clone,N,DEFAULTS,KIND_ONE,mirrorVec,mirrorNode,isSym,sampleNodes,sayErr,storeSet,encodeType,jobTypes,
   customTypes,stdTypes,typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked,
-  edFrame,edPrevDef,parseDim,fmtIn,frac,snapQ}){
+  edFrame,edPrevDef,parseDim,fmtIn,frac,snapQ,edTemplates,thumb}){
 /* ---------- pen tool editor ---------- */
 const edSvg=$('#edsvg');
 const edDims=$('#eddims');
+const edGallery=$('#edgallery');
 const fr=(x0,x1,y0,y1,VH,flipX,yDown)=>({VH,
   toS:p=>V((flipX?(x1-p.x):(p.x-x0))/(x1-x0)*100,(yDown?(p.y-y0):(y1-p.y))/(y1-y0)*VH),
   toL:s=>V(flipX?x1-s.x/100*(x1-x0):x0+s.x/100*(x1-x0),yDown?y0+s.y/VH*(y1-y0):y1-s.y/VH*(y1-y0))});
@@ -76,6 +77,8 @@ function openEditor({kind,slot=null,typeId=null,asCopy=false,back=null}){
   $('#editor').hidden=false; $('#stage').classList.add('editing');
   if(window.matchMedia('(max-width:900px)').matches) window.scrollTo({top:0,behavior:'smooth'});
   edRender(); refresh(true);
+  /* a brand-new shape (no source type) opens the gallery to pick a starting shape; editing an existing one does not */
+  if(t) closeGallery(); else openGallery();
 }
 /* the switch "Slopes to the front and back" (tops only) and, with it on, which of the two profiles is being drawn */
 function crownUI(){
@@ -85,7 +88,7 @@ function crownUI(){
   [['#edProfFront',!side],['#edProfSide',side]].forEach(([id,act])=>{$(id).classList.toggle('on',act);$(id).setAttribute('aria-pressed',act?'true':'false');});
   $('#edSym').checked=ED.sym;
 }
-function closeEditor(){ED.open=false;$('#editor').hidden=true;$('#stage').classList.remove('editing');if(edDims)edDims.innerHTML='';dimsKey=null;if(ED.back){LIVE.PAGE=ED.back;ED.back=null;}refresh(true);}
+function closeEditor(){ED.open=false;$('#editor').hidden=true;$('#stage').classList.remove('editing');if(edDims)edDims.innerHTML='';dimsKey=null;if(edGallery){edGallery.hidden=true;edGallery.innerHTML='';}if(ED.back){LIVE.PAGE=ED.back;ED.back=null;}refresh(true);}
 function setSlot(slot,id){
   setPath(LIVE.P,slot,id);
   if(slot==='outline') LIVE.P.outlineMode='special';
@@ -218,6 +221,46 @@ function dimsSyncVals(){
   if(all){const pts=sampleNodes(ED.nodes,p=>p);let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);});
     all.textContent='Overall '+fmtIn((x1-x0)*fr.w)+' × '+fmtIn((y1-y0)*fr.h)+' · '+ED.nodes.length+' point'+(ED.nodes.length===1?'':'s');}
 }
+/* ---------- Phase 2 (owner, 2026-12-12): the "Start from" gallery ----------
+   Pick a ready shape of this kind to begin, then change its sizes (Phase 1). A brand-new shape opens the gallery first; an
+   existing shape being edited opens it only on Start from. loadTemplate seeds the editor exactly as opening that type would. */
+function loadTemplate(t){
+  const k=ED.kind;
+  if(t&&t.nodes){
+    ED.nodes=clone(t.nodes);
+    ED.def=(t.def&&typeof t.def==='object')?clone(t.def):((k==='edge'||k==='extra')?{w:2,h:2}:null);
+    edLoadTop(t.nodes?t:null);
+    if(k==='corner'&&t.sizing) ED.sizing=t.sizing;
+    if(t.group) ED.group=t.group;
+  }else{
+    ED.nodes=clone(DEFAULTS[k]);
+    ED.def=(k==='edge'||k==='extra')?{w:2,h:2}:null;
+    edLoadTop(null);
+  }
+  ED.sym=canSym(k)&&isSym(ED.nodes,k); ED.sel=-1; dimsKey=null;
+  $('#edSym').checked=ED.sym; if(k==='corner')$('#edSizing').value=ED.sizing||'wd';
+  crownUI();
+  const gs=k==='side'?null:groupsFor(k,ED.group);
+  if(gs){const sel=$('#edGroup');sel.innerHTML='';gs.forEach(g=>sel.append(h('option',{value:g[0]},g[1])));sel.value=ED.group;}
+  edRender(); refresh(true);
+}
+function closeGallery(){ if(edGallery){edGallery.hidden=true;edGallery.innerHTML='';} const b=$('#edStart'); if(b)b.setAttribute('aria-expanded','false'); }
+function openGallery(){
+  if(!edGallery) return;
+  const list=(edTemplates(ED.kind)||[]).filter(t=>t.id!==ED.srcId);
+  const head=h('div',{class:'ghead'},h('span',{class:'gt',text:'Start this '+(KIND_ONE[ED.kind]||'shape').toLowerCase()+' from a ready shape, then change its sizes'}),
+    h('button',{class:'link gx',type:'button',onclick:closeGallery},'Close'));
+  const blank=h('button',{class:'gcard blank',type:'button',title:'Start from an empty shape',onclick:()=>{loadTemplate(null);closeGallery();}});
+  blank.innerHTML='<svg viewBox="0 0 78 58" width="78" height="58" aria-hidden="true"></svg>';
+  blank.appendChild(h('span',{class:'gn',text:'Blank'}));
+  const cards=[blank];
+  list.forEach(t=>{ const c=h('button',{class:'gcard',type:'button',title:t.name,onclick:()=>{loadTemplate(t);closeGallery();}});
+    c.innerHTML=thumb(t,78,58); c.appendChild(h('span',{class:'gn',text:t.name})); cards.push(c); });
+  edGallery.innerHTML=''; edGallery.append(head); cards.forEach(c=>edGallery.append(c)); edGallery.hidden=false;
+  const b=$('#edStart'); if(b)b.setAttribute('aria-expanded','true');
+}
+const edStartBtn=$('#edStart');
+if(edStartBtn) edStartBtn.addEventListener('click',()=>{ if(edGallery&&!edGallery.hidden) closeGallery(); else openGallery(); });
 function svgPt(ev){const p=edSvg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;const r=p.matrixTransform(edSvg.getScreenCTM().inverse());return V(r.x,r.y);}
 function segCtrl(i){const a=ED.nodes[i],b=ED.nodes[i+1];return [V(a.x,a.y),a.ho?V(a.x+a.ho[0],a.y+a.ho[1]):V(a.x,a.y),b.hi?V(b.x+b.hi[0],b.y+b.hi[1]):V(b.x,b.y),V(b.x,b.y)];}
 function bez(c,t){const u=1-t;return V(u*u*u*c[0].x+3*u*u*t*c[1].x+3*u*t*t*c[2].x+t*t*t*c[3].x,u*u*u*c[0].y+3*u*u*t*c[1].y+3*u*t*t*c[2].y+t*t*t*c[3].y);}

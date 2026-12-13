@@ -165,6 +165,17 @@ if (B && B.LAST) {
     const t = B.decodeType(B.encodeType({ kind: 'edge', name: 'Test Bevel', def: { w: 2.5, h: 1.75 }, nodes: [{ x: 1, y: 0 }, { x: 0, y: 1 }] }));
     check(t && t.def && Math.abs(t.def.w - 2.5) < 1e-9 && Math.abs(t.def.h - 1.75) < 1e-9, 'edge type: a typed box size (def) does not survive encode/decode');
   }
+  // Phase 2 (owner, 2026-12-12): the "Start from" gallery offers the node-editable shapes of a kind to seed a new drawing
+  {
+    const te = B.edTemplates;
+    const edges = te('edge'), ids = edges.map(t => t.id);
+    check(edges.length > 3 && edges.every(t => t.kind === 'edge' && t.nodes && t.nodes.length > 1), 'edTemplates(edge): not all are node-editable edges');
+    check(ids.includes('edge:bevel') && ids.includes('edge:bevelfront'), 'edTemplates(edge): missing the built-in bevels');
+    const tops = te('top');
+    check(tops.some(t => t.id === 'top:serp') && tops.every(t => t.kind === 'top'), 'edTemplates(top): missing serp or wrong kind');
+    // a gen-only end profile (no nodes) is not offered as a node template
+    check(te('profile').every(t => t.nodes && t.nodes.length > 1), 'edTemplates(profile): a gen-only profile leaked in');
+  }
   // owner, 2026-12-10: the edge, border and model builder, step 1
   {
     // the Bevel Front on a base: set 2" in on top, down the front to a 1.5" nosing; both can be typed
