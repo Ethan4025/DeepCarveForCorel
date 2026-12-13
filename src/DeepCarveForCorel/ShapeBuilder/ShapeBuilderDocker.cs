@@ -228,14 +228,14 @@ namespace DeepCarve.Corel.ShapeBuilder
             // no disk work on CorelDRAW's thread: the roots are remembered (FillRoots), the path check and the read run in the
             // background, so an offline library folder cannot freeze CorelDRAW. The answer is made back on this thread
             // (owner's log 2026-12-09 09:27:19: "CoreWebView2 members can only be accessed from the UI thread", WebServe).
-            string own = _fillOwn, textures = _fillTextures, steeled = _fillSteeled;
-            WebServe.Deferred(Dispatcher, e, env, () => WebServe.ReadAll(SbGranites.FillFile(uri, own, textures, steeled), MaxFillBytes),
+            string own = _fillOwn, textures = _fillTextures, steeled = _fillSteeled, made = _fillMade;
+            WebServe.Deferred(Dispatcher, e, env, () => WebServe.ReadAll(SbGranites.FillFile(uri, own, textures, steeled, made), MaxFillBytes),
                 SbGranites.FillHeaders, Proof3D.Proof3DArt.AllowPage, () => _web != null && _core != null, "shape builder: granite picture");
         }
 
         // a granite picture bigger than this is not served (the face keeps the builder's own look)
         private const long MaxFillBytes = 64L * 1024 * 1024;
-        private volatile string _fillOwn, _fillTextures, _fillSteeled;
+        private volatile string _fillOwn, _fillTextures, _fillSteeled, _fillMade;
 
         // the two granite library roots, worked out on CorelDRAW's thread at start and when the folder settings change
         private void FillRoots()
@@ -244,6 +244,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             try { _fillTextures = SbGranites.TexturesFolder; } catch { _fillTextures = null; }
             // owner, 2026-12-10: the Steeled pictures DeepCarve makes (FillsSteeled), served by their exact name only
             try { _fillSteeled = FillsSteeled.Root; } catch { _fillSteeled = null; }
+            // owner, 2026-12-12: the Sawn and Rock Pitch pictures DeepCarve makes (FillsMade), by their exact names only
+            try { _fillMade = FillsMade.Root; } catch { _fillMade = null; }
         }
 
         /// <summary>
