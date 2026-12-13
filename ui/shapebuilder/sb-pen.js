@@ -9,7 +9,7 @@
 const SB=window.SB=window.SB||{};
 
 SB.makePen=function({$,h,V,lerp,dist,norm,clone,N,DEFAULTS,KIND_ONE,mirrorVec,mirrorNode,isSym,sampleNodes,sayErr,storeSet,encodeType,jobTypes,
-  customTypes,stdTypes,typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked,
+  customTypes,stdTypes,typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edSetSlope,edSlopeStyle,edTopFields,topPicked,
   edFrame,edPrevDef,parseDim,fmtIn,frac,snapQ,edTemplates,thumb}){
 /* ---------- pen tool editor ---------- */
 const edSvg=$('#edsvg');
@@ -82,9 +82,11 @@ function openEditor({kind,slot=null,typeId=null,asCopy=false,back=null}){
   if(t) closeGallery(); else openGallery();
 }
 /* the switch "Slopes to the front and back" (tops only) and, with it on, which of the two profiles is being drawn */
+const SLOPE_BTNS=[['#edSlopeFlat','flat'],['#edSlopePeak','peak'],['#edSlopeRound','round'],['#edSlopeSlant','slant']];
 function crownUI(){
-  const on=edCrownOn(), side=on&&ED.prof==='side';
-  $('#edCrownWrap').classList.toggle('gone',ED.kind!=='top'); $('#edCrown').checked=on;
+  const isTop=ED.kind==='top', on=edCrownOn(), side=on&&ED.prof==='side';
+  $('#edSlopeLab').classList.toggle('gone',!isTop); $('#edSlopeWrap').classList.toggle('gone',!isTop);
+  if(isTop){const st=edSlopeStyle();SLOPE_BTNS.forEach(([id,k])=>{const b=$(id);b.classList.toggle('on',st===k);b.setAttribute('aria-pressed',st===k?'true':'false');});}
   $('#edProfWrap').classList.toggle('gone',!on);
   [['#edProfFront',!side],['#edProfSide',side]].forEach(([id,act])=>{$(id).classList.toggle('on',act);$(id).setAttribute('aria-pressed',act?'true':'false');});
   $('#edSym').checked=ED.sym;
@@ -339,7 +341,7 @@ document.addEventListener('keydown',ev=>{
   if(ev.key==='Escape'&&!$('#dlg').open)closeEditor();
 });
 $('#edSym').addEventListener('change',ev=>{ED.sym=ev.target.checked;if(ED.sym)ED.nodes=symmetrize(ED.nodes,ED.kind);ED.sel=-1;edRender();refresh();});
-$('#edCrown').addEventListener('change',ev=>{edSetCrown(ev.target.checked);crownUI();edRender();refresh(true);});
+SLOPE_BTNS.forEach(([id,k])=>$(id).addEventListener('click',()=>{edSetSlope(k);crownUI();edRender();refresh(true);}));
 [['#edProfFront','front'],['#edProfSide','side']].forEach(([id,which])=>$(id).addEventListener('click',()=>{edSetProfile(which);crownUI();edRender();refresh();}));
 $('#edSizing').addEventListener('change',ev=>{ED.sizing=ev.target.value;refresh(true);});
 $('#edGroup').addEventListener('change',ev=>{ED.group=ev.target.value;refresh();});

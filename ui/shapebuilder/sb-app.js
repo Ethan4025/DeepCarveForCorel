@@ -610,6 +610,30 @@ function edSetCrown(on){
   if(!on&&ED.prof==='side') edSetProfile('front');
   ED.crown=!!on; if(ED.crown&&!(ED.other&&ED.other.length>1)) ED.other=SIDE_DEFAULT(ED.nodes);
 }
+/* owner, 2026-12-12 ("make the tops easy to edit to create an apex, ridge, mountain"): the top's slope to the front and
+   back as one-click styles, so nobody hand-draws the side profile. Flat is no crown; Peak comes to a sharp ridge, Round is
+   a curved crown, Slant falls from a high back to a low front (a book) — each set over whatever front outline is drawn.
+   Apex vs Ridge vs Mountain is then just the FRONT outline (triangle / trapezoid / jagged); the slope is the SAME Peak. */
+const SLOPE_PRESETS={
+  peak:front=>SIDE_DEFAULT(front),
+  round:front=>{const s=SIDE_DEFAULT(front);s[1]=N(0.5,s[1].y,[-0.3,0],[0.3,0],1);return s;},
+  slant:()=>[N(0,0.4),N(0.7,1),N(1,0.95)]
+};
+function edSlopeStyle(){
+  if(ED.kind!=='top'||!edCrownOn()) return 'flat';
+  const s=edSide(); if(!s||s.length<2) return 'flat';
+  const ai=s.reduce((m,p,i)=>p.y>s[m].y?i:m,0), apex=s[ai];
+  if(Math.abs(s[0].y-s[s.length-1].y)>0.08||Math.abs((apex?apex.x:0.5)-0.5)>0.12) return 'slant';
+  return apex&&apex.smooth?'round':'peak';
+}
+function edSetSlope(style){
+  if(ED.kind!=='top') return;
+  if(style==='flat'){ edSetCrown(false); return; }
+  edSetCrown(true);
+  const S=(SLOPE_PRESETS[style]||SLOPE_PRESETS.peak)(edFront());
+  if(ED.prof==='side'){ ED.nodes=clone(S); ED.sym=isSym(ED.nodes,'top'); } else ED.other=clone(S);
+  ED.sel=-1;
+}
 /* what a type saved from the editor carries of the two profiles, and (edge/extra) the box size typed in the editor */
 function edTopFields(){
   if(ED.kind==='top') return {nodes:clone(edFront()),crown:edCrownOn(),side:edCrownOn()?clone(edSide()):null};
@@ -4436,7 +4460,7 @@ new MutationObserver(()=>{const d=$('#dlg');if(!d||!d.firstChild||d.querySelecto
 /* ---------- pen tool editor: in shapebuilder/sb-pen.js (SB.makePen), moved there unchanged on 2026-12-07 ---------- */
 const {canSym,isLeftHalf,isCenter,partnerOf,openEditor,setSlot,insertCore,dragCore,smoothCore,deleteCore}=window.SB.makePen({
   $,h,V,lerp,dist,norm,clone,N,DEFAULTS,KIND_ONE,mirrorVec,mirrorNode,isSym,sampleNodes,sayErr,storeSet,encodeType,jobTypes,customTypes,stdTypes,
-  typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked,
+  typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edSetSlope,edSlopeStyle,edTopFields,topPicked,
   edFrame,edPrevDef,parseDim,fmtIn,frac,snapQ,edTemplates,thumb});
 
 /* ================= DeepCarve for CorelDRAW: what the add-on side (shapebuilder/sb-corel.js) may use =================
@@ -4748,7 +4772,7 @@ const facesSVGStone=(e,parts,o)=>(LAST&&e===LAST.e&&parts===LAST.parts&&!o&&sbMa
 window.SBCore={
   get P(){return P;}, set P(v){P=v;}, get LAST(){return LAST;}, get ADMIN(){return ADMIN;}, set ADMIN(v){ADMIN=!!v;},
   get ROOT(){return ROOT||P;}, get ACTIVE(){return ACTIVE;}, get VIEW(){return VIEW;}, get T3(){return T3;}, render3D:()=>render3D(), setActive, pieceName, eachPiece:fn=>allPieces().forEach(x=>fn(x.piece,x.uid)),
-  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, edFrame, edPrevDef, edTemplates, thumb, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
+  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edSetSlope, edSlopeStyle, edFront, edSide, edTopFields, edFrame, edPrevDef, edTemplates, thumb, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks, baseOf, isBasePart,
   GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelProblems, modelRefusal, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, saveModel, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,

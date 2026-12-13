@@ -190,6 +190,22 @@ if (B && B.LAST) {
     }
     check(B.edTemplates('top').some(t => t.id === 'top:openbook'), 'Open Book: not offered in the Start-from gallery');
   }
+  // owner, 2026-12-12 ("make the tops easy to edit to create an apex, ridge, mountain"): one-click top slope styles.
+  // Apex/Ridge/Mountain all use Peak; the front outline is what differs. Flat/Peak/Round/Slant set the side profile.
+  {
+    const ED = B.ED, was = [ED.kind, ED.nodes, ED.crown, ED.other, ED.prof, ED.open, ED.slot, ED.sel];
+    ED.kind = 'top'; ED.slot = null; ED.open = true; ED.sel = -1;
+    ED.nodes = B.clone(B.typeOf('top:apex', 'top').nodes); B.edLoadTop(null); ED.prof = 'front'; ED.crown = false; ED.other = null;
+    B.edSetSlope('peak');
+    check(ED.crown === true && B.edSlopeStyle() === 'peak' && B.edSide() && B.edSide().length === 3, 'top slope: Peak did not set a sharp crown');
+    B.edSetSlope('round');
+    check(B.edSlopeStyle() === 'round' && ED.crown === true && B.edSide(), 'top slope: Round did not round the crown');
+    B.edSetSlope('slant');
+    check(B.edSlopeStyle() === 'slant' && ED.crown === true && B.edSide(), 'top slope: Slant did not set a back-to-front slope');
+    B.edSetSlope('flat');
+    check(ED.crown === false && B.edSlopeStyle() === 'flat' && B.edSide() === null, 'top slope: Flat did not turn the crown off');
+    [ED.kind, ED.nodes, ED.crown, ED.other, ED.prof, ED.open, ED.slot, ED.sel] = was;
+  }
   // owner, 2026-12-10: the edge, border and model builder, step 1
   {
     // the Bevel Front on a base: set 2" in on top, down the front to a 1.5" nosing; both can be typed
