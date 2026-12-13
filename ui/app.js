@@ -547,6 +547,19 @@
       m.textContent = text; m.hidden = !text; m.classList.toggle("bad", bad);
     });
   }
+  // ---- Library tab: Import Flexi (owner, 2026-12-12), beside Import Monu-Cad and the same way round: the host picks
+  // the file (.fs, .eps, .plt or .scv), draws it as one undo step and shows its message box; the words stay here.
+  function importFlexi() {
+    if (libBusy) return;
+    libBusy = true;
+    var b = $("libImportFlexi"), m = $("libMsg");
+    b.disabled = true; b.textContent = "Importing";
+    send("library.importFlexi", {}).then(function (res) {
+      libBusy = false; b.disabled = false; b.textContent = "Import Flexi";
+      var bad = !res || !!res.error, text = bad ? (res && res.error) || "The Flexi file could not be imported." : res.message || "";
+      m.textContent = text; m.hidden = !text; m.classList.toggle("bad", bad);
+    });
+  }
   // ---- "Changed in DeepCarve": the order was changed on the site since this PC last opened it ----
   // chgBy[orderId]: the words shown in the order's details until OK (the host has already saved the order as seen).
   // The words come from reads that already happen: the order list (o.changedInDeepCarve) and the details read on open.
@@ -1826,7 +1839,9 @@
       copy(names.map(function (n, i) { return n + (dates[i] ? "\t" + dates[i] : ""); }).concat(ins.other ? [ins.other] : []).join("\n"), null, copyNote);
     }
     else if (name === "importMonuCad") importMonuCad();
+    else if (name === "importFlexi") importFlexi();
     else if (name === "libHelp") { closePopovers(); send("openTools", { panel: "help/monu-cad" }); }
+    else if (name === "libFlexiHelp") { closePopovers(); send("openTools", { panel: "help/flexi" }); }
     else if (name === "libFonts") { closePopovers(); send("openSettingsDocker", { section: "folders" }); }
   }
   function setQuery(q) {

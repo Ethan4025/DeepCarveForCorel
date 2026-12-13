@@ -42,7 +42,7 @@ namespace DeepCarve.Corel.Workspace
                 case "Shapes": return "Shape tools: granite pieces, 3-D look, reflection and arcs, moldings, vases, benches and the sundial.";
                 case "Effects": return "Effects tools: chisel bevel (V-cut look), remove bevels, and hide or show the drop shadows, inner shadows, chisel bevels and plain see-through of the drawing.";
                 case "Design": return "Design tools: band section box and build band.";
-                case "Library": return "Library: the shop library of monument templates and emblems (place, save, replace an emblem, resize a template) and Import Monu-Cad.";
+                case "Library": return "Library: the shop library of monument templates and emblems (place, save, replace an emblem, resize a template), Import Monu-Cad and Import Flexi.";
                 // owner Q1, 2026-12-08: emblems get their own drop-down (emblems round 1, 2026-12-09)
                 case "Emblems": return "Emblem tools: mark as emblem, not an emblem, compound emblems that touch into one piece, and uncompound it again. Panels built with the Panels tools count as emblems without a mark.";
                 case "Lines": return "Line tools: stroke widths, contour, Stroke to Shape, checks and clean-up.";

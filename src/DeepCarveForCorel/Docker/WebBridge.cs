@@ -97,6 +97,7 @@ namespace DeepCarve.Corel
                 case "useFile":
                 case "placeInscription":      // lettering into the drawing, like the Lettering tools
                 case "library.importMonuCad": // a Monu-Cad drawing or emblem into the drawing, like the Library tool
+                case "library.importFlexi":   // a Flexi (.fs, .eps, .plt, .scv) file into the drawing, like the Library tool
                     return true;
                 default:
                     return PictureActions.Locked(action)       // ceramic and etching pictures brought in, saved, uploaded
@@ -381,6 +382,20 @@ namespace DeepCarve.Corel
                                 Tools.ToolCatalog.RunForWindow(Tools.LibraryTools.ImportMonuCadId, new Tools.ToolArgs());
                                 // message: null when the file pick was cancelled (nothing imported)
                                 result = new { ok = true, message = Tools.MonuCadImport.LastResult };
+                            }
+                            catch (Tools.ToolStop stop) { result = new { error = stop.Message }; }
+                        }
+                        break;
+                    }
+                    case "library.importFlexi":      // Library tab: Import Flexi (owner, 2026-12-12), the same way as Import Monu-Cad
+                    {
+                        using (_artboards.Hold())
+                        {
+                            if (Tools.ToolKit.Running || Tools.ToolCatalog.Active) { result = new { error = WindowBridge.BusyWords }; break; }
+                            try
+                            {
+                                Tools.ToolCatalog.RunForWindow(Tools.LibraryTools.ImportFlexiId, new Tools.ToolArgs());
+                                result = new { ok = true, message = Tools.FlexiImport.LastResult };
                             }
                             catch (Tools.ToolStop stop) { result = new { error = stop.Message }; }
                         }

@@ -15,6 +15,7 @@ namespace DeepCarve.Corel.Tools
     internal static class LibraryTools
     {
         internal const string ImportMonuCadId = "library.import-monucad";
+        internal const string ImportFlexiId = "library.import-flexi";
         internal const string PlaceId = "library.place", SaveTemplateId = "library.save-template", SaveEmblemId = "library.save-emblem";
         internal const string ReplaceEmblemId = "library.replace-emblem", ResizeId = "library.resize-template";
 
@@ -93,6 +94,13 @@ namespace DeepCarve.Corel.Tools
                 Id = ImportMonuCadId, Group = "Library", Section = "Import", Caption = MonuCadImport.Title,
                 Tip = "Brings in one Monu-Cad file: a drawing (.mcd) as granite pieces with its lettering and art, an emblem (.mcc) as one group. Check the lettering spacing before cutting.",
                 Run = MonuCadImport.Run
+            };
+            // owner, 2026-12-12: Import Flexi next to Import Monu-Cad
+            yield return new ToolDef
+            {
+                Id = ImportFlexiId, Group = "Library", Section = "Import", Caption = FlexiImport.Title,
+                Tip = "Brings in one Flexi file: a FlexiSIGN document (.fs), or an .eps, .plt or .scv export, true size as one shape of cutting outlines. Live text with no outlines in the file is left out.",
+                Run = FlexiImport.Run
             };
         }
 

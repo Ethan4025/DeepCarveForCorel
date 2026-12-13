@@ -137,6 +137,16 @@
   as typed capital text; Monu-Cad's text has no capitals to go by.
 - Not planned: bulk import of a whole folder (stays in the converter); Monu-Cad fonts or demo files in the setup (never).
 
+## Import Flexi (owner, 2026-12-12; built, code only, not yet tried in CorelDRAW)
+
+- Built: Library tab button **Import Flexi** next to Import Monu-Cad (`library.importFlexi` in WebBridge), the Library
+  drop-down entry (`library.import-flexi`), `Tools\Library\FlexiImport.cs`, the readers in `src\DeepCarveForCorel\SignFiles\`
+  (ported from Documents\Sign Files Converted\Converter; keep the two the same in what they read), help page `ui\help\flexi.md`.
+- To try in CorelDRAW: a .fs from 1-Designs\2026 with no drawing open (new page sized round it), one with a drawing open,
+  one with a granite piece selected (centered on it), a CASmate .scv from yDesigns\Books\CD1 with live text (words listed),
+  a .plt and an .eps; Ctrl+Z takes each back in one step.
+- Not done: Gerber OMEGA job files (.gsp, none found; OMEGA EPS exports work), EnRoute .enr (owner: skip).
+
 ## Order change request (owner answer 5; round 7 batch cr, built 2026-12-07 night, code only, SENDING SWITCHED OFF)
 **Beta check, round 11 (2026-12-08, docs\Beta-2026-12-08.md section 1): keep sending OFF.** The add-on's own body for a
 size change was answered **409 PRICING_CHANGED** by beta: the server checks the prices in a change request, as the quote

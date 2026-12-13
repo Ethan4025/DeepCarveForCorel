@@ -35,6 +35,8 @@ window.DCMock = (function () {
       if (action === "getInscription") return { signedOut: true };
       if (action === "placeInscription") return { error: "Sign in to DeepCarve first. The inscription comes from the order on DeepCarve (sample orders have none to place)." };
       // Library tab: a made-up answer of Import Monu-Cad (nothing is read or drawn in the preview)
+      // Library tab: a made-up answer of Import Flexi (owner, 2026-12-12)
+      if (action === "library.importFlexi") return { ok: true, message: "The Flexi document 26001 came in as one shape, 24 × 12 in, on the middle of the page: 38 outlines.\n\nNothing was marked as a granite piece or an emblem: use Mark as granite piece or Mark as emblem where it fits." };
       if (action === "library.importMonuCad") return { ok: true, message: "Check the lettering before cutting: Monu-Cad's letter spacing may have shifted in the import. Check the spacing of every line against the Monu-Cad drawing. The words are on the hidden LETTERING_TEXT layer.\n\n1 granite piece marked (use Not a granite piece for any that is not granite), 3 lettering lines, 1 emblem." };
       var mst = mockStage(action, payload); if (mst) return mst;
       var ml = mockLibrary(action, payload); if (ml) return ml;
@@ -92,7 +94,7 @@ window.DCMock = (function () {
     // the starting folders, no pictures, nothing read or saved on disk and nothing drawn
     var libMock = null;
     function mockLibrary(action, payload) {
-      if (action.indexOf("library.") !== 0 || action === "library.importMonuCad") return null;
+      if (action.indexOf("library.") !== 0 || action === "library.importMonuCad" || action === "library.importFlexi") return null;
       if (!libMock) libMock = {
         monument: { folders: ["Benches", "Bevels", "Companions", "Cremation", "Flats", "Infants", "Monu-Cad", "Singles", "Slants", "Uprights"],
           items: [
