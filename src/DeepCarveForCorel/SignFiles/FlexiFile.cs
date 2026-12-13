@@ -18,7 +18,7 @@ namespace SignFiles
         // object = u8 version, then fields to the end of the enclosing block
         // field  = u8 tag, uW length (counts the tag and length bytes too), data
         // list   = u16 count, then per item: u32 id, u32 classIndex, uW size, object, u16 0x900D end mark
-        // W (the width of every length) is 4 or 8 bytes; fixed per stream and found by trial.
+        // W (the width of every length) is 4 or 8 bytes; fixed per stream and found by trying both.
         internal struct Field { public int Tag; public long S, E; }
         internal sealed class Fields { public int Ver; public List<Field> F; public Field? Get(int tag) { foreach (var f in F) if (f.Tag == tag) return f; return null; } }
         internal sealed class Item { public uint Id; public string Cls; public long S, E; }
