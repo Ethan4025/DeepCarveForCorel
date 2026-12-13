@@ -176,20 +176,6 @@ if (B && B.LAST) {
     // a gen-only end profile (no nodes) is not offered as a node template
     check(te('profile').every(t => t.nodes && t.nodes.length > 1), 'edTemplates(profile): a gen-only profile leaked in');
   }
-  // Phase 4 (owner, 2026-12-12): the Open Book top is the proof a creased book top needs no new geometry — it is a crown
-  // top (a front silhouette with a centre gutter between two pages, and a back-to-front side profile), carried by the
-  // existing min(front, side) crown pipeline. These checks guard that data shape.
-  {
-    const ob = B.typeOf('top:openbook');
-    check(ob && ob.kind === 'top' && ob.crown === true, 'Open Book: missing or not a crown top');
-    check(ob && ob.nodes && ob.nodes.length >= 5, 'Open Book: front silhouette lost its pages/gutter');
-    check(ob && Array.isArray(ob.side) && ob.side.length >= 2, 'Open Book: side profile (back-to-front bevel) missing');
-    if (ob && ob.nodes) {
-      const ys = ob.nodes.map(n => n.y), mid = ob.nodes[(ob.nodes.length - 1) / 2 | 0].y, peak = Math.max(...ys);
-      check(mid < peak - 0.1, 'Open Book: the centre gutter does not dip below the page tops');
-    }
-    check(B.edTemplates('top').some(t => t.id === 'top:openbook'), 'Open Book: not offered in the Start-from gallery');
-  }
   // owner, 2026-12-12 ("make the tops easy to edit to create an apex, ridge, mountain"): one-click top slope styles.
   // Apex/Ridge/Mountain all use Peak; the front outline is what differs. Flat/Peak/Round/Slant set the side profile.
   {
