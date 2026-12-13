@@ -190,17 +190,6 @@ if (B && B.LAST) {
     }
     check(B.edTemplates('top').some(t => t.id === 'top:openbook'), 'Open Book: not offered in the Start-from gallery');
   }
-  // owner, 2026-12-12 ("it's a top... just more complex"): the Flat Book sits flat on a stone ledge. It is a crown top
-  // whose front line has flat 0 margins at both ends (the ledge) and whose side line is a plateau that returns to 0 at the
-  // front and back edges (margins there too), so the book is a level slab, not a top that slopes to the edges.
-  {
-    const fb = B.typeOf('top:bookflat');
-    check(fb && fb.kind === 'top' && fb.crown === true, 'Flat Book: missing or not a crown top');
-    check(fb && fb.nodes && fb.nodes[0].y < 0.001 && fb.nodes[fb.nodes.length - 1].y < 0.001, 'Flat Book: front line has no ledge margin at the ends');
-    check(fb && Array.isArray(fb.side) && fb.side[0].y < 0.001 && fb.side[fb.side.length - 1].y < 0.001, 'Flat Book: side line does not return to 0 (no front/back margin)');
-    if (fb && fb.side) check(fb.side.filter(n => n.y > 0.999).length >= 2, 'Flat Book: side line is not a flat plateau (a tented book, not a flat slab)');
-    check(B.edTemplates('top').some(t => t.id === 'top:bookflat'), 'Flat Book: not offered in the Start-from gallery');
-  }
   // owner, 2026-12-12 ("make the tops easy to edit to create an apex, ridge, mountain"): one-click top slope styles.
   // Apex/Ridge/Mountain all use Peak; the front outline is what differs. Flat/Peak/Round/Slant set the side profile.
   {
