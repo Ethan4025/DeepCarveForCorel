@@ -142,6 +142,8 @@ namespace DeepCarve.Corel
             }
             // Check now (owner, 2026-12-09): asks the update server off CorelDRAW's thread, answers when it is done
             if (action == "updates.checkNow") { var _ = CheckNowAsync(id); return; }
+            // Settings > Virtual Display > Test key (2026-12-12): asks the Virtual Display off CorelDRAW's thread
+            if (action == "display.testKey") { var _ = TestKeyAsync(id); return; }
             try
             {
                 switch (action)
@@ -162,6 +164,10 @@ namespace DeepCarve.Corel
                     case "toolSettings.reset": result = SettingsBridge.Reset(payload); break;
                     // About and updates (owner, 2026-12-09): { setUp, version, channel, checkOnStart, lastCheck, lastResult, state, available }
                     case "updates.status": result = Updates.UpdateService.Status(); break;
+                    // Virtual Display key for Add to Display (owner, 2026-12-12; Proof3D\DisplayLibrary.cs): kept encrypted on this PC, never logged
+                    case "display.key": result = Proof3D.DisplayLibrary.KeyState(); break;
+                    case "display.setKey": result = Proof3D.DisplayLibrary.SetKey(payload); break;
+                    case "display.clearKey": result = Proof3D.DisplayLibrary.ClearKey(); break;
                     case "updates.set": result = Updates.UpdateService.SetOptions(payload); break;   // { checkOnStart }
                     // Settings > Updates (owner, 2026-12-09): the same Update and Cancel update as the prompt and the DeepCarve window
                     case "updates.install":
@@ -255,6 +261,15 @@ namespace DeepCarve.Corel
                 result = Updates.UpdateService.Status();
             }
             catch (Exception ex) { Log.Write("settings docker: updates.checkNow failed: " + ex.GetType().Name); result = new { error = "The update check did not work." }; }
+            Post(new { id, payload = result });
+        }
+
+        private async Task TestKeyAsync(string id)
+        {
+            object result;
+            try { result = await Task.Run(() => Proof3D.DisplayLibrary.TestKeyAsync()).ConfigureAwait(false); }
+            catch (ToolStop stop) { result = new { error = stop.Message }; }
+            catch (Exception ex) { Log.Write("settings docker: display.testKey failed: " + ex.GetType().Name); result = new { error = "The key could not be tested." }; }
             Post(new { id, payload = result });
         }
 

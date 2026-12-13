@@ -27,6 +27,9 @@ namespace DeepCarve.Corel.Proof3D
     ///   faceArtPicture -> one face's picture the old way (Proof3DArt.Export, a temporary document), only on the click of
     ///                 "Make picture the old way" under the view.
     ///   chunk, savePicture, saveAr -> Save Picture (a new proof version, uploaded) and Make AR file (Proof3DSave, p3c).
+    ///   displayKey, addToDisplay -> Add to Display (owner, 2026-12-12): whether a Virtual Display key is saved, and the
+    ///                 .glb sent to the shop's Virtual Display library (DisplayLibrary), with its finishing details;
+    ///                 displayPaint: the paint on each piece for those details.
     /// </summary>
     internal static class Proof3DHost
     {
@@ -38,11 +41,12 @@ namespace DeepCarve.Corel.Proof3D
         public static bool RelayAllowed(string action) => action != null && Relayed.Contains(action, StringComparer.Ordinal);
 
         /// <summary>The calls that wait for DeepCarve (Save Picture uploads): the docker awaits <see cref="CallAsync"/>.</summary>
-        public static bool IsAsync(string action) => action == "savePicture";
+        public static bool IsAsync(string action) => action == "savePicture" || action == "addToDisplay";
 
         public static System.Threading.Tasks.Task<object> CallAsync(string action, JObject args)
         {
             if (action == "savePicture") return Proof3DSave.SavePictureAsync(args);
+            if (action == "addToDisplay") return DisplayLibrary.AddAsync(args);
             return System.Threading.Tasks.Task.FromResult(Call(action, args));
         }
 
@@ -57,6 +61,11 @@ namespace DeepCarve.Corel.Proof3D
                 case "faceArtPicture": return FaceArtPicture(args);
                 case "chunk": return Proof3DSave.Chunk(args);
                 case "saveAr": return Proof3DSave.SaveAr(args);
+                case "displayKey": return DisplayLibrary.KeyState();
+                // the Settings docker's Virtual Display tab, opened from the page's "no key" note
+                case "openDisplaySettings": SettingsDocker.Show("display/key"); return new { ok = true };
+                // the paint on each piece, for Add to Display's finishing details (read only)
+                case "displayPaint": return DisplayLibrary.Paint(args);
                 // owner, 2026-12-10: why a design is shown flat is not said on the page any more: one line in the log
                 case "log":
                 {

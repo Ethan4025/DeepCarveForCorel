@@ -27,6 +27,8 @@
     <PackageReference Include="Newtonsoft.Json" Version="$(DcNewtonsoftJsonVersion)" />
     <!-- part of .NET Framework 4.8: the calls to DeepCarve (Connection\DeepCarveSession.cs) -->
     <Reference Include="System.Net.Http" />
+    <!-- part of .NET Framework 4.8: the Virtual Display shop key kept encrypted for this Windows user (Proof3D\DisplayLibrary.cs) -->
+    <Reference Include="System.Security" />
     <!-- CorelDRAW's object model hands some values back as "dynamic" (e.g. Properties[name, id]) -->
     <Reference Include="Microsoft.CSharp" />
   </ItemGroup>

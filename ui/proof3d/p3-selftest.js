@@ -825,5 +825,69 @@ for (const m of html.matchAll(/<script src="([^"]+)"/g)) check(fs.existsSync(pat
 { const at = n => html.indexOf('<script src="proof3d/' + n + '"'); check(at('p3-carve.js') > 0 && at('p3-carve.js') < at('p3-map.js'), 'proof3d.html loads p3-carve.js before p3-map.js (the carving)'); }
 check(/data-view="reset"/.test(html) && (html.match(/class="primary"/g) || []).length === 1, 'one navy button and a Reset View');
 
+// Add to Display (owner, 2026-12-12): the lettering and the design are kept or left out by the two answers
+{
+  const D = require(path.join(here, 'p3-display.js'));
+  const vec = { v: 1, box: [0, 0, 10, 8], hash: 'H', shapes: [{ d: 'M0 0', text: true, id: 1 }, { d: 'M1 1', id: 2 }, { d: 'M2 2', id: 3 }], classes: [] };
+  const arts = { s1: [{ stone: 's1', key: 'main.front', label: 'Front', vec }, { stone: 's1', key: 'main.back', label: 'Back', vec: Object.assign({}, vec, { shapes: [{ d: 'M0 0', text: true, id: 1 }] }) }],
+                 s2: [{ stone: 's2', key: 'main.front', label: 'Front', url: 'https://dcart.local/x.png' }] };
+  const all = D.filter(arts, { text: true, design: true });
+  check(all.arts.s1.length === 2 && all.arts.s1[0].vec.shapes.length === 3 && all.arts.s1[0].vec.hash === 'H' && all.arts.s2.length === 1 && !all.left.length, 'display: both wanted keeps everything as it is');
+  const noText = D.filter(arts, { text: false, design: true });
+  check(noText.arts.s1.length === 1 && noText.arts.s1[0].vec.shapes.every(s => !s.text) && noText.arts.s1[0].vec.shapes.length === 2 && noText.arts.s1[0].vec.hash !== 'H', 'display: no lettering leaves the text out (a face of lettering only goes) with a new hash');
+  check(!noText.arts.s2 && noText.left.join() === 'Front', 'display: a picture made the old way cannot be split and is left out');
+  const noDesign = D.filter(arts, { text: true, design: false });
+  check(noDesign.arts.s1.length === 2 && noDesign.arts.s1.every(a => a.vec.shapes.every(s => s.text)), 'display: no design keeps only the lettering');
+  check(!Object.keys(D.filter(arts, { text: false, design: false }).arts).length, 'display: neither leaves the plain stones');
+  check(vec.shapes.length === 3 && arts.s1[0].vec.hash === 'H', 'display: the faces read are not changed');
+  const c = D.counts(arts);
+  check(c.text === 2 && c.design === 2 && c.pictures === 1, 'display: counts the lettering and the design shapes');
+  check(JSON.stringify(D.size([0.9144, 0.762, 0.2032])) === '[0.914,0.762,0.203]' && D.size([0, 1, 1]) === null && D.size(null) === null, 'display: the size in meters, to the mm');
+  check(D.name('ORD-12', ['Die', 'Base']) === 'ORD-12 Die, Base' && D.name(null, []) === 'Monument' && D.name(null, ['a', 'b', 'c', 'd', 'e']) === 'a, b, c and 2 more', 'display: the first name');
+  check(/id="p3Disp"/.test(fs.readFileSync(path.join(ui, 'proof3d.html'), 'utf8')), 'proof3d.html has the Add to Display button');
+
+  // the finishing details and the design packet (owner, 2026-12-12: "send everything that is not standard")
+  check(D.feetInches(36) === '3-0' && D.feetInches(8) === '0-8' && D.feetInches(28) === '2-4' && D.feetInches(42.5) === '3-6 1/2'
+        && D.feetInches(11.99) === '1-0' && D.feetInches(0) === '', 'display: sizes in feet-inches as a shop writes them');
+  const quote = { many: true, parts: [
+      { id: 'main', name: 'Die', piece: 'main', role: 'die', item: 'Upright', granite: 'Georgia Grey', dims: { length: 36, width: 8, height: 28 } },
+      { id: 'p2', name: 'Base', piece: 'p2', role: 'base', item: 'Base', granite: 'Georgia Grey', dims: { length: 42, width: 14, height: 6 } }],
+    asks: {
+      main: { services: ['Starburst'], shape: { top: 'top:serp', topName: 'Serp Top', left: 'side:straight', right: 'side:taper' },
+        finishing: [{ kind: 'face', face: 'left', label: 'Left End', finishName: 'Rock Pitch' },
+                    { kind: 'edge', label: 'Top Edge', finishName: 'Rock Pitch', size: '1', run: { from: 2, to: 8 } },
+                    { kind: 'addition', label: 'Vase Hole', qty: 2, finishName: 'Polished' }] },
+      p2: { services: [], shape: { top: 'top:flat', topName: 'Flat Top' }, finishing: [] } } };
+  const stones = [{ stone: 's1', name: 'Smith', quote }];
+  const paint = { 's1|main': [{ paint: 'White', sqIn: 42.04 }], 's1|p2': [] };
+  const det = D.details(stones, { text: true, design: true, paint });
+  const g = t => det.find(x => x.title === t), v = (t, l) => ((g(t) || { lines: [] }).lines.find(x => x.label === l) || {}).value;
+  check(det && v('Die', 'Size') === '3-0 x 0-8 x 2-4 (36 x 8 x 28 in, W x T x H)' && v('Base', 'Size') === '3-6 x 1-2 x 0-6 (42 x 14 x 6 in, W x T x H)',
+        'display: each piece is a group with its size: ' + JSON.stringify(det));
+  check(v('Die', 'Top shape') === 'Serp Top' && v('Die', 'Right end') === 'Taper' && v('Die', 'Left end') === undefined && v('Die', 'Left End') === 'Rock Pitch'
+        && v('Die', 'Top Edge') === 'Rock Pitch, 1 in, from 2 to 8 in' && v('Die', 'Vase Hole') === '2 x Vase Hole, Polished', 'display: the finishing that is not standard is listed');
+  check(v('Base', 'Faces') === 'Shop standard' && v('Die', 'Faces') === undefined, 'display: a piece at the shop standard says so');
+  check(v('Paint', 'Die: White') === '42 sq in' && v('Services', 'Die') === 'Starburst' && !g('Notes'), 'display: paint and services');
+  const det2 = D.details(stones, { text: false, design: true, paint, left: ['Back'] });
+  check(!det2.some(x => x.title === 'Paint') && det2.find(x => x.title === 'Notes').lines.some(l => /lettering was left off/.test(l.value))
+        && det2.find(x => x.title === 'Notes').lines.some(l => l.label === 'Left off' && /^Back/.test(l.value)), 'display: no paint when the lettering is left off, and the notes say why');
+  check(D.details([{ stone: 's', name: 'x', quote: null }], { text: true, design: true }) === null && D.details(null, {}) === null, 'display: nothing read, no details');
+  const long = { many: false, parts: [{ id: 'main', name: 'N'.repeat(500), dims: { length: 1, width: 1, height: 1 } }],
+    asks: { main: { finishing: Array.from({ length: 90 }, (_, i) => ({ kind: 'face', label: 'Face ' + i + '\n\tx', finishName: 'F'.repeat(300) })) } } };
+  const d3 = D.details([{ stone: 's', name: 'S', quote: long }], { text: true, design: true });
+  check(d3[0].title.length === 200 && d3[0].lines.length === 60 && /more not listed/.test(d3[0].lines[59].value)
+        && d3[0].lines.every(l => l.value.length <= 200 && !/[\n\t]/.test(l.label)), 'display: details kept within the Display\'s limits');
+  const many = Array.from({ length: 30 }, (_, i) => ({ stone: 's' + i, name: 'Stone ' + i, quote: long }));
+  const d4 = D.details(many, { text: true, design: true });
+  check(d4.length <= 20 && Buffer.byteLength(JSON.stringify(d4)) <= 32 * 1024, 'display: at most 20 groups and 32 KB');
+  const pk = D.packet(stones, { text: true, design: true, paint });
+  check(pk.version === 1 && pk.units === 'in' && pk.stones[0].asks.main.finishing.length === 3 && pk.paint['s1|main'][0].paint === 'White', 'display: the packet keeps what the details were made from');
+  check(JSON.stringify(D.packet(stones, { text: false, design: true, paint }).paint) === '{}' && D.packet([], {}) === null, 'display: no paint in the packet without the lettering');
+  const big = D.packet(many, { text: true, design: true });
+  check(big === null || (Buffer.byteLength(JSON.stringify(big)) <= 64 * 1024 && !big.stones[0].asks), 'display: the packet is 64 KB or less');
+  const app = fs.readFileSync(path.join(here, 'p3-app.js'), 'utf8');
+  check(!/^\s+let [^;]*\bheld\b/m.test(app.split('async function load(')[1] || ''), 'p3-app.js: load() does not hide the stones kept for Add to Display');
+}
+
 // the dress checks above finish a moment later (promises): said once they are done
 setTimeout(() => console.log(fails.length ? fails.map(f => '3D Proof page: ' + f).join('\n') : '3D Proof page OK'), 50);

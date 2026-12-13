@@ -747,6 +747,7 @@
       case "graniteSwitches": return graniteSwitchRows(ctx);
       case "link": return linkRow(ctx, def);
       case "updates": return UPDATES.rows(ctx);   // About and updates (owner, 2026-12-09): ui/settings-updates.js
+      case "displayKey": return DISPLAY.rows(ctx);  // Virtual Display key (owner, 2026-12-12): ui/settings-display.js
     }
     return null;
   }
@@ -843,6 +844,8 @@
   var SHOP_SETUP = NS.shopSetup(KIT), shopSetupRows = SHOP_SETUP.shopSetupRows;
   // About and updates (owner, 2026-12-09): ui/settings-updates.js
   var UPDATES = NS.updates(KIT);
+  // Virtual Display key for Add to Display (owner, 2026-12-12): ui/settings-display.js
+  var DISPLAY = NS.display(KIT);
 
   // ---- Granite: library folders and the questions -------------------------------------------------
   var GRANITE_SWITCH = {

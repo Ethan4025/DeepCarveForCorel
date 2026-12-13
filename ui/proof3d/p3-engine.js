@@ -262,7 +262,25 @@
     // an assembly's meshes are keyed "uid|key" by the builder (round 14): turned into the face pages' keys (P3Map.keyInfo,
     // shared with the Shape Builder's own 3D view since owner, 2026-12-08)
     const { keyBoxes, rough, keyParts } = window.P3Map.keyInfo(T, group);
-    return { group, box: { min: box.min.toArray(), max: box.max.toArray() }, notes, item, faces, keyBoxes, keyParts, rough };
+    return { group, box: { min: box.min.toArray(), max: box.max.toArray() }, notes, item, faces, keyBoxes, keyParts, rough, quote: quoteOf(C) };
+  }
+
+  /* Add to Display's finishing details (owner, 2026-12-12: "send everything that is not standard"): each piece of the stone
+     the builder holds now, as Request Quote reads it (SBCore.exportAll: sizes, item type, granite, and only the faces that
+     are not at the shop's standard finish, every edge, border and addition, the services). A plain copy; null when this
+     builder has no exportAll or it fails (the monument is still sent, without details). */
+  function quoteOf(C) {
+    try {
+      if (typeof C.exportAll !== 'function') return null;
+      const ex = C.exportAll(), G = C.GRANITE || {};
+      const parts = (ex.parts || []).map(p => ({
+        id: String(p.id || ''), name: String(p.name || ''), piece: p.piece == null ? null : String(p.piece),
+        role: p.pieceRole ? String(p.pieceRole) : null, item: p.item ? String(p.item.name || p.item.id || '') : '',
+        granite: p.granite ? String(G[p.granite] || p.granite) : '',
+        dims: p.dims ? { length: +p.dims.length || 0, width: +p.dims.width || 0, height: +p.dims.height || 0 } : null
+      }));
+      return JSON.parse(JSON.stringify({ many: !!ex.many, parts, asks: ex.asks || {} }));
+    } catch (e) { console.warn('3D Proof: the finishing was not read', e); return null; }
   }
 
   window.P3Engine = {

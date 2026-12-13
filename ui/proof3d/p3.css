@@ -34,3 +34,19 @@ button:disabled{cursor:default;opacity:.5}
 .primary:hover:not(:disabled){background:var(--navy-dark)}
 /* the hidden Shape Builder that builds the stones: drawn (WebGL needs it) but never seen or clicked */
 .p3engine{position:fixed;left:0;top:0;width:320px;height:240px;opacity:0;pointer-events:none;z-index:-1;border:0}
+/* Add to Display (owner, 2026-12-12): the two questions, over the view */
+.p3dlg{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(17,24,39,.35);padding:12px}
+.p3dlg[hidden]{display:none}
+.p3box{background:#fff;border-radius:10px;border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.18);width:100%;max-width:400px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.p3box h2{margin:0;font-size:15px;font-weight:600;color:var(--navy)}
+.p3sub{margin:0;color:var(--muted);line-height:1.45;font-size:12px}
+.p3fld{display:flex;flex-direction:column;gap:4px;font-weight:500}
+.p3fld input{font:inherit;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px}
+.p3fld input:focus,.p3q input:focus-visible{outline:2px solid var(--navy);outline-offset:1px}
+.p3q{border:0;margin:0;padding:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
+.p3q legend{float:left;width:100%;padding:0 0 4px;font-weight:500}
+.p3q label{display:inline-flex;align-items:center;gap:5px}
+.p3hint{color:var(--muted);font-size:12px}
+.p3acts{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
+.p3acts .go{background:var(--navy);color:#fff}
+.p3acts .go:hover:not(:disabled){background:var(--navy-dark)}

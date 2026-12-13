@@ -226,6 +226,13 @@
         rows: [{ special: "link", act: "dockerSettings", label: "Autosave and plot files", link: "Open", find: "order drawings autosave save order drawings automatically every minutes plot files per piece rules DeepCarve Orders docker own settings page",
                  text: "Autosave and plot files per piece: on the DeepCarve Orders docker's Settings page." }] }
     ] },
+    // owner, 2026-12-12: Add to Display in the 3D Proof signs in to the Virtual Display with a shop key pasted here once
+    // (ui/settings-display.js; kept on this PC only, never in the shop's shared settings)
+    { id: "display", name: "Virtual Display", title: "Virtual Display", groups: [
+      { id: "key", title: "Virtual Display key", scope: "pc",
+        help: "The key Add to Display uses to send monuments from the 3D Proof to your Virtual Display library.",
+        rows: [{ special: "displayKey" }] }
+    ] },
     // owner, 2026-12-09: the add-on checks the private releases repo each time CorelDRAW opens (ui/settings-updates.js).
     // Its own tab, last in the row: he could not find it as the last group of the Proofs tab ("neither is there").
     { id: "updates", name: "Updates", title: "About and updates", groups: [
@@ -242,7 +249,7 @@
                       colors: "engraving", granite: "granite", shapes: "stones", shapebuilder: "stones", plot: "plot", proofs: "proofs",
                       pricing: "lettering", advanced: "plot" };
   // section names other dockers and older menus use -> tab (and group)
-  var ALIAS = { shop: "shop", "shop-setup": "shop/setup", setup: "shop/setup", files: "shop/folders", storage: "shop/folders", paths: "shop/folders",
+  var ALIAS = { "display-key": "display/key", display: "display/key", shop: "shop", "shop-setup": "shop/setup", setup: "shop/setup", files: "shop/folders", storage: "shop/folders", paths: "shop/folders",
                 folders: "shop/folders", advanced: "shop/corel", drawings: "shop/corel",
                 lettering: "lettering", text: "lettering", letters: "lettering", tools: "lettering", lot: "lettering/lot",
                 count: "lettering/count", "letter-count": "lettering/count", counting: "lettering/count",
