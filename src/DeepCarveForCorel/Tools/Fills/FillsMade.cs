@@ -46,8 +46,24 @@ namespace DeepCarve.Corel.Tools
     {
         /// <summary>The made pictures' file names (the only names served from the cache: SbGranites.FillFile).</summary>
         public const string SawnName = "Sawn.fil", RockName = "Rock.fil", AcrossName = "RockAcross.fil", DownName = "RockDown.fil";
-        // raise when the way a picture is made changes: every made picture is then made again
-        internal const int Version = 1;
+        // raise when the way a picture is made changes: every made picture is then made again (2: Sawn at the Granite
+        // Textures' density and never above Steeled's top less 8)
+        internal const int Version = 2;
+
+        /// <summary>
+        /// The width of a Granite Textures picture (1152 pixels for one tile of the granite). The made Sawn is made at least
+        /// this big: a shop's Gemstone Polish.fil is 256 pixels for the same tile, and a grain made in its pixels came out
+        /// about 4.5 times coarser on the stone (big soft clouds, not a fine sawn grain); the Steeled made from it too.
+        /// </summary>
+        internal const int TexturesWidth = 1152;
+
+        /// <summary>
+        /// The lightest a made Sawn is: Steeled's top (<see cref="FillsSteeled.TopFromFrost"/>) less 8, so the Steeled made
+        /// from it is always 8 levels brighter (owner: Steeled "a little brighter then the sawn"). Steeled stops at that top
+        /// so its texture shows (owner, 2026-12-11); a light granite's Sawn (163 + 0.33 x the polished lightness) would
+        /// otherwise pass it from a polished lightness of about 120.
+        /// </summary>
+        internal const double SawnTop = FillsSteeled.TopFromFrost - 8;
 
         private static readonly object Gate = new object();
         private static readonly Dictionary<string, string> Failed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -230,17 +246,30 @@ namespace DeepCarve.Corel.Tools
             double sdP = Spread(P);
             uint s0 = FillsSteeled.Fnv((seed ?? "") + "|" + k);
             double dpiX = polish.DpiX > 1 ? polish.DpiX : 96, dpiY = polish.DpiY > 1 ? polish.DpiY : 96;
-            return k == MadeKind.Sawn ? Sawn(P, pw, ph, lp, pc, sdP, s0, dpiX, dpiY) : Rock(P, pw, ph, lp, pc, sdP, s0, k);
+            if (k != MadeKind.Sawn) return Rock(P, pw, ph, lp, pc, sdP, s0, k);
+            // Sawn at the Granite Textures' density: a smaller Polish picture enlarged (the same proportions, so the same
+            // tile: a tile is the granite's size in inches, whatever its pixels), and the grain sized to it
+            int big = Math.Max(pw, ph), sw = pw, sh = ph;
+            if (big < TexturesWidth)
+            {
+                double up = (double)TexturesWidth / big;
+                sw = Math.Max(2, (int)Math.Round(pw * up)); sh = Math.Max(2, (int)Math.Round(ph * up));
+                P = FillsSteeled.Pixels(polish, sw, sh);
+                dpiX *= (double)sw / pw; dpiY *= (double)sh / ph;
+            }
+            return Sawn(P, sw, sh, lp, pc, sdP, s0, dpiX, dpiY, Math.Max(sw, sh) / (double)TexturesWidth);
         }
 
         /// <summary>
-        /// Sawn: the polished picture's size (so it tiles as the polished one does). Like a sawn granite: the granite's own
-        /// color at a little over half its strength, much lighter than polished (163 + 0.33 x its lightness, never above
-        /// 232), its crystals at 0.4 of their contrast, and a fine even matte grain that repeats with the picture; no shine.
+        /// Sawn: the polished picture's proportions (so it tiles as the polished one does), at least 1152 pixels across as
+        /// the Granite Textures' pictures. Like a sawn granite: the granite's own color at a little over half its strength,
+        /// much lighter than polished (163 + 0.33 x its lightness, never above <see cref="SawnTop"/>), its crystals at 0.4 of
+        /// their contrast, and a fine even matte grain (cells 1.6 and 4 pixels of a 1152-pixel tile: <paramref name="scale"/>
+        /// is the picture's size in those) that repeats with the picture; no shine.
         /// </summary>
-        private static BitmapSource Sawn(byte[] P, int w, int h, double lp, double[] pc, double sdP, uint s0, double dpiX, double dpiY)
+        private static BitmapSource Sawn(byte[] P, int w, int h, double lp, double[] pc, double sdP, uint s0, double dpiX, double dpiY, double scale)
         {
-            double target = Math.Min(163 + 0.33 * lp, 232);
+            double target = Math.Min(163 + 0.33 * lp, SawnTop);
             double want = 15 + 0.26 * sdP;           // the real Frost.fil pictures' spread
             const double kd = 0.4, kc = 0.55;
             var N = new double[w * h];
@@ -248,7 +277,7 @@ namespace DeepCarve.Corel.Tools
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
-                    double n = 0.6 * FillsSteeled.Value(x, y, w, h, 1.6, s0 ^ 0x9e3779b9u) + 0.4 * FillsSteeled.Value(x, y, w, h, 4, s0 ^ 0x85ebca6bu);
+                    double n = 0.6 * FillsSteeled.Value(x, y, w, h, 1.6 * scale, s0 ^ 0x9e3779b9u) + 0.4 * FillsSteeled.Value(x, y, w, h, 4 * scale, s0 ^ 0x85ebca6bu);
                     N[y * w + x] = n; gs += n; gs2 += n * n;
                 }
             double gm = gs / N.Length, gsd = Math.Sqrt(Math.Max(1e-9, gs2 / N.Length - gm * gm));

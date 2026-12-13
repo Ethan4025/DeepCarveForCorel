@@ -200,15 +200,20 @@ namespace DeepCarve.Corel.Tools
 
             Try("making the Sawn and Rock Pitch pictures", () =>
             {
-                // a mid gray and a dark red polished granite with crystals
-                foreach (var polish in new[] { Picture(240, 200, (x, y, n) => (100 + n * 30, 98 + n * 30, 95 + n * 30)), Picture(160, 160, (x, y, n) => (90 + n * 25, 40 + n * 20, 35 + n * 20)) })
+                // a mid gray, a dark red and a light pink-gray (as Georgia Grey, Coral Pink: polished lightness about 155)
+                // polished granite with crystals
+                foreach (var polish in new[] { Picture(240, 200, (x, y, n) => (100 + n * 30, 98 + n * 30, 95 + n * 30)), Picture(160, 160, (x, y, n) => (90 + n * 25, 40 + n * 20, 35 + n * 20)),
+                                               Picture(256, 256, (x, y, n) => (172 + n * 30, 150 + n * 30, 145 + n * 30)) })
                 {
                     var sawn = FillsMade.Render(polish, MadeKind.Sawn, "dc/Test");
                     var steeled = FillsSteeled.Render(sawn, polish, "dc/Test");
                     double lp = FillsSteeled.MeanLight(polish), ls = FillsSteeled.MeanLight(sawn), lst = FillsSteeled.MeanLight(steeled);
-                    Check(sawn.PixelWidth == polish.PixelWidth && sawn.PixelHeight == polish.PixelHeight, "the made Sawn is not the size of the Polish picture (it would tile at another size)");
+                    Check(Math.Max(sawn.PixelWidth, sawn.PixelHeight) == FillsMade.TexturesWidth && Math.Abs((double)sawn.PixelHeight / sawn.PixelWidth - (double)polish.PixelHeight / polish.PixelWidth) < 0.01,
+                        "the made Sawn is not the Polish picture's proportions at the Granite Textures' size (it would tile at another size, or its grain be coarse): "
+                        + polish.PixelWidth + " x " + polish.PixelHeight + " -> " + sawn.PixelWidth + " x " + sawn.PixelHeight);
+                    Check(steeled.PixelWidth == sawn.PixelWidth && steeled.PixelHeight == sawn.PixelHeight, "the Steeled made from the made Sawn is not its size");
                     Check(ls > lp + 40, "the made Sawn is not much lighter than polished: " + Math.Round(lp) + " -> " + Math.Round(ls));
-                    Check(lst > ls + 3, "the made Sawn is not darker than Steeled (owner: Steeled \"a little brighter then the sawn\"): Sawn " + Math.Round(ls) + ", Steeled " + Math.Round(lst));
+                    Check(lst > ls + 5, "the made Sawn is not darker than Steeled (owner: Steeled \"a little brighter then the sawn\"): Sawn " + Math.Round(ls) + ", Steeled " + Math.Round(lst));
                     Check(FillsSteeled.Spread(sawn) < 32 && FillsMade.Chroma(sawn) < FillsMade.Chroma(polish) && FillsMade.Chroma(sawn) > FillsMade.Chroma(polish) * 0.3,
                         "the made Sawn is not a soft matte picture in the granite's color: spread " + Math.Round(FillsSteeled.Spread(sawn)) + ", color " + Math.Round(FillsMade.Chroma(polish)) + " -> " + Math.Round(FillsMade.Chroma(sawn)));
                     var rock = FillsMade.Render(polish, MadeKind.Rock, "dc/Test");
@@ -220,10 +225,22 @@ namespace DeepCarve.Corel.Tools
                     var across = FillsMade.Render(polish, MadeKind.RockAcross, "dc/Test");
                     var downP = FillsMade.Render(polish, MadeKind.RockDown, "dc/Test");
                     Check(across.PixelWidth > across.PixelHeight * 4 && downP.PixelHeight > downP.PixelWidth * 3, "the made base strips are not long strips (as Horizontal.fil / Vertical.fil)");
-                    Check(FillsSteeled.MeanLight(across) > lp && FillsSteeled.Spread(across) > FillsSteeled.Spread(polish), "the made base strip is not lighter and rougher than polished");
+                    // as the real Horizontal.fil: lighter than polished on a dark or mid granite, a little darker on a light one
+                    Check(Math.Abs(FillsSteeled.MeanLight(across) - (58 + 0.6 * lp)) < 8 && FillsSteeled.Spread(across) > FillsSteeled.Spread(polish),
+                        "the made base strip is not at the real strips' lightness (58 + 0.6 x polished) and rougher than polished: " + Math.Round(lp) + " -> " + Math.Round(FillsSteeled.MeanLight(across)));
                     Check(Same(sawn, FillsMade.Render(polish, MadeKind.Sawn, "dc/Test")) && Same(rock, FillsMade.Render(polish, MadeKind.Rock, "dc/Test")),
                         "a made picture is not the same every time");
                     Check(!Same(rock, FillsMade.Render(polish, MadeKind.Rock, "dc/Other")), "two granites' rock faces are alike (the seed is not the granite)");
+                }
+                // owner, 2026-12-12: the shop's Gemstone Polish.fil is 256 pixels for a tile the Granite Textures' pictures give
+                // 1152: the made Sawn's grain is as fine on the stone from either (it came out 4.5 times coarser from 256)
+                foreach (int size in new[] { 256, 1152 })
+                {
+                    var flat = Picture(size, size, (x, y, n) => (120 + n, 118 + n, 116 + n));
+                    var fine = FillsMade.Render(flat, MadeKind.Sawn, "dc/Grain");
+                    double coarse = Coarse(fine);
+                    Check(fine.PixelWidth == FillsMade.TexturesWidth && coarse < 0.45,
+                        "the made Sawn's grain from a " + size + "-pixel Polish picture is not fine on the stone: " + fine.PixelWidth + " pixels, " + Math.Round(coarse, 2) + " of it left in 1/128 of a tile");
                 }
                 // a black granite still gets a light gray Sawn and a dark rock face, as the real ones
                 var black = Picture(64, 64, (x, y, n) => (8 + n * 6, 8 + n * 6, 8 + n * 6));
@@ -340,6 +357,26 @@ namespace DeepCarve.Corel.Tools
             var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr24, null, px, w * 3);
             bmp.Freeze();
             return bmp;
+        }
+
+        // how much of a picture's lightness spread is left when it is averaged over squares 1/128 of its width (9 pixels of a
+        // 1152-pixel tile): near 1 for a coarse grain (clouds), low for a fine one
+        private static double Coarse(BitmapSource src)
+        {
+            int w = src.PixelWidth, h = src.PixelHeight, b = Math.Max(1, w / 128);
+            var px = FillsSteeled.Pixels(src, w, h);
+            double L(int x, int y) { int i = (y * w + x) * 4; return 0.114 * px[i] + 0.587 * px[i + 1] + 0.299 * px[i + 2]; }
+            double s = 0, s2 = 0, m = 0, m2 = 0; int n = 0, nb = 0;
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { double l = L(x, y); s += l; s2 += l * l; n++; }
+            for (int by = 0; by + b <= h; by += b)
+                for (int bx = 0; bx + b <= w; bx += b)
+                {
+                    double a = 0;
+                    for (int y = by; y < by + b; y++) for (int x = bx; x < bx + b; x++) a += L(x, y);
+                    a /= b * b; m += a; m2 += a * a; nb++;
+                }
+            double sd = Math.Sqrt(Math.Max(1e-9, s2 / n - (s / n) * (s / n))), sdb = Math.Sqrt(Math.Max(0, m2 / nb - (m / nb) * (m / nb)));
+            return sdb / sd;
         }
 
         private static bool Same(BitmapSource a, BitmapSource b)

@@ -221,6 +221,9 @@ namespace DeepCarve.Corel.Tools
             return conv;
         }
 
+        /// <summary>The lightest a Steeled made from a Frost (Sawn) picture is, so its texture shows (owner, 2026-12-11).</summary>
+        internal const double TopFromFrost = 210;
+
         /// <summary>
         /// The Steeled picture from the Frost and Polish pictures (either may be null, not both), the size of the Frost one
         /// (so it tiles at the same size as Sawn), as 24-bit BGR. Owner, 2026-12-11: the first Steeled ("a little brighter
@@ -230,7 +233,8 @@ namespace DeepCarve.Corel.Tools
         /// lit from the upper right (bumps about 9 and 4 pixels across) and a very fine grain, the same on every repeat. Its
         /// average is the Frost picture's plus 8 levels of 255 but never above 210, and never below 204 (owner, 2026-12-11: it was
         /// a little too dark on darker colors), so the texture always shows (a light
-        /// granite's Steeled can come out a little darker than its Sawn on average; its crystals still read lighter).
+        /// granite's Steeled can come out a little darker than its real Frost.fil on average; its crystals still read lighter.
+        /// A Sawn DeepCarve makes stops 8 below that top, FillsMade.SawnTop, so the Steeled made from it is always brighter).
         ///   With only a Polish picture: that one at 0.6 of its contrast, lifted half way to white, with the same surface.
         /// </summary>
         internal static BitmapSource Render(BitmapSource frost, BitmapSource polish, string seed)
@@ -251,7 +255,7 @@ namespace DeepCarve.Corel.Tools
                 pFlat = Math.Max(0, (18 - d) / 18);   // 1 for a polished picture with no crystals to speak of
             }
             bool fromFrost = frost != null;
-            double target = fromFrost ? Math.Max(Math.Min(bL + 8, 210), 204) : bL + 0.5 * (255 - bL);
+            double target = fromFrost ? Math.Max(Math.Min(bL + 8, TopFromFrost), 204) : bL + 0.5 * (255 - bL);
             double kB = fromFrost ? 0.45 + 0.6 * pFlat : 0.6, kP = 0.95;
             uint s0 = Fnv(seed ?? "");
             // the pitted surface: a height field, lit across its diagonal
