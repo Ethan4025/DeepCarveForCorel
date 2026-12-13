@@ -109,6 +109,12 @@ namespace DeepCarve.Corel
         internal static string NoteEvent(string text)
             => JsonConvert.SerializeObject(new { type = "hostNote", payload = new { text } }, Json);
 
+        /// <summary>The unsolicited { type: "companySyncPrompt", payload: { company, savedBy, savedAt } } event: the add-on's
+        /// settings differ from the company's shared copy, so the page asks "Sync settings?". The page answers with
+        /// companySync.apply (load the company copy over this PC's) or companySync.decline (keep this computer's).</summary>
+        internal static string CompanySyncPrompt(string company, string savedBy, string savedAt)
+            => JsonConvert.SerializeObject(new { type = "companySyncPrompt", payload = new { company, savedBy, savedAt } }, Json);
+
         /// <summary>The unsolicited { type: "subscription", payload: { locked, message } } event.</summary>
         internal static string SubscriptionEvent()
         {
@@ -545,9 +551,20 @@ namespace DeepCarve.Corel
                         break;
                     case "toolSettings.set":      // { key, value }
                         result = SettingsBridge.Set(payload);
+                        Policy.CompanyConfigHook.OnSettingSaved((string)payload["key"]);
                         break;
                     case "toolSettings.reset":    // { key }
                         result = SettingsBridge.Reset(payload);
+                        Policy.CompanyConfigHook.OnSettingSaved((string)payload["key"]);
+                        break;
+                    // the "Sync settings?" prompt's answer (company shop-settings sync)
+                    case "companySync.apply":     // load the company copy over this PC's settings
+                        Policy.CompanyConfigHook.ApplyFromPrompt(_postToPage);
+                        result = new { ok = true };
+                        break;
+                    case "companySync.decline":   // keep this PC's settings; do not ask for this version again
+                        Policy.CompanyConfigHook.DeclineFromPrompt();
+                        result = new { ok = true };
                         break;
                     case "granite.libraries":     // { reload? }: folders, counts and the granite switches
                         result = SettingsBridge.Granite((bool?)payload["reload"] ?? false);

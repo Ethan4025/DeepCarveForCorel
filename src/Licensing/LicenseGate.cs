@@ -42,6 +42,20 @@ namespace DeepCarve.Licensing
         /// AppData) because CorelDRAW runs as a packaged app and the helper that removes and restores runs outside it.</summary>
         public static string Folder => _testFolder ?? TrialStore.DefaultFolder;
 
+        /// <summary>
+        /// The kept trial key and this machine's id, for the company shop-settings sync (CompanySyncService -> the
+        /// download.deepcarve.design company endpoints, which find the organization from the key). False when the gate is
+        /// off or no key is kept yet, so the sync simply does nothing. Never logs or returns the key anywhere else.
+        /// </summary>
+        public static bool TrialIdentity(out string key, out string machineId)
+        {
+            key = null; machineId = null;
+            if (!IsOn) return false;
+            try { var e = Engine; key = e.Trial.KeptKey(); machineId = e.MachineId; }
+            catch { return false; }
+            return !string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(machineId);
+        }
+
         /// <summary>Raised when the decision may have changed (a key activated, a check-in, a sign-in).</summary>
         public static event EventHandler Changed;
 

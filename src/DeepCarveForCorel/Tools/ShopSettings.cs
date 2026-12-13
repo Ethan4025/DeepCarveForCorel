@@ -430,8 +430,9 @@ namespace DeepCarve.Corel.Tools
             => new DeepCarve.Shared.ShopSetupFileStore(Path.Combine(Path.GetDirectoryName(ToolSettings.FilePath), "files.json"), null,
                                                        DeepCarve.Shared.ShopSetupFile.FilesNames, null);
 
-        /// <summary>Saves this PC's setup (every setting and tool starting value in use now, the shop's where it has one).</summary>
-        public static DeepCarve.Shared.ShopSetupFile.Saved Save(string path)
+        /// <summary>This PC's setup now (every setting and tool starting value in use, the shop's where it has one), the same
+        /// <see cref="DeepCarve.Shared.ShopSetupFile.Source"/> that <see cref="Save"/> and the company sync both write.</summary>
+        private static DeepCarve.Shared.ShopSetupFile.Source BuildSource()
         {
             // only keys this version still uses: a removed tool's old value (Weed border margin, paths.artwork ...) stays out
             var settings = ToolSettings.SavedKeys().Where(ToolSettings.IsKnownKey)
@@ -444,7 +445,7 @@ namespace DeepCarve.Corel.Tools
                 if (string.IsNullOrEmpty(k) || k == ToolSettings.ShopFolderKey || ToolSettings.PerPcKeys.Contains(k) || settings.ContainsKey(k)) continue;
                 settings[k] = JValue.CreateNull();
             }
-            var src = new DeepCarve.Shared.ShopSetupFile.Source
+            return new DeepCarve.Shared.ShopSetupFile.Source
             {
                 Settings = settings,
                 Addon = new AddonStore(),
@@ -456,9 +457,22 @@ namespace DeepCarve.Corel.Tools
                 Ranges = RangeOf,
                 SavedWith = "DeepCarve for CorelDRAW " + Version()
             };
-            var r = DeepCarve.Shared.ShopSetupFile.Save(src, path, DateTime.UtcNow);
+        }
+
+        /// <summary>Saves this PC's setup (every setting and tool starting value in use now, the shop's where it has one).</summary>
+        public static DeepCarve.Shared.ShopSetupFile.Saved Save(string path)
+        {
+            var r = DeepCarve.Shared.ShopSetupFile.Save(BuildSource(), path, DateTime.UtcNow);
             Log.Write("shop setup: saved (" + r.Count + " values, " + r.LeftOutFolders.Count + " folders inside the profile left out)");
             return r;
+        }
+
+        /// <summary>This PC's setup now as the .dcsetup bytes, with no file written and no dialog: the company sync's push
+        /// (CompanySyncService) sends exactly these. <paramref name="count"/> is how many values it holds.</summary>
+        public static byte[] CurrentBytes(out int count)
+        {
+            var json = DeepCarve.Shared.ShopSetupFile.Build(BuildSource(), DateTime.UtcNow, out _, out count).ToString(Newtonsoft.Json.Formatting.Indented);
+            return new System.Text.UTF8Encoding(false).GetBytes(json);
         }
 
         // the person's own folders that may sit outside the profile (Documents or Desktop moved, OneDrive): left out too

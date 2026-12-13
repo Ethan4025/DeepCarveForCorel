@@ -169,7 +169,14 @@ namespace DeepCarve.Corel
                 // signed in or out of DeepCarve: the page shows it and loads the orders again
                 // (only the newest docker listens: an earlier one is not kept alive by this process-wide event)
                 if (_connectionHandler != null) AddonRuntime.Connection.ConnectionChanged -= _connectionHandler;
-                _connectionHandler = (s, connected) => PostToPage(WebBridge.ConnectionEvent(AddonRuntime.Client));
+                // the company sync reads/writes the settings on this (UI) thread, which owns them
+                Policy.CompanyConfigHook.RunOnUi = a => { try { Dispatcher.Invoke(a); } catch (Exception ex) { Log.Write("company sync: ui run failed: " + ex.Message); } };
+                _connectionHandler = (s, connected) =>
+                {
+                    PostToPage(WebBridge.ConnectionEvent(AddonRuntime.Client));
+                    // signed in: compare this PC's settings to the company's shared copy and offer to sync if they differ
+                    if (connected) Policy.CompanyConfigHook.OnSignedIn(PostToPage);
+                };
                 AddonRuntime.Connection.ConnectionChanged += _connectionHandler;
 
                 // Serve ui\ as a virtual https origin (secure context for the session-bridge).

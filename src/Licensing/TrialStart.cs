@@ -36,6 +36,11 @@ namespace DeepCarve.Licensing
         public const string UpdatePath = "/api/trial/update";
         /// <summary>The Full download after a confirmed paid sign-in (RestoreFlow, FullRestoreSource).</summary>
         public const string RestorePath = "/api/full/restore";
+        /// <summary>The company's shared shop setup file (CompanySetupClient): the add-on syncs the whole-shop .dcsetup to
+        /// the trial key's organization. GET/PUT the file; the info path is the cheap metadata (sha256) check at sign-in.
+        /// The company is found from the key on the server (key -> user -> organization); the add-on sends no company id.</summary>
+        public const string CompanySetupPath = "/api/company/setup";
+        public const string CompanySetupInfoPath = "/api/company/setup/info";
 
         /// <summary>The sign-in, the subscription check and the signed-in account's own data (deepcarve.online's web app
         /// and API; SessionCheck, DeepCarveSession, orders, pricing, stage files). Never a trial, license, update,
