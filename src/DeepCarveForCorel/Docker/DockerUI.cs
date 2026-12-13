@@ -170,6 +170,8 @@ namespace DeepCarve.Corel
                 // (only the newest docker listens: an earlier one is not kept alive by this process-wide event)
                 if (_connectionHandler != null) AddonRuntime.Connection.ConnectionChanged -= _connectionHandler;
                 // the company sync reads/writes the settings on this (UI) thread, which owns them
+                // Update: the admin prompt is asked for on this (UI) thread, with CorelDRAW in front (owner, 2026-12-12)
+                Updates.UpdateService.RunOnUi = a => Dispatcher.Invoke(a);
                 Policy.CompanyConfigHook.RunOnUi = a => { try { Dispatcher.Invoke(a); } catch (Exception ex) { Log.Write("company sync: ui run failed: " + ex.Message); } };
                 _connectionHandler = (s, connected) =>
                 {
