@@ -77,6 +77,8 @@ namespace DeepCarve.Corel.Policy
             remove { lock (_gate) _changed -= value; }
         }
 
+        public bool LibraryIdentity(out string key, out string machineId) => TrialUpdates.Identity(out key, out machineId);
+
         private static bool InCorel()
         {
             try { using (var p = Process.GetCurrentProcess()) return string.Equals(p.ProcessName, "CorelDRW", StringComparison.OrdinalIgnoreCase); }

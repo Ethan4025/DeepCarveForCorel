@@ -392,13 +392,24 @@ namespace DeepCarve.Corel.Tools
             check(EmblemColours.ShopPaints("   ").Count == 6, "blank shop setting -> default");
 
             // owner Q9-1: Black and White at the end of the list, kind Plain; nothing else moved
-            var all = FillsPaints.All;
+            var all = FillsPaints.BuiltIn;
             check(all.Length >= 2 && all[all.Length - 2].Name == "Black" && all[all.Length - 1].Name == "White", "Black and White are last");
             check(all.Count(p => p.IsPlain) == 2 && FillsPaints.Find("black").Hex == "#000000" && FillsPaints.Find("White").Hex == "#FFFFFF", "Black and White: Plain, exact hex");
             check(all[0].Name == "Violet" && all.Count(p => p.Kind == "Lithichrome") == 21 && FillsPaints.Find("Copper leaf") == all[all.Length - 3], "the other paints kept their places");
             check(FillsPaints.Find("Black").Label == "Black (paint)", "Black's label: " + FillsPaints.Find("Black").Label);
             // ExactColor skips Plain: checked on the list it searches (no CorelDRAW color here)
             check(!all.Where(p => !p.IsPlain).Any(p => p.Hex == "#000000" || p.Hex == "#FFFFFF"), "no other paint is plain black or white, so ExactColor never reads K100/K0 as paint");
+
+            // the design library's list from deepcarve.design (DesignLibrarySync): its order, Black and White last, leaf as gradients
+            var lib = DesignLibrarySync.Paints(Newtonsoft.Json.Linq.JObject.Parse(@"{ ""format"": ""deepcarve-library-1"", ""granites"": [],
+              ""paints"": [ { ""name"": ""White"", ""kind"": ""Plain"", ""hex"": ""#ffffff"" }, { ""name"": ""Shop Teal"", ""kind"": ""Lithichrome"", ""hex"": ""#118888"" },
+                            { ""name"": ""Bad"", ""hex"": ""red"" }, { ""name"": ""Black"", ""kind"": ""Plain"", ""hex"": ""#000000"" }, { ""name"": ""Bronze"", ""kind"": ""Metallic"", ""hex"": ""#5d4732"" } ],
+              ""leaf"": [ { ""name"": ""Rose gold leaf"", ""hex"": ""#d4a0a0"", ""stops"": [[0, ""#b76e79""], [100, ""#f2c1c8""]] }, { ""name"": ""Silver leaf"", ""stops"": [[0, ""#8b9096""], [52, ""#f8f9fa""], [100, ""#91969c""]] } ] }"));
+            check(lib != null && string.Join("|", lib.Select(p => p.Name)) == "Shop Teal|Bronze|Rose gold leaf|Silver leaf|White|Black", "library paints: " + (lib == null ? "none" : string.Join("|", lib.Select(p => p.Name))));
+            check(lib != null && lib[0].Hex == "#118888" && lib[1].Kind == "Metallic" && lib[2].IsLeaf && lib[2].Type == EngravingTypes.GoldLeaf && lib[3].Type == EngravingTypes.SilverLeaf
+                && lib[2].Stops[1] == "#F2C1C8@100" && lib[3].Hex == "#F8F9FA" && lib[4].IsPlain, "library paints: kinds, leaf types and stops");
+            check(DesignLibrarySync.Paints(null) == null && DesignLibrarySync.Paints(Newtonsoft.Json.Linq.JObject.Parse(@"{ ""paints"": [], ""leaf"": [] }")) == null, "no library list -> the built-in one");
+            check(DesignLibrarySync.AsJpeg(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }).Length == 4 && DesignLibrarySync.AsJpeg(new byte[] { 1, 2, 3 }) == null, "library pictures: JPEG kept, junk refused");
 
             // the line paint tag
             var lp = new LinePaint { Paint = "Gold leaf", Type = EngravingTypes.GoldLeaf, Was = "#00ff00" };
