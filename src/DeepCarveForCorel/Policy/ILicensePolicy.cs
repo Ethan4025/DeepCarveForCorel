@@ -66,13 +66,10 @@ namespace DeepCarve.Corel.Policy
             key = null; machineId = null;
             try
             {
-                var s = AddonRuntime.Session;
-                var token = s?.CurrentToken();
-                var org = s?.Account?.OrgId;
-                if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(org) || token.Contains(" ")) return false;
+                if (!Tools.OnlineKey.Current(out var org, out var token)) return false;
                 machineId = Tools.PcId.Value;
                 if (machineId == null) return false;
-                key = Tools.OnlineKey.Make(org.Trim(), token);
+                key = Tools.OnlineKey.Make(org, token);
                 return true;
             }
             catch { key = null; machineId = null; return false; }

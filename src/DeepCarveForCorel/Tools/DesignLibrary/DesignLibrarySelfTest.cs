@@ -132,7 +132,9 @@ namespace DeepCarve.Corel.Tools
             check(OnlineClient.BaseOf(DesignLibrarySync.CatalogUrl) == Site, "the API base from the catalogue address");
             check(!OnlineClient.NotLinked.ToLowerInvariant().Contains("key"), "the not-linked words name no key");
             check(OnlineKey.Make("2243", "aaa.bbb.ccc") == "online 2243 aaa.bbb.ccc" && OnlineKey.Stable("online 2243 aaa.bbb.ccc") == "online 2243"
-                && OnlineKey.Stable("ABCD-EFGH") == "ABCD-EFGH" && !OnlineKey.Is("ABCD-EFGH"), "a deepcarve.online key locks the cache by its organization, not its token");
+                && OnlineKey.Stable("ABCD-EFGH") == "ABCD-EFGH" && !OnlineKey.Is("ABCD-EFGH")
+                && OnlineKey.WithOwnKey("2243", "aaa.bbb.ccc", "ABCD-EFGH") == "online 2243 aaa.bbb.ccc ABCD-EFGH" && OnlineKey.WithOwnKey("2243", "a.b.c", null) == "online 2243 a.b.c"
+                && OnlineKey.Stable("online 2243 aaa.bbb.ccc ABCD-EFGH") == "online 2243", "a deepcarve.online key locks the cache by its organization, not its token");
             check(DesignLibraryFiles.NotGranted(403, "not_installed") && DesignLibraryFiles.NotGranted(404, "not_found"), "freed / gone fonts are seen");
             check(!DesignLibraryFiles.NotGranted(403, "bad_key") && !DesignLibraryFiles.NotGranted(404, "no_file") && !DesignLibraryFiles.NotGranted(500, null)
                 && !DesignLibraryFiles.NotGranted(0, null), "a refused key, a missing file or no answer keeps the fonts");
