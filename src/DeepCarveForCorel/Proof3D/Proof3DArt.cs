@@ -718,7 +718,12 @@ namespace DeepCarve.Corel.Proof3D
                         px = new[] { art.Pw, art.Ph },
                         // owner, 2026-12-09: the design carved in (Proof3DCarve): its mask and its classes with today's depths
                         carve = art.Mask != null && art.Classes != null
-                            ? new { mask = UrlPrefix + art.Token + "/" + art.Mask, classes = art.Classes.ForPage(Proof3DCarve.Depth) }
+                            ? new
+                            {
+                                mask = UrlPrefix + art.Token + "/" + art.Mask, classes = art.Classes.ForPage(Proof3DCarve.Depth),
+                                // a band wrapped round the tablet: the face borders it carries on across, carved with no wall (B5 step 9)
+                                open = art.Classes.Open.Count > 0 ? art.Classes.Open.ToArray() : null
+                            }
                             : null
                     });
                 }

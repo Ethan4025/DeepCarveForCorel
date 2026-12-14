@@ -310,6 +310,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (Page p in d.Pages) { try { names.Add(p.Name ?? ""); } catch { } }
             int i = 100;
+            // the band builder (docs\BandBuilder-Plan.md B5 step 7, 2026-12-14): the ids of bands wrapped round the stone met on
+            // these pages, drawn again round it once every page is up to date
+            var wrapped = new HashSet<string>(StringComparer.Ordinal);
             foreach (var f in faces)
             {
                 if (!pages.TryGetValue(f.Key, out var page)) continue;
@@ -363,12 +366,21 @@ namespace DeepCarve.Corel.ShapeBuilder
                     SbLinks.WriteMark(page, NewMark(f, stone ?? (string)old["stone"], pageName, old));
                     ImportFace(d, page, f, temp, ++i, pageName, notes);
                     done.Add((stone ?? "") + "|" + f.Key);
+                    // a band on the page is drawn again on the new face outline ("rebuilt, not re-centred": plan B5 step 7);
+                    // it was moved with the design above, so one that no longer fits stays in its place
+                    try { BandHooks.AfterFacePage(d, page, f.Key, wrapped, notes); }
+                    catch (Exception ex) { Log.Write("shape builder: the bands of face page \"" + pageName + "\" were not drawn again: " + ex.Message); }
                 }
                 catch (Exception ex)
                 {
                     Log.Write("shape builder: face page of \"" + f.Key + "\" was not brought up to date: " + ex.Message);
                     notes.Add("The page of \"" + f.Name + "\" could not be brought up to date; it was left as it was.");
                 }
+            }
+            if (wrapped.Count > 0)
+            {
+                try { BandWrap.RedrawAll(d, stone, wrapped, notes); }
+                catch (Exception ex) { Log.Write("shape builder: the bands wrapped round the stone were not drawn again: " + ex.Message); }
             }
             return done;
         }

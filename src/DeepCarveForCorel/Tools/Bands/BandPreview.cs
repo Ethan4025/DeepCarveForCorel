@@ -30,6 +30,8 @@ namespace DeepCarve.Corel.Tools
         internal static readonly string[] Finishes = { "Left standing (polished)", "Blasted down" };
 
         internal const double DefaultOffset = 0.5, DefaultHeight = 1.5, DefaultY = 6, DefaultSectionLength = 3;
+        /// <summary>How far a new wrapped band goes onto the front and the back (B5 step 8; typed per band, not remembered).</summary>
+        internal const double DefaultWrap = 4;
 
         /// <summary>
         /// A new band's settings for the window from the saved values (the Settings docker's Bands group, or what the window
@@ -67,7 +69,10 @@ namespace DeepCarve.Corel.Tools
                 ["gap"] = Num(BandWindow.GapKey, 0, 0),
                 ["mirror"] = mirror,
                 ["fit"] = Choice(BandWindow.FitKey, Fits) == Fits[1] ? "exact" : "whole",
-                ["finish"] = Choice(BandWindow.FinishKey, Finishes) == Finishes[1] ? "sunk" : "raised"
+                ["finish"] = Choice(BandWindow.FinishKey, Finishes) == Finishes[1] ? "sunk" : "raised",
+                ["wrap"] = "none",
+                ["wrapFront"] = DefaultWrap,
+                ["wrapBack"] = DefaultWrap
             };
         }
 
@@ -77,9 +82,10 @@ namespace DeepCarve.Corel.Tools
         /// The band record for the window's settings (pure). The window keeps a built-in pattern and a drawn section both
         /// ("source" says which one the band uses), so switching back and forth loses nothing; the record keeps only the one
         /// in use. A plain band keeps no pattern. Numbers that cannot be read take the starting values; the record's own
-        /// words are put right by <see cref="BandRecord.Parse"/>.
+        /// words are put right by <see cref="BandRecord.Parse"/>. <paramref name="endKey"/>: the end face page the window
+        /// works from (B5 step 8): only then can "wrap" ("part" or "all") wrap the band round the corners.
         /// </summary>
-        internal static BandRecord RecordFrom(JObject s, BandRecord.PieceRef piece = null, string id = null)
+        internal static BandRecord RecordFrom(JObject s, BandRecord.PieceRef piece = null, string id = null, string endKey = null)
         {
             s = s ?? new JObject();
             double Num(string key, double fallback)
@@ -121,6 +127,12 @@ namespace DeepCarve.Corel.Tools
                     Finish = Word("finish") == "sunk" ? "sunk" : "raised"
                 };
             }
+            var wrap = Word("wrap");
+            if (!string.IsNullOrEmpty(endKey) && (wrap == "part" || wrap == "all"))
+            {
+                r.Wrap = new BandRecord.WrapRef { EndKey = endKey, All = wrap == "all", Front = Num("wrapFront", DefaultWrap), Back = Num("wrapBack", DefaultWrap) };
+                r.Part = "end";
+            }
             var fixedUp = BandRecord.Parse(r.ToJson()) ?? r;
             if (string.IsNullOrEmpty(id)) fixedUp.Id = null;
             return fixedUp;
@@ -149,6 +161,8 @@ namespace DeepCarve.Corel.Tools
                 s["fit"] = r.Pattern.Fit == "exact" ? "exact" : "whole";
                 s["finish"] = r.Pattern.Finish == "sunk" ? "sunk" : "raised";
             }
+            s["wrap"] = r.Wrap == null ? "none" : r.Wrap.All ? "all" : "part";
+            if (r.Wrap != null) { s["wrapFront"] = r.Wrap.Front; s["wrapBack"] = r.Wrap.Back; }
             return s;
         }
 
@@ -165,6 +179,140 @@ namespace DeepCarve.Corel.Tools
             /// <summary>The worked-out strip and pattern (for Show on drawing), or null.</summary>
             public BandGeometry.Strip Strip;
             public BandModel.PatternPlan Plan;
+            /// <summary>A wrapped band's layout round the stone (B5 step 8), or null.</summary>
+            public BandRing.Layout Wrap;
+        }
+
+        /// <summary>
+        /// The preview of a band wrapped round the corners (pure; B5 step 8): the faces it goes on laid side by side as if
+        /// the stone were unrolled, the end in the middle, each face with its piece of the band. <paramref name="ring"/>: the
+        /// face pages read (BandWrap.Read). Never throws.
+        /// </summary>
+        internal static Result MakeWrap(BandRing.Input ring, BandRecord rec, BandGeometry.Art section, BandGeometry.Art centre)
+        {
+            var res = new Result();
+            try
+            {
+                if (ring == null || rec?.Wrap == null)
+                {
+                    res.Refusal = "The tablet's face pages were not found. Import the faces from the Shape Builder first.";
+                    res.Svg = Svg(null, null, null, true);
+                    return res;
+                }
+                var why = rec.Refusal();
+                BandGeometry.Art art = null;
+                if (why == null && rec.Patterned)
+                {
+                    art = rec.Pattern.Builtin != null ? BandModel.BuiltinArt(rec.Pattern.Builtin, rec.Height) : section;
+                    if (art == null)
+                        why = rec.Pattern.SectionId == null
+                            ? "Design your own section first (Design my own section), or pick a built-in pattern."
+                            : "The section's frame is not in the drawing any more. Design the section again.";
+                    else { res.Notes.AddRange(art.Notes); if (centre != null) res.Notes.AddRange(centre.Notes); }
+                }
+                var lay = why == null ? BandRing.Lay(ring, rec, art, centre) : null;
+                if (lay != null) { res.Notes.AddRange(lay.Notes); why = lay.Refusal; }
+                if (why != null)
+                {
+                    res.Refusal = why;
+                    res.Svg = WrapSvg(ring, null, rec.Raised);
+                    return res;
+                }
+                res.Wrap = lay;
+                res.Summary = lay.Summary;
+                res.Svg = WrapSvg(ring, lay, rec.Raised);
+            }
+            catch (Exception ex)
+            {
+                Log.Write("bands: the wrapped band preview was not worked out: " + ex);
+                res.Refusal = "The preview could not be worked out (details in the log).";
+                res.Svg = Svg(null, null, null, true);
+            }
+            return res;
+        }
+
+        /// <summary>
+        /// A wrapped band as SVG (pure): its faces side by side (or, with no layout, the end face alone), each its own panel
+        /// with the band's piece on it cut to that face, as <see cref="Svg"/> draws one face.
+        /// </summary>
+        internal static string WrapSvg(BandRing.Input ring, BandRing.Layout lay, bool raised)
+        {
+            var panels = new List<(ShapesLine Outline, IList<(double X, double Y)> Strip, IList<BandRing.Run> Runs)>();
+            if (lay?.Parts != null && lay.Parts.Count > 0)
+                foreach (var p in lay.Parts)
+                {
+                    var f = ring.Faces.FirstOrDefault(x => x.Key == p.Part.Key);
+                    if (f?.Outline != null) panels.Add((f.Outline, p.Strip, p.Runs));
+                }
+            else
+            {
+                var end = ring?.Faces.FirstOrDefault(x => x.Key == ring.EndKey);
+                if (end?.Outline != null) panels.Add((end.Outline, null, null));
+            }
+            if (panels.Count == 0) return Svg(null, null, null, raised);
+            const double gap = 0.5;
+            double total = panels.Sum(x => x.Outline.Box().R - x.Outline.Box().L) + gap * (panels.Count - 1);
+            double hMax = panels.Max(x => x.Outline.Box().T - x.Outline.Box().B);
+            double m = Math.Max(0.25, Math.Max(total, hMax) * 0.03);
+            double vl = -m, vb = -m, vw = total + 2 * m, vh = hMax + 2 * m;
+            var sb = new StringBuilder();
+            sb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"bwsvg\" role=\"img\" aria-label=\"The band round the stone, its faces laid side by side\" viewBox=\"")
+              .Append(F(vl)).Append(' ').Append(F(vb)).Append(' ').Append(F(vw)).Append(' ').Append(F(vh)).Append("\">");
+            sb.Append("<g transform=\"matrix(1 0 0 -1 0 ").Append(F(2 * vb + vh)).Append(")\">");
+            string color = Grey(BandModel.PatternFinish(raised).K), stripGrey = Grey(BandModel.StripFinish().K);
+            double x0 = 0;
+            for (int i = 0; i < panels.Count; i++)
+            {
+                var (outline, strip, runs) = panels[i];
+                var (l, b, r, _) = outline.Box();
+                sb.Append("<g transform=\"translate(").Append(F(x0 - l)).Append(' ').Append(F(-b)).Append(")\">");
+                string stone = PolyData(outline.P, true), sid = "bwStone" + i, tid = "bwStrip" + i;
+                sb.Append("<defs><clipPath id=\"").Append(sid).Append("\"><path d=\"").Append(stone).Append("\"/></clipPath>");
+                if (strip != null) sb.Append("<clipPath id=\"").Append(tid).Append("\"><path d=\"").Append(PolyData(strip, true)).Append("\"/></clipPath>");
+                sb.Append("</defs>");
+                sb.Append("<path class=\"bwstone\" d=\"").Append(stone).Append("\" fill=\"#ffffff\"/>");
+                if (strip != null)
+                {
+                    sb.Append("<g clip-path=\"url(#").Append(sid).Append(")\">");
+                    sb.Append("<path class=\"bwstrip\" d=\"").Append(PolyData(strip, true)).Append("\" fill=\"").Append(stripGrey).Append("\"/>");
+                    if (runs != null && runs.Count > 0)
+                    {
+                        sb.Append("<g clip-path=\"url(#").Append(tid).Append(")\" class=\"bwpattern\">");
+                        int c = 0;
+                        foreach (var run in runs)
+                        {
+                            bool clip = run.Clip != null;
+                            if (clip)
+                            {
+                                var (cx0, cx1) = run.Clip.Value;
+                                string cid = "bwCut" + i + "_" + (c++);
+                                sb.Append("<clipPath id=\"").Append(cid).Append("\"><rect x=\"").Append(F(cx0)).Append("\" y=\"").Append(F(-1e3)).Append("\" width=\"")
+                                  .Append(F(Math.Max(0, cx1 - cx0))).Append("\" height=\"").Append(F(2e3)).Append("\"/></clipPath><g clip-path=\"url(#").Append(cid).Append(")\">");
+                            }
+                            foreach (var layer in run.Style.Layers)
+                            {
+                                if (layer.Count == 0) continue;
+                                if (run.Style.Filled)
+                                {
+                                    var closed = layer.Where(x => x.Closed).ToList();
+                                    if (closed.Count > 0) sb.Append("<path d=\"").Append(PathData(closed)).Append("\" fill=\"").Append(color).Append("\" fill-rule=\"evenodd\"/>");
+                                }
+                                if (run.Style.Outline > 0)
+                                    sb.Append("<path d=\"").Append(PathData(layer)).Append("\" fill=\"none\" stroke=\"").Append(color)
+                                      .Append("\" stroke-width=\"").Append(F(run.Style.Outline)).Append("\" stroke-linejoin=\"round\"/>");
+                            }
+                            if (clip) sb.Append("</g>");
+                        }
+                        sb.Append("</g>");
+                    }
+                    sb.Append("</g>");
+                }
+                sb.Append("<path class=\"bwedge\" d=\"").Append(stone).Append("\" fill=\"none\" stroke=\"#374151\" stroke-width=\"1\" vector-effect=\"non-scaling-stroke\"/>");
+                sb.Append("</g>");
+                x0 += (r - l) + gap;
+            }
+            sb.Append("</g></svg>");
+            return sb.ToString();
         }
 
         /// <summary>

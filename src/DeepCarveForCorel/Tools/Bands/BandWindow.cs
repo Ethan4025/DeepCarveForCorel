@@ -84,17 +84,25 @@ namespace DeepCarve.Corel.Tools
             /// <summary>The band being changed (its top shape, this session only) and its id; null for a new band.</summary>
             public Shape Band;
             public string BandId;
+            /// <summary>The tablet end face page the band can wrap from (B5 step 8): the face page's key when it is an end
+            /// (.right or .left), or the end a wrapped band was made from; null elsewhere. Stone: that page's stone.</summary>
+            public string EndKey;
+            public string Stone;
         }
 
         private static Target _target;
         private static JObject _settings;
         private static string _lastSvg;
         private static readonly Dictionary<string, BandGeometry.Art> _arts = new Dictionary<string, BandGeometry.Art>(StringComparer.Ordinal);
+        /// <summary>The face pages round the target's end, read once for the wrapped preview (reading puts each page in front
+        /// for a moment, so it is not done per keystroke); read again when the window works on another stone, on Show on
+        /// drawing and after a build.</summary>
+        private static BandWrap.Ring _ring;
 
         /// <summary>The window is closed: nothing is held for it any more.</summary>
         internal static void Forget()
         {
-            _target = null; _settings = null; _lastSvg = null;
+            _target = null; _settings = null; _lastSvg = null; _ring = null;
             _arts.Clear();
         }
 
@@ -154,6 +162,7 @@ namespace DeepCarve.Corel.Tools
                         if (rec == null) return new { target = Describe(), said = "This band's settings could not be read. Delete it and build a new one." };
                         var t = BandTarget(d, top, rec);
                         if (t == null) return new { target = Describe(), said = "The stone this band was built on is not on this page any more. Select the stone and build the band again." };
+                        if (_target == null || _target.EndKey != t.EndKey || _target.Stone != t.Stone) _ring = null;
                         _target = t;
                         _arts.Clear();
                         return (object)new { target = Describe(), settings = BandPreview.SettingsOf(rec, _settings), edit = true };
@@ -167,7 +176,9 @@ namespace DeepCarve.Corel.Tools
                         if (piece != null && LooksLikeStone(piece))
                         {
                             var same = _target != null && _target.BandId == null && _target.Piece != null && SameShape(_target.Piece, piece.Source);
-                            _target = PieceTarget(d, piece);
+                            var next = PieceTarget(d, piece);
+                            if (_target == null || _target.EndKey != next.EndKey || _target.Stone != next.Stone) _ring = null;
+                            _target = next;
                             if (!same) _arts.Clear();
                             return new { target = Describe(), said = (string)null };
                         }
@@ -182,6 +193,7 @@ namespace DeepCarve.Corel.Tools
         {
             kind = _target.BandId != null ? "band" : "piece",
             name = _target.Name,
+            end = _target.EndKey != null,
             key = (_target.BandId ?? "") + "|" + (_target.Ref?.FaceKey ?? _target.Ref?.Stone + ":" + _target.Ref?.PieceId) + "|" + _target.Page
         };
 
@@ -217,11 +229,13 @@ namespace DeepCarve.Corel.Tools
         private static Target PieceTarget(Document d, BandKeys.Piece piece)
         {
             var (l, b, r, t) = piece.Line.Box();
-            return new Target
+            var target = new Target
             {
                 Doc = d, Page = PageIndex(piece.Source, d), Piece = piece.Source, Ref = piece.Ref, Line = piece.Line,
                 Near = ((l + r) / 2, (b + t) / 2), Name = PieceName(piece.Ref, r - l, t - b)
             };
+            EndOf(d, target, null);
+            return target;
         }
 
         private static Target BandTarget(Document d, Shape top, BandRecord rec)
@@ -234,11 +248,28 @@ namespace DeepCarve.Corel.Tools
             var piece = BandKeys.Find(page, rec.Piece, near);
             if (piece == null) return null;
             var (l, b, r, t) = piece.Line.Box();
-            return new Target
+            var target = new Target
             {
                 Doc = d, Page = index, Piece = piece.Source, Ref = piece.Ref ?? rec.Piece, Line = piece.Line, Near = near,
                 Name = "Band on " + Lower(PieceName(piece.Ref ?? rec.Piece, r - l, t - b)), Band = top, BandId = rec.Id
             };
+            EndOf(d, target, rec);
+            if (rec.Wrap != null) target.Name = "Band round the " + (rec.Wrap.All ? "tablet" : "end") + " (" + Lower(PieceName(target.Ref, r - l, t - b)) + ")";
+            return target;
+        }
+
+        // the end face page a band can wrap from (B5 step 8): a wrapped band's own end, or the face page when it is an end
+        private static void EndOf(Document d, Target t, BandRecord rec)
+        {
+            try
+            {
+                var page = PageAt(d, t.Page);
+                var key = rec?.Wrap?.EndKey ?? t.Ref?.FaceKey;
+                if (!BandRing.IsEnd(key) || BandWrap.KeyOf(page) == null) return;
+                t.EndKey = key;
+                t.Stone = BandWrap.StoneOf(page);
+            }
+            catch (Exception ex) { Log.Write("bands: the face page's end was not read: " + ex.Message); }
         }
 
         private static string Lower(string s) => string.IsNullOrEmpty(s) ? s : char.ToLowerInvariant(s[0]) + s.Substring(1);
@@ -280,7 +311,7 @@ namespace DeepCarve.Corel.Tools
             try
             {
                 _arts.Clear();
-                var res = Work(true);
+                var res = Work(true);   // the ring of face pages is kept: reading it puts pages in front, which is a change itself
                 if (res.Svg == _lastSvg) return null;
                 _lastSvg = res.Svg;
                 return Answer(res);
@@ -299,7 +330,7 @@ namespace DeepCarve.Corel.Tools
             {
                 if (fresh) Refresh(d);
                 if (_target == null) return BandPreview.Make(null, null, null, null);
-                var rec = BandPreview.RecordFrom(_settings, _target.Ref);
+                var rec = BandPreview.RecordFrom(_settings, _target.Ref, null, _target.EndKey);
                 BandGeometry.Art section = null, centre = null;
                 var notes = new List<string>();
                 if (rec.Patterned)
@@ -321,7 +352,14 @@ namespace DeepCarve.Corel.Tools
                         return stopped;
                     }
                 }
-                var res = BandPreview.Make(_target.Line, rec, section, centre);
+                BandPreview.Result res;
+                if (rec.Wrap != null)
+                {
+                    if (_ring == null && !string.IsNullOrEmpty(_target.Stone)) _ring = BandWrap.Read(d, _target.Stone, _target.EndKey);
+                    res = BandPreview.MakeWrap(_ring?.Input, rec, section, centre);
+                    if (string.IsNullOrEmpty(_target.Stone)) res.Refusal = res.Refusal ?? NoStone;
+                }
+                else res = BandPreview.Make(_target.Line, rec, section, centre);
                 res.Notes.AddRange(notes);
                 return res;
             });
@@ -413,9 +451,16 @@ namespace DeepCarve.Corel.Tools
                 return new { shown = false };
             }
             if (_target == null) throw new ToolStop("Select the stone the band goes on first.");
+            _ring = null;
             var res = Work(true);
             _lastSvg = res.Svg;
             if (res.Refusal != null) throw new ToolStop(res.Refusal);
+            if (res.Wrap != null)
+            {
+                var raised = BandPreview.RecordFrom(_settings).Raised;
+                ToolKit.Run("Band preview", d => { ShapesPreview.RemoveFrom(d); BandWrap.Show(d, _ring, res.Wrap, raised); });
+                return new { shown = true, summary = res.Summary };
+            }
             ToolKit.Run("Band preview", d =>
             {
                 var page = PageAt(d, _target.Page);
@@ -476,7 +521,8 @@ namespace DeepCarve.Corel.Tools
             Document doc = null;
             try { doc = ToolKit.App?.ActiveDocument; } catch (Exception ex) { Log.Write("bands: the drawing in front was not read: " + ex.Message); }
             if (doc == null || !SameDoc(_target.Doc, doc)) { _target = null; throw new ToolStop("Select the die or tablet the band goes on first."); }
-            var rec = BandPreview.RecordFrom(settings, _target.Ref);
+            var rec = BandPreview.RecordFrom(settings, _target.Ref, null, _target.EndKey);
+            if (rec.Wrap != null && string.IsNullOrEmpty(_target.Stone)) throw new ToolStop(NoStone);
             var why = rec.Refusal();
             if (why != null) throw new ToolStop(why);
             BandDraw.Made made = null;
@@ -499,11 +545,12 @@ namespace DeepCarve.Corel.Tools
                     if (piece == null) piece = BandKeys.Find(page, _target.Ref, _target.Near);
                     if (piece == null) throw new ToolStop("The stone is not in the drawing any more. Select it and try again.");
                     rec.Id = null;
-                    made = BandDraw.Draw(d, piece, rec);
+                    made = rec.Wrap != null ? BandWrap.Build(d, _target.Stone, rec, null) : BandDraw.Draw(d, piece, rec);
                 }
                 ShapesDraw.Select(d, new[] { made.Top });
             });
             Remember(settings);
+            _ring = null;
             // the window now works on the band just made (the selection event says so too)
             if (made?.Top != null)
             {
@@ -534,6 +581,8 @@ namespace DeepCarve.Corel.Tools
             }
             catch (Exception ex) { Log.Write("bands: the band window's settings were not remembered: " + ex.Message); }
         }
+
+        private const string NoStone = "This end face page is not linked with a Shape Builder stone, so the band cannot find the front and back pages. Bring the face pages up to date from the Shape Builder.";
 
         // ------------------------------------------------------------------ helpers
 

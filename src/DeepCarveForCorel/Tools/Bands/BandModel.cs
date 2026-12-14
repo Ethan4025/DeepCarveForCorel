@@ -33,10 +33,17 @@ namespace DeepCarve.Corel.Tools
         /// <summary>"plain" (a frosted sunk strip) or "pattern".</summary>
         [JsonProperty("fill")] public string Fill = "plain";
         [JsonProperty("pattern", NullValueHandling = NullValueHandling.Ignore)] public PatternRef Pattern;
-        /// <summary>An end band that wraps onto the front and back (plan B5 step 8; kept, drawn by BandWrap later).</summary>
+        /// <summary>An end band that wraps onto the front and back (plan B5 step 8; drawn by BandWrap, one piece per face
+        /// page, every piece with the same id and this same wrap).</summary>
         [JsonProperty("wrap", NullValueHandling = NullValueHandling.Ignore)] public WrapRef Wrap;
         /// <summary>Which piece of a wrapped band this page holds: "main", "end", "front", "back" (plan B2).</summary>
         [JsonProperty("part")] public string Part = "main";
+        /// <summary>
+        /// A wrapped band's piece on one face page: the page borders the band carries on across ("left", "right"), so the 3D
+        /// proof's carving draws no wall there (plan B5 step 9: "no wall is drawn at a wrapped corner"). Null for a band
+        /// that ends on its own face.
+        /// </summary>
+        [JsonProperty("open", NullValueHandling = NullValueHandling.Ignore)] public List<string> Open;
 
         /// <summary>The stone piece the band is on (BandKeys): a Shape Builder part, or a face page's outline. Empty for a
         /// plain drawn stone.</summary>
@@ -97,6 +104,20 @@ namespace DeepCarve.Corel.Tools
                 r.Place = r.Place == "straight" ? "straight" : "top";
                 r.Fill = r.Fill == "pattern" ? "pattern" : "plain";
                 if (string.IsNullOrEmpty(r.Part)) r.Part = "main";
+                if (r.Open != null)
+                {
+                    r.Open = r.Open.Where(o => o == "left" || o == "right" || o == "top" || o == "bottom").Distinct().ToList();
+                    if (r.Open.Count == 0) r.Open = null;
+                }
+                if (r.Wrap != null)
+                {
+                    if (string.IsNullOrWhiteSpace(r.Wrap.EndKey)) r.Wrap = null;
+                    else
+                    {
+                        if (double.IsNaN(r.Wrap.Front) || double.IsInfinity(r.Wrap.Front)) r.Wrap.Front = 0;
+                        if (double.IsNaN(r.Wrap.Back) || double.IsInfinity(r.Wrap.Back)) r.Wrap.Back = 0;
+                    }
+                }
                 if (r.Pattern != null)
                 {
                     r.Pattern.Fit = r.Pattern.Fit == "exact" ? "exact" : "whole";
@@ -120,6 +141,17 @@ namespace DeepCarve.Corel.Tools
             {
                 if (Pattern == null || (Pattern.Builtin == null && Pattern.SectionId == null)) return "Pick a pattern, or design your own section.";
                 if (Pattern.Builtin != null && BandModel.Builtin(Pattern.Builtin) == null) return "That built-in pattern is not known.";
+            }
+            if (Wrap != null)
+            {
+                // plan B5 step 8 (owner, 2026-12-14): "Part way" keeps a distance onto the front and onto the back; "All the
+                // way" is a full ring round the tablet
+                if (!BandRing.IsEnd(Wrap.EndKey)) return "Only a band on an end of the tablet (its end face page) can wrap onto the front and back.";
+                if (!Wrap.All)
+                {
+                    if (Wrap.Front < 0 || Wrap.Back < 0) return "How far the band goes on to the front and the back cannot be less than 0.";
+                    if (Wrap.Front <= 0 && Wrap.Back <= 0) return "Type how far the band goes on to the front or the back, or pick All the way round.";
+                }
             }
             return null;
         }

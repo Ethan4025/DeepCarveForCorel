@@ -281,6 +281,17 @@ namespace DeepCarve.Corel.ShapeBuilder
                 // the old parts' bands go with them (never another copy's: only those inside an old part's box)
                 foreach (var o in oldBands) { try { o.Delete(); } catch (Exception ex) { Log.Write("shape builder: old band not deleted: " + ex.Message); } }
                 foreach (var o in old) { try { o.Delete(); } catch (Exception ex) { Log.Write("shape builder: old part not deleted: " + ex.Message); } }
+                // the band builder's sunk bands on this stone's parts are drawn again on the new parts (docs\BandBuilder-Plan.md
+                // B5 step 7, 2026-12-14: "rebuilt, not re-centred"); a band that no longer fits is left and said
+                if (old.Count > 0 && !legacy)
+                {
+                    try
+                    {
+                        var bodies = made.Where(m => { var t = RawTag(m); return t != null && (string)t["view"] != "end"; }).ToList();
+                        BandHooks.AfterStone(d, page, id, bodies, notes);
+                    }
+                    catch (Exception ex) { Log.Write("shape builder: the bands on the stone were not drawn again: " + ex.Message); }
+                }
                 FillsGranite.MarkDoc(d);
                 after?.Invoke(d, id, notes);
                 // the whole project (every stone, its face pages and quote links) into the drawing, in this same undo step

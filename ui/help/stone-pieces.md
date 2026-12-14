@@ -28,6 +28,9 @@ A band is a strip of even height that runs across a face from one side edge to t
 7. **Show on drawing** puts a temporary preview on the stone itself. It is never printed or plotted and goes when the band is built or the drawing is saved.
 8. **Build band** draws the real band, one [[Ctrl+Z]]: the frosted strip (*Sunk panel*) and the pattern as real curves (no PowerClip), so the 3D proof and the plot see them. The section frame and its art are grouped and kept on the non-printing **Band sections** layer, so the band can be changed later.
 9. To change a band, select it: the window opens it (**Change band**). Only that band is drawn again; a copy pasted from it is never touched.
+10. **Round the corners** (only on a tablet's end face page, from the Shape Builder's face pages): **Part way** carries the band round both corners onto the front and the back, as far as you type (**Onto the front**, **Onto the back**); **All the way round** makes a closed ring round the tablet. The pattern runs on round each corner. Each face gets its own piece of the band on its own face page, and they are kept in step: change the band on any of them and every piece is drawn again. The other face pages must be there (import them from the Shape Builder first), and a Rock Pitch end cannot take a band: make the ends polished or sawn first in the Shape Builder. In the 3D proof the band runs on round the corner with no wall there.
+
+When the Shape Builder changes the stone (its size, its top, its thickness), its bands are drawn again to fit, on the main page and on the face pages. A band that no longer fits is left as it was, and the Shape Builder says so.
 
 Add the name afterwards with the usual lettering tools.
 

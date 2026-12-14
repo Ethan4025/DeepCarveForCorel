@@ -30,6 +30,7 @@ button:disabled{cursor:default;opacity:.5}
 .bdrow select{margin-left:auto;min-width:0;max-width:60%}
 .unit{color:var(--muted);font-size:12px;width:14px}
 .bdsub{margin:8px 0 2px;font-size:12px;color:var(--muted)}
+.bdhint{margin:6px 0 0;font-size:12px;color:var(--muted)}
 .bdbuttons{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}
 .bdbtn{background:var(--navy);color:#fff;border:0;border-radius:6px;padding:6px 14px;white-space:nowrap}
 .bdbtn2{background:#fff;color:var(--navy);border:1px solid var(--navy);border-radius:6px;padding:4px 10px;white-space:nowrap}

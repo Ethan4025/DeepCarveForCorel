@@ -50,15 +50,52 @@ namespace DeepCarve.Corel.Tools
             var strip = BandModel.StripFor(rec, piece.Line);
             if (strip.Refusal != null) throw new ToolStop(strip.Refusal);
 
+            var notes = new List<string>();
+            List<PatternRun> runs = null;
+            Shape frame = null;
+            string summary = "Plain band";
+            if (rec.Patterned)
+            {
+                var (art, centre, f) = ArtFor(d, PageOf(piece.Source) ?? d.ActivePage, rec, notes);
+                frame = f;
+                var plan = BandModel.Pattern(strip, rec, art, centre);
+                if (plan.Refusal != null) throw new ToolStop(plan.Refusal);
+                summary = plan.Summary;
+                runs = plan.Styles.Select(x => new PatternRun { Style = x }).ToList();
+            }
+            var made = DrawOn(d, piece, rec, strip.Polygon, runs, summary);
+            made.Notes.InsertRange(0, notes);
+            KeepFrames(d, PageOf(piece.Source), rec, frame, made.Notes);
+            Log.Write("bands: band " + rec.Id + " drawn (" + rec.Place + ", " + (made.Summary ?? "plain") + ")");
+            return made;
+        }
+
+        /// <summary>One style of a band's pattern to draw, maybe only between two x's (a wrapped full ring kept at exact size
+        /// is cut where its two ends meet: BandRing.Run).</summary>
+        internal sealed class PatternRun
+        {
+            public BandModel.StyleRun Style;
+            public (double X0, double X1)? Clip;
+        }
+
+        /// <summary>
+        /// Draws one band's shapes on a piece from a strip polygon and pattern runs already worked out (plan B3; the one place
+        /// a band's shapes are made, for a band on one face and for each piece of a wrapped band, BandWrap): the strip is
+        /// cut to the piece's outline, each style's runs (clipped first when they say so) are welded into one curve and cut
+        /// to the strip, the record goes on the strip, and the band is grouped and put in front of its stone. Call inside
+        /// ToolKit.Run; nothing is left half made when it stops.
+        /// </summary>
+        internal static Made DrawOn(Document d, BandKeys.Piece piece, BandRecord rec, IList<(double X, double Y)> polygon, IList<PatternRun> runs, string summary)
+        {
+            if (piece?.Line == null || piece.Source == null) throw new ToolStop("Pick the stone the band goes on: its outline, or the Shape Builder piece.");
             var outline = LinesGeometry.PathOf(piece.Source);
             if (outline == null) throw new ToolStop("The stone's outline could not be read.");
-            var cut = EmblemClip.Weld(BandGeometry.PolygonPath(strip.Polygon).ToCurve(d), outline, cdrWeldMethod.cdrWeldMethodIntersect);
+            var cut = EmblemClip.Weld(BandGeometry.PolygonPath(polygon).ToCurve(d), outline, cdrWeldMethod.cdrWeldMethodIntersect);
             if (!EmblemClip.HasArea(cut)) throw new ToolStop("The band could not be cut to the stone's outline. Check the band's place and height, and that the stone's outline is one closed shape.");
 
-            var made = new Made();
+            var made = new Made { Summary = summary };
             var layer = ShapesDraw.Editable(piece.Source) ? piece.Source.Layer : ShapesDraw.Layer(d);
             var shapes = new List<Shape>();
-            Shape frame = null;
             try
             {
                 // 1. the strip
@@ -67,23 +104,33 @@ namespace DeepCarve.Corel.Tools
                 var sf = BandModel.StripFinish();
                 Finish(s, sf.K, sf.Engrave, BandModel.StripRole, rec.Id, "Band");
                 made.Strip = s;
-                made.Summary = rec.Patterned ? null : "Plain band";
 
-                // 2. the pattern
-                if (rec.Patterned)
+                // 2. the pattern: one curve per style (its clipped runs welded in), cut to the strip
+                if (runs != null && runs.Count > 0)
                 {
-                    var (art, centre, f) = ArtFor(d, piece.Source, rec, made.Notes);
-                    frame = f;
-                    var plan = BandModel.Pattern(strip, rec, art, centre);
-                    if (plan.Refusal != null) throw new ToolStop(plan.Refusal);
-                    made.Summary = plan.Summary;
                     var pf = BandModel.PatternFinish(rec.Raised);
+                    var (bl, bb, br, bt) = piece.Line.Box();
                     int lost = 0;
-                    foreach (var run in plan.Styles)
+                    foreach (var style in runs.Where(r => r?.Style != null).GroupBy(r => r.Style.Style ?? ""))
                     {
-                        var c = StyleCurve(d, layer, run);
-                        if (c == null) continue;
-                        var inBand = EmblemClip.Weld(c, cut, cdrWeldMethod.cdrWeldMethodIntersect);
+                        Curve acc = null;
+                        foreach (var run in style)
+                        {
+                            var c = StyleCurve(d, layer, run.Style);
+                            if (c == null) continue;
+                            if (run.Clip != null)
+                            {
+                                var (x0, x1) = run.Clip.Value;
+                                if (!(x1 > x0)) continue;
+                                var box = new List<(double X, double Y)> { (x0, bb - 10), (x1, bb - 10), (x1, bt + 10), (x0, bt + 10) };
+                                c = EmblemClip.Weld(c, BandGeometry.PolygonPath(box).ToCurve(d), cdrWeldMethod.cdrWeldMethodIntersect);
+                                if (c == null) { lost++; continue; }
+                                if (!EmblemClip.HasArea(c)) continue;
+                            }
+                            acc = acc == null ? c : Union(acc, c);
+                        }
+                        if (acc == null) continue;
+                        var inBand = EmblemClip.Weld(acc, cut, cdrWeldMethod.cdrWeldMethodIntersect);
                         if (inBand == null) { lost++; continue; }
                         if (!EmblemClip.HasArea(inBand)) continue;    // all of this style is off the stone
                         var p = layer.CreateCurve(inBand);
@@ -110,15 +157,18 @@ namespace DeepCarve.Corel.Tools
                 foreach (var m in shapes) { try { m.Delete(); } catch (Exception ex) { Log.Write("bands: a half-made band shape was not removed: " + ex.Message); } }
                 throw;
             }
-            // the section (and centre piece) is kept aside once the band is made from it (plan part A step 8)
-            if (frame != null) BandSection.Keep(frame, made.Notes);
+            return made;
+        }
+
+        /// <summary>The section frame (and centre piece frame) are kept aside once a band is made from them (plan part A step 8).</summary>
+        internal static void KeepFrames(Document d, Page page, BandRecord rec, Shape frame, List<string> notes)
+        {
+            if (frame != null) BandSection.Keep(frame, notes);
             if (rec.Patterned && rec.Pattern.CentreId != null)
             {
-                var cf = BandSection.FindFrame(d, PageOf(piece.Source), rec.Pattern.CentreId);
-                if (cf != null) BandSection.Keep(cf, made.Notes);
+                var cf = BandSection.FindFrame(d, page ?? d.ActivePage, rec.Pattern.CentreId);
+                if (cf != null) BandSection.Keep(cf, notes);
             }
-            Log.Write("bands: band " + rec.Id + " drawn (" + rec.Place + ", " + (made.Summary ?? "plain") + ")");
-            return made;
         }
 
         /// <summary>
@@ -128,8 +178,11 @@ namespace DeepCarve.Corel.Tools
         /// where the old one was in the stacking order and the old one is removed. When another band on the page shares
         /// this band's id (a pasted copy), this one gets a new id first, so the other is never touched. Call inside
         /// ToolKit.Run.
+        /// A wrapped end band (or a band whose new settings wrap it, or no longer do) is drawn again on every face page it is
+        /// on, by its id (BandWrap.Redraw, plan B5 step 8). <paramref name="on"/>: the piece to draw on instead of the one the
+        /// record names (a face page brought up to date by the Shape Builder: its new face outline, SbFaces).
         /// </summary>
-        internal static Made Rebuild(Document d, Shape picked, BandRecord changed = null)
+        internal static Made Rebuild(Document d, Shape picked, BandRecord changed = null, BandKeys.Piece on = null)
         {
             var top = TopOf(picked);
             if (top == null) throw new ToolStop("That is not a band. Select a band made with the Band tool.");
@@ -147,6 +200,8 @@ namespace DeepCarve.Corel.Tools
                 rec.Id = id;
                 if (rec.Piece == null) rec.Piece = keepPiece;
             }
+            var was = BandRecord.Parse(ToolKit.GetTag(strip, BandModel.Tag));
+            if (rec.Wrap != null || was?.Wrap != null) return BandWrap.Redraw(d, top, was, rec);
             int same = Tops(page).Count(t => t.Id == rec.Id);
             if (same > 1)
             {
@@ -156,7 +211,8 @@ namespace DeepCarve.Corel.Tools
             (double X, double Y)? near = null;
             try { var b = ShapesDraw.Box(strip); near = (b.X + b.W / 2, b.Y + b.H / 2); }
             catch (Exception ex) { Log.Write("bands: the old strip's box was not read: " + ex.Message); }
-            var piece = BandKeys.Find(page, rec.Piece, near);
+            var piece = on ?? BandKeys.Find(page, rec.Piece, near);
+            if (on?.Ref != null) rec.Piece = on.Ref;   // a linked copy drawn again on its face page now names that page
             if (piece == null) throw new ToolStop("The stone this band was built on is not on this page any more. Select the stone and build the band again.");
             var made = Draw(d, piece, rec);
             try { made.Top.OrderFrontOf(top); }
@@ -236,9 +292,9 @@ namespace DeepCarve.Corel.Tools
 
         /// <summary>The section art (a built-in pattern, or the section frame's art, read once) and the centre piece's art,
         /// and the section frame (to keep aside after the band is made).</summary>
-        private static (BandGeometry.Art Section, BandGeometry.Art Centre, Shape Frame) ArtFor(Document d, Shape onPiece, BandRecord rec, List<string> notes)
+        internal static (BandGeometry.Art Section, BandGeometry.Art Centre, Shape Frame) ArtFor(Document d, Page page, BandRecord rec, List<string> notes)
         {
-            var page = PageOf(onPiece) ?? d.ActivePage;
+            page = page ?? d.ActivePage;
             BandGeometry.Art section;
             Shape frame = null;
             if (rec.Pattern.Builtin != null)
@@ -342,7 +398,7 @@ namespace DeepCarve.Corel.Tools
             return cur ?? s;
         }
 
-        private static Page PageOf(Shape s)
+        internal static Page PageOf(Shape s)
         {
             if (s == null) return null;
             try { return s.Page; } catch (Exception ex) { Log.Write("bands: a shape's page was not read: " + ex.Message); return null; }

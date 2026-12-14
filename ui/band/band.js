@@ -54,7 +54,8 @@
   // ------------------------------------------------------------------ the settings in the boxes
 
   const NUMBERS = [['bdOffset', 'offset', 0, 48], ['bdY', 'y', 0, 240], ['bdHeight', 'height', 0.05, 96],
-                   ['bdGap', 'gap', 0, 48], ['bdLength', 'sectionLength', 0.25, 240]];
+                   ['bdGap', 'gap', 0, 48], ['bdLength', 'sectionLength', 0.25, 240],
+                   ['bdWrapFront', 'wrapFront', 0, 240], ['bdWrapBack', 'wrapBack', 0, 240]];
 
   function radio(name) { const r = document.querySelector('input[name="' + name + '"]:checked'); return r ? r.value : null; }
   function setRadio(name, value) { document.querySelectorAll('input[name="' + name + '"]').forEach(r => { r.checked = r.value === value; }); }
@@ -65,6 +66,7 @@
     setRadio('fill', s.fill === 'pattern' ? 'pattern' : 'plain');
     setRadio('fit', s.fit === 'exact' ? 'exact' : 'whole');
     setRadio('finish', s.finish === 'sunk' ? 'sunk' : 'raised');
+    setRadio('wrap', s.wrap === 'part' || s.wrap === 'all' ? s.wrap : 'none');
     NUMBERS.forEach(([id, key]) => { const n = $(id); n.value = s[key] == null ? '' : num(s[key]); n.classList.remove('bad'); });
     $('bdMirror').checked = !!s.mirror;
     $('bdSource').value = s.source === 'own' ? OWN : (s.builtin || '');
@@ -79,6 +81,8 @@
     s.fill = radio('fill') || 'plain';
     s.fit = radio('fit') || 'whole';
     s.finish = radio('finish') || 'raised';
+    // a band wraps only from a tablet's end face page (B5 step 8): elsewhere the choice is hidden and the band does not wrap
+    s.wrap = state.target && state.target.end ? (radio('wrap') || 'none') : 'none';
     s.mirror = $('bdMirror').checked;
     const src = $('bdSource').value;
     if (src === OWN) s.source = 'own'; else { s.source = 'builtin'; s.builtin = src; }
@@ -105,6 +109,12 @@
     const s = state.s || {};
     $('bdShowSection').hidden = !(own && s.sectionId);
     $('bdNewSection').textContent = own && s.sectionId ? 'Design a new section' : 'Design my own section';
+    const end = !!(state.target && state.target.end), wrap = radio('wrap') || 'none';
+    $('bdWrapBox').hidden = !end;
+    document.querySelectorAll('[data-wrap]').forEach(n => {
+      const w = n.getAttribute('data-wrap');
+      n.hidden = !(w === wrap || (w === 'wrap' && wrap !== 'none'));
+    });
     const hasCentre = !!s.centreId;
     $('bdNewCentre').hidden = hasCentre;
     $('bdShowCentre').hidden = !hasCentre;
@@ -173,6 +183,7 @@
     }
     state.editing = !!(r.edit && state.target && state.target.kind === 'band');
     showTarget();
+    arrange();
     if (r.said) say(r.said, r.old ? 'bad' : null);
     else if ($('bdSaid').textContent && !$('bdSaid').classList.contains('good')) say('');
     if (!state.target || before !== state.target.key || r.settings) changed();

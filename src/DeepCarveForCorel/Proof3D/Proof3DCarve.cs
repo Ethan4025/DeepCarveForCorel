@@ -200,6 +200,15 @@ namespace DeepCarve.Corel.Proof3D
         internal sealed class Ids
         {
             public readonly List<(string Cls, bool Metal)> List = new List<(string, bool)>();
+            /// <summary>The borders of the face a band wrapped round the tablet carries on across ("left", "right", "top",
+            /// "bottom"): the carving puts no wall there (docs\BandBuilder-Plan.md B5 step 9, 2026-12-14). Sorted, no repeats.</summary>
+            public readonly List<string> Open = new List<string>();
+            /// <summary>The open borders of the bands among <paramref name="recordTags"/> (each a band record, or null) added.</summary>
+            public void AddOpen(IEnumerable<string> recordTags)
+            {
+                foreach (var o in Tools.BandRing.OpenSides(recordTags)) if (!Open.Contains(o)) Open.Add(o);
+                Open.Sort(StringComparer.Ordinal);
+            }
             public int Of(string cls, bool metal)
             {
                 int i = List.IndexOf((cls, metal));
@@ -421,6 +430,21 @@ namespace DeepCarve.Corel.Proof3D
             finally { Proof3DSteps.Clear(); }
         }
 
+        /// <summary>
+        /// The band records (DeepCarveSunkBand) on the face's shapes: a band's strip carries its record, with the borders a
+        /// wrapped band carries on across (Ids.Open; docs\BandBuilder-Plan.md B5 step 9, 2026-12-14). A tag not read is said once.
+        /// </summary>
+        internal static List<string> BandRecords(IEnumerable<(Shape Leaf, List<Shape> Chain)> leaves, Said said)
+        {
+            var list = new List<string>();
+            foreach (var (leaf, _) in leaves ?? Enumerable.Empty<(Shape, List<Shape>)>())
+            {
+                try { var t = ToolKit.GetTag(leaf, Tools.BandModel.Tag); if (!string.IsNullOrEmpty(t)) list.Add(t); }
+                catch (Exception ex) { said?.Once("a band's settings were not read (its corners are carved closed)", ex); }
+            }
+            return list;
+        }
+
         private static Ids MaskIn(Document tmp, double x, double y, double w, double h, string file, int pw, int ph, int ppi, string label, string faceKey)
         {
             var said = new Said(label);
@@ -444,6 +468,7 @@ namespace DeepCarve.Corel.Proof3D
             }
             // every class first (the tags are read before any colour changes: a type the color table gives follows the fill)
             var ids = new Ids();
+            ids.AddOpen(BandRecords(leaves, said));
             var plan = new List<(Shape Leaf, List<Shape> Chain, int Id, bool Bitmap)>();
             foreach (var (leaf, chain) in leaves)
             {

@@ -190,10 +190,13 @@ namespace DeepCarve.Corel.Proof3D
 
         /// <summary>
         /// One face's vector answer (pure): { v: 1, box: [0, 0, w, h], hash, partial, shapes (back to front), classes, skipped }.
-        /// skipped only has the kinds met (an empty one: every shape was read).
+        /// skipped only has the kinds met (an empty one: every shape was read). open: the face borders a band wrapped round the
+        /// tablet carries on across ("left", ...: carved with no wall; docs\BandBuilder-Plan.md B5 step 9, 2026-12-14), only
+        /// when there are some; it is in the hash.
         /// </summary>
-        public static JObject Payload(double w, double h, IList<VShape> shapes, IList<object> classes, IDictionary<string, int> skipped, bool partial)
+        public static JObject Payload(double w, double h, IList<VShape> shapes, IList<object> classes, IDictionary<string, int> skipped, bool partial, IList<string> open = null)
         {
+            var op = (open ?? new List<string>()).Where(x => !string.IsNullOrEmpty(x)).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
             var sk = new JObject();
             foreach (var kv in (skipped ?? new Dictionary<string, int>()).Where(x => x.Value > 0).OrderBy(x => x.Key, StringComparer.Ordinal)) sk[kv.Key] = kv.Value;
             var list = new JArray();
@@ -204,18 +207,21 @@ namespace DeepCarve.Corel.Proof3D
                 list.Add(o);
             }
             var cls = classes == null ? new JArray() : JArray.FromObject(classes);
-            return new JObject
+            var o2 = new JObject
             {
                 ["v"] = 1,
                 ["box"] = new JArray(0, 0, Math.Round(w, 4), Math.Round(h, 4)),
                 // correctness review 2026-12-09: with the face's size, so a resized face never reuses the page's old carving maps
                 ["hash"] = Hash(shapes, cls.ToString(Newtonsoft.Json.Formatting.None), sk.ToString(Newtonsoft.Json.Formatting.None) + (partial ? "|partial" : "")
-                    + "|" + Math.Round(w, 4).ToString("R", CultureInfo.InvariantCulture) + "x" + Math.Round(h, 4).ToString("R", CultureInfo.InvariantCulture)),
+                    + "|" + Math.Round(w, 4).ToString("R", CultureInfo.InvariantCulture) + "x" + Math.Round(h, 4).ToString("R", CultureInfo.InvariantCulture)
+                    + (op.Count > 0 ? "|open:" + string.Join(",", op) : "")),
                 ["partial"] = partial,
                 ["shapes"] = list,
                 ["classes"] = cls,
                 ["skipped"] = sk
             };
+            if (op.Count > 0) o2["open"] = new JArray(op);
+            return o2;
         }
 
         /// <summary>An FNV-1a hash (16 hex digits) of the shapes' paths, fills, outlines and classes (pure; the page keys its

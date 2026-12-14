@@ -600,6 +600,21 @@ const M = require(path.join(here, 'p3-map.js'));
     const H3 = K.heights(K.decode(g3, null, w, h), w, h, classes, PX);
     check(H3[40 * w + 40] < -0.25 - 0.02 && near2(H3[34 * w + 40], -0.25, 1e-6), 'carve: a V-cut letter in a sunk panel is cut into its floor, the floor next to it stays flat: ' + H3[40 * w + 40].toFixed(4));
   }
+  // a band wrapped round the tablet's corner (docs\BandBuilder-Plan.md B5 step 9, 2026-12-14): a sunk band and a V-cut bar
+  // that run to the picture's left border; with that border open they carry on across it, no wall there, their other walls kept
+  {
+    const w = 60, h = 40, g = grid(w, h, (x, y) => y >= 10 && y < 30 && x < 50 ? 2 : 0);
+    const shut = K.heights(K.decode(g, null, w, h), w, h, classes, PX), open = K.heights(K.decode(g, null, w, h), w, h, classes, PX, ['left']);
+    check(shut[20 * w] > -0.25 + 1e-6, 'carve: a sunk band at a closed border has a wall there: ' + shut[20 * w].toFixed(4));
+    check(near2(open[20 * w], -0.25, 1e-6) && near2(open[20 * w + 1], -0.25, 1e-6), 'carve: a sunk band at an open border runs on at its floor, no wall: ' + open[20 * w].toFixed(4));
+    check(open[20 * w + 49] > -0.25 + 1e-6 && open[10 * w] > -0.25 + 1e-6 && open[29 * w + 5] > -0.25 + 1e-6, 'carve: an open border keeps the band\'s own walls (its end, its top and bottom)');
+    const gv = grid(w, h, (x, y) => y >= 15 && y < 25 && x < 40 ? 1 : 0);
+    const vs = K.heights(K.decode(gv, null, w, h), w, h, classes, PX), vo = K.heights(K.decode(gv, null, w, h), w, h, classes, PX, ['left', 'nope']);
+    check(vs[19 * w] > -PX - 1e-9 && near2(vo[19 * w], vo[19 * w + 20], 1e-9), 'carve: a V-cut bar carried on across an open border is cut full at it');
+    const b = K.build(gv, null, w, h, classes, PX, { open: ['left'] });
+    check(near2(b.H[19 * w], vo[19 * w], 1e-9), 'carve: build passes the open borders on');
+    check(Array.from(K.heights(K.decode(g, null, w, h), w, h, classes, PX, null)).every((v, i) => v === shut[i]), 'carve: no open borders is as before');
+  }
   // a round raised disc stands out of the face
   {
     const w = 60, h = 60, g = grid(w, h, (x, y) => (x - 30) * (x - 30) + (y - 30) * (y - 30) < 400 ? 4 : 0);

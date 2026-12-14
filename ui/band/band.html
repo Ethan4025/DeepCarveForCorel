@@ -70,6 +70,19 @@
       </div>
     </div>
   </fieldset>
+  <!-- B5 step 8 (2026-12-14): a band on a tablet's end face page can wrap onto the front and back. Owner: "All the way" is
+       a closed ring round the tablet. Shown only when the window works on an end face page. -->
+  <fieldset class="bdgroup" id="bdWrapBox" hidden>
+    <legend>Round the corners</legend>
+    <div class="bdchoice" role="radiogroup" aria-label="Round the corners">
+      <label><input type="radio" name="wrap" value="none" checked /> On this end only</label>
+      <label title="The band carries on round the corners onto the front and the back, as far as you type"><input type="radio" name="wrap" value="part" /> Part way</label>
+      <label title="A closed ring round the tablet: the end, the front, the other end and the back"><input type="radio" name="wrap" value="all" /> All the way round</label>
+    </div>
+    <label class="bdrow" data-wrap="part">Onto the front <input type="text" id="bdWrapFront" inputmode="decimal" autocomplete="off" /> <span class="unit">in</span></label>
+    <label class="bdrow" data-wrap="part">Onto the back <input type="text" id="bdWrapBack" inputmode="decimal" autocomplete="off" /> <span class="unit">in</span></label>
+    <p class="bdhint" data-wrap="wrap">Each face the band goes on is drawn on its own face page, and they are kept in step: change the band on any of them.</p>
+  </fieldset>
   <ul class="bdnotes" id="bdNotes" hidden></ul>
 </main>
 <footer class="bdfoot">

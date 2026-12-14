@@ -269,6 +269,7 @@ namespace DeepCarve.Corel.Proof3D
             }
             // the cut classes (tags and fills only): one marker for them all
             List<object> classes = null;
+            List<string> open = null;
             if (carve && kept.Count > 0)
             {
                 Proof3DSteps.Mark("vec-classes", face.Key);
@@ -283,12 +284,15 @@ namespace DeepCarve.Corel.Proof3D
                     shapes[i].id = ids.Of(c.Value.Cls, c.Value.Metal);
                 }
                 classes = ids.ForPage(Proof3DCarve.Depth);
+                // a band wrapped round the tablet: the face borders it carries on across (docs\BandBuilder-Plan.md B5 step 9)
+                ids.AddOpen(Proof3DCarve.BandRecords(kept.Select(k => (k.S, k.Chain)), said));
+                open = ids.Open;
             }
             var parts = new List<string>();
             foreach (var kv in skipped.OrderBy(x => x.Key, StringComparer.Ordinal)) parts.Add(kv.Value + " " + kv.Key);
             if (partial) parts.Add("too detailed");
             why = parts.Count > 0 ? string.Join(", ", parts) : null;
-            return FaceVectorPure.Payload(ow, oh, shapes, classes, skipped, partial);
+            return FaceVectorPure.Payload(ow, oh, shapes, classes, skipped, partial, open);
         }
 
         // ------------------------------------------------------------------ paths read, lettering, linked copies

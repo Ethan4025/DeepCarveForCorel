@@ -13,7 +13,8 @@
  *   P3Carve.PROFILES                       the profile of each class: h(d, D)
  *   P3Carve.decode(gray, alpha, w, h)      class ids (Uint8Array)
  *   P3Carve.edt(feature, w, h, wantIndex)  { d2: squared pixel distance to the nearest feature pixel, at: its index | null }
- *   P3Carve.heights(ids, w, h, classes, pxIn)  Float32Array of inches
+ *   P3Carve.heights(ids, w, h, classes, pxIn, open)  Float32Array of inches (open: the picture borders a design carries on
+ *                                          across, ["left", "right", "top", "bottom"]: no wall there)
  *   P3Carve.normals(H, w, h, pxIn)         RGBA bytes
  *   P3Carve.occlusion(H, ids, w, h, pxIn)  { rgba, vals }
  *   P3Carve.build(gray, alpha, w, h, classes, pxIn, opts)  everything above at once
@@ -126,9 +127,20 @@
     return t;
   }
 
-  /* the height (inches) of each pixel. pxIn: inches per pixel. */
-  function heights(ids, w, h, classes, pxIn) {
-    const n = w * h, T = table(classes), H = new Float32Array(n);
+  /* the borders of the picture that are open: a band wrapped round a tablet's corner (docs\BandBuilder-Plan.md B5 step 9,
+     2026-12-14: "pass an open-border flag ... so the carve does not put a wall at the wrapped corner") carries on across
+     them onto the next face, so they are no shape's edge and no sunk panel's wall. */
+  function openSides(open) {
+    const o = { left: false, right: false, top: false, bottom: false };
+    (Array.isArray(open) ? open : []).forEach(k => { if (typeof k === 'string' && k in o) o[k] = true; });
+    return o;
+  }
+
+  /* the height (inches) of each pixel. pxIn: inches per pixel. open: the picture borders carried on across (openSides). */
+  function heights(ids, w, h, classes, pxIn, open) {
+    const n = w * h, T = table(classes), H = new Float32Array(n), O = openSides(open);
+    // a pixel on a closed border of the picture (the picture's row 0 is the face's top)
+    const atBorder = (x, y) => (x === 0 && !O.left) || (x === w - 1 && !O.right) || (y === 0 && !O.top) || (y === h - 1 && !O.bottom);
     const cls = i => T[ids[i]];
     let anyFloor = false, anyOn = false, any = false;
     for (let i = 0; i < n; i++) { const c = cls(i); if (!c) continue; any = true; if (c.role === 'floor') anyFloor = true; else if (c.role === 'on') anyOn = true; }
@@ -137,8 +149,9 @@
     const edge = new Uint8Array(n);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, id = ids[i];
-      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { if (id) edge[i] = 1; continue; }
-      if (ids[i - 1] !== id || ids[i + 1] !== id || ids[i - w] !== id || ids[i + w] !== id) edge[i] = 1;
+      if (atBorder(x, y)) { if (id) edge[i] = 1; continue; }
+      // a neighbour across an open border is the same shape carried on
+      if ((x > 0 && ids[i - 1] !== id) || (x < w - 1 && ids[i + 1] !== id) || (y > 0 && ids[i - w] !== id) || (y < h - 1 && ids[i + w] !== id)) edge[i] = 1;
     }
     const A = edt(edge, w, h, false).d2;
     const own = i => (Math.sqrt(A[i]) + 0.5) * pxIn;
@@ -149,7 +162,7 @@
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = y * w + x, c = cls(i);
         if (!c || c.role === 'top') out[i] = 1;
-        else if (c.role === 'floor' && (x === 0 || y === 0 || x === w - 1 || y === h - 1)) out[i] = 1;
+        else if (c.role === 'floor' && atBorder(x, y)) out[i] = 1;
       }
       const B = edt(out, w, h, false).d2;
       floorH = new Float32Array(n);
@@ -257,10 +270,11 @@
   /* everything for one face. gray / alpha: the mask's pixels (alpha may be null); pxIn: inches per pixel; opts.rough: the
      design's roughness; opts.aoStrength: how much occlusion the ao map carries (default AO_MAP: the other half goes into the
      design's colours, P3Map.carveMaps, so a viewer that reads the map and one that ignores it both look right and the cuts
-     are never darkened twice). -> { w, h, ids, H, normal, ao, aoVals, mr, stats } */
+     are never darkened twice); opts.open: the picture borders a wrapped band carries on across (heights).
+     -> { w, h, ids, H, normal, ao, aoVals, mr, stats } */
   function build(gray, alpha, w, h, classes, pxIn, opts) {
     const ids = decode(gray, alpha, w, h);
-    const H = heights(ids, w, h, classes, pxIn);
+    const H = heights(ids, w, h, classes, pxIn, opts && opts.open);
     const N = normals(H, w, h, pxIn), O = occlusion(H, ids, w, h, pxIn, opts && opts.aoStrength != null ? opts.aoStrength : AO_MAP);
     const mr = metalRough(ids, classes, w, h, opts && opts.rough);
     let min = 0, max = 0, cut = 0;

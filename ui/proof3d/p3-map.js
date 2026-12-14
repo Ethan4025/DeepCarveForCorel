@@ -266,7 +266,7 @@
   const CARVE_KEEP = 6, carveKept = new Map();
   function carveKeyOf(carve, r, rough, w, h, mask) {
     const mw = mask && (mask.naturalWidth || mask.width), mh = mask && (mask.naturalHeight || mask.height);
-    return JSON.stringify([carve && carve.mask, mw, mh, carve && carve.classes, r.cw, r.ch, r.dx, r.dy, r.dw, r.dh, r.ppi, rough, w, h]);
+    return JSON.stringify([carve && carve.mask, mw, mh, carve && carve.classes, r.cw, r.ch, r.dx, r.dy, r.dw, r.dh, r.ppi, rough, w, h, (carve && carve.open) || null]);
   }
 
   /* the textures of a carved design (three.js), each freed once: the design's own picture and its carving maps */
@@ -299,13 +299,15 @@
       for (let i = 0; i < w * h; i++) { gray[i] = px[i * 4]; alpha[i] = px[i * 4 + 3]; }
       return { gray, alpha };
     };
-    return carveMapsFrom(T, opts, r, decode, null, w, h, carve.classes, cv, rough, key);
+    return carveMapsFrom(T, opts, r, decode, null, w, h, carve.classes, cv, rough, key, carve.open);
   }
 
   /* the carving maps from class ids already decoded (gray, alpha: w x h bytes; gray may be a function giving { gray, alpha },
      called only when the maps of this key are not kept): the mask picture's (carveMaps) or the vectors' (P3Vec.ids, design
-     2026-12-09). key: the cache key (the same face drawn again with nothing changed reuses its maps). -> as carveMaps */
-  function carveMapsFrom(T, opts, r, gray, alpha, w, h, classes, cv, rough, key) {
+     2026-12-09). key: the cache key (the same face drawn again with nothing changed reuses its maps). open: the borders of
+     the face a wrapped band carries on across (["left", ...]: no wall there; docs\BandBuilder-Plan.md B5 step 9,
+     2026-12-14); the caller puts them in the key. -> as carveMaps */
+  function carveMapsFrom(T, opts, r, gray, alpha, w, h, classes, cv, rough, key, open) {
     const K = carveLib();
     if (!K) throw new Error('p3-carve.js is not loaded');
     const s = K.scaleFor(r.cw, r.ch);           // the same scale the caller made w x h at
@@ -313,7 +315,7 @@
     if (m) { carveKept.delete(key); carveKept.set(key, m); }
     else {
       if (typeof gray === 'function') { const g = gray(); gray = g.gray; alpha = g.alpha; }
-      const b = K.build(gray, alpha, w, h, classes, 1 / (r.ppi * s), { rough });
+      const b = K.build(gray, alpha, w, h, classes, 1 / (r.ppi * s), { rough, open: Array.isArray(open) ? open : null });
       m = { normal: b.normal, ao: b.ao, aoVals: b.aoVals, mr: b.mr, stats: b.stats };
       if (key != null) {
         carveKept.set(key, m);
@@ -442,9 +444,10 @@
           try {
             const K = carveLib(), s = K.scaleFor(r.cw, r.ch), w = Math.max(1, Math.round(r.cw * s)), h = Math.max(1, Math.round(r.ch * s));
             const m = { ppi: r.ppi * s, ox: r.dx * s, oy: (r.dy + r.dh) * s };
+            const open = Array.isArray(vec.open) ? vec.open : null;
             carve = carveMapsFrom(T, opts, r, () => V.ids(vec, w, h, m), null, w, h, classes, cv, rough, 'vec:' + a.key + '|' + vec.hash + '|' + rough + '|' + w + 'x' + h
               // correctness review 2026-12-09: where and how big the design sits on the canvas (a resized face draws anew)
-              + '|' + [r.ppi, r.dx, r.dy, r.dw, r.dh].map(v => Math.round(v * 1000) / 1000).join(','));
+              + '|' + [r.ppi, r.dx, r.dy, r.dw, r.dh].map(v => Math.round(v * 1000) / 1000).join(',') + '|' + (open ? open.join(',') : ''), open);
           } catch (e) {
             carve = null;
             console.warn('3D Proof: the ' + label + ' carving was not made', e && e.message);
