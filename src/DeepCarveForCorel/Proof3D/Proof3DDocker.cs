@@ -183,7 +183,7 @@ namespace DeepCarve.Corel.Proof3D
         // ------------------------------------------------------------------ the granite pictures (as the Shape Builder docker serves them)
 
         private const long MaxFillBytes = 64L * 1024 * 1024;
-        private volatile string _fillOwn, _fillTextures, _fillSteeled;
+        private volatile string _fillOwn, _fillTextures, _fillSteeled, _fillMade;
 
         private void FillRoots()
         {
@@ -191,6 +191,8 @@ namespace DeepCarve.Corel.Proof3D
             try { _fillTextures = SbGranites.TexturesFolder; } catch { _fillTextures = null; }
             // owner, 2026-12-10: the Steeled pictures DeepCarve makes (FillsSteeled), served by their exact name only
             try { _fillSteeled = FillsSteeled.Root; } catch { _fillSteeled = null; }
+            // owner, 2026-12-12: the Sawn and Rock Pitch pictures DeepCarve makes (FillsMade), by their exact names only
+            try { _fillMade = FillsMade.Root; } catch { _fillMade = null; }
         }
 
         /// <summary>https://dcart.local/fills/... : one granite library picture, read only (copied from ShapeBuilderDocker.ServeFill).</summary>
@@ -210,8 +212,8 @@ namespace DeepCarve.Corel.Proof3D
             catch (Exception ex) { Log.Write("3d proof: granite picture not served: " + ex.Message); return; }
             // the read runs in the background, the answer is made back on CorelDRAW's thread (owner's log 2026-12-09:
             // "CoreWebView2 members can only be accessed from the UI thread", WebServe)
-            string own = _fillOwn, textures = _fillTextures, steeled = _fillSteeled;
-            WebServe.Deferred(Dispatcher, e, env, () => WebServe.ReadAll(SbGranites.FillFile(uri, own, textures, steeled), MaxFillBytes),
+            string own = _fillOwn, textures = _fillTextures, steeled = _fillSteeled, made = _fillMade;
+            WebServe.Deferred(Dispatcher, e, env, () => WebServe.ReadAll(SbGranites.FillFile(uri, own, textures, steeled, made), MaxFillBytes),
                 SbGranites.FillHeaders, Proof3D.Proof3DArt.AllowPage, () => _web != null && _core != null, "3d proof: granite picture");
         }
 

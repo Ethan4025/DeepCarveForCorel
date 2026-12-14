@@ -36,6 +36,11 @@ namespace DeepCarve.Licensing
         public const string UpdatePath = "/api/trial/update";
         /// <summary>The Full download after a confirmed paid sign-in (RestoreFlow, FullRestoreSource).</summary>
         public const string RestorePath = "/api/full/restore";
+        /// <summary>The company's shared shop setup file (CompanySetupClient): the add-on syncs the whole-shop .dcsetup to
+        /// the trial key's organization. GET/PUT the file; the info path is the cheap metadata (sha256) check at sign-in.
+        /// The company is found from the key on the server (key -> user -> organization); the add-on sends no company id.</summary>
+        public const string CompanySetupPath = "/api/company/setup";
+        public const string CompanySetupInfoPath = "/api/company/setup/info";
 
         /// <summary>The sign-in, the subscription check and the signed-in account's own data (deepcarve.online's web app
         /// and API; SessionCheck, DeepCarveSession, orders, pricing, stage files). Never a trial, license, update,
@@ -262,6 +267,10 @@ namespace DeepCarve.Licensing
         public TrialStartKind Kind { get; internal set; }
         public int Status { get; internal set; }
         public string RequestId { get; internal set; }
+        /// <summary>How the website is sending the code for this request: "email" or "sms" (owner, 2026-12-12: the site
+        /// may email the code instead of texting it). Null when the answer carries no channel (an older site, or an error
+        /// answer): the caller treats null/""/"sms" as the text-message wording, "email" as the email wording.</summary>
+        public string Channel { get; internal set; }
         /// <summary>With wrong_code: the tries left for this code (the website's triesLeft); null when not given.</summary>
         public int? TriesLeft { get; internal set; }
         /// <summary>With too_many_codes: which limit was hit (phone, ip, computer, phone_changes, twilio), or null.</summary>
@@ -420,6 +429,9 @@ namespace DeepCarve.Licensing
             var r = new TrialStartResult { Status = status };
             JObject o = null;
             try { o = SignedAnswer.ReadJson(body ?? "") as JObject; } catch (JsonException) { }
+            // the channel the website chose for this request ("email" or "sms"), read from any answer that carries it (the
+            // start/phone 200, and an error answer when the site adds it); missing is left null (the SMS wording).
+            r.Channel = ReadChannel(o);
             if (status == 200)
             {
                 if (o == null) { r.Kind = TrialStartKind.BadAnswer; return r; }
@@ -467,6 +479,14 @@ namespace DeepCarve.Licensing
                 default: r.Kind = status >= 500 || status == 0 ? TrialStartKind.NoAnswer : TrialStartKind.BadAnswer; break;
             }
             return r;
+        }
+
+        /// <summary>The "channel" field of an answer, lower-cased ("email" or "sms"), or null when it is missing or not a
+        /// string. Anything other than "email" means the text-message wording (the default); only "email" switches it.</summary>
+        internal static string ReadChannel(JObject o)
+        {
+            var c = o == null ? null : SignedAnswer.Text(o["channel"]);
+            return string.IsNullOrWhiteSpace(c) ? null : c.Trim().ToLowerInvariant();
         }
 
         /// <summary>The download link, only when every part is there and right (an https address on one of
@@ -520,11 +540,20 @@ namespace DeepCarve.Licensing
         /// setup takes whatever the website takes and never refuses a code the text message really gave.</summary>
         public const int CodeMinDigits = 4, CodeMaxDigits = 10;
         public const string CodeWords = "Type the code from the text message.";
+        /// <summary>The same prompt when the website emailed the code instead of texting it (owner, 2026-12-12).</summary>
+        public const string CodeWordsEmail = "Type the code from the email.";
         public const string WrongCodeWords = "That code is not right. Check the text message and type the code again.";
+        /// <summary>The same when the website emailed the code instead of texting it (owner, 2026-12-12): "the email", not
+        /// "the text message". Routed by <see cref="WrongCodeWordsNow"/> on the channel in use.</summary>
+        public const string WrongCodeWordsEmail = "That code is not right. Check the email and type the code again.";
         /// <summary>The words for a wrong code with the tries left for it (the website allows 3 per code).</summary>
         public static string WrongCodeTriesWords(int left)
             => left <= 0 ? NoTriesWords
                          : "That code is not right. " + (left == 1 ? "1 try left" : left + " tries left") + ": check the text message and type the code again.";
+        /// <summary>The same tries-left words for the email channel (owner, 2026-12-12): "check the email".</summary>
+        public static string WrongCodeTriesWordsEmail(int left)
+            => left <= 0 ? NoTriesWords
+                         : "That code is not right. " + (left == 1 ? "1 try left" : left + " tries left") + ": check the email and type the code again.";
         /// <summary>The name of the link that sends a new code to the same number (through /api/trial/phone).</summary>
         public const string NewCodeLink = "Send a new code";
         public const string NoTriesWords = "That code was typed wrong 3 times, so it can't be used any more. Press " + NewCodeLink + " to get a new one.";
@@ -565,6 +594,9 @@ namespace DeepCarve.Licensing
             "DeepCarve could not check the code just now (no try was used). Press Confirm to try again. If this stays, contact DeepCarve: " +
             LicenseWords.Phone + ", " + LicenseWords.Email + ".";
         public const string SmsFailedWords = "A text message could not be sent to that number. Use a different number that can get text messages.";
+        /// <summary>The same failure when the website is emailing the code (sms_failed now also means the email could not be
+        /// sent, owner 2026-12-12): point at the email address, not the phone number.</summary>
+        public const string EmailFailedWords = "An email could not be sent to that address. Check it, or use a different email address.";
         /// <summary>403 not_available, or a match of the owner's block list here (TrialBlock): the owner's words
         /// (2026-12-12). No download, no Try again, Close only; which rule matched is never said.</summary>
         public const string NotAvailableWords =
@@ -584,6 +616,23 @@ namespace DeepCarve.Licensing
         public string RequestId { get; private set; }
         /// <summary>The code was sent: its digits can be typed.</summary>
         public bool CodeSent => RequestId != null;
+
+        /// <summary>How the website is sending the code (owner, 2026-12-12), from the last /start or /phone answer that said
+        /// so: "email" or "sms". Empty until a channel is seen; an older site or a missing field leaves it empty, which the
+        /// window reads as the text-message wording. Once "email" is seen it stays until a later answer says otherwise.</summary>
+        public string Channel { get; private set; } = "";
+        /// <summary>The website emailed the code (so the window uses the email wording), not texted it.</summary>
+        public bool EmailChannel => string.Equals(Channel, "email", StringComparison.OrdinalIgnoreCase);
+        /// <summary>The "type the code" prompt for the channel in use (email or text message).</summary>
+        public string CodePromptNow => EmailChannel ? CodeWordsEmail : CodeWords;
+        /// <summary>The send-failure words for the channel in use (sms_failed: an email, or a text message, could not be sent).</summary>
+        public string SendFailedWordsNow => EmailChannel ? EmailFailedWords : SmsFailedWords;
+        /// <summary>The wrong-code words for the channel in use (owner, 2026-12-12: "check the email", not "the text message",
+        /// when the code was emailed), routed like <see cref="CodePromptNow"/> and <see cref="SendFailedWordsNow"/>.</summary>
+        public string WrongCodeWordsNow => EmailChannel ? WrongCodeWordsEmail : WrongCodeWords;
+        /// <summary>The wrong-code-with-tries words for the channel in use.</summary>
+        public string WrongCodeTriesWordsNow(int left) => EmailChannel ? WrongCodeTriesWordsEmail(left) : WrongCodeTriesWords(left);
+        private void NoteChannel(TrialStartResult r) { if (r != null && !string.IsNullOrEmpty(r.Channel)) Channel = r.Channel; }
 
         // ---- /api/trial/open: reserve this PC's key as the launcher opens (owner, 2026-12-12) --------------------------
         /// <summary>The longest a slow_down retryAfter is waited out before the one retry (a short wait while the welcome
@@ -692,6 +741,7 @@ namespace DeepCarve.Licensing
             if (Blocked(false)) return WaitWordsNow();
             Contact = contact.Copy();
             var r = await _client.StartAsync(Contact, _machineId, _appVersion, cancel).ConfigureAwait(false);
+            NoteChannel(r);
             if (r.Kind == TrialStartKind.Ok) { RequestId = r.RequestId; TriesLeft = null; WaitUntilUtc = null; WaitLimit = null; return null; }
             return Words(r);
         }
@@ -718,6 +768,7 @@ namespace DeepCarve.Licensing
             var newNumber = TrialContact.NormalizePhone(phone) != TrialContact.NormalizePhone(Contact?.Phone);
             if (Blocked(newNumber)) return WaitWordsNow();
             var r = await _client.PhoneAsync(RequestId, phone, cancel).ConfigureAwait(false);
+            NoteChannel(r);
             if (r.Kind == TrialStartKind.Ok)
             {
                 RequestId = r.RequestId; Contact.Phone = phone.Trim(); TriesLeft = null;
@@ -755,15 +806,15 @@ namespace DeepCarve.Licensing
         {
             if (NotAvailable) return NotAvailableWords;
             code = Regex.Replace(code ?? "", @"\s", "");
-            if (!Regex.IsMatch(code, "^[0-9]{" + CodeMinDigits + "," + CodeMaxDigits + "}$")) return CodeWords;
-            if (RequestId == null) return CodeWords;
+            if (!Regex.IsMatch(code, "^[0-9]{" + CodeMinDigits + "," + CodeMaxDigits + "}$")) return CodePromptNow;
+            if (RequestId == null) return CodePromptNow;
             // 3 wrong tries: the website answers wrong_code to every code now, so it is not asked again
             if (TriesLeft == 0) return NoTriesWords;
             var r = await _client.VerifyAsync(RequestId, code, cancel).ConfigureAwait(false);
             if (r.Kind == TrialStartKind.WrongCode)
             {
                 TriesLeft = r.TriesLeft;
-                return r.TriesLeft.HasValue ? WrongCodeTriesWords(r.TriesLeft.Value) : WrongCodeWords;
+                return r.TriesLeft.HasValue ? WrongCodeTriesWordsNow(r.TriesLeft.Value) : WrongCodeWordsNow;
             }
             // Twilio or the network had trouble checking the code: the website used no try, so the same code can be sent again
             if (r.Kind == TrialStartKind.ServerError) return CheckTroubleWords;
@@ -853,8 +904,8 @@ namespace DeepCarve.Licensing
             {
                 case TrialStartKind.PhoneInvalid: return PhoneInvalidWords;
                 case TrialStartKind.TooManyCodes: NeedsHelp = true; return TooManyCodesWords;
-                case TrialStartKind.SmsFailed: return SmsFailedWords;
-                case TrialStartKind.WrongCode: return WrongCodeWords;
+                case TrialStartKind.SmsFailed: return SendFailedWordsNow;
+                case TrialStartKind.WrongCode: return WrongCodeWordsNow;
                 case TrialStartKind.ExpiredCode: return ExpiredCodeWords;
                 case TrialStartKind.TrialUsed: NeedsHelp = true; return TrialUsedWords;   // no second 30 days on this PC
                 case TrialStartKind.NotAvailable: return MarkNotAvailable();

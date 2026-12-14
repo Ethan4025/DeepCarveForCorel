@@ -43,6 +43,8 @@
     <Compile Include="..\Shared\Subscription.cs" Link="Shared\Subscription.cs" />
     <Compile Include="..\Shared\SetupSync.cs" Link="Shared\SetupSync.cs" />
     <Compile Include="..\Shared\SubscriptionSelfTest.cs" Link="Shared\SubscriptionSelfTest.cs" />
+    <Compile Include="..\Shared\CompanySync.cs" Link="Shared\CompanySync.cs" />
+    <Compile Include="..\Shared\CompanySyncSelfTest.cs" Link="Shared\CompanySyncSelfTest.cs" />
     <!-- setup's update command line (/waitpid /quiet /log), written here and read by DeepCarveSetup.exe (owner, 2026-12-09) -->
     <Compile Include="..\Shared\UpdateArgs.cs" Link="Shared\UpdateArgs.cs" />
     <!-- shared with the small setup that signs in before it downloads (2026-12-10): the sign-in check

@@ -42,6 +42,7 @@ namespace DeepCarve.Corel.Policy
                     session.Changed += (s, e) => LicenseGate.SessionChanged(session.IsSignedIn);
                     if (session.IsSignedIn) LicenseGate.SessionChanged(true);
                 }
+                CompanySyncService.Register();   // the company shop-settings sync (compare at sign-in, push on save)
             }
             catch (Exception ex) { Log.Write("license: the trial gate did not start: " + ex.GetType().Name + ": " + ex.Message); }
         }

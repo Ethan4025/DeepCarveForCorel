@@ -208,6 +208,10 @@ namespace DeepCarve.Corel.Tools
                 if (FillsSteeled.IsMade(file))
                     return "https://dclib.local/Granite%20Fills/Steeled/" + (g.Own ? FillsSteeled.OwnSub : FillsSteeled.TexturesSub) + "/"
                            + Uri.EscapeDataString(System.IO.Path.GetFileName(g.Folder.TrimEnd('\\', '/'))) + "/" + FillsSteeled.FileName;
+                // owner, 2026-12-12: a Sawn or Rock Pitch picture DeepCarve made from Polish.fil (Granite Fills\Made)
+                if (FillsMade.IsMade(file))
+                    return "https://dclib.local/Granite%20Fills/Made/" + (g.Own ? FillsSteeled.OwnSub : FillsSteeled.TexturesSub) + "/"
+                           + Uri.EscapeDataString(System.IO.Path.GetFileName(g.Folder.TrimEnd('\\', '/'))) + "/" + System.IO.Path.GetFileName(file);
                 var at = g.Thumb.LastIndexOf('/');
                 return at < 0 ? null : g.Thumb.Substring(0, at + 1) + Uri.EscapeDataString(System.IO.Path.GetFileName(file));
             }

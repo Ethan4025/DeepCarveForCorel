@@ -645,6 +645,58 @@ namespace DeepCarve.Licensing
                         Open(openDown);
                         Check(openDown.NeedsHelp && !openDown.Opened && !openDown.NotAvailable, "open: the site unreachable is not the help screen (the form must not open without a key)");
 
+                        // ---- the channel (owner, 2026-12-12: the site may email the code instead of texting it) ----------
+                        // The window reads "channel" from the /start and /phone 200; "email" switches the wording, missing or
+                        // "sms" keeps the text-message wording. Judge reads it, the signup carries it, the right words follow.
+                        // (Last, so the cumulative-count checks above are not disturbed by these extra calls.)
+                        site.Download = null; site.TextedCode = Code; site.Limits = false; site.StartError = null;
+                        Check(TrialStartClient.Judge(200, "{\"requestId\":\"r1\",\"channel\":\"email\"}", false).Channel == "email" &&
+                              TrialStartClient.Judge(200, "{\"requestId\":\"r1\"}", false).Channel == null &&
+                              TrialStartClient.Judge(200, "{\"requestId\":\"r1\",\"channel\":\"SMS\"}", false).Channel == "sms",
+                              "channel: the /start answer's channel is not read (email / missing / sms)");
+                        Check(TrialSignup.CodeWordsEmail == "Type the code from the email." && TrialSignup.EmailFailedWords.StartsWith("An email could not be sent", StringComparison.Ordinal),
+                              "channel: the email words are not the owner's");
+                        site.Channel = "email";
+                        var em = New();
+                        Check(Run(em.SendCodeAsync(pat, CancellationToken.None)) == null && em.CodeSent && em.EmailChannel && em.Channel == "email" &&
+                              em.CodePromptNow == TrialSignup.CodeWordsEmail, "channel email: a code sent is not read as the email channel");
+                        // Send a new code emails a new code to the same email (through /phone) and stays on the email channel
+                        Check(Run(em.SendAgainAsync(CancellationToken.None)) == null && em.EmailChannel && em.Channel == "email", "channel email: Send a new code does not keep the email channel");
+                        Check(Run(em.VerifyAsync(Code, CancellationToken.None)) == null && em.Done, "channel email: the code does not give the key");
+                        // a digit check on the email channel names the email, not the text message
+                        var emBad = New();
+                        Run(emBad.SendCodeAsync(pat, CancellationToken.None));
+                        Check(emBad.EmailChannel && Run(emBad.VerifyAsync("12a4", CancellationToken.None)) == TrialSignup.CodeWordsEmail, "channel email: the bad-code prompt is not the email wording");
+                        // a well-formed but WRONG code on the email channel reaches the server (unlike "12a4", which stops at the
+                        // local digit check): the server's wrong_code words must say "check the email", never "the text message"
+                        var emWrong = New();
+                        Run(emWrong.SendCodeAsync(pat, CancellationToken.None));
+                        var emWrongWords = Run(emWrong.VerifyAsync("1111", CancellationToken.None));
+                        Check(emWrong.EmailChannel && emWrongWords == TrialSignup.WrongCodeTriesWordsEmail(2) && !emWrongWords.Contains("text message") &&
+                              emWrong.TriesLeft == 2 && site.LastStatus(TrialSite.VerifyPath) == 403,
+                              "channel email: a wrong code's words are not the email wording, or still say text message (" + emWrongWords + ")");
+                        Check(TrialSignup.WrongCodeWordsEmail.Contains("Check the email") && !TrialSignup.WrongCodeWordsEmail.Contains("text message") &&
+                              !TrialSignup.WrongCodeTriesWordsEmail(2).Contains("text message") && TrialSignup.WrongCodeTriesWordsEmail(2).Contains("check the email") &&
+                              TrialSignup.WrongCodeWords.Contains("text message") && TrialSignup.WrongCodeTriesWords(2).Contains("text message"),
+                              "channel: the wrong-code words are not channel-aware (email says the email, sms says the text message)");
+                        Check(Run(emWrong.VerifyAsync(Code, CancellationToken.None)) == null && emWrong.Done, "channel email: the right code after a wrong one does not give the key");
+                        // sms_failed on the email channel means the email could not be sent: the email send-failure words
+                        var emFail = New();
+                        site.StartError = "sms_failed";
+                        Check(Run(emFail.SendCodeAsync(pat, CancellationToken.None)) == TrialSignup.EmailFailedWords && !emFail.CodeSent && !emFail.NeedsHelp && emFail.EmailChannel,
+                              "channel email: a failed send is not the email send-failure words");
+                        site.StartError = null;
+                        // missing channel (an older site) and "sms" keep today's text-message wording, and verify still works
+                        site.Channel = null;
+                        var sm = New();
+                        Check(Run(sm.SendCodeAsync(pat, CancellationToken.None)) == null && !sm.EmailChannel && sm.Channel == "" && sm.CodePromptNow == TrialSignup.CodeWords,
+                              "channel missing: not treated as the text-message channel");
+                        site.Channel = "sms";
+                        var sm2 = New();
+                        Check(Run(sm2.SendCodeAsync(pat, CancellationToken.None)) == null && !sm2.EmailChannel && Run(sm2.VerifyAsync("12a4", CancellationToken.None)) == TrialSignup.CodeWords &&
+                              Run(sm2.VerifyAsync(Code, CancellationToken.None)) == null && sm2.Done, "channel sms: not the text-message wording, or verify fails");
+                        site.Channel = null;
+
                         Check(site.Twilio == 0, "nothing here may text anyone");
                     }
                     finally { TrialPublicKey.UseForTest(null, null); }
@@ -715,6 +767,10 @@ namespace DeepCarve.Licensing
             public volatile bool CheckTrouble;
             /// <summary>429 too_many_codes without its retryAfter (as an older site would answer).</summary>
             public volatile bool OmitRetryAfter;
+            /// <summary>The channel the site puts on its /start and /phone answers ("email" or "sms"); null leaves it off, as
+            /// an older site does (the window then uses the text-message wording). Put on the 200s and on an error body too,
+            /// as a site that knows it is in email mode would, so a first-send failure can still name the email.</summary>
+            public volatile string Channel;
             /// <summary>/api/trial/open answers this error instead of reserving: "blocked" (403), "closed" (403) or
             /// "bad_request" (400); null reserves a key.</summary>
             public volatile string OpenError;
@@ -847,6 +903,9 @@ namespace DeepCarve.Licensing
                     else if (body == null) { status = 400; answer = Err("bad_request"); }
                     else if (Crash) { status = 500; answer = Err("server_error"); }
                     else lock (_requests) answer = Answer(path, body, out status);
+                    // the channel the site chose (owner, 2026-12-12): on the /start and /phone answers, the 200s and an error
+                    if ((path == TrialSite.StartPath || path == TrialSite.PhonePath) && Channel != null && answer != null && answer["channel"] == null)
+                        answer["channel"] = Channel;
                     lock (_calls) _lastStatus[path] = status;
                     Json(s, status, answer);
                 }

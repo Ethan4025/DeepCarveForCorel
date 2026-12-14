@@ -473,9 +473,66 @@ namespace DeepCarve.Corel.Updates
         /// </summary>
         private static int StartElevated(string file, string arguments, string folder)
         {
+            // owner, 2026-12-12: "the windows prompt shows up behind corel". The download runs in the background, so by the
+            // time the installer starts CorelDRAW is often not the active window, and Windows then parks the admin prompt
+            // behind it (a flashing taskbar button). So: on CorelDRAW's own window thread, bring CorelDRAW to the front
+            // first and ask for the prompt from there, owned by the window that is in front
+            var run = RunOnUi;
+            if (run == null) return StartElevatedHere(file, arguments, folder);
+            int pid = 0;
+            Exception failed = null;
+            run(() =>
+            {
+                try { pid = StartElevatedHere(file, arguments, folder); }
+                catch (Exception ex) { failed = ex; }
+            });
+            if (failed != null) throw failed;
+            return pid;
+        }
+
+        /// <summary>Runs an action on CorelDRAW's UI thread and waits (set by the DeepCarve docker). Null: run in place.</summary>
+        internal static Action<Action> RunOnUi;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+        /// <summary>
+        /// The window the admin prompt belongs to, brought to the front: the window in front when it is CorelDRAW's (the
+        /// update prompt or a docker), else CorelDRAW's main window, restored and made active. Zero when there is none.
+        /// </summary>
+        internal static IntPtr FrontOwner()
+        {
+            int mine;
+            using (var me = Process.GetCurrentProcess()) mine = me.Id;
+            var fg = GetForegroundWindow();
+            if (fg != IntPtr.Zero && GetWindowThreadProcessId(fg, out var fgPid) != 0 && fgPid == (uint)mine) return fg;
+            var main = Tools.ToolKit.MainWindow;
+            if (main == IntPtr.Zero) { try { using (var me = Process.GetCurrentProcess()) main = me.MainWindowHandle; } catch { } }
+            if (main == IntPtr.Zero) return IntPtr.Zero;
+            try
+            {
+                if (IsIconic(main)) ShowWindow(main, 9);   // SW_RESTORE
+                // Windows lets a program take the front only right after a key press: a lone Alt tap lifts that lock
+                if (!SetForegroundWindow(main))
+                {
+                    keybd_event(0x12, 0, 0, UIntPtr.Zero);       // Alt down
+                    keybd_event(0x12, 0, 0x2, UIntPtr.Zero);     // Alt up
+                    SetForegroundWindow(main);
+                }
+            }
+            catch { /* the prompt still comes, maybe behind */ }
+            return main;
+        }
+
+        private static int StartElevatedHere(string file, string arguments, string folder)
+        {
             const uint SEE_MASK_NOCLOSEPROCESS = 0x40, SEE_MASK_FLAG_NO_UI = 0x400;
             IntPtr owner = IntPtr.Zero;
-            try { using (var me = Process.GetCurrentProcess()) owner = me.MainWindowHandle; } catch { /* no owner: the prompt still comes */ }
+            try { owner = FrontOwner(); } catch { /* no owner: the prompt still comes */ }
             var info = new ShellExecuteInfo
             {
                 cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(ShellExecuteInfo)),

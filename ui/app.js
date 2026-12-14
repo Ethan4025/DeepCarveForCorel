@@ -94,6 +94,7 @@
       else if (msg && msg.type === "hostNote" && msg.payload) {
         if (S.tab === "orders" && !$("detailView").hidden && $("setView").hidden && $("devView").hidden) proofMsg(msg.payload.text); else cmdNote(msg.payload.text);
       }
+      else if (msg && msg.type === "companySyncPrompt" && msg.payload) companySyncAsk(msg.payload);
       else if (msg && msg.type === "timer") ttUpdate(msg.payload);
       else if (msg && msg.type === "autosaved" && msg.payload) {
         lastAutosave[msg.payload.orderId] = String(msg.payload.at || "").slice(11, 16);
@@ -1962,6 +1963,21 @@
   // A button of the DeepCarve toolbar in CorelDRAW was pressed.
   // kind (optional): "ok" or "warn" colors the note; without it the note is plain
   function cmdNote(text, kind) { var n = $("cmdNote"); if (n) { n.textContent = text || ""; n.hidden = !text; n.className = "note cmd-note" + (kind ? " " + kind : ""); } }
+
+  // The company shop-settings sync: the add-on found the company's shared settings differ from this computer's.
+  // "Sync settings?" — OK loads the company copy over this computer's (a backup is taken first); Cancel keeps this computer's.
+  function companySyncAsk(p) {
+    p = p || {};
+    var whose = p.company ? (p.company + "'s") : "Your company's";
+    var by = p.savedBy ? (" by " + p.savedBy) : "";
+    var on = p.savedAt ? (" on " + String(p.savedAt).slice(0, 10)) : "";
+    var text = "Sync settings?\n\n" +
+      whose + " saved settings are different from this computer's" + by + on + ".\n\n" +
+      "Load the company settings on this computer? Your current settings are backed up first, so this can be undone.\n\n" +
+      "OK loads the company settings.  Cancel keeps this computer's.";
+    if (window.confirm(text)) send("companySync.apply");
+    else send("companySync.decline");
+  }
   var pendingCmd = null;
   function runPendingCmd() {
     if (!pendingCmd || !loaded) return;                         // proof and plot need the orders
