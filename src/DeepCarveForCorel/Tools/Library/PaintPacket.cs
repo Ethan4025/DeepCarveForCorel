@@ -56,26 +56,12 @@ namespace DeepCarve.Corel.Tools
             double.IsNaN(length) || double.IsNaN(width) || length <= 0 || width <= 0 ? 0 : length * width;
 
         /// <summary>
-        /// The Shape Builder's key for the one stone piece a part belongs to (as ShapesBand: <c>stone + "|" + piece</c>):
-        /// the piece id, else the part id before "-" (a wing "p2-wingL" belongs to "p2"), else "main" (a single stone's
-        /// one piece, as the quote names it: SbArt.PartIds). Null for no tag, no stone, a preview or an end view.
+        /// The Shape Builder's key for the one stone piece a part belongs to (<c>stone + "|" + piece</c>): the piece id, else
+        /// the part id before "-" (a wing "p2-wingL" belongs to "p2"), else "main" (a single stone's one piece, as the quote
+        /// names it: SbArt.PartIds). Null for no tag, no stone, a preview or an end view. One copy, in BandKeys.PieceKeyOf
+        /// (Tools\Bands\BandKeys.cs: the band builder plan B2, 2026-12-14, moved the key out of ShapesBand to there).
         /// </summary>
-        internal static string PieceKeyOf(JObject tag)
-        {
-            if (tag == null) return null;
-            try
-            {
-                var stone = ((string)tag["stone"] ?? "").Trim();
-                if (stone.Length == 0) return null;
-                if ((bool?)tag["preview"] ?? false) return null;
-                if ((string)tag["view"] == "end") return null;
-                var piece = ((string)tag["pieceId"] ?? "").Trim();
-                if (piece.Length == 0) piece = (((string)tag["partId"] ?? "").Split('-')[0]).Trim();
-                if (piece.Length == 0) piece = "main";
-                return stone + "|" + piece;
-            }
-            catch { return null; }
-        }
+        internal static string PieceKeyOf(JObject tag) => BandKeys.PieceKeyOf(tag);
 
         /// <summary>
         /// True when the quote's key <paramref name="want"/> names the piece whose own key is <paramref name="own"/>. The

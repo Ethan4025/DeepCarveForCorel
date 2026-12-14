@@ -160,6 +160,82 @@ namespace DeepCarve.Corel.Tools
             return art;
         }
 
+        /// <summary>
+        /// Keeps a section aside once a band is built from it (plan part A step 8 and B2): the frame and the art drawn in it
+        /// are moved to the "Band sections" layer (never printed) and grouped, the group tagged with the frame's record and
+        /// left off plots, proofs and the piece list, so the art is never taken for carving on the stone and the band can be
+        /// changed later. A frame already in its group keeps it; art drawn in it since is moved aside loose (it is still
+        /// read: <see cref="Belongs"/>). Call inside ToolKit.Run. Never stops the tool: what could not be moved is logged
+        /// and said in <paramref name="notes"/>.
+        /// </summary>
+        internal static void Keep(Shape frame, List<string> notes)
+        {
+            var rec = RecordOf(frame);
+            if (rec == null) return;
+            Page page;
+            try { page = frame.Page; }
+            catch (Exception ex) { Log.Write("bands: the section frame's page was not read: " + ex.Message); return; }
+            var fb = ShapesDraw.Box(frame);
+            Shape group = null;
+            try { group = frame.ParentGroup; } catch (Exception ex) { Log.Write("bands: section frame's group not read: " + ex.Message); }
+            bool grouped = group != null && RecordOf(group) != null;
+            var loose = new List<Shape>();
+            foreach (var s in Candidates(frame, fb))
+            {
+                Shape parent = null;
+                try { parent = s.ParentGroup; } catch (Exception ex) { Log.Write("bands: a section shape's group was not read: " + ex.Message); }
+                if (grouped && parent != null && parent.StaticID == group.StaticID) continue;
+                loose.Add(s);
+            }
+            Layer layer;
+            try { layer = SectionsLayer(page); }
+            catch (Exception ex) { Log.Write("bands: the band sections layer was not made: " + ex.Message); notes?.Add("The section could not be moved to the Band sections layer: keep it off the stone."); return; }
+            bool missed = false;
+            void Aside(Shape s)
+            {
+                try { if (s.Layer == null || s.Layer.Name != layer.Name) s.MoveToLayer(layer); }
+                catch (Exception ex) { missed = true; Log.Write("bands: a section shape was not moved to the band sections layer: " + ex.Message); }
+            }
+            if (grouped)
+            {
+                foreach (var s in loose) { Aside(s); KeepAside(s); }
+            }
+            else
+            {
+                var all = new List<Shape> { frame };
+                all.AddRange(loose);
+                foreach (var s in all) Aside(s);
+                Shape g = null;
+                try { g = all.Count > 1 ? ShapesDraw.Group(all, frame.Name) : null; }
+                catch (Exception ex) { Log.Write("bands: the section was not grouped with its frame: " + ex.Message); }
+                if (g != null && g.StaticID != frame.StaticID)
+                {
+                    ToolKit.SetTag(g, Tag, rec.ToJson());
+                    KeepAside(g);
+                }
+                else foreach (var s in loose) KeepAside(s);
+            }
+            if (missed) notes?.Add("Some of the section's shapes could not be moved to the Band sections layer (a locked layer?). Move them there so they are not carved on the stone.");
+        }
+
+        /// <summary>The frame with this id in the drawing: on <paramref name="first"/>, else on any page. Null when none.</summary>
+        internal static Shape FindFrame(Document d, Page first, string id)
+        {
+            var f = FindFrame(first, id);
+            if (f != null || d == null) return f;
+            try
+            {
+                foreach (Page p in d.Pages)
+                {
+                    if (first != null && p.Index == first.Index) continue;
+                    f = FindFrame(p, id);
+                    if (f != null) return f;
+                }
+            }
+            catch (Exception ex) { Log.Write("bands: the pages were not searched for a section frame: " + ex.Message); }
+            return null;
+        }
+
         // the frame's group's other shapes, then the loose top-level shapes over the frame
         private static List<Shape> Candidates(Shape frame, (double X, double Y, double W, double H) fb)
         {
@@ -206,7 +282,7 @@ namespace DeepCarve.Corel.Tools
         {
             if (s.Type == cdrShapeType.cdrGuidelineShape) return true;
             if (RecordOf(s) != null) return true;
-            if (ToolKit.GetTag(s, BandRecordTag) != null || ToolKit.GetTag(s, ShapesBand.BandTag) != null || ToolKit.GetTag(s, ShapesBand.BoxTag) != null) return true;
+            if (ToolKit.GetTag(s, BandRecordTag) != null || ToolKit.GetTag(s, BandModel.PartTag) != null || ToolKit.GetTag(s, ShapesBand.BandTag) != null || ToolKit.GetTag(s, ShapesBand.BoxTag) != null) return true;
             if (ToolKit.GetTag(s, ShapesBuilder.Tag) != null) return true;
             return Pieces.IsJoint(s);
         }

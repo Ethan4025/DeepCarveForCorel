@@ -233,10 +233,10 @@ namespace DeepCarve.Corel.Tools
                 {
                     var tag = ToolKit.GetTag(leaf, ShapesBuilder.Tag);
                     if (string.IsNullOrEmpty(tag)) continue;
-                    var o = JObject.Parse(tag);
-                    if ((string)o["view"] == "end") continue;         // an end view is a picture of a part, not another piece
-                    var id = (string)o["pieceId"] ?? ((string)o["partId"] ?? (string)o["part"] ?? "").Split('-')[0];
-                    pieces.Add(((string)o["stone"] ?? "") + "|" + id);
+                    // the piece key lives in BandKeys now (band builder plan B2, 2026-12-14); null for an end view (a
+                    // picture of a part, not another piece) and a preview
+                    var key = BandKeys.PieceKeyOf(JObject.Parse(tag));
+                    if (key != null) pieces.Add(key);
                 }
                 catch { }
             }

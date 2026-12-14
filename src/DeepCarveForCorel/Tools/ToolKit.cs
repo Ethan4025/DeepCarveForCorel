@@ -263,6 +263,10 @@ namespace DeepCarve.Corel.Tools
         //                       piece, the panel's DeepCarvePanelId). Never a panel, a ring or an outline to the Panels tools.
         //   "DeepCarveShadowFor" on a sunk panel's shadow only: the panel's box ("left top right bottom", inches) it was cut
         //                       for, so a panel stretched by hand gets its shadow made again (review, round 6, 2026-12-09).
+        // Added 2026-12-14 (band builder, docs\BandBuilder-Plan.md B2; Tools\Bands):
+        //   "DeepCarveSunkBand" on a band's strip: the band's record (JSON BandRecord: id, piece, place, height, pattern ...).
+        //   "DeepCarveSunkBandPart" on every shape of a band: "<role> <band id>", role group, strip or pattern.
+        //   "DeepCarveBandSection" on a band section frame (and the group it is kept in): JSON { v, id, kind, w, h }.
         // The "PlotPage" property that older drawings may carry (made before DeepCarve) is read by Plot, never written.
 
         // ------------------------------------------------------------------ shape kinds (one copy for every tool)

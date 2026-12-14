@@ -200,7 +200,8 @@ namespace DeepCarve.Corel.Tools
             FillsFinishes.Tag, Pieces.PieceTag, FillsPerPiece.RoleTag, PanelsBuilder.Tag, Tag, FillsEtch.Tag, FillsEtch.PartTag,
             "DeepCarveShape", "DeepCarveInsert", "DeepCarveInsertPart", "DeepCarvePanelId", "DeepCarvePanelKind", "DeepCarvePanelLine",
             "DeepCarvePanelRing", "DeepCarvePanelShape", "DeepCarvePanelEdges", "DeepCarveLetterStyle", "DeepCarveEngraveFace",
-            "DeepCarveBand", "DeepCarveBandBox", "DeepCarveMolding", "DeepCarveOutlineEdit", "DeepCarveLotPiece", "DeepCarveThickness"
+            "DeepCarveBand", "DeepCarveBandBox", "DeepCarveMolding", "DeepCarveOutlineEdit", "DeepCarveLotPiece", "DeepCarveThickness",
+            BandModel.Tag, BandModel.PartTag, BandSection.Tag
         };
 
         // removes every DeepCarve tag from one shape

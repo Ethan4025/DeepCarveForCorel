@@ -20,6 +20,10 @@ namespace DeepCarve.Corel.Tools
         /// <summary>The quarter-circle bezier handle length, as a share of the radius.</summary>
         private const double Kappa = 0.5522847498;
 
+        /// <summary>The steps as drawn, read only ('M' x y, 'L' x y, 'C' c1x c1y c2x c2y x y, 'Z'): the band builder reads a
+        /// built-in pattern's repeat through it (BandModel.BuiltinArt, 2026-12-14).</summary>
+        internal IEnumerable<(char Op, double[] P)> Ops => _ops;
+
         public ShapesPath MoveTo(double x, double y) { _ops.Add(('M', new[] { x, y })); _x = x; _y = y; return this; }
         public ShapesPath LineTo(double x, double y) { _ops.Add(('L', new[] { x, y })); _x = x; _y = y; return this; }
 
