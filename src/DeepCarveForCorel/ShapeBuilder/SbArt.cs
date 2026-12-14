@@ -71,6 +71,12 @@ namespace DeepCarve.Corel.ShapeBuilder
         internal const string SandblastMinKey = "shapebuilder.quote-sandblast-minimum";
         internal const string CustomCornerKey = "shapebuilder.quote-svc-etch-custom-corner";
         internal const string CustomCornerPriceKey = "shapebuilder.quote-etch-custom-corner-price";
+        // owner, 2026-12-14 (band builder, answer 6: "By length, and a check box if it is shape carved"): the sunk band's
+        // DeepCarve services by the linear foot, plain and shape carved, and the shop's rates said in the note (SbBands)
+        internal const string BandKey = "shapebuilder.quote-svc-band";
+        internal const string BandShapeKey = "shapebuilder.quote-svc-band-shape";
+        internal const string BandRateKey = "shapebuilder.quote-band-rate";
+        internal const string BandShapeRateKey = "shapebuilder.quote-band-shape-rate";
 
         /// <summary>The DeepCarve service names (and the scene size limit) the marks go on.</summary>
         internal sealed class Config
@@ -95,6 +101,20 @@ namespace DeepCarve.Corel.ShapeBuilder
             public string CustomCorner = CustomCornerName;
             /// <summary>The shop's price of the Custom Corner etching (owner, 2026-12-09: $350). Said in the quote note only.</summary>
             public double CustomCornerPrice = 350;
+            /// <summary>Owner, 2026-12-14 (answer 6): the DeepCarve service a sunk band goes on, by the linear foot (its running
+            /// length; SbBands). One row per band.</summary>
+            public string Band = BandName;
+            /// <summary>The same for a band with Shape carved ticked in the Band window (its own price; the shape carving
+            /// itself comes later).</summary>
+            public string BandShape = BandShapeName;
+            /// <summary>The shop's price per linear foot of a sunk band, said in the quote note only (0: not said, DeepCarve
+            /// prices it). The owner has set no rate yet.</summary>
+            public double BandRate;
+            /// <summary>The shop's price per linear foot of a shape carved band, said in the quote note only.</summary>
+            public double BandShapeRate;
+
+            internal const string BandName = "Sunk Band";
+            internal const string BandShapeName = "Sunk Band, Shape Carved";
 
             /// <summary>The name the add-on shows and sends (owner, 2026-12-09).</summary>
             internal const string CustomCornerName = "Custom Corner etching";
@@ -149,6 +169,10 @@ namespace DeepCarve.Corel.ShapeBuilder
                 c.SandblastRate = Money(SandblastRateKey, c.SandblastRate);
                 c.SandblastMin = Money(SandblastMinKey, c.SandblastMin);
                 c.CustomCornerPrice = Money(CustomCornerPriceKey, c.CustomCornerPrice);
+                c.Band = T(BandKey, c.Band);
+                c.BandShape = T(BandShapeKey, c.BandShape);
+                c.BandRate = Money(BandRateKey, c.BandRate);
+                c.BandShapeRate = Money(BandShapeRateKey, c.BandShapeRate);
                 return c;
             }
         }
@@ -176,6 +200,14 @@ namespace DeepCarve.Corel.ShapeBuilder
                 Help = "Put once on each piece that has an etching, a corner etching too (owner, 2026-12-09). A DeepCarve service still called Laser Etching - Custom Corner or Custom Corner is found too. DeepCarve prices it." };
             yield return new SettingDef { Key = CustomCornerPriceKey, Group = "Shapes", Label = "Custom Corner etching: shop price", Unit = "$", Default = d.CustomCornerPrice, Min = 0, Max = 100000,
                 Help = "Said in the quote note (owner, 2026-12-09: $350). DeepCarve's own price of the service is the price." };
+            yield return new SettingDef { Key = BandKey, Group = "Shapes", Label = "Sunk band: DeepCarve service (linear foot)", Unit = "", Kind = "text", DefaultText = d.Band,
+                Help = "The DeepCarve service that gets each sunk band made with the Band tool, at its running length in linear feet (a wrapped band once, round every face it covers). DeepCarve prices it." };
+            yield return new SettingDef { Key = BandShapeKey, Group = "Shapes", Label = "Shape carved band: DeepCarve service (linear foot)", Unit = "", Kind = "text", DefaultText = d.BandShape,
+                Help = "Used instead for a band with Shape carved ticked in the Band window, so it can have its own price. DeepCarve prices it." };
+            yield return new SettingDef { Key = BandRateKey, Group = "Shapes", Label = "Sunk band: shop rate per linear foot", Unit = "$", Default = d.BandRate, Min = 0, Max = 100000,
+                Help = "Said in the quote note with the band's length (0: not said). DeepCarve's own price of the service is the price." };
+            yield return new SettingDef { Key = BandShapeRateKey, Group = "Shapes", Label = "Shape carved band: shop rate per linear foot", Unit = "$", Default = d.BandShapeRate, Min = 0, Max = 100000,
+                Help = "Said in the quote note with the band's length (0: not said). DeepCarve's own price of the service is the price." };
             yield return new SettingDef { Key = MarkersKey, Group = "Shapes", Label = "Etched and Sandblast Design finishing", Unit = "on/off", Default = 1, Min = 0, Max = 1,
                 Help = "Puts DeepCarve's Etched or Sandblast Design finishing ($0) on a piece that has an etching or a sandblast design, when DeepCarve offers it." };
         }

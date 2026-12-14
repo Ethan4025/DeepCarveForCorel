@@ -136,6 +136,21 @@ namespace DeepCarve.Corel.Tools
                 var y = pat.Parts.SelectMany(p => p.Runs[0].Style.Layers.SelectMany(l => l)).SelectMany(s => s.Segs).SelectMany(g => new[] { g.Y0, g.Y1 }).ToList();
                 Check(N(y.Min(), 6.5, 1e-9) && N(y.Max(), 7.5, 1e-9), "part way pattern: the squares sit in the middle half of the band");
             }
+
+            // band builder review, 2026-12-14: part way with a centre piece (or mirror) is centred on the end face's middle,
+            // not on the whole run: 10 on to the front, none on to the back, from the right end (ring t -10 to 8, its middle 4)
+            var withCentre = BandRing.Lay(Tablet("p1.right"), Patterned(Rec("p1.right", 10, 0, false)), Square(), Square());
+            Check(withCentre.Refusal == null && withCentre.Tiles?.Centre != null && N(withCentre.Tiles.Centre.Value.S0, 3, 1e-9) && N(withCentre.Tiles.Centre.Value.S1, 5, 1e-9),
+                  "part way with a centre piece: on the middle of the end (3 to 5), not the run's (" + withCentre.Refusal + " " + withCentre.Tiles?.Centre + ")");
+            if (withCentre.Refusal == null)
+                Check(N(withCentre.Tiles.Tiles.Min(t => t.S0), -10, 1e-9) && N(withCentre.Tiles.Tiles.Max(t => t.S1), 8, 1e-9)
+                      && withCentre.Tiles.Tiles.Count(t => t.S0 >= 5 - 1e-9) == 2 && withCentre.Tiles.Tiles.Count(t => t.S1 <= 3 + 1e-9) == 6,
+                      "part way with a centre piece: each side fitted out on its own (2 sections on the end's side, 6 towards the front)");
+            var mirrored = Patterned(Rec("p1.right", 10, 0, false));
+            mirrored.Pattern.Mirror = true;
+            var mir = BandRing.Lay(Tablet("p1.right"), mirrored, Square(), null);
+            Check(mir.Refusal == null && mir.Tiles.Tiles.Any(t => N(t.S1, 4, 1e-9) && t.Mirrored) && mir.Tiles.Tiles.Any(t => N(t.S0, 4, 1e-9) && !t.Mirrored),
+                  "part way mirrored: the halves meet on the middle of the end (" + mir.Refusal + ")");
         }
 
         // ------------------------------------------------------------------ all the way round

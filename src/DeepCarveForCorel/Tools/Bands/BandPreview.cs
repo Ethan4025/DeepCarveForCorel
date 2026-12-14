@@ -71,6 +71,8 @@ namespace DeepCarve.Corel.Tools
                 ["fit"] = Choice(BandWindow.FitKey, Fits) == Fits[1] ? "exact" : "whole",
                 ["finish"] = Choice(BandWindow.FinishKey, Finishes) == Finishes[1] ? "sunk" : "raised",
                 ["wrap"] = "none",
+                // owner, 2026-12-14 (answer 6): per band, off for a new band (never remembered)
+                ["shapeCarved"] = false,
                 ["wrapFront"] = DefaultWrap,
                 ["wrapBack"] = DefaultWrap
             };
@@ -110,7 +112,8 @@ namespace DeepCarve.Corel.Tools
                 Offset = Num("offset", DefaultOffset),
                 Height = Num("height", DefaultHeight),
                 Y = Num("y", DefaultY),
-                Fill = Word("fill") == "pattern" ? "pattern" : "plain"
+                Fill = Word("fill") == "pattern" ? "pattern" : "plain",
+                ShapeCarved = Flag("shapeCarved")
             };
             if (r.Fill == "pattern")
             {
@@ -161,6 +164,7 @@ namespace DeepCarve.Corel.Tools
                 s["fit"] = r.Pattern.Fit == "exact" ? "exact" : "whole";
                 s["finish"] = r.Pattern.Finish == "sunk" ? "sunk" : "raised";
             }
+            s["shapeCarved"] = r.ShapeCarved;
             s["wrap"] = r.Wrap == null ? "none" : r.Wrap.All ? "all" : "part";
             if (r.Wrap != null) { s["wrapFront"] = r.Wrap.Front; s["wrapBack"] = r.Wrap.Back; }
             return s;
@@ -353,6 +357,7 @@ namespace DeepCarve.Corel.Tools
                 if (centre != null) res.Notes.AddRange(centre.Notes);
                 var plan = BandModel.Pattern(strip, rec, art, centre);
                 if (plan.Refusal != null) { res.Refusal = plan.Refusal; res.Svg = Svg(outline, strip, null, rec.Raised); return res; }
+                res.Notes.AddRange(plan.Notes);
                 res.Plan = plan;
                 res.Summary = plan.Summary;
                 res.Svg = Svg(outline, strip, plan, rec.Raised);

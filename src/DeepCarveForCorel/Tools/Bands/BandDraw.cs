@@ -56,6 +56,8 @@ namespace DeepCarve.Corel.Tools
             }
             var strip = BandModel.StripFor(rec, piece.Line);
             if (strip.Refusal != null) throw new ToolStop(strip.Refusal);
+            // owner, 2026-12-14 (answer 6): priced by its running length along the middle line (SbBands reads it at Request Quote)
+            rec.Length = Math.Round(strip.Length, 3);
 
             var notes = new List<string>();
             List<PatternRun> runs = null;
@@ -68,6 +70,7 @@ namespace DeepCarve.Corel.Tools
                 var plan = BandModel.Pattern(strip, rec, art, centre);
                 if (plan.Refusal != null) throw new ToolStop(plan.Refusal);
                 summary = plan.Summary;
+                notes.AddRange(plan.Notes);
                 runs = plan.Styles.Select(x => new PatternRun { Style = x }).ToList();
             }
             var made = DrawOn(d, piece, rec, strip.Polygon, runs, summary);

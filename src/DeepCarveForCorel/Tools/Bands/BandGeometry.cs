@@ -318,33 +318,56 @@ namespace DeepCarve.Corel.Tools
                 return Check(plan);
             }
             // halves round the middle: a gap from the centre piece, or half a gap each side of the middle
-            double half = length / 2, inner = c > 0 ? c / 2 + g : g / 2;
-            double run = half - inner;
-            if (c > 0) plan.Centre = (half - c / 2, half + c / 2);
-            if (run < w * 0.5) { plan.Refusal = c > 0 ? "The centre piece leaves too little room for the pattern on each side of it." : "The band is too short for two mirrored halves of this section."; return plan; }
-            List<(double A, double B)> right;
-            if (o.Whole)
+            return PlanAround(length / 2, length / 2, o);
+        }
+
+        /// <summary>
+        /// The sections of an open run split at a middle that is not always its middle (band builder review, 2026-12-14: a
+        /// part-way wrapped band with a centre piece or mirror is centred on the end face's middle, not on the whole run):
+        /// <paramref name="left"/> of the run before the middle and <paramref name="right"/> after it. Round the centre piece
+        /// (a gap from it), or half a gap each side of the middle; each side is fitted from the middle outward on its own
+        /// (whole: stretched alike within that side; exact: the end ones cut), and the left side is placed as the mirror image
+        /// of the right (its sections flipped when Mirror is on). Run t is 0 at the run's left end. Pure.
+        /// </summary>
+        internal static TilePlan PlanAround(double left, double right, TileOptions o)
+        {
+            var plan = new TilePlan();
+            if (o == null || !(o.Width > 0)) { plan.Refusal = "The section has no length."; return plan; }
+            if (!(left + right > 0) || left < 0 || right < 0) { plan.Refusal = "The band has no length."; return plan; }
+            double w = o.Width, g = Math.Max(0, o.Gap), c = Math.Max(0, o.Centre);
+            double length = left + right, mid = left, inner = c > 0 ? c / 2 + g : g / 2;
+            if (c > 0) plan.Centre = (mid - c / 2, mid + c / 2);
+            string tooShort = c > 0 ? "The centre piece leaves too little room for the pattern on each side of it." : "The band is too short for two mirrored halves of this section.";
+            double runL = left - inner, runR = right - inner;
+            if (runL < w * 0.5 || runR < w * 0.5) { plan.Refusal = tooShort; return plan; }
+            List<(double A, double B)> Side(double run, out double k, out string why)
             {
-                var fit = FitWhole(run, w, g);
-                if (fit.Refusal != null) { plan.Refusal = fit.Refusal; return plan; }
-                right = fit.Tiles; plan.Stretch = fit.K - 1;
-            }
-            else
-            {
-                right = new List<(double, double)>();
+                k = 1; why = null;
+                if (o.Whole)
+                {
+                    var fit = FitWhole(run, w, g);
+                    if (fit.Refusal != null) { why = fit.Refusal; return null; }
+                    k = fit.K;
+                    return fit.Tiles;
+                }
+                var list = new List<(double, double)>();
                 for (double a = 0; a < run - 1e-9; a += w + g)
                 {
-                    right.Add((a, a + w));
-                    if (right.Count * 2 > MaxTiles) { plan.Refusal = TooMany(right.Count * 2); return plan; }
+                    list.Add((a, a + w));
+                    if (list.Count * 2 > MaxTiles) { why = TooMany(list.Count * 2); return null; }
                 }
+                return list;
             }
-            double start = half + inner;
-            foreach (var (a, b) in right)
-            {
-                bool cut = !o.Whole && start + b > length + 1e-9;
-                plan.Tiles.Add(new Tile { S0 = length - (start + b), S1 = length - (start + a), Mirrored = o.Mirror, Clipped = cut });
-                plan.Tiles.Add(new Tile { S0 = start + a, S1 = start + b, Clipped = cut });
-            }
+            var rightTiles = Side(runR, out var kR, out var whyR);
+            if (whyR != null) { plan.Refusal = whyR; return plan; }
+            var leftTiles = Side(runL, out var kL, out var whyL);
+            if (whyL != null) { plan.Refusal = whyL; return plan; }
+            plan.Stretch = Math.Abs(kL - 1) > Math.Abs(kR - 1) ? kL - 1 : kR - 1;
+            double start = mid + inner, back = mid - inner;
+            foreach (var (a, b) in rightTiles)
+                plan.Tiles.Add(new Tile { S0 = start + a, S1 = start + b, Clipped = !o.Whole && start + b > length + 1e-9 });
+            foreach (var (a, b) in leftTiles)
+                plan.Tiles.Add(new Tile { S0 = back - b, S1 = back - a, Mirrored = o.Mirror, Clipped = !o.Whole && back - b < -1e-9 });
             plan.Tiles.Sort((p, q) => p.S0.CompareTo(q.S0));
             return Check(plan);
         }
@@ -376,8 +399,12 @@ namespace DeepCarve.Corel.Tools
                 plan.Stretch = k - 1;
                 return plan;
             }
-            double start = anchor - perimeter / 2, end = anchor + perimeter / 2;
-            var open = PlanTiles(perimeter, o);
+            // band builder review, 2026-12-14: whole sections round a centre piece or a mirror are fitted to the ring less one
+            // gap, so where the two halves meet (opposite the anchor) they keep the same gap as at the middle (they met with
+            // none before); at exact size the sections there are cut, as before
+            double run = o.Whole ? perimeter - g : perimeter;
+            double start = anchor - run / 2, end = anchor + run / 2;
+            var open = PlanTiles(run, o);
             if (open.Refusal != null) return open;
             plan.Stretch = open.Stretch;
             if (open.Centre != null) plan.Centre = (open.Centre.Value.S0 + start, open.Centre.Value.S1 + start);
@@ -399,6 +426,26 @@ namespace DeepCarve.Corel.Tools
             var list = new List<(double, double)>(n);
             for (int i = 0; i < n; i++) { double a = i * (w + g) * k; list.Add((a, i == n - 1 ? length : a + w * k)); }
             return (list, k, null);
+        }
+
+        /// <summary>
+        /// The length of the line y(t) from t = <paramref name="a"/> to <paramref name="b"/> (inches; a wrapped band's middle
+        /// round the unrolled ring, for the quote: owner, 2026-12-14, answer 6 "By length"). A null y is level: b - a. Summed
+        /// in short straight steps (about 0.02 in, at least 200). Pure.
+        /// </summary>
+        internal static double PathLength(Func<double, double> y, double a, double b)
+        {
+            if (!(b > a)) return 0;
+            if (y == null) return b - a;
+            int n = (int)Math.Min(200000, Math.Max(200, Math.Ceiling((b - a) / 0.02)));
+            double sum = 0, t0 = a, y0 = y(a);
+            for (int i = 1; i <= n; i++)
+            {
+                double t1 = a + (b - a) * i / n, y1 = y(t1);
+                sum += Math.Sqrt((t1 - t0) * (t1 - t0) + (y1 - y0) * (y1 - y0));
+                t0 = t1; y0 = y1;
+            }
+            return sum;
         }
 
         private static string TooMany(int n) => "That would be " + n + " sections. Make the section longer or the band shorter.";

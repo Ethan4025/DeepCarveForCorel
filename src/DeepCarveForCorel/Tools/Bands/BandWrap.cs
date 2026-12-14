@@ -204,6 +204,8 @@ namespace DeepCarve.Corel.Tools
                 if (lay.Refusal != null) throw new ToolStop(lay.Refusal);
                 notes.AddRange(lay.Notes);
                 if (string.IsNullOrEmpty(rec.Id)) rec.Id = BandRecord.NewId();
+                // owner, 2026-12-14 (answer 6): priced by its running length, the whole run on every piece (the quote counts it once)
+                rec.Length = Math.Round(lay.Length, 3);
 
                 var made = new List<BandDraw.Made>();
                 BandDraw.Made master = null;

@@ -136,7 +136,7 @@
                { key: "shapebuilder.admin", label: "Developer checks on this PC", find: "developer checks admin switch window checks", help: "Shows the DeepCarve window checks on this PC, for developers. Shape Builder rights come from your DeepCarve account only: an admin account, or one allowed to change pricing settings, gets the Shape Builder's Admin switch and can save shapes." }, { prefix: "shapebuilder.", except: "shapebuilder.quote-" },
                { special: "link", act: "tab:shop/folders", label: "Shape Builder folder", link: "Shop tab", find: "shape builder folder shop tab other folders", text: "Shape Builder folder: on the Shop tab." }] },
       // round 11 (2026-12-08): were mixed into the Shape Builder group with no heading
-      { id: "quote", title: "Quote: sandblast and etching",
+      { id: "quote", title: "Quote: sandblast, etching and bands",
         help: "Used by Mark for the quote and Request Quote. Only counts and square inches are sent; DeepCarve prices them. Sandblast on the front is included.",
         rows: [{ key: "shapebuilder.quote-art-markers", label: "Etched and Sandblast Design finishing", find: "etched sandblast design finishing $0 markers quote" },
                { sub: "DeepCarve services" },
@@ -148,6 +148,12 @@
                { key: "shapebuilder.quote-svc-etch-scene-large", label: "Premade scene, large", find: "premade etched scene large full scene 32 or more service quote",
                  help: "The DeepCarve service for a premade etched scene whose longer side is more than Small scene up to (below)." },
                { key: "shapebuilder.quote-svc-etch-custom", label: "Custom etching", find: "custom etching square inches service quote" },
+               // owner, 2026-12-14 (band builder, answer 6): "By length, and a check box if it is shape carved"
+               { key: "shapebuilder.quote-svc-band", label: "Sunk band (linear foot)", find: "sunk band linear foot running length service quote band builder" },
+               { key: "shapebuilder.quote-svc-band-shape", label: "Shape carved band (linear foot)", find: "shape carved band linear foot service quote band builder" },
+               { sub: "Shop rates said in the quote note" },
+               { key: "shapebuilder.quote-band-rate", label: "Sunk band, per linear foot", find: "sunk band rate linear foot price quote note" },
+               { key: "shapebuilder.quote-band-shape-rate", label: "Shape carved band, per linear foot", find: "shape carved band rate linear foot price quote note" },
                { sub: "" },
                { key: "shapebuilder.quote-etch-scene-limit", label: "Small scene up to", find: "premade scene size limit small large quote" },
                { prefix: "shapebuilder.quote-" }] }

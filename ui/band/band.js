@@ -69,6 +69,7 @@
     setRadio('wrap', s.wrap === 'part' || s.wrap === 'all' ? s.wrap : 'none');
     NUMBERS.forEach(([id, key]) => { const n = $(id); n.value = s[key] == null ? '' : num(s[key]); n.classList.remove('bad'); });
     $('bdMirror').checked = !!s.mirror;
+    $('bdShapeCarved').checked = !!s.shapeCarved;
     $('bdSource').value = s.source === 'own' ? OWN : (s.builtin || '');
     arrange();
   }
@@ -84,6 +85,7 @@
     // a band wraps only from a tablet's end face page (B5 step 8): elsewhere the choice is hidden and the band does not wrap
     s.wrap = state.target && state.target.end ? (radio('wrap') || 'none') : 'none';
     s.mirror = $('bdMirror').checked;
+    s.shapeCarved = $('bdShapeCarved').checked;
     const src = $('bdSource').value;
     if (src === OWN) s.source = 'own'; else { s.source = 'builtin'; s.builtin = src; }
     for (const [id, key, min, max] of NUMBERS) {
@@ -152,6 +154,10 @@
     sum.textContent = r.refusal || r.summary || '';
     sum.className = 'bdsummary' + (r.refusal ? ' bad' : '');
     notes(r.notes);
+    // owner, 2026-12-14 (answer 6): a band is priced by its running length (a wrapped band once, round the faces it covers)
+    $('bdRun').textContent = typeof r.length === 'number' && r.length > 0
+      ? 'Priced by its running length: ' + (Math.round(r.length / 12 * 100) / 100).toFixed(2) + ' ft (' + (Math.round(r.length * 100) / 100) + ' in).'
+      : 'Priced by its running length.';
     $('bdBuild').disabled = !state.target || state.busy || !!r.refusal;
     if (!r.refusal && $('bdSaid').classList.contains('bad')) say('');
   }
@@ -236,7 +242,7 @@
   // ------------------------------------------------------------------ start
 
   function wire() {
-    document.querySelectorAll('input[type=radio], #bdMirror').forEach(n => n.addEventListener('change', changed));
+    document.querySelectorAll('input[type=radio], #bdMirror, #bdShapeCarved').forEach(n => n.addEventListener('change', changed));
     NUMBERS.forEach(([id]) => $(id).addEventListener('input', changed));
     $('bdSource').addEventListener('change', changed);
     $('bdNewSection').addEventListener('click', () => newFrame(false));

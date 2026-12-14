@@ -16,7 +16,7 @@ namespace DeepCarve.Corel.Tools
         {
             var fails = new List<string>();
             void Check(bool ok, string what) { if (!ok) fails.Add(what); }
-            foreach (var part in new Action<Action<bool, string>>[] { Records, Keys, Layering, Builtins, Patterns })
+            foreach (var part in new Action<Action<bool, string>>[] { Records, Keys, Layering, Builtins, Patterns, FrameHeight })
             {
                 try { part(Check); }
                 catch (Exception ex) { fails.Add(part.Method.Name + " checks threw: " + ex.GetType().Name + ": " + ex.Message); }
@@ -186,6 +186,25 @@ namespace DeepCarve.Corel.Tools
         }
 
         // ------------------------------------------------------------------ the pattern of a band
+
+        // band builder review, 2026-12-14: a section frame not as high as the band is stretched to it, and the window says so
+        private static void FrameHeight(Action<bool, string> Check)
+        {
+            Check(BandModel.FrameNote(1.5, 2) == "The section frame is 1.5 in high; the section is stretched to the 2 in band.", "frame note: stretched (" + BandModel.FrameNote(1.5, 2) + ")");
+            Check(BandModel.FrameNote(3, 2) == "The section frame is 3 in high; the section is squeezed to the 2 in band.", "frame note: squeezed");
+            Check(BandModel.FrameNote(2, 2) == null && BandModel.FrameNote(2.004, 2) == null && BandModel.FrameNote(0, 2) == null, "frame note: none when they match");
+            var strip = BandModel.StripFor(new BandRecord { Id = "f", Place = "straight", Y = 4, Height = 2 }, new ShapesLine(new[] { (0.0, 0.0), (24.0, 0.0), (24.0, 20.0), (0.0, 20.0) }, true));
+            var art = new BandGeometry.Art { W = 3, H = 1.5 };
+            var item = new BandGeometry.ArtItem { Style = BandGeometry.StyleKey("#000000", 0, null), Filled = true };
+            var sub = new BandGeometry.Sub { Closed = true };
+            sub.Segs.Add(BandGeometry.Seg.Line(0.5, 0.5, 2.5, 0.5)); sub.Segs.Add(BandGeometry.Seg.Line(2.5, 0.5, 2.5, 1)); sub.Segs.Add(BandGeometry.Seg.Line(2.5, 1, 0.5, 0.5));
+            item.Subs.Add(sub); art.Items.Add(item);
+            var rec = new BandRecord { Id = "f", Place = "straight", Y = 4, Height = 2, Fill = "pattern", Pattern = new BandRecord.PatternRef { SectionId = "s" } };
+            var plan = BandModel.Pattern(strip, rec, art, null);
+            Check(plan.Refusal == null && plan.Notes.Contains("The section frame is 1.5 in high; the section is stretched to the 2 in band."), "a 1.5 in frame on a 2 in band: the plan says so (" + plan.Refusal + ")");
+            art.H = 2;
+            Check(BandModel.Pattern(strip, rec, art, null).Notes.Count == 0, "a frame as high as the band: no note");
+        }
 
         private static void Patterns(Action<bool, string> Check)
         {

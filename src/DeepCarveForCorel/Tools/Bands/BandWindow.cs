@@ -300,7 +300,9 @@ namespace DeepCarve.Corel.Tools
             svg = res.Svg,
             summary = res.Summary,
             refusal = res.Refusal,
-            notes = res.Notes.Distinct().ToList()
+            notes = res.Notes.Distinct().ToList(),
+            // owner, 2026-12-14 (answer 6): the running length the quote prices (inches; null when the band cannot be drawn)
+            length = res.Refusal != null ? (double?)null : res.Wrap != null ? res.Wrap.Length : res.Strip?.Length
         };
 
         /// <summary>

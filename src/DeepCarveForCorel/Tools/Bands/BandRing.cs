@@ -148,6 +148,9 @@ namespace DeepCarve.Corel.Tools
             public string Refusal;
             public string Summary;
             public readonly List<string> Notes = new List<string>();
+            /// <summary>The band's running length round every face it covers (inches, along its middle line; counted once,
+            /// not once per face page): what the quote prices (owner, 2026-12-14, answer 6: "By length").</summary>
+            public double Length;
         }
 
         /// <summary>How far past an open page border a piece's strip runs, for the face outline to cut it at the arris.</summary>
@@ -226,6 +229,8 @@ namespace DeepCarve.Corel.Tools
                 if (rec.Straight && rec.Y + h > face.H + 1e-6) { lay.Refusal = "The band is above the top of the " + Label(inp, p.Key) + ". Make its height from the bottom smaller."; return; }
                 lay.Parts.Add(new PartLayout { Part = p, Strip = strip });
             }
+            // owner, 2026-12-14 (answer 6, "By length"): the run along the band's middle, round the faces it covers, once
+            lay.Length = BandGeometry.PathLength(topAt == null ? null : (Func<double, double>)(t => topAt(t) - rec.Offset - h / 2), plan.Start, plan.End);
             string where = rec.Wrap.All ? "all the way round" : "on " + plan.Parts.Count + " faces";
             if (!rec.Patterned) { lay.Summary = "Plain band, " + where; return; }
 
@@ -242,6 +247,9 @@ namespace DeepCarve.Corel.Tools
             if (!(art.W > 0) || !(art.H > 0)) { lay.Refusal = "The section has no size."; lay.Parts.Clear(); return; }
             if (art.Items.Count == 0) { lay.Refusal = "The section is empty. Draw one section inside its frame first."; lay.Parts.Clear(); return; }
             lay.Notes.AddRange(art.Notes);
+            // band builder review, 2026-12-14: a section frame not as high as the band is stretched to it, and the window says so
+            var frameNote = BandModel.FrameNote(art.H, h);
+            if (frameNote != null) lay.Notes.Add(frameNote);
             bool hasCentre = centre != null && centre.W > 0 && centre.H > 0 && centre.Items.Count > 0;
             if (centre != null) lay.Notes.AddRange(centre.Notes);
             var o = new BandGeometry.TileOptions
@@ -256,7 +264,12 @@ namespace DeepCarve.Corel.Tools
             if (plan.Full) tiles = BandGeometry.PlanRing(plan.Perimeter, plan.Anchor, o);
             else
             {
-                var open = BandGeometry.PlanTiles(plan.End - plan.Start, o);
+                // band builder review, 2026-12-14: a centre piece or mirror sits on the middle of the end face (the anchor), not on
+                // the middle of the whole run, and each side of it is fitted out on its own (the run onto the front and the run
+                // onto the back are seldom the same)
+                var open = hasCentre || o.Mirror
+                    ? BandGeometry.PlanAround(plan.Anchor - plan.Start, plan.End - plan.Anchor, o)
+                    : BandGeometry.PlanTiles(plan.End - plan.Start, o);
                 tiles = new BandGeometry.TilePlan { Refusal = open.Refusal, Stretch = open.Stretch };
                 foreach (var t in open.Tiles) tiles.Tiles.Add(new BandGeometry.Tile { S0 = t.S0 + plan.Start, S1 = t.S1 + plan.Start, Mirrored = t.Mirrored, Clipped = t.Clipped });
                 if (open.Centre != null) tiles.Centre = (open.Centre.Value.S0 + plan.Start, open.Centre.Value.S1 + plan.Start);

@@ -193,7 +193,7 @@ namespace DeepCarve.Corel.Pricing
         }
 
         /// <summary>A services row by our key (starburst, sandblast, etch-corner, etch-scene-small, etch-scene-large, etch-custom,
-        /// etch-custom-corner).</summary>
+        /// etch-custom-corner, band, band-shape).</summary>
         internal Hit Service(string key) => HitOf(Find("services", null, key));
 
         /// <summary>The services row of a DeepCarve service name as the built-in rules call it (e.g. "Starburst").</summary>
@@ -217,6 +217,8 @@ namespace DeepCarve.Corel.Pricing
             o.SceneLarge = Of("etch-scene-large", o.SceneLarge);
             o.Custom = Of("etch-custom", o.Custom);
             o.CustomCorner = Of("etch-custom-corner", o.CustomCorner);
+            o.Band = Of("band", o.Band);
+            o.BandShape = Of("band-shape", o.BandShape);
             return o;
         }
 

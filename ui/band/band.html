@@ -83,6 +83,13 @@
     <label class="bdrow" data-wrap="part">Onto the back <input type="text" id="bdWrapBack" inputmode="decimal" autocomplete="off" /> <span class="unit">in</span></label>
     <p class="bdhint" data-wrap="wrap">Each face the band goes on is drawn on its own face page, and they are kept in step: change the band on any of them.</p>
   </fieldset>
+  <!-- owner, 2026-12-14 (answer 6): "By length, and a check box if it is shape carved. (we will add a feature for shape
+       carving later)". Per band, off by default; it only picks the band's price on the quote for now. -->
+  <fieldset class="bdgroup">
+    <legend>On the quote</legend>
+    <label class="bdcheck" title="Priced as a shape carved band (its own price). The shape carving itself is not drawn yet."><input type="checkbox" id="bdShapeCarved" /> Shape carved</label>
+    <p class="bdhint" id="bdRun">Priced by its running length.</p>
+  </fieldset>
   <ul class="bdnotes" id="bdNotes" hidden></ul>
 </main>
 <footer class="bdfoot">

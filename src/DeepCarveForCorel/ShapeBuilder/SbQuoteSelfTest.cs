@@ -384,6 +384,8 @@ namespace DeepCarve.Corel.Tools
             fails.AddRange(SbArtSelfTest.SelfTest());
             // sandblast by the square foot and the Custom Corner etching (owner, 2026-12-09)
             fails.AddRange(SbBlastSelfTest.SelfTest());
+            // sunk bands by their running length, Shape carved on its own service (owner, 2026-12-14, band builder answer 6)
+            fails.AddRange(SbBandsSelfTest.SelfTest());
             // the quote's customer: the funeral home or retailer and its contact (round 7, batch cp)
             fails.AddRange(SbCustomersSelfTest.SelfTest());
             if (SbQuote.NotesCalls != notesBefore) fails.Add("a self-test reached DeepCarve's quote notes (" + (SbQuote.NotesCalls - notesBefore) + " calls)");

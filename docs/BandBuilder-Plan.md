@@ -187,3 +187,7 @@ All in inches, y up. No CorelDRAW calls in this file.
 6. Pricing (owner, 2026-12-14): "By length, and a check box if it is shape carved. (we will add a feature for shape carving later)".
    A band is priced by its running length on the sandblast quote, with a "Shape carved" check box per band (shape
    carving itself comes later). To be built after the band builder steps.
+   Built 2026-12-14 (ShapeBuilder\SbBands.cs): each band is one service row on its piece's quote line at its running length
+   in linear feet (the record's "length", worked out when drawn; a wrapped band once, round every face it covers). DeepCarve
+   services "Sunk Band" and "Sunk Band, Shape Carved" (by the linear foot), matched in the Pricing docker's Services tab (rows
+   band, band-shape); shop rates per linear foot in Settings, said in the quote note only. Shape carving geometry: not built.

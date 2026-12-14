@@ -540,7 +540,10 @@ namespace DeepCarve.Corel.Pricing
                 ("etch-scene-large", "Premade etched scene, large", c.SceneLarge),
                 ("etch-custom", "Custom etching", c.Custom),
                 // owner, 2026-12-09: once on each piece with an etching in its design, a corner etching too ("Custom Corner etching")
-                ("etch-custom-corner", "Custom Corner etching (once per piece with an etching)", c.CustomCorner)
+                ("etch-custom-corner", "Custom Corner etching (once per piece with an etching)", c.CustomCorner),
+                // owner, 2026-12-14 (band builder, answer 6): "By length, and a check box if it is shape carved"
+                ("band", "Sunk band (linear feet)", c.Band),
+                ("band-shape", "Sunk band, shape carved (linear feet)", c.BandShape)
             };
         }
     }

@@ -75,6 +75,9 @@ namespace DeepCarve.Corel.ShapeBuilder
             /// <summary>Owner, 2026-12-09: the lettering, marked sandblast designs and panels on the face pages, measured for
             /// the square-foot sandblast (SbBlast).</summary>
             public List<SbBlast.Item> Blast = new List<SbBlast.Item>();
+            /// <summary>Owner, 2026-12-14 (band builder, answer 6): the sunk bands on the face pages, priced by their running
+            /// length (SbBands).</summary>
+            public List<SbBands.Piece> Bands = new List<SbBands.Piece>();
         }
 
         // the shapes a face page shows: top-level shapes of its visible, printable layers (not "Notes", not master, guides or
@@ -184,6 +187,13 @@ namespace DeepCarve.Corel.ShapeBuilder
                         string service;
                         try { service = ServiceFor(FillsGranite.FinishOf(s, FillsGranite.ReadTag(s))); } catch { continue; }
                         if (service != null) Add(result.Clipped, part, service);
+                    }
+                    // owner, 2026-12-14 (band builder, answer 6): each band's strip carries its record, read for its length
+                    var pageKey = (string)entry.Mark?["key"] ?? "";
+                    foreach (var s in shapes)
+                    {
+                        try { SbBands.Read(s, part, pageKey, result.Bands); }
+                        catch (Exception ex) { Log.Write("shape builder: a band was not read for the quote: " + ex.GetType().Name); }
                     }
                     foreach (var s in shapes)
                     {

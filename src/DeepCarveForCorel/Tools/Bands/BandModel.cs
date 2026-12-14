@@ -44,6 +44,19 @@ namespace DeepCarve.Corel.Tools
         /// that ends on its own face.
         /// </summary>
         [JsonProperty("open", NullValueHandling = NullValueHandling.Ignore)] public List<string> Open;
+        /// <summary>
+        /// Owner, 2026-12-14 (answer 6 on pricing): "By length, and a check box if it is shape carved. (we will add a feature
+        /// for shape carving later)". Ticked in the Band window; the band is then priced on the quote as a shape carved band
+        /// (its own DeepCarve service and shop rate, SbBands). Off by default. Nothing is carved differently yet.
+        /// </summary>
+        [JsonProperty("shapeCarved")] public bool ShapeCarved;
+        /// <summary>
+        /// The band's running length (inches) along its middle line, worked out when it is drawn: for a band on one face the
+        /// strip's length (<see cref="BandGeometry.Strip.Length"/>); for a wrapped band the whole run round every face it
+        /// covers (BandRing.Layout.Length), the same on each of its pieces, so the quote counts it once (SbBands). 0 on a
+        /// band drawn before 2026-12-14 (the quote then measures its box and says so).
+        /// </summary>
+        [JsonProperty("length")] public double Length;
 
         /// <summary>The stone piece the band is on (BandKeys): a Shape Builder part, or a face page's outline. Empty for a
         /// plain drawn stone.</summary>
@@ -104,6 +117,7 @@ namespace DeepCarve.Corel.Tools
                 r.Place = r.Place == "straight" ? "straight" : "top";
                 r.Fill = r.Fill == "pattern" ? "pattern" : "plain";
                 if (string.IsNullOrEmpty(r.Part)) r.Part = "main";
+                if (double.IsNaN(r.Length) || double.IsInfinity(r.Length) || r.Length < 0) r.Length = 0;
                 if (r.Open != null)
                 {
                     r.Open = r.Open.Where(o => o == "left" || o == "right" || o == "top" || o == "bottom").Distinct().ToList();
@@ -321,8 +335,23 @@ namespace DeepCarve.Corel.Tools
             public BandGeometry.TilePlan Tiles;
             public readonly List<StyleRun> Styles = new List<StyleRun>();
             public string Refusal;
+            /// <summary>Plain words for the band window (the section frame stretched to the band: <see cref="FrameNote"/>).</summary>
+            public readonly List<string> Notes = new List<string>();
             /// <summary>For the band window: "12 sections, stretched 2%".</summary>
             public string Summary => Refusal ?? Tiles?.Summary;
+        }
+
+        /// <summary>
+        /// Band builder review, 2026-12-14: the section is drawn the band's height across whatever its frame's height, so a
+        /// frame that is not as high as the band says so: "The section frame is 1.5 in high; the section is stretched to the
+        /// 2 in band." (squeezed when the frame is higher). Null when they match (to 0.01 in). Pure.
+        /// </summary>
+        internal static string FrameNote(double frameHeight, double bandHeight)
+        {
+            if (!(frameHeight > 0) || !(bandHeight > 0) || Math.Abs(frameHeight - bandHeight) < 0.01) return null;
+            string In(double v) => v.ToString("0.##", CultureInfo.InvariantCulture) + " in";
+            return "The section frame is " + In(frameHeight) + " high; the section is " + (frameHeight < bandHeight ? "stretched" : "squeezed")
+                   + " to the " + In(bandHeight) + " band.";
         }
 
         /// <summary>
@@ -338,6 +367,8 @@ namespace DeepCarve.Corel.Tools
             if (rec?.Pattern == null) { plan.Refusal = "The band has no pattern."; return plan; }
             if (section == null || !(section.W > 0) || !(section.H > 0)) { plan.Refusal = "The section has no size."; return plan; }
             if (section.Items.Count == 0) { plan.Refusal = "The section is empty. Draw one section inside its frame first."; return plan; }
+            var frameNote = FrameNote(section.H, strip.Height);
+            if (frameNote != null) plan.Notes.Add(frameNote);
             bool hasCentre = centre != null && centre.W > 0 && centre.H > 0 && centre.Items.Count > 0;
             var o = new BandGeometry.TileOptions
             {

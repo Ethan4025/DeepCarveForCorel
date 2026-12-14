@@ -44,6 +44,7 @@ If DeepCarve renames a group, the row follows it and says "DeepCarve renamed thi
 - A **2" margin on a Tablet** costs nothing: there are no 2" margins on a tablet. It is never sent to DeepCarve and never listed as left off; the row says *Built in: No charge (not sent)*. A 2" margin on a Base is sent as **2" Margins** as before.
 - A corner etching is priced as **Custom Corner etching** (once per piece with an etching), not as Laser Etching - Corner Artwork (Corner Artwork only when Custom Corner etching is Not sent here, or DeepCarve has no Custom Corner etching priced by count). See the Shape Builder help.
 - A tablet end that is not straight (tapered, convex or concave) is sent as DeepCarve's **Tapered Sides** when DeepCarve has it. Until then it is sent as a plain **Straight Side**, and the quote's details note says "x 1.5 Straight Side (owner rule)" against that side only. This also applies if you match a tapered end to Straight Side yourself. The add-on never multiplies a price.
+- A **sunk band** made with the Band tool is sent as DeepCarve's **Sunk Band** service at its running length in linear feet, one row per band (a band wrapped round the corners once, its whole run round the faces). A band with **Shape carved** ticked in the Band window goes on **Sunk Band, Shape Carved** instead, so it can have its own price. DeepCarve must price both by the linear foot. The shop rates in Settings are only said in the note.
 - When no row has been set at all, quotes work exactly as they did before this docker.
 
 ## The quote's details note

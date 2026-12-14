@@ -303,6 +303,37 @@ namespace DeepCarve.Corel.Tools
             var re = BandGeometry.PlanRing(64, 4, new BandGeometry.TileOptions { Width = 3, Whole = false });
             Check(re.Refusal == null && re.Tiles.Where(t => t.CutLo != null).All(t => N(t.CutLo.Value, -28, 1e-9) && N(t.CutHi.Value, 36, 1e-9)) && re.Tiles.Count(t => t.CutLo != null) == 2,
                   "ring at exact size: the two sections where the ends meet are cut there");
+
+            // band builder review, 2026-12-14: whole sections round a ring with a mirror or a centre piece keep a gap where the
+            // two halves meet (opposite the anchor), the same gap as at the middle; they met with none before
+            foreach (var (c, mirror, what) in new[] { (0.0, true, "mirror"), (2.0, false, "centre piece"), (2.0, true, "centre piece and mirror") })
+            {
+                var m = BandGeometry.PlanRing(64, 4, new BandGeometry.TileOptions { Width = 3, Gap = 0.5, Centre = c, Mirror = mirror });
+                Check(m.Refusal == null && m.Count > 0, "ring with a " + what + ": laid out (" + m.Refusal + ")");
+                if (m.Refusal != null || m.Count == 0) continue;
+                var sorted = m.Tiles.OrderBy(t => t.S0).ToList();
+                double meet = sorted[0].S0 + 64 - sorted[sorted.Count - 1].S1;
+                Check(N(meet, 0.5, 1e-9), "ring with a " + what + ": a 0.5 gap where the halves meet (" + meet + ")");
+                Check(m.Tiles.All(t => t.CutLo == null), "ring with a " + what + ", whole: nothing cut");
+                if (c > 0) Check(m.Centre != null && N(m.Centre.Value.S0, 3, 1e-9) && N(m.Centre.Value.S1, 5, 1e-9), "ring with a " + what + ": the centre piece on the anchor");
+                else Check(sorted.Any(t => N(t.S1, 3.75, 1e-9)) && sorted.Any(t => N(t.S0, 4.25, 1e-9)), "ring with a mirror: half a gap each side of the anchor");
+            }
+            var noGap = BandGeometry.PlanRing(64, 4, new BandGeometry.TileOptions { Width = 3, Mirror = true });
+            Check(noGap.Refusal == null && N(noGap.Tiles.Min(t => t.S0) + 64, noGap.Tiles.Max(t => t.S1), 1e-9), "ring with a mirror and no gap: the halves meet");
+
+            // band builder review, 2026-12-14: an off-centre middle (a part-way wrap centred on its end face): each side fitted
+            // out on its own, the centre piece on the middle given
+            var around = BandGeometry.PlanAround(14, 4, new BandGeometry.TileOptions { Width = 2, Centre = 2 });
+            Check(around.Refusal == null && around.Centre != null && N(around.Centre.Value.S0, 13, 1e-9) && N(around.Centre.Value.S1, 15, 1e-9),
+                  "around: the centre piece on the middle given, not the run's (" + around.Refusal + ")");
+            if (around.Refusal == null)
+            {
+                Check(N(around.Tiles.Min(t => t.S0), 0, 1e-9) && N(around.Tiles.Max(t => t.S1), 18, 1e-9), "around, whole: the sections fill both sides to the ends");
+                Check(around.Tiles.Count(t => t.S0 >= 15 - 1e-9) == 2 && around.Tiles.Count(t => t.S1 <= 13 + 1e-9) == 6, "around: 2 sections on the short side, 6 on the long");
+            }
+            Check(BandGeometry.PlanAround(12, 12, new BandGeometry.TileOptions { Width = 3, Centre = 2, Mirror = true }).Tiles.Select(t => (t.S0, t.S1))
+                  .SequenceEqual(BandGeometry.PlanTiles(24, new BandGeometry.TileOptions { Width = 3, Centre = 2, Mirror = true }).Tiles.Select(t => (t.S0, t.S1))),
+                  "around the middle is the same as the open run's halves");
         }
 
         private static bool Symmetric(BandGeometry.TilePlan p, double len)

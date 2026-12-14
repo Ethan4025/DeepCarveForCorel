@@ -244,6 +244,13 @@ namespace DeepCarve.Corel.Pricing
                            " a piece; a piece with only a family name keeps the family name's price. Said in the quote note; DeepCarve's own price wins";
                 case "etch-custom-corner":
                     return "Shop price (read only, Settings): " + D(c.CustomCornerPrice) + " a piece with an etching, a corner etching too (it replaces Corner Artwork). Said in the quote note; DeepCarve's own price wins";
+                // owner, 2026-12-14 (band builder, answer 6): a sunk band by its running length
+                case "band":
+                    return "By the linear foot: each sunk band's running length (a wrapped band once, round every face it covers). Shop rate (read only, Settings): "
+                           + (c.BandRate > 0 ? D(c.BandRate) + " a linear foot" : "not set") + ". Said in the quote note; DeepCarve's own price wins";
+                case "band-shape":
+                    return "By the linear foot: a band with Shape carved ticked in the Band window. Shop rate (read only, Settings): "
+                           + (c.BandShapeRate > 0 ? D(c.BandShapeRate) + " a linear foot" : "not set") + ". Said in the quote note; DeepCarve's own price wins";
                 default: return null;
             }
         }
