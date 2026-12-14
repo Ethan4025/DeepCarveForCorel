@@ -1784,6 +1784,8 @@
       occ = was !== O.enabled();
     }
     // owner, 2026-12-10: Save STEP's "Shape only" as chosen last on this PC, set once (later the checkbox is the user's)
+    // Move3D step 3 (owner, 2026-12-14): the stretch arrow's Auto scale and Center (Settings > Shape Builder) on the 3D view bar
+    [['stretchAuto', '#stretchAuto'], ['stretchCenter', '#stretchCenter']].forEach(([k, id]) => { const cb = $(id); if (cb && typeof ST.settings[k] === 'boolean') cb.checked = ST.settings[k]; });
     if (typeof ST.settings.stepShapeOnly === 'boolean' && !ST.stepOnlySet) { ST.stepOnlySet = true; const cb = $('#stepOnly'); if (cb) cb.checked = ST.settings.stepShapeOnly; }
     if (C && C.P && (u === 'ft' || u === 'in') && u !== ST.unitSet) { ST.unitSet = u; C.P.unit = u; if (C.eachPiece) C.eachPiece(p => { p.unit = u; }); return true; }
     return occ;
@@ -1817,6 +1819,11 @@
       // (Send to Quote would otherwise make a quote for the new order with the old order's stone)
       if (was && now && was !== now && ST.stone) { stopEditing(); window.SBHost.note('Order ' + now + ' is in front. The stone from order ' + was + ' is no longer being edited.'); }
       paintTop(); C.quietRefresh();
+    });
+    // Move3D step 3: a check box on the 3D view bar saves its setting (host action 'setting', only these two keys)
+    [['#stretchAuto', 'shapebuilder.stretch-auto-scale'], ['#stretchCenter', 'shapebuilder.stretch-center']].forEach(([id, key]) => {
+      const cb = $(id); if (!cb) return;
+      cb.addEventListener('change', () => { window.SBHost.call('setting', { key, on: !!cb.checked }).then(r => { if (r && r.settings) applySettings(r.settings); }).catch(err => window.SBHost.note((err && err.message) || 'The setting was not saved.', err && err.stop ? '' : 'error')); });
     });
     window.SBHost.on('settings', p => { const old = ST.settings.folder; if (applySettings(p.settings)) C.quietRefresh(); if (p.settings && p.settings.folder !== old) C.storeLoadAll(); });
     // the Gemstone photos were imported into the DeepCarve granite library (ShapeBuilderDocker, after SbGranites.AutoImport)

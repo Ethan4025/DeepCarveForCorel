@@ -680,6 +680,124 @@
     return true;
   }
 
+  /* ---------- Move3D step 3 (owner, 2026-12-14; docs\Move3D-Plan.md section 4): stretch a face with its arrow ----------
+     faceAxis(key) -> { axis: 'length' | 'width' | 'height', side: -1 | 1, face, dir: [x, y, z] } for a face of a piece's main
+       part that has a size (left / right ends: length, front / back: width, the top and its slopes: height), else null.
+     stretchPlan(root, uid, axis, side, dd, prefs, opt) -> { dd, changes: [{ uid, dims, place }], snaps, blocked }: the face
+       of the piece goes out dd inches (dd < 0: in). prefs { auto, center } (Settings > Shape Builder):
+         auto + center: the piece grows dd on both sides, its support (down the chain) grows the same, keeping its margins, and
+           the pieces beside it move out dd on each side;
+         auto only: the piece grows dd on that side (the opposite face stays), the support grows dd on that side and the
+           pieces beside it on that side move dd;
+         center only: grows dd on both sides, nothing else changes; neither: grows dd on that side, nothing else changes.
+       "Nothing else changes" keeps every other piece where it is (pieces on the stretched piece get their place typed in).
+       The top: the piece grows up (Center has no meaning; the bottom stays on its support), what sits on it rises; Auto scale
+       changes no support. Sizes stay in 2 .. 120 in. opt { place, proud, boxes, name, mode }: in Set mode (the default)
+       a growth that would run into another piece stops touching it ('Touching Die 2'; blocked when it cannot grow at all).
+       changes: dims { axis: size } (the builder applies them with its own stretch rules) and the whole new place. */
+  const MAXD = 120;
+  const FACE_AXIS = { left: ['length', -1], right: ['length', 1], front: ['width', 1], back: ['width', -1], top: ['height', 1] };
+  function faceAxis(key) {
+    const m = /^main\.(left|right|front|back|top|t_(?:front|back|left|right|flat))$/.exec(String(key == null ? '' : key).replace(/~hole$/, ''));
+    if (!m) return null;
+    const face = /^t_/.test(m[1]) ? 'top' : m[1], a = FACE_AXIS[face], dir = [0, 0, 0];
+    dir[{ length: 0, height: 1, width: 2 }[a[0]]] = a[1];
+    return { axis: a[0], side: a[1], face, dir };
+  }
+  function stretchPlan(r, uid, axis, side, dd, prefs, opt) {
+    const o = opt || {}, list = pieces(r), { by, on } = supports(list), me = by[uid], none = { dd: 0, changes: [], snaps: [], blocked: null };
+    if (!me || !FACE_AXIS[{ length: 'left', width: 'front', height: 'top' }[axis]] || !isFinite(+dd)) return none;
+    const at0 = o.place || placeAll(r, o), k = axis === 'length' ? 'x' : axis === 'width' ? 'z' : 'y', sd = side < 0 ? -1 : 1;
+    const flat = k !== 'y', auto = !!(prefs && prefs.auto) && flat, both = flat && !!(prefs && prefs.center), grow = both ? 2 : 1;
+    const chain = []; if (auto) for (let u = on[uid]; u != null && chain.indexOf(u) < 0; u = on[u]) chain.push(u);
+    const grown = [uid].concat(chain), single = list.length < 2;
+    // sizes held to 2 .. 120 in: the change steps back toward 0 in 2 in steps until every grown piece fits
+    const fits = d => grown.every(u => { const v = dim(by[u].piece, axis) + grow * d; return v >= 2 - 1e-9 && v <= MAXD + 1e-9; });
+    let want = Math.round(+dd * 4) / 4; while (want !== 0 && !fits(want)) want = Math.abs(want) <= 2 ? 0 : want - Math.sign(want) * 2;
+    const nm = u => { let t = null; try { t = typeof o.name === 'function' ? o.name(u) : null; } catch (err) { t = null; } return t || u; };
+    const pr = {}; list.forEach(p => { pr[p.uid] = proudOf(o, p.uid); });
+    const box0 = {}; list.forEach(p => { if (at0[p.uid]) box0[p.uid] = boxOf(p, at0[p.uid], o); });
+    // the stone with the face moved d: a copy of the root, its new sizes and where every piece is
+    const build = d => {
+      const c = JSON.parse(JSON.stringify(r)), L = pieces(c), B = {}; L.forEach(p => { B[p.uid] = p; });
+      const plOf = u => { if (u === 'main') return c.place || (c.place = NONE()); const sl = (c.stack || []).find(x => x.uid === u); return sl ? (sl.place || (sl.place = NONE())) : null; };
+      const tgt = {}, dl = {}; list.forEach(p => { const a = at0[p.uid]; if (a) tgt[p.uid] = { x: a.x, y: a.y, z: a.z }; });
+      grown.forEach(u => { const p = B[u]; p.piece.dims = Object.assign({}, p.piece.dims); p.piece.dims[axis] = fx(dim(by[u].piece, axis) + grow * d); dl[u] = grow * d;
+        if (flat && !both && tgt[u]) tgt[u][k] += sd * d / 2; });
+      if (auto) {
+        // the pieces beside each grown piece (on the same support, or on the ground with it) on the side it grows move out
+        const moved = new Set(grown);
+        grown.forEach(u => list.forEach(p => {
+          const Y = p.uid; if (moved.has(Y) || on[Y] !== on[u] || freeOf(p.place) || !box0[Y] || !box0[u]) return;
+          const X = box0[u], Yb = box0[Y], hi = Yb[k + '0'] >= X[k + '1'] - 1e-6, lo = Yb[k + '1'] <= X[k + '0'] + 1e-6;
+          const m = hi && (sd > 0 || both) ? d : lo && (sd < 0 || both) ? -d : 0; if (!m) return;
+          carried(r, Y).forEach(c2 => { if (!moved.has(c2) && tgt[c2]) { tgt[c2][k] += m; moved.add(c2); } });
+        }));
+      }
+      // a height stretch lifts what sits on the piece (a freely placed piece too)
+      if (k === 'y') carried(r, uid).slice(1).forEach(c2 => { if (tgt[c2]) tgt[c2].y += d; });
+      // each place written so placeAll puts every piece at its target; the automatic ones that would move get theirs typed in
+      let placed = placeAll(c, o);
+      if (!single) for (let it = 0; it < 6; it++) {
+        let ch = false;
+        L.forEach(p => {
+          const t = tgt[p.uid], a = placed[p.uid], pl = plOf(p.uid); if (!t || !a || !pl) return;
+          if (freeOf(pl)) { if (Math.abs(a.x - t.x) + Math.abs(a.y - t.y) + Math.abs(a.z - t.z) > 1e-6) { pl.free = { x: fx(t.x), y: fx(Math.max(0, t.y)), z: fx(t.z) }; ch = true; } return; }
+          const s = on[p.uid], S = s != null ? (tgt[s] || placed[s]) : null;
+          // a piece whose support is not at its target yet waits for the next round (it may land right by itself)
+          if (s != null && tgt[s] && placed[s] && Math.abs(placed[s].x - tgt[s].x) + Math.abs(placed[s].z - tgt[s].z) > 1e-6) { ch = true; return; }
+          if (Math.abs(a.x - t.x) > 1e-6) { pl.x = fx(S ? t.x - S.x : t.x); ch = true; }
+          if (Math.abs(a.z - t.z) > 1e-6) {
+            if (S) { const SW = dim(B[s].piece, 'width'), W = dim(p.piece, 'width'); pl.setback = fx(SETBACK_FROM === 'back' ? (t.z - W / 2) - (S.z - SW / 2) : (S.z + SW / 2) - (t.z + W / 2)); }
+            else pl.z = Math.abs(t.z) < 1e-6 ? null : fx(t.z);
+            ch = true;
+          }
+        });
+        if (!ch) break; placed = placeAll(c, o);
+      }
+      return { c, L, placed, dl };
+    };
+    // Set mode: no new overlap with another piece (pairs that overlapped before are left alone)
+    const boxAt = (p, a, dl) => { const b = Object.assign({}, boxOf(p, { x: 0, y: 0, z: 0 }, o)), g = dl[p.uid] || 0;
+      if (g) { if (k === 'y') b.y1 += g; else { b[k + '0'] -= g / 2; b[k + '1'] += g / 2; } }
+      return { x0: a.x + b.x0, x1: a.x + b.x1, y0: a.y + b.y0, y1: a.y + b.y1, z0: a.z + b.z0, z1: a.z + b.z1 }; };
+    const AX3 = [['x', 'left', 'right'], ['y', 'bottom', 'top'], ['z', 'back', 'front']];
+    const hits = (A, a, Bx, b) => AX3.every(([q, l, h]) => {
+      const low = (A[q + '0'] + A[q + '1']) <= (Bx[q + '0'] + Bx[q + '1']);
+      return (low ? A[q + '1'] + Math.max(pr[a][h], pr[b][l]) - Bx[q + '0'] : Bx[q + '1'] + Math.max(pr[b][h], pr[a][l]) - A[q + '0']) > 1e-6;
+    });
+    const pairs0 = new Set(); list.forEach((a, i) => list.slice(i + 1).forEach(b => { if (box0[a.uid] && box0[b.uid] && hits(box0[a.uid], a.uid, box0[b.uid], b.uid)) pairs0.add(a.uid + '|' + b.uid); }));
+    const clashOf = res => {
+      const bx = {}; list.forEach(p => { if (res.placed[p.uid]) bx[p.uid] = boxAt(p, res.placed[p.uid], res.dl); });
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i].uid, b = list[j].uid; if (!bx[a] || !bx[b] || pairs0.has(a + '|' + b)) continue;
+        if (hits(bx[a], a, bx[b], b)) return grown.indexOf(a) >= 0 || res.dl[a] ? b : a;
+      }
+      return null;
+    };
+    const set = o.mode !== 'free' && !single;
+    let d = want, res = build(d), hit = set && d ? clashOf(res) : null, touch = null, block = null;
+    if (hit) {
+      // back in 2 in steps to the last size with room, then out again to touch the piece in the way (to 1/4 in)
+      let ok = d; do { ok = Math.abs(ok) <= 2 ? 0 : ok - Math.sign(ok) * 2; } while (ok !== 0 && clashOf(build(ok)));
+      const nx = ok === 0 ? Math.sign(d) * Math.min(2, Math.abs(d)) : ok + Math.sign(d) * 2;
+      let lo = ok, hi2 = nx; for (let i = 0; i < 14; i++) { const m = (lo + hi2) / 2; if (clashOf(build(m))) hi2 = m; else lo = m; }
+      let best = ok + Math.sign(d) * Math.floor(Math.abs(lo - ok) * 4 + 1e-6) / 4; if (best !== ok && clashOf(build(best))) best = ok;
+      d = best; res = build(d);
+      if (d === 0) block = hit; else touch = hit;
+    }
+    const changes = [];
+    if (d !== 0) res.L.forEach(p => {
+      const was = by[p.uid], ch = { uid: p.uid };
+      if (Math.abs(dim(was.piece, axis) - dim(p.piece, axis)) > 1e-9) ch.dims = { [axis]: dim(p.piece, axis) };
+      const pa = JSON.stringify(Object.assign(NONE(), was.place || {})), pb = JSON.stringify(Object.assign(NONE(), p.place || {}));
+      if (pa !== pb && !single) ch.place = JSON.parse(JSON.stringify(Object.assign(NONE(), p.place || {})));
+      if (ch.dims || ch.place) changes.push(ch);
+    });
+    const snaps = [touch ? 'Touching ' + nm(touch) : null, block ? 'Blocked by ' + nm(block) : null].filter(Boolean);
+    return { dd: d, changes, snaps, blocked: block, place: res.placed };
+  }
+
   /* ids at the edge to the add-on (contract A2): the root's ids never change; an added piece's part 'main' is its uid */
   const partId = (uid, pid) => (uid === 'main' || !uid ? pid : (pid === 'main' ? uid : uid + '-' + pid));
   const key = (uid, k) => { if (uid === 'main' || !uid || k == null) return k; const s = String(k), i = s.indexOf('.'); return i < 0 ? partId(uid, s) : partId(uid, s.slice(0, i)) + s.slice(i); };
@@ -726,6 +844,6 @@
     return true;
   }
 
-  root.SBPlace = { placeAll, carried, dragTo, moveTo, freeOf, ROCK_HIGH, spotPads, boxOf, pieces, supports, canSit, addPiece, removePiece, partId, key, SETBACK_FROM, GROUND_GAP,
+  root.SBPlace = { placeAll, carried, dragTo, moveTo, freeOf, faceAxis, stretchPlan, ROCK_HIGH, spotPads, boxOf, pieces, supports, canSit, addPiece, removePiece, partId, key, SETBACK_FROM, GROUND_GAP,
     PRESETS, anchorAt, parseExpr, evalRule, evalWord, choicesOf, paramValue, modelParams, modelLayout, modelCheck, MAX_PARTS };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

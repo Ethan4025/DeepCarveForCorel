@@ -9,7 +9,7 @@
 const SB=window.SB=window.SB||{};
 
 SB.make3D=function({$,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,
-  insetRing,bandEnds,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf,moveHooks}){
+  insetRing,bandEnds,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf,moveHooks,stretchHooks}){
 /* ---------- 3D view ----------
    Back in the CorelDRAW add-on on 2026-12-05 at the owner's request, as in the web page: the granite-textured model of every part,
    click a face to set its finish, drag to turn, scroll to zoom. The granite pictures are the same files the 2D views use (tileOf). */
@@ -775,6 +775,19 @@ function init3D(){
     render3D();
   };
   const moveEnd=(drop)=>{T3.drag=null;tipAt(null,'');el.style.cursor='grab';if(moveHooks){if(drop)moveHooks.drop();else moveHooks.cancel();}};
+  /* Move3D step 3 (owner, 2026-12-14): a left press on the stretch arrow (arrow3D) drags the face out or in along its line;
+     stretchHooks (sb-app.js) snap it to 2 in steps and rebuild the stone. Escape puts it back. */
+  const arrowHit=ev=>{if(!T3.arrow||!T3.arrow.visible||!stretchHooks)return false;T3.ray.setFromCamera(ndc(ev),T3.cam);return T3.ray.intersectObject(T3.arrow,true).length>0;};
+  // inches along the arrow's line to the point nearest the mouse's ray (null when looking straight down the line)
+  const alongArrow=(ev,st)=>{T3.ray.setFromCamera(ndc(ev),T3.cam);const r=T3.ray.ray,w=r.origin.clone().sub(st.o),a=r.direction.dot(r.direction),b=r.direction.dot(st.d),c=st.d.dot(st.d),d=r.direction.dot(w),e=st.d.dot(w),den=a*c-b*b;return Math.abs(den)<1e-6?null:(a*e-b*d)/den;};
+  const stretchStart=ev=>{
+    const key=T3.arrowKey; if(!key||!T3.arrowAt||!stretchHooks.start(key)) return null;
+    const st={o:T3.arrowAt.clone(),d:new THREE.Vector3(T3.arrowDir[0],T3.arrowDir[1],T3.arrowDir[2]).normalize()}; st.t0=alongArrow(ev,st);
+    if(st.t0==null){stretchHooks.cancel();return null;}
+    T3.drag='stretch'; return st;
+  };
+  const stretchOn=(ev,st)=>{const t=alongArrow(ev,st);if(t==null)return;const w=stretchHooks.drag(t-st.t0);if(w!=null)tipAt(ev,w);};
+  const stretchEnd=(drop)=>{T3.drag=null;tipAt(null,'');arrowTint(false);el.style.cursor='grab';if(stretchHooks){if(drop)stretchHooks.drop();else stretchHooks.cancel();}};
   el.addEventListener('contextmenu',ev=>ev.preventDefault());
   el.addEventListener('auxclick',ev=>{if(ev.button===1)ev.preventDefault();});
   el.addEventListener('mousedown',ev=>{if(ev.button===1)ev.preventDefault();});
@@ -785,6 +798,7 @@ function init3D(){
     const btn=ev.pointerType==='mouse'?ev.button:0;
     down={x:ev.clientX,y:ev.clientY,moved:0,btn,mode:btn===1?'pan':btn===2?'none':'orbit'};
     if(btn===2){const mv=moveStart(ev);if(mv){down.mode='move';down.mv=mv;}}
+    else if(btn===0&&arrowHit(ev)){const st=stretchStart(ev);if(st){down.mode='stretch';down.st=st;}}
     else if(btn===1) el.style.cursor='move';
     if(ptrs.size===2){const a=[...ptrs.values()];pinch=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);}});
   el.addEventListener('pointermove',ev=>{
@@ -796,8 +810,12 @@ function init3D(){
       if(down.mode==='orbit'){T3.theta-=dx*0.008;T3.phi=Math.min(Math.PI-0.12,Math.max(0.12,T3.phi-dy*0.008));render3D();}
       else if(down.mode==='pan') panBy(dx,dy);
       else if(down.mode==='move'&&T3.drag==='move') moveOn(ev,down.mv);
+      else if(down.mode==='stretch'&&T3.drag==='stretch') stretchOn(ev,down.st);
     } else {
-      const k=pick(ev); if(k!==T3.hover){T3.hover=k;T3.meshes.forEach(setMat);el.style.cursor=k?'pointer':'grab';render3D();}
+      // the stretch arrow first: it lightens and the cursor says which way it goes
+      const onA=arrowHit(ev); if(onA!==!!T3.arrowHot){arrowTint(onA);render3D();}
+      if(onA){el.style.cursor=T3.arrowDir&&T3.arrowDir[1]?'ns-resize':'ew-resize';return;}
+      const k=pick(ev); if(k!==T3.hover){T3.hover=k;T3.meshes.forEach(setMat);render3D();} el.style.cursor=k?'pointer':'grab';
     }
   });
   /* leaving the view clears the hover tint */
@@ -806,6 +824,7 @@ function init3D(){
     const was=down;ptrs.delete(ev.pointerId);if(ptrs.size<2)pinch=0;if(ptrs.size===0)down=null;
     if(!was) return;
     if(was.mode==='move'){if(T3.drag==='move')moveEnd(ev.type==='pointerup');return;}
+    if(was.mode==='stretch'){if(T3.drag==='stretch')stretchEnd(ev.type==='pointerup');return;}
     if(was.mode==='pan'){
       el.style.cursor='grab';
       if(was.moved<6&&ev.type==='pointerup'){
@@ -819,9 +838,39 @@ function init3D(){
     if(was.mode==='orbit'&&was.moved<6&&ev.type==='pointerup'){select(pick(ev));}
   };
   el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up);
-  document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&T3.drag==='move'){ev.preventDefault();down=null;ptrs.clear();moveEnd(false);}});
+  document.addEventListener('keydown',ev=>{if(ev.key!=='Escape')return;if(T3.drag==='move'){ev.preventDefault();down=null;ptrs.clear();moveEnd(false);}else if(T3.drag==='stretch'){ev.preventDefault();down=null;ptrs.clear();stretchEnd(false);}});
   el.addEventListener('wheel',ev=>{ev.preventDefault();T3.zoom=Math.min(3,Math.max(0.35,T3.zoom*Math.exp(ev.deltaY*0.0012)));render3D();},{passive:false});
   new ResizeObserver(()=>render3D()).observe(host);
+}
+/* Move3D step 3 (owner, 2026-12-14): the stretch arrow. arrow3D(key, dir) stands it on the middle of that face of the piece
+   being worked on (the face's meshes, at their outside along dir), pointing out; arrow3D(null) hides it. Navy, drawn over
+   the stone (no depth test), its length from the view's size; it is not in T3.meshes (never picked as a face). A wider
+   see-through sleeve round it makes it easy to grab. */
+function arrowMake(){
+  const g=new THREE.Group(), mat=new THREE.MeshBasicMaterial({color:0x1f3a5a,depthTest:false,transparent:true,opacity:0.95});
+  const shaft=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.74,12),mat); shaft.position.y=0.37;
+  const head=new THREE.Mesh(new THREE.ConeGeometry(0.13,0.26,18),mat); head.position.y=0.87;
+  const grab=new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.18,1,8),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,depthTest:false})); grab.position.y=0.5;
+  [shaft,head,grab].forEach(m=>{m.renderOrder=999;m.userData={arrow:true};g.add(m);});
+  g.userData={arrow:true,mat}; g.name='Stretch arrow'; g.visible=false; return g;
+}
+function arrowTint(on){T3.arrowHot=!!on;if(T3.arrow)T3.arrow.userData.mat.color.setHex(on?0x4a7bb0:0x1f3a5a);}
+function arrow3D(key,dir){
+  if(!T3.ok||!T3.scene||!T3.group) return;
+  if(!T3.arrow){T3.arrow=arrowMake();T3.scene.add(T3.arrow);}
+  const A=T3.arrow; A.visible=false; T3.arrowKey=null;
+  if(key&&dir){
+    T3.group.updateMatrixWorld(true);
+    const box=new THREE.Box3(), fk=faceKey3(key); T3.meshes.forEach(m=>{if(faceKey3(m.userData.key)===fk)box.expandByObject(m);});
+    if(!box.isEmpty()){
+      const p=box.getCenter(new THREE.Vector3()), ax=['x','y','z'];
+      ax.forEach((a,i)=>{if(dir[i]>0)p[a]=box.max[a];else if(dir[i]<0)p[a]=box.min[a];});
+      A.position.copy(p); A.scale.setScalar(Math.min(18,Math.max(4,(T3.fit||60)*0.08)));
+      A.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(dir[0],dir[1],dir[2]).normalize());
+      A.visible=true; T3.arrowKey=key; T3.arrowDir=dir.slice(); T3.arrowAt=p.clone();
+    }
+  }
+  arrowTint(T3.arrowHot&&A.visible); render3D();
 }
 /* Move3D: where the camera looks, the stone's centre plus the wheel-drag pan */
 function aim3D(){return T3.pan?T3.tgt.clone().add(T3.pan):T3.tgt.clone();}
@@ -1143,7 +1192,7 @@ function rebuild3D(e,parts,name){
   if(!T3.drag) try{occBuild(Array.isArray(e)?e:[{e,parts,off:[0,0,0],pre:'',name}]);}catch(err){console.warn('Shape Builder 3D: exact 3D not used',err);}
   render3D();
 }
-return {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,rebuild3DMesh,orientPiece,recentre3D};
+return {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,rebuild3DMesh,orientPiece,recentre3D,arrow3D};
 };
 
 SB.make3DCuts=function({lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE,orientPiece,baseOf}){

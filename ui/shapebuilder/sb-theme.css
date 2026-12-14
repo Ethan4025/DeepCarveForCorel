@@ -430,3 +430,5 @@ body.sb-away .steps,body.sb-away .pieces,body.sb-away #sbChanged,body.sb-away .a
 .mv3mode{display:inline-flex;align-items:center;justify-content:center;padding:2px 4px;border-radius:4px;color:var(--muted)}
 .mv3mode[aria-pressed="true"]{background:#e4ebf3;color:#1f3a5a}
 #view3d>.mv3tip{position:absolute;z-index:3;pointer-events:none;padding:3px 7px;border-radius:5px;background:rgba(31,58,90,.92);color:#fff;font:400 12px/1.3 var(--font);white-space:nowrap}
+/* Move3D step 3: the Auto scale and Center check boxes beside it */
+.stretchbox{display:inline-flex;align-items:center;gap:10px}

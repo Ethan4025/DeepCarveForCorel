@@ -1873,9 +1873,10 @@ const LIVE={
   get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}
 };
 /* ---------- 3D view and rock pitch: in shapebuilder/sb-3d.js (SB.make3D), moved there unchanged on 2026-12-07 ---------- */
-const {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,orientPiece}=window.SB.make3D({
+const {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,orientPiece,arrow3D}=window.SB.make3D({
   $,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,insetRing,bandEnds,gOf,
-  lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf,moveHooks:{can:mvCan,free:()=>MOVE==='free',start:mvStart,drag:mvDrag,drop:mvDrop,cancel:mvCancel}});
+  lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf,moveHooks:{can:mvCan,free:()=>MOVE==='free',start:mvStart,drag:mvDrag,drop:mvDrop,cancel:mvCancel},
+  stretchHooks:{start:stStart,drag:stDrag,drop:stDrop,cancel:stCancel}});
 /* ---------- Move3D (owner, 2026-12-14; docs\Move3D-Plan.md): right-drag a piece in the 3D view (sb-3d.js init3D) ----------
    MOVE: 'set' (the piece slides on what it sits on, or on the ground, in 2 in steps, snapping centred and flush) or 'free'
    (anywhere, off what it sits on too; Shift: up and down). Set mode each time the builder opens (not saved). The piece moves
@@ -1933,12 +1934,63 @@ const MV_ICON={set:'<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden=
 const MV_TIP={set:'Set mode: right-drag slides a piece on what it sits on, in 2 in steps, snapping centred, flush back and flush to the ends. Pieces joint together and never overlap. Click for Free mode.',
   free:'Free mode: right-drag puts a piece anywhere, off what it sits on too. Hold Shift to move it up or down. Click for Set mode.'};
 function mvModeShow(){
+  {const w=$('#stretchWrap');if(w)w.classList.toggle('gone',VIEW!=='3d'||!T3.ok);}
   const b=$('#move3dMode'); if(!b) return;
   b.classList.toggle('gone',VIEW!=='3d'||!T3.ok);
   if(b.dataset.mode!==MOVE){b.dataset.mode=MOVE;b.innerHTML=MV_ICON[MOVE];}
   b.title=MV_TIP[MOVE]; b.setAttribute('aria-label',MV_TIP[MOVE]); b.setAttribute('aria-pressed',MOVE==='free'?'true':'false');
 }
 {const b=$('#move3dMode');if(b)b.addEventListener('click',()=>{MOVE=MOVE==='set'?'free':'set';mvModeShow();});}
+/* ---------- Move3D step 3 (owner, 2026-12-14; docs\Move3D-Plan.md section 4): stretch a face with its arrow ----------
+   A click on a face with a size (the main part's ends, front, back or top: SBPlace.faceAxis) shows an arrow on it (sb-3d.js
+   arrow3D); dragging the arrow moves the face out or in, in 2 in steps. The two check boxes (Settings > Shape Builder, also
+   on the 3D view bar: Auto scale, Center) choose how (SBPlace.stretchPlan): both, the piece grows both ways and the pieces
+   round it follow; Auto scale only, the opposite face stays and the pieces round it follow; Center only, it grows both ways
+   and nothing else changes; neither, the opposite face stays and nothing else changes. In Set mode a growth stops when it
+   touches another piece. Each step is worked out again from the stone as it was at the press (no creeping), the sizes go
+   through setDim (the piece's own stretch rules), and the whole drag is ONE undo step at the drop; Escape puts it back. */
+let STR=null;
+const ST_WORD={length:'Length',width:'Width',height:'Height'};
+function stAxis(key){
+  if(!key||ED.open||ED.inplace||MED.open||String(key).indexOf('|')>0||!P||modelOfPiece(P)) return null;
+  return SBP.faceAxis(String(key));
+}
+function stPrefs(){
+  const a=$('#stretchAuto'), c=$('#stretchCenter');
+  return {auto:a&&typeof a.checked==='boolean'?a.checked:true,center:c&&typeof c.checked==='boolean'?c.checked:false};
+}
+/* the arrow on the selected face of the piece being worked on (none on the 2D views, for a face with no size, or a model) */
+function stArrow(){if(!T3.ok||!arrow3D)return;const fa=VIEW==='3d'&&SEL?stAxis(SEL):null;arrow3D(fa?SEL:null,fa?fa.dir:null);}
+function stStart(key,prefs){
+  const fa=stAxis(key); if(!fa||!LAST||!LAST.place||!ROOT) return false;
+  /* anything typed just before is its own undo step, so the stretch's step holds the stretch only */
+  clearTimeout(HIST.timer); snap();
+  STR={uid:ACTIVE,fa,dd:0,r0:JSON.stringify(ROOT),place:LAST.place,popt:LAST.popt||{},prefs:prefs||stPrefs(),size:+P.dims[fa.axis],plan:null,label:''};
+  return true;
+}
+function stBack(s){ROOT=JSON.parse(s.r0);const p=pieceOf(s.uid);if(p)P=p;}
+function stDrag(d){
+  const s=STR; if(!s||!isFinite(d)) return null;
+  const dd=Math.round(d/2)*2; if(dd===s.dd&&s.label) return s.label;
+  s.dd=dd; stBack(s);
+  const po=s.popt, plan=SBP.stretchPlan(ROOT,s.uid,s.fa.axis,s.fa.side,dd,s.prefs,{place:s.place,proud:po.proud,boxes:po.boxes,name:po.name,mode:MOVE});
+  plan.changes.forEach(c=>{
+    const pc=pieceOf(c.uid); if(!pc) return;
+    if(c.dims) withPiece(pc,()=>Object.keys(c.dims).forEach(k=>setDim(k,c.dims[k])));
+    if(c.place){const pl=placeOf(c.uid);Object.keys(pl).forEach(k=>{delete pl[k];});Object.assign(pl,c.place);}
+  });
+  s.plan=plan;
+  const nv=+P.dims[s.fa.axis], ch=nv-s.size;
+  s.label=`${ST_WORD[s.fa.axis]} ${fmtD(nv)} (${ch<0?'−':'+'}${fmtD(Math.abs(ch))})`+(plan.snaps.length?' · '+plan.snaps.join(' · '):'');
+  refresh();
+  return s.label;
+}
+function stDrop(){
+  const s=STR; STR=null; if(!s) return;
+  if(!s.plan||!s.plan.changes.length){stBack(s);refresh(true);return;}
+  clearTimeout(HIST.timer); snap(); refresh(true);
+}
+function stCancel(){const s=STR;STR=null;if(s)stBack(s);refresh(true);}
 
 /* ---------- 2D views ---------- */
 const P2=p=>`${p.x.toFixed(3)},${(-p.y).toFixed(3)}`;
@@ -2582,6 +2634,7 @@ function doRefresh(panel){
   $('#ptCurve').classList.toggle('gone',!POINTS||ED.open); $('#ptDel').classList.toggle('gone',!POINTS||ED.open);
   $('#ptCurve').disabled=!pn; $('#ptCurve').textContent=pn&&(pn.hi||pn.ho)?'Make Corner':'Make Curve'; $('#ptDel').disabled=!pn||PSEL.i<=0||PSEL.i>=plast;
   if(VIEW==='3d'){/* owner, 2026-12-09: each piece named (Tablet, Base): Export 3D names its mesh so */let nm=null;try{nm=pieceName(ACTIVE);}catch(err){nm=null;}rebuild3D(LAST.all.length>1?LAST.all.map(a=>({e:a.e,parts:a.parts,off:a.off,joints:a.joints||null,pre:a.uid===ACTIVE?'':a.uid,name:(()=>{try{return pieceName(a.uid);}catch(err){return null;}})()})):e,parts,nm);marks3D();libSweep();/* owner, 2026-12-08: the face pages' designs on this 3D view (sb-corel.js) */if(window.SBX&&SBX.art3D)SBX.art3D();} else if(VIEW==='front'){if(FACE==='top'||FACE==='bottom')drawPlan(e,parts);else drawFront(e,parts);} else drawEnd(e,parts);
+  stArrow();   /* Move3D step 3: the stretch arrow on the selected face (3D view only) */
   const it=itemOf(e.itemType);
   /* the total beside the navy button (click it for every line, renderPrice) */
   const sm=$('#summary');sm.innerHTML='';{const qa=LAST.qAll||q, w=SBX.priceWord(qa.state,qa.total), many=LAST.all.length>1;
@@ -2605,7 +2658,7 @@ $('#adminSw').addEventListener('change',ev=>{ADMIN=ev.target.checked;if(!ADMIN&&
 
 const HIST={stack:[],idx:-1,timer:null};
 /* Move3D: the words under and over the 3D view (shapebuilder.html has the same in #hint3d and the view's label) */
-const HINT3D='Click a face to set its finish. Drag to turn, wheel-drag to pan, right-drag to move a piece, scroll to zoom.';
+const HINT3D='Click a face to set its finish; drag its arrow to stretch it. Drag to turn, wheel-drag to pan, right-drag to move a piece, scroll to zoom.';
 function histButtons(){$('#undoBtn').disabled=HIST.idx<=0;$('#redoBtn').disabled=HIST.idx>=HIST.stack.length-1;}
 /* each step: {r: the stone as JSON, a: the piece being worked on}. Round 14 review: only a change to the stone makes a step;
    clicking another piece's chip only notes that piece on the step it is on, so undo goes back to it without an empty step */
@@ -4834,7 +4887,9 @@ window.SBCore={
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
   storeLoadAll, storeReload, storeNote:()=>storeNote, partRunOn, cardNoRun, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0,
   /* Move3D: the move hooks the 3D view calls, and undo / redo (sb-selftest.js) */
-  moveHooks:{can:mvCan,start:mvStart,drag:mvDrag,drop:mvDrop,cancel:mvCancel}, stepHist
+  moveHooks:{can:mvCan,start:mvStart,drag:mvDrag,drop:mvDrop,cancel:mvCancel}, stepHist, select,
+  /* Move3D step 3: the stretch hooks (start(key, prefs) takes the check boxes' values in a test) */
+  stretchHooks:{start:stStart,drag:stDrag,drop:stDrop,cancel:stCancel}, get SEL(){return SEL;}
 };
 /* ---------- start ---------- */
 P=newPiece('tablet'); ROOT=P; ACTIVE='main';

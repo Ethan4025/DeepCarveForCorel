@@ -307,4 +307,17 @@ p3-selftest.js: a group with a `userData.joint` pad mesh maps no face and is kep
   between pieces side by side). sb-app.js: `rockSides`, `partsBox`, `placeOpt` (LAST.popt) passed to placeAll and dragTo;
   pads drawn grey in the piece's group (sb-3d.js, `userData.joint`, not pickable, own stone in Export 3D); Assembly panel
   line (`spotLines`); `spotJoints` on the piece's first part in `insert` (Bridge A3/A4); help and tooltip words.
-- **Not yet:** face stretching and its two settings (section 4).
+- **Step 3 (2026-12-14, done):** face stretching. `SBPlace.faceAxis` (main part's ends, front, back, top and its slopes) and
+  `SBPlace.stretchPlan` (the four behaviours of Auto scale / Center, sizes held to 2 .. 120 in, the other pieces kept where they
+  are by typing their places in, the support chain and the pieces beside it following with Auto scale, a height stretch lifting
+  what sits on the piece, Set mode stopping a growth touching another piece: "Touching Die 2", "Blocked by Die 2"). sb-3d.js
+  `arrow3D(key, dir)` (navy arrow on the selected face, drawn over the stone, a see-through sleeve to grab it) and the left
+  press on it (`stretchHooks`, the mouse ray's nearest point on the arrow's line); sb-app.js `stStart/stDrag/stDrop/stCancel`
+  (2 in steps, each step worked out again from the stone at the press, sizes through `setDim`, one undo step at the drop,
+  Escape puts it back). Settings `shapebuilder.stretch-auto-scale` (on) and `shapebuilder.stretch-center` (off):
+  ShapeBuilderTools.cs, `PageSettings` `stretchAuto` / `stretchCenter`, settings-layout.js rows, the `#stretchAuto` /
+  `#stretchCenter` check boxes on the 3D view bar (sb-corel.js keeps them in step, host action `setting`, SbHost.cs, only those
+  two keys). Self tests for each of the four combinations (sb-place and through the builder's hooks, with Undo), the top,
+  Set-mode stop, Free mode, the arrow's place, the wiring.
+- **Still open:** the owner's open points above (2 in change vs even sizes, check box defaults, spot joint pads and price, a
+  die dragged onto another base in Set mode). The arrow is not drawn for a model's parts (no size of their own).

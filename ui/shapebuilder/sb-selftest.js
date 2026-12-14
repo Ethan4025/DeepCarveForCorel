@@ -2546,9 +2546,9 @@ if (B && B.LAST) {
     check(s3.includes('T3.cam.lookAt(A)') && s3.includes('function aim3D(){return T3.pan?T3.tgt.clone().add(T3.pan)'), 'sb-3d.js: render3D does not aim at the target plus the pan');
     check(s3.includes('t-lastMid.t<350') && s3.includes('recentre3D()') && /function recentre3D\(\)\{[^\n]*T3\.pan\.set\(0,0,0\)/.test(s3), 'sb-3d.js: a double click of the wheel does not centre the stone again');
     check(s3.includes('if(!T3.drag) try{occBuild(') && s3.includes('if(!T3.drag){\n    const box=new THREE.Box3()'), 'sb-3d.js: exact 3D or the camera fit runs during a move');
-    check(s3.includes("ev.key==='Escape'&&T3.drag==='move'"), 'sb-3d.js: Escape does not put a moved piece back');
+    check(s3.includes("if(ev.key!=='Escape')return;if(T3.drag==='move'){ev.preventDefault();down=null;ptrs.clear();moveEnd(false);}"), 'sb-3d.js: Escape does not put a moved piece back');
     check(app.includes('if(ED.open||ED.inplace||MED.open||T3.drag) return;') && /function mvDrop\(\)\{[\s\S]*?SBP\.moveTo\(ROOT,m\.uid,r,m\.place\);[\s\S]*?clearTimeout\(HIST\.timer\); snap\(\); refresh\(true\);/.test(app), 'sb-app.js: a move is not one undo step at the drop');
-    check(/<button[^>]*id="move3dMode"[^>]*aria-pressed="false"[^>]*title="Set mode: right-drag/.test(html) && html.includes('wheel-drag to pan, right-drag to move a piece') && app.includes("const HINT3D='Click a face to set its finish. Drag to turn, wheel-drag to pan, right-drag to move a piece, scroll to zoom.'"), 'shapebuilder.html / sb-app.js: no Set / Free mode button, or the 3D hints do not name the new buttons');
+    check(/<button[^>]*id="move3dMode"[^>]*aria-pressed="false"[^>]*title="Set mode: right-drag/.test(html) && html.includes('wheel-drag to pan, right-drag to move a piece') && app.includes("const HINT3D='Click a face to set its finish; drag its arrow to stretch it. Drag to turn, wheel-drag to pan, right-drag to move a piece, scroll to zoom.'"), 'shapebuilder.html / sb-app.js: no Set / Free mode button, or the 3D hints do not name the new buttons');
   }
   // the builder: a move then Undo puts the place back (the page functions under node)
   {
@@ -2677,6 +2677,129 @@ if (B && B.LAST) {
     } else check(false, 'Move3D 2: the builder did not load with three.js for the rock pitch test');
     const app = require('fs').readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
     check(app.includes('...spotLines(uid),') && app.includes('Spot joint: ${n} setting') && app.includes('last:MV.good}); MV.res=r;'), 'sb-app.js: the Assembly panel does not list the spot joint, or a move does not keep its last good place');
+  }
+}
+
+// ---- Move3D step 3 (owner, 2026-12-14; docs\Move3D-Plan.md section 4): stretch a face with its arrow, Auto scale and Center ----
+{
+  const pcs = (l, w, h) => ({ dims: { length: l, width: w, height: h } });
+  const names = { main: 'Die 1', p2: 'Base', p3: 'Die 2' }, nm = u => names[u] || u;
+  // faceAxis: the main part's ends, front, back and top (its slopes too) have a size; nothing else gets an arrow
+  {
+    const fa = k => { const a = S.faceAxis(k); return a ? a.axis + (a.side > 0 ? '+' : '-') + a.dir.join(',') : null; };
+    const want = { 'main.left': 'length-−1,0,0'.replace('−', '-'), 'main.right': 'length+1,0,0', 'main.front': 'width+0,0,1', 'main.back': 'width-0,0,-1', 'main.top': 'height+0,1,0',
+      'main.t_front': 'height+0,1,0', 'main.t_flat': 'height+0,1,0', 'main.right~hole': 'length+1,0,0', 'main.bottom': null, 'wingL.front': null, 'band1.top': null, 'base.top': null, 'main.a_1': null, '': null };
+    Object.keys(want).forEach(k => check(fa(k) === want[k], 'Move3D 3: faceAxis(' + k + ') is ' + fa(k) + ', expected ' + want[k]));
+  }
+  // the four ways (owner): a 24 in die on a 36 in base (6 in margins), its right end dragged out 4 in
+  {
+    const mk = () => { const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(36, 14, 8)); return r; };
+    const go = (auto, center) => { const r = mk(), p = S.stretchPlan(r, 'main', 'length', 1, 4, { auto, center }, { name: nm }), by = {}; p.changes.forEach(c => { by[c.uid] = c; }); return { p, by, r }; };
+    const L = (q, u, d) => (q.by[u] && q.by[u].dims ? q.by[u].dims.length : d), edges = (q, u, Ln) => [q.p.place[u].x - Ln / 2, q.p.place[u].x + Ln / 2];
+    let q = go(true, true);
+    check(L(q, 'main') === 32 && near(q.p.place.main.x, 0) && L(q, 'p2') === 44 && near(q.p.place.p2.x, 0) && q.p.dd === 4,
+      'Move3D 3: Auto scale + Center does not grow the die both ways and the base with it: ' + JSON.stringify(q.p.changes) + ' ' + JSON.stringify(q.p.place));
+    q = go(true, false); let d = edges(q, 'main', 28), b = edges(q, 'p2', 40);
+    check(L(q, 'main') === 28 && L(q, 'p2') === 40 && near(d[0], -12) && near(d[1], 16) && near(b[1] - d[1], 6) && near(d[0] - b[0], 6),
+      'Move3D 3: Auto scale alone does not keep the left end and the base margins: ' + JSON.stringify(q.p.changes) + ' ' + JSON.stringify(q.p.place));
+    q = go(false, true);
+    check(L(q, 'main') === 32 && near(q.p.place.main.x, 0) && !q.by.p2 && q.p.changes.length === 1 && !q.by.main.place,
+      'Move3D 3: Center alone changes something besides the die, or not both ways: ' + JSON.stringify(q.p.changes));
+    q = go(false, false); d = edges(q, 'main', 28);
+    check(L(q, 'main') === 28 && near(d[0], -12) && near(d[1], 16) && !q.by.p2 && q.by.main.place && q.by.main.place.x === 2,
+      'Move3D 3: with neither the left end does not stay, or the base changes: ' + JSON.stringify(q.p.changes) + ' ' + JSON.stringify(q.p.place));
+    // the left end dragged out: the right end stays
+    const r = mk(), p = S.stretchPlan(r, 'main', 'length', -1, 6, { auto: false, center: false });
+    check(near(p.place.main.x + 15, 12) && p.changes[0].dims.length === 30, 'Move3D 3: the left end grows the wrong way: ' + JSON.stringify(p.place.main));
+    // the front with Auto scale alone: the base grows at the front, the back faces stay
+    const w = S.stretchPlan(mk(), 'main', 'width', 1, 2, { auto: true, center: false }), wb = w.changes.find(c => c.uid === 'p2');
+    check(w.changes[0].dims.width === 12 && wb && wb.dims.width === 16 && near(w.place.p2.z - 8, -7) && near(w.place.main.z - 6, -5), 'Move3D 3: the front stretch does not keep the back faces: ' + JSON.stringify(w));
+    // sizes stay 2 in or more: the change stops in 2 in steps
+    const s = S.stretchPlan(mk(), 'main', 'length', 1, -30, { auto: false, center: true });
+    check(s.dd === -10 && s.changes[0].dims.length === 4, 'Move3D 3: a stretch goes under 2 in: ' + JSON.stringify(s));
+    // a single stone: only its size changes (no place is typed)
+    const one = pcs(24, 10, 30), so = S.stretchPlan(one, 'main', 'length', 1, 4, { auto: true, center: false });
+    check(so.changes.length === 1 && !so.changes[0].place && !one.place && so.changes[0].dims.length === 28, 'Move3D 3: a single stone gets a place: ' + JSON.stringify(so));
+  }
+  // the top: the piece grows up and what sits on it rises; Center and Auto scale change nothing else
+  {
+    const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    [[true, true], [false, false]].forEach(([auto, center]) => {
+      const p = S.stretchPlan(r, 'p2', 'height', 1, 2, { auto, center });
+      check(p.changes.length === 1 && p.changes[0].dims.height === 10 && near(p.place.main.y, 10) && near(p.place.p2.y, 0), 'Move3D 3: a taller base does not lift the die: ' + JSON.stringify(p));
+    });
+  }
+  // the base stretched with neither: the dies on it stay where they are (their places typed in)
+  {
+    const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(60, 14, 8)); S.addPiece(r, 'die', pcs(20, 10, 30));
+    const at = S.placeAll(r), p = S.stretchPlan(r, 'p2', 'length', 1, 4, { auto: false, center: false });
+    check(near(p.place.main.x, at.main.x) && near(p.place.p3.x, at.p3.x) && near(p.place.p2.x, 2) && p.changes.find(c => c.uid === 'p2').dims.length === 64, 'Move3D 3: the dies move when their base is stretched: ' + JSON.stringify(p.place) + ' / ' + JSON.stringify(at));
+    // Set mode: a die stretched toward another stops touching it; Free mode does not stop; Auto scale moves the other die
+    const at2 = S.placeAll(r), gap = (at2.p3.x - 10) - (at2.main.x + 12);
+    const st = S.stretchPlan(r, 'main', 'length', 1, 12, { auto: false, center: false }, { place: at2, name: nm });
+    check(near(st.dd, Math.floor(gap * 4) / 4) && st.snaps[0] === 'Touching Die 2' && near(st.place.p3.x, at2.p3.x) && st.place.main.x + st.changes[0].dims.length / 2 <= at2.p3.x - 10 + 1e-6,
+      'Move3D 3: a die stretched into another is not stopped touching it: ' + JSON.stringify(st) + ' gap ' + gap);
+    const fr = S.stretchPlan(r, 'main', 'length', 1, 12, { auto: false, center: false }, { place: at2, mode: 'free' });
+    check(fr.dd === 12, 'Move3D 3: Free mode stops a stretch at another piece: ' + fr.dd);
+    const au = S.stretchPlan(r, 'main', 'length', 1, 12, { auto: true, center: false }, { place: at2, name: nm });
+    const ab = au.changes.find(c => c.uid === 'p2');
+    check(au.dd === 12 && ab && ab.dims.length === 72 && near(au.place.p3.x - at2.p3.x, 12) && near((au.place.p3.x - 10) - (au.place.main.x + 18), gap),
+      'Move3D 3: with Auto scale the die beside it does not move out (and the base grow): ' + JSON.stringify(au));
+    const bl = S.stretchPlan(Object.assign(r, {}), 'main', 'length', 1, 2, { auto: false, center: false }, { place: Object.assign({}, at2, { p3: Object.assign({}, at2.p3, { x: at2.main.x + 22 }) }), name: nm });
+    check(bl.dd === 0 && bl.blocked === 'p3' && !bl.changes.length && bl.snaps[0] === 'Blocked by Die 2', 'Move3D 3: a stretch with no room is not refused: ' + JSON.stringify(bl));
+  }
+  // the builder: drag the arrow (the hooks sb-3d.js calls), one undo step, Escape puts it back; the four check box settings
+  {
+    const C = loadBuilder(), T3 = C && C.T3;
+    if (C && C.stretchHooks) {
+      C.P = C.newPiece('tablet'); C.refresh(true);
+      const R = C.ROOT; S.addPiece(R, 'base', C.newPiece('base')); C.refresh(true);
+      const hk = C.stretchHooks, L0 = C.P.dims.length, B0 = R.stack[0].piece.dims.length, keep = JSON.stringify(C.ROOT);
+      const run = (prefs, d) => { const ok = hk.start('main.right', prefs); T3.drag = 'stretch'; const w = ok ? hk.drag(d) : null; T3.drag = null; if (ok) hk.drop(); return w; };
+      const rows = [[{ auto: true, center: true }, L0 + 8, B0 + 8, 0], [{ auto: true, center: false }, L0 + 4, B0 + 4, 2], [{ auto: false, center: true }, L0 + 8, B0, 0], [{ auto: false, center: false }, L0 + 4, B0, 2]];
+      rows.forEach(([prefs, l, b, cx]) => {
+        const w = run(prefs, 4.6), at = C.LAST.place.main;
+        check(near(C.ROOT.dims.length, l) && near(C.ROOT.stack[0].piece.dims.length, b) && near(at.x, cx) && (w || '').startsWith('Length ') && (w || '').includes('(+' + (l - L0)),
+          'Move3D 3: the builder stretch with ' + JSON.stringify(prefs) + ' gives die ' + C.ROOT.dims.length + ' base ' + C.ROOT.stack[0].piece.dims.length + ' at ' + at.x + ' (' + w + ')');
+        C.stepHist(-1);
+        check(JSON.stringify(C.ROOT) === keep, 'Move3D 3: Undo does not put the stone back after a stretch with ' + JSON.stringify(prefs));
+      });
+      // a pause in the middle (no step), then Escape: nothing changes and no undo step
+      const n0 = C.dirty(); hk.start('main.right', { auto: true, center: false }); T3.drag = 'stretch'; hk.drag(8); T3.drag = null; hk.cancel();
+      check(JSON.stringify(C.ROOT) === keep && C.dirty() === n0, 'Move3D 3: Escape does not put the stretch back');
+      check(hk.start('main.bottom') === false && hk.start('p2|main.top') === false, 'Move3D 3: a face with no size can be stretched');
+    } else check(false, 'Move3D 3: the builder did not load for the stretch test');
+  }
+  // the 3D view: the arrow stands on the selected face, pointing out; none for a face with no size
+  {
+    let K = null; try { K = kit.loadBuilder({ real: true }); } catch (e) { check(false, 'Move3D 3: the builder did not load with three.js: ' + e.message); }
+    if (K && K.C && K.C.T3 && K.C.T3.ok) {
+      const C = K.C, T3 = C.T3; C.P = C.newPiece('tablet'); C.refresh(true);
+      C.select('main.right');
+      const box = new K.THREE.Box3(); T3.meshes.forEach(m => { if (m.userData.key === 'main.right') box.expandByObject(m); });
+      const A = T3.arrow;
+      check(A && A.visible && T3.arrowKey === 'main.right' && near(A.position.x, box.max.x) && T3.arrowDir.join() === '1,0,0' && !T3.meshes.includes(A),
+        'Move3D 3: no arrow on the right end, or not on its face: ' + (A && JSON.stringify(A.position)) + ' / ' + box.max.x);
+      C.select('main.top'); check(A.visible && T3.arrowDir.join() === '0,1,0', 'Move3D 3: no arrow up from the top');
+      C.select('main.bottom'); check(!A.visible, 'Move3D 3: an arrow on the bottom');
+      C.select(null); check(!A.visible, 'Move3D 3: the arrow stays with nothing selected');
+    } else check(false, 'Move3D 3: the builder did not load with three.js for the arrow test');
+  }
+  // the wiring: the arrow's drag in sb-3d.js, the check boxes, the settings and the host action
+  {
+    const fs = require('fs'), rd = f => fs.readFileSync(path.join(__dirname, f), 'utf8'), root = path.join(__dirname, '..', '..');
+    const s3 = rd('sb-3d.js'), app = rd('sb-app.js'), cor = rd('sb-corel.js'), html = fs.readFileSync(path.join(path.dirname(__dirname), 'shapebuilder.html'), 'utf8');
+    check(s3.includes("else if(btn===0&&arrowHit(ev)){const st=stretchStart(ev);") && s3.includes("else if(T3.drag==='stretch'){ev.preventDefault();down=null;ptrs.clear();stretchEnd(false);}") && s3.includes("const stretchEnd=(drop)=>{T3.drag=null;"),
+      'sb-3d.js: a left press on the arrow does not stretch, or Escape does not put it back');
+    check(/function stDrop\(\)\{[\s\S]*?clearTimeout\(HIST\.timer\); snap\(\); refresh\(true\);/.test(app) && app.includes('stretchHooks:{start:stStart,drag:stDrag,drop:stDrop,cancel:stCancel}'), 'sb-app.js: a stretch is not one undo step at the drop');
+    check(/<input type="checkbox" id="stretchAuto" checked>Auto scale/.test(html) && /<input type="checkbox" id="stretchCenter">Center/.test(html) && html.includes('drag its arrow to stretch it'), 'shapebuilder.html: no Auto scale / Center check boxes on the 3D view bar');
+    check(cor.includes("['#stretchAuto', 'shapebuilder.stretch-auto-scale'], ['#stretchCenter', 'shapebuilder.stretch-center']") && cor.includes("window.SBHost.call('setting', { key, on: !!cb.checked })") && cor.includes("['stretchAuto', '#stretchAuto'], ['stretchCenter', '#stretchCenter']"),
+      'sb-corel.js: the check boxes do not follow or save the settings');
+    const cs = fs.readFileSync(path.join(root, 'src', 'DeepCarveForCorel', 'ShapeBuilder', 'ShapeBuilderTools.cs'), 'utf8'), hs = fs.readFileSync(path.join(root, 'src', 'DeepCarveForCorel', 'ShapeBuilder', 'SbHost.cs'), 'utf8'), lay = fs.readFileSync(path.join(root, 'ui', 'settings-layout.js'), 'utf8');
+    check(cs.includes('StretchAutoKey = "shapebuilder.stretch-auto-scale"') && cs.includes('StretchCenterKey = "shapebuilder.stretch-center"') && /Key = StretchAutoKey[^}]*Default = 1/.test(cs) && /Key = StretchCenterKey[^}]*Default = 0/.test(cs)
+      && cs.includes('stretchAuto = ToolSettings.Switch(StretchAutoKey, true), stretchCenter = ToolSettings.Switch(StretchCenterKey, false)'), 'ShapeBuilderTools.cs: the two stretch settings are missing or not sent to the page');
+    check(hs.includes('case "setting": return SetSetting(args);') && hs.includes('key == ShapeBuilderTools.StretchAutoKey || key == ShapeBuilderTools.StretchCenterKey') && !/case "setting":[^\n]*\n[^\n]*TouchesDrawing/.test(hs), 'SbHost.cs: the setting action takes other keys, or is missing');
+    check(lay.includes('key: "shapebuilder.stretch-auto-scale", label: "Stretch: Auto scale"') && lay.includes('key: "shapebuilder.stretch-center", label: "Stretch: Center"'), 'settings-layout.js: the two stretch rows are missing');
   }
 }
 

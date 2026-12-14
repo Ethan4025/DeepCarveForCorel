@@ -982,9 +982,14 @@ The `selection` message (section 1) is separate and has no payload.
 | `shapebuilder.granite` | text | `georgia-grey` | granite of a new piece (builder id) |
 | `shapebuilder.gap` | number, in | 6 | gap between the piece and its end view |
 | `shapebuilder.admin` | on/off | off | this PC shows the Admin tools (sent as `admin` in `hello` and `signin`, not in `settings`) |
+| `shapebuilder.stretch-auto-scale` | on/off | on | Move3D step 3: dragging a face's arrow in the 3D view also moves the pieces round it (`stretchAuto`) |
+| `shapebuilder.stretch-center` | on/off | off | Move3D step 3: a dragged face grows the piece both ways from its centre (`stretchCenter`) |
 
-`hello` and the `settings` event send them as `{ folder, unit, endView, granite, gap }`. The page has no settings
-screen of its own: the cog opens the shared Settings page.
+`hello` and the `settings` event send them as `{ folder, unit, endView, granite, gap, stretchAuto, stretchCenter }`. The page has
+no settings screen of its own: the cog opens the shared Settings page. Move3D step 3 (owner, 2026-12-14): the two stretch
+settings also show as check boxes on the 3D view bar; changing one calls **`setting { key, on }`** -> `{ settings }`
+(SbHost.cs: only `shapebuilder.stretch-auto-scale` and `shapebuilder.stretch-center` are taken, anything else is refused
+with a plain note; saved with `ToolSettings.SetSwitch` like the Settings page does).
 
 ---
 
@@ -1170,6 +1175,10 @@ spot joint that fills the gap (setting pads, each `{x, y, z, w, d, t}` from the 
 of the contact, as thick as the gap, 2 in in from the contact's edges, a front and a back row of
 max(2, ceil(L / 24) + 1); one row under 8 in deep). Two pieces standing side by side with the rock gap between them
 (a rock pitch end or front) get a side joint on the second piece (two upright pads). `o.joints` lists every joint.
+
+Move3D step 3: `SBPlace.stretchPlan(root, uid, axis, side, dd, {auto, center}, opt)` (a face's arrow in the 3D view;
+`SBPlace.faceAxis(key)` says which faces have one) changes `piece.dims` and, to keep the other pieces where they belong, the
+`place` of the pieces round it (typed `x` / `setback` / ground `z` / `free`); nothing new is stored.
 
 ### A4. `insert` (section 3.4)
 
