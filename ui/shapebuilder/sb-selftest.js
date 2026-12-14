@@ -1175,9 +1175,27 @@ if (B && B.LAST) {
                   check(shut(r) && r.ms.some(m => m.userData.key === 'main.b_top'), 'shell rock framing an oval top is not one closed mesh with a band: ' + why(r)); }
                 { const r = stone(P => { cnr(P, 'round', 2); pol(P); P.border = wband(['left', 'right']); });
                   check(tight(r) && r.ms.some(m => m.userData.key === 'main.b_left'), 'shell rock framing the ends over round corners is not closed to the file with a band: ' + why(r)); }
-                // the ends/top band stands apart from a front/back band: a front ring with the top also framed stays closed to the file
-                { const r = stone(P => { pol(P); P.border = wband(['top'], { sides: ['top', 'bottom', 'left', 'right'] }); });
-                  check(tight(r), 'a front ring with the top also framed is not closed to the file: ' + why(r)); }
+                // owner, 2026-12-14: a front/back band and a wall band of the same border sit together. Where a cap band runs
+                // the WHOLE of an edge the wall also frames, the frame starts at the arris that band recessed and meets its
+                // floor along the seam, and the stone stays closed to the file. Both are built -- a rock cap band AND a rock
+                // wall frame with the face's panel inside.
+                const cband = (sides, wfaces, more) => Object.assign({ type: 'border:shell', pitch: '', depth: '', band: '', below: '', faces: 'front', sides, wfaces }, more || {});
+                for (const [what, set, fire] of [
+                  ['a front band on the left edge with the left end framed', P => { pol(P); P.border = cband(['left'], ['left']); }, ['main.b_left']],
+                  ['a front band on the top edge with the top framed', P => { pol(P); P.border = cband(['top'], ['top']); }, ['main.b_top']],
+                  ['a front ring with the ends and the top all framed', P => { pol(P); P.border = cband(['top', 'bottom', 'left', 'right'], ['left', 'right', 'top']); }, ['main.b_left', 'main.b_right', 'main.b_top']],
+                  ['a front band top and both sides with the ends and top framed', P => { pol(P); P.border = cband(['top', 'left', 'right'], ['left', 'right', 'top']); }, ['main.b_left', 'main.b_right', 'main.b_top']],
+                  ['a ring on both faces with the ends and top framed', P => { pol(P); P.border = cband(['top', 'bottom', 'left', 'right'], ['left', 'right', 'top'], { faces: 'both' }); }, ['main.b_left', 'main.b_right', 'main.b_top']],
+                  ['a front ring with the walls framed, serpentine top', P => { P.top = 'top:serp'; pol(P); P.border = cband(['top', 'bottom', 'left', 'right'], ['left', 'right', 'top']); }, ['main.b_left', 'main.b_right', 'main.b_top']]
+                ]) {
+                  const r = stone(set);
+                  check(tight(r), what + ': the stone is not closed to the file: ' + why(r)); if (r.err) continue;
+                  check(fire.every(k => r.ms.some(m => m.userData.key === k && m.userData.look === 'rock')) && r.ms.some(m => m.userData.key === 'main.b_front'), what + ': a wall frame or the cap band is not there alongside: ' + r.ms.map(m => m.userData.key).join());
+                }
+                // the one combination it leaves alone: a front band on the TOP only, with the ends framed, recesses just each
+                // end's top corner -- not a uniform arris -- so the ends keep their plain wall (no b_left/b_right) and still close.
+                { const r = stone(P => { pol(P); P.border = cband(['top'], ['left', 'right']); });
+                  check(tight(r) && !r.ms.some(m => m.userData.key === 'main.b_left'), 'a front-top band with the ends framed should leave the ends unframed and still close: ' + why(r)); }
               }
               // a tablet on a base with a Bevel Front: the tablet's bottom lies on the base and is left out of the file on purpose,
               // which is not a gap (Export 3D and Make AR file say nothing), and the base is closed

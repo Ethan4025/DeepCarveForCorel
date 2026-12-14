@@ -582,6 +582,15 @@ function wallBand(pl,across,outv,W,v0,v1,bw,sink,look,panelLook,seed,add,key,pke
   const istep=bandStep(null,iD.concat([iD[0]]),sink,place,[]); if(istep) add(key,istep,look);
   return true;
 }
+/* owner, 2026-12-14: the thickness a wall band spans (v0..v1, in inches): arris to arris, but inset where a cap band of the
+   same border has recessed an arris along the WHOLE of this edge, so the frame meets the cap band's floor along that seam.
+   An arris is recessed uniformly only where the row carries the band itself (r.ed.band); a sink that merely bleeds in from an
+   adjacent edge's band at one corner is not uniform, so the wall is left unframed there (null) rather than framed to a line
+   that is wrong down most of the edge. A plain arris (no band, no sink) spans to the full face. */
+function wallSpan(r,rb,W){
+  const uni=rr=>rr.ed?(rr.ed.band?sinkOf(rr):null):(sinkOf(rr)>0?null:0);
+  const a=uni(r), b=uni(rb); return a==null||b==null?null:{v0:a,v1:W-b};
+}
 /* the cross-section an edge is cut to, from the flat end (inner) out to the side (outer): pairs of [how far across, how deep] */
 function ringSection(r,cap){
   if(!r.ed) return [[1,0],[0,1]];
@@ -855,7 +864,9 @@ function rebuild3DMesh(e,parts,name){
       if(!wg){
         const cF=rF, cB=rB, np=cF.length;
         /* owner, 2026-12-14: a Shell Rock band picked on a wall face (an end or the top of an upright) is a recessed rock
-           frame on that face (wallBand). v1: only where that edge carries no front/back band of its own (a clean full wall). */
+           frame on that face (wallBand). It frames the wall from arris to arris; where a front/back band of the same border
+           recesses an arris (sinkOf), the frame starts at that recessed arris, meeting the cap band's floor along it (the same
+           seam the plain inset wall made). It is built where the wall carries no edge of its OWN (a band is fine). */
         const wbB=(()=>{const B=borderOf(e);return B&&B.band&&B.band.walls&&B.band.walls.length?B.band:null;})();
         /* a plain side beside a band is trimmed to nothing on the face (the band has no depth): no surface with no size */
         /* nor has a plain side where the band has taken the top of it (bandEnds: sw) */
@@ -876,8 +887,7 @@ function rebuild3DMesh(e,parts,name){
           if(crn) [[r,pF],[rb,pB]].forEach(([q,place])=>{if(!q.ed||cover(q))return;const g=crownStep(q,place);if(g)addMesh(q.ed.key,g,q.ed.look,false);});
           /* owner, 2026-12-10: under a band below the polish the crown starts that much in, as the band's surface does */
           if(crn) crownGeo(crn,W/2-r.own-sinkOf(r),-W/2+rb.own+sinkOf(rb),(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
-          else if(wbB&&!r.ed&&!sinkOf(r)&&!sinkOf(rb)&&!crn&&wbB.walls.includes(r.tag)
-            &&wallBand(r.p,across,outv,W,0,W,wbB.w,wbB.depth,wbB.look,look,i*7+3,addMesh,pt.id+'.b_'+r.tag,key)){/* banded wall face */}
+          else if(wbB&&!crn&&wbB.walls.includes(r.tag)&&r.D.every(v=>v<1e-6)&&rb.D.every(v=>v<1e-6)&&(wv=>wv&&wallBand(r.p,across,outv,W,wv.v0,wv.v1,wbB.w,wbB.depth,wbB.look,look,i*7+3,addMesh,pt.id+'.b_'+r.tag,key))(wallSpan(r,rb,W))){/* banded wall face, framed from arris to arris (inset where a cap band recessed the arris) */}
           else if(!r.S&&!rb.S) addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
           /* owner, 2026-12-10: where a band below the polish lies, the side starts that far in (each stretch its own wall) */
           else wallRuns(r,rb).forEach((w,k)=>{const pl=r.p.slice(w.a,w.b+1), sf=w.f?sinkOf(r):0, sb=w.bk?sinkOf(rb):0;
