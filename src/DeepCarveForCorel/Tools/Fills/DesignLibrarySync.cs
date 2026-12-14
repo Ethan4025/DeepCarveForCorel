@@ -41,8 +41,9 @@ namespace DeepCarve.Corel.Tools
         private static bool _read;
         private static readonly object Gate = new object();
 
-        /// <summary>Documents\DeepCarve\Library (made when first written).</summary>
-        public static string Folder => FolderForTest ?? Path.Combine(ToolPaths.DefaultRoot, "Library");
+        /// <summary>Documents\DeepCarve\Design Library (made when first written): the kept catalogue, the art (Art\&lt;group&gt;)
+        /// and the lists of what the sync put on this PC. Everything is in the user's own folders: no administrator needed.</summary>
+        public static string Folder => FolderForTest ?? Path.Combine(ToolPaths.DefaultRoot, "Design Library");
         /// <summary>A temp folder instead (a check run outside CorelDRAW).</summary>
         internal static string FolderForTest;
         private static string CatalogFile => Path.Combine(Folder, "catalog.json");
@@ -123,7 +124,12 @@ namespace DeepCarve.Corel.Tools
             Log.Write("library: catalogue " + (string)c["version"] + (old != null && (string)old["version"] == (string)c["version"] ? " (same)" : "")
                 + ", " + ((JArray)c["granites"]).Count + " granites, " + ((JArray)c["paints"]).Count + " paints, " + ((c["leaf"] as JArray)?.Count ?? 0) + " leaf"
                 + (c["company"] is JObject co ? " for " + (string)co["name"] : " (stock)"));
-            return await SyncGranitesAsync(http, (JArray)c["granites"], root, cancel).ConfigureAwait(false);
+            var changed = await SyncGranitesAsync(http, (JArray)c["granites"], root, cancel).ConfigureAwait(false);
+            try { await DesignLibraryFiles.SyncArtAsync(http, c["art"] as JArray ?? new JArray(), Folder, cancel).ConfigureAwait(false); }
+            catch (Exception ex) { Log.Write("library: art not brought up to date: " + ex.Message); }
+            try { await DesignLibraryFiles.SyncFontsAsync(http, c["fonts"] as JArray ?? new JArray(), Folder, cancel).ConfigureAwait(false); }
+            catch (Exception ex) { Log.Write("library: fonts not brought up to date: " + ex.Message); }
+            return changed;
         }
 
         // website finish -> the library's file(s)
@@ -200,10 +206,10 @@ namespace DeepCarve.Corel.Tools
             return changed;
         }
 
-        private static bool Https(string u) => Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == Uri.UriSchemeHttps
+        internal static bool Https(string u) => Uri.TryCreate(u, UriKind.Absolute, out var x) && (x.Scheme == Uri.UriSchemeHttps
             || (x.Scheme == Uri.UriSchemeHttp && x.IsLoopback));   // http on this PC: the self-test's made-up site
 
-        private static async Task<byte[]> GetAsync(HttpClient http, string url, CancellationToken cancel)
+        internal static async Task<byte[]> GetAsync(HttpClient http, string url, CancellationToken cancel)
         {
             using (var res = await http.GetAsync(url, cancel).ConfigureAwait(false))
             {
