@@ -1097,6 +1097,8 @@ if (B && B.LAST) {
             {
               const size = (P, L, W, H, rise) => { P.dims.length = L; P.dims.width = W; P.dims.height = H; P.rise = rise; };
               const margins = P => bevels(P, [['left', 'edge:margin', ''], ['right', 'edge:margin', '']]);
+              // owner, 2026-12-14: the new Shell Rock band picks its own edges (b.sides, any of top/bottom/left/right)
+              const shband = sides => ({ type: 'border:shell', pitch: '', depth: '', band: '', below: '', faces: 'front', sides });
               // owner, 2026-12-14: the polish margin for the top of a tablet's (or slant's) ends is the Margin edge on the
               // end-top edges. It must run DOWN the end (a polished band below the top), not across the top: the Margin's def
               // keeps its sized dimension down the side (def.h > def.w), so edgeGet lays the band on the end, not the top face.
@@ -1125,8 +1127,22 @@ if (B && B.LAST) {
                 ['a Scalloped border along the top, 6" round corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'round', 6); P.border = scal('top'); }],
                 // a polish margin for the top of the ends: the Margin edge on the top~end edges, a polished band down each end
                 ['a Margin along the top of both ends, flat top', P => { endTop(P); }],
-                ['a Margin along the top of both ends, serpentine top', P => { P.top = 'top:serp'; endTop(P); }]
+                ['a Margin along the top of both ends, serpentine top', P => { P.top = 'top:serp'; endTop(P); }],
+                // owner, 2026-12-14: the new Shell Rock band picks its own edges. Every open subset is watertight, the bottom
+                // included (the old band never ran it); only the full four-edge ring is not built yet (borderOf keeps it open).
+                ['shell rock along the bottom only', P => { P.border = shband(['bottom']); }],
+                ['shell rock along the bottom and both ends', P => { P.border = shband(['bottom', 'left', 'right']); }],
+                ['shell rock along the left end only', P => { P.border = shband(['left']); }],
+                ['shell rock along the top and bottom', P => { P.border = shband(['top', 'bottom']); }],
+                ['shell rock picked on all four edges (kept open, bottom left off)', P => { P.border = shband(['top', 'bottom', 'left', 'right']); }]
               ]) { const r = stone(set); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); }
+              // the four-edge ring is kept open (the bottom dropped), so it runs the same length as the top and both sides
+              { const all4 = stone(P => { P.border = shband(['top', 'bottom', 'left', 'right']); }), tlr = stone(P => { P.border = shband(['top', 'left', 'right']); });
+                check(shut(all4) && !all4.err && all4.o.border && tlr.o.border && near(all4.o.border.run, tlr.o.border.run, 1e-6),
+                  'shell rock picked on all four edges does not fall back to the open top-and-both-sides band (run ' + (all4.o.border ? all4.o.border.run.toFixed(2) : 'none') + ' vs ' + (tlr.o.border ? tlr.o.border.run.toFixed(2) : 'none') + ')'); }
+              // a band picked on the bottom alone makes a band (the bottom edge used to carry none)
+              { const bo = stone(P => { P.border = shband(['bottom']); });
+                check(shut(bo) && bo.o.border && bo.o.border.run > 0, 'shell rock along the bottom only makes no band'); }
               // a tablet on a base with a Bevel Front: the tablet's bottom lies on the base and is left out of the file on purpose,
               // which is not a gap (Export 3D and Make AR file say nothing), and the base is closed
               const P = C.newPiece('tablet'); P.top = 'top:serp'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; P.rise = 4; cnr(P, 'og', 2); P.border = scal('all'); C.P = P; C.refresh(true);

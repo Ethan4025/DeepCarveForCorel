@@ -1440,7 +1440,14 @@ function borderOf(e){
   const margin=tm&&mt&&mt.id===(tm.profile||'edge:bevel')&&mt.nodes&&mw>0&&md>0?{w:Math.max(0.125,Math.min(room,rep.pitch/2,mw)),d:Math.max(0.0625,md),t:mt,
     fin:b.mfinish||tm.finish||'polished',faces:b.faces==='both'?['front','back']:['front']}:null;
   if(!rep&&!band) return null;
-  return {t,rep,band,margin,where:b.where==='all'?['top','left','right']:['top'],fin:band?band.fin:(b.finish||'polished')};
+  /* owner, 2026-12-14: the new Shell Rock band picks its own edges (b.sides: any of top/bottom/left/right, the bottom
+     included), "so it goes by edge". A repeat (Scalloped) keeps the old where (the top, or the top and both sides). */
+  let where=tb&&Array.isArray(b.sides)?b.sides.filter(s=>s==='top'||s==='bottom'||s==='left'||s==='right')
+    :(b.where==='all'?['top','left','right']:['top']);
+  /* a band along all four edges is a closed ring round the panel, not yet watertight (that joins the ends/top work). Until
+     then it runs the other three, leaving the bottom open, so the mesh stays sound. The UI says so (borderRows). */
+  if(band&&where.length>3) where=where.filter(s=>s!=='bottom');
+  return {t,rep,band,margin,where,fin:band?band.fin:(b.finish||'polished')};
 }
 /* owner, 2026-12-10: how far a band lies below the polish, held to 0 to 1" and to three tenths of the stone's thickness */
 const BAND_DEPTH_MAX=1;
@@ -1449,7 +1456,10 @@ const bandDepth=(v,e)=>{const W=+((e&&e.dims)||{}).width||1e6;return Math.max(0,
 /* owner, 2026-12-10: a band (Shell Rock) starts along the top and both sides, where the rock pitch of the sides comes onto
    the face; a repeat (Scalloped) starts along the top. Changing between two borders of the same sort keeps where it goes. */
 const borderBand=id=>{const t=id?typeOf(id,'border'):null;return !!(t&&t.id===id&&t.band&&+t.band.w>0);};
-const newBorder=(type,was)=>({type,where:was&&was.where&&borderBand(was.type)===borderBand(type)?was.where:(borderBand(type)?'all':'top'),pitch:'',depth:'',band:'',below:'',margin:'',mdepth:'',mfinish:'',faces:(was&&was.faces)||'front'});
+const newBorder=(type,was)=>{const bd=borderBand(type),o={type,where:was&&was.where&&borderBand(was.type)===bd?was.where:(bd?'all':'top'),pitch:'',depth:'',band:'',below:'',margin:'',mdepth:'',mfinish:'',faces:(was&&was.faces)||'front'};
+  /* a band carries its own per-edge sides; kept when switching from one band to another, else the shoulder and both sides */
+  if(bd)o.sides=was&&Array.isArray(was.sides)&&borderBand(was.type)?was.sides.slice():['top','left','right'];
+  return o;};
 /* owner, 2026-12-10: under a Ridge or Apex top (crown) a repeat is cut down the sides only. The top of the walls is the
    straight line the four slopes rise from; cut into it, the slopes had nothing to sit on (the stone was open all along
    the top, 260 edges). So "the top" cuts nothing there and "the top and both sides" cuts both sides, the same in the
@@ -3133,9 +3143,16 @@ function borderRows(){
   const rep=!!t&&t.repeat!==false, band=t&&t.band&&+t.band.w>0?t.band:null, mg=rep&&!band&&t.margin&&+t.margin.w>0?t.margin:null, m=LAST&&LAST.parts&&LAST.parts.find(p=>p.id==='main'), wings=!!((band||mg)&&m&&m.front&&m.front.wings);
   /* a repeat under a Ridge or Apex top is cut down the sides only (borderOutline) */
   const crown=!!(rep&&!band&&m&&m.front&&m.front.crown);
+  /* owner, 2026-12-14: a band (Shell Rock) picks its own edges, "so it goes by edge". b.sides is any of the four; an older
+     band kept where (the top, or the top and both sides), so read that the first time. A band round all four edges is a
+     closed ring, not yet watertight (borderOf keeps it open, leaving the bottom), so the UI says so. */
+  const bandSidesOf=()=>Array.isArray(b.sides)?b.sides:(b.where==='all'?['top','left','right']:['top']);
+  const sideChk=(key,lab)=>chkI(lab,()=>bandSidesOf().includes(key),v=>{if(!Array.isArray(b.sides))b.sides=bandSidesOf().slice();const s=b.sides,i=s.indexOf(key);if(v){if(i<0)s.push(key);}else if(i>=0)s.splice(i,1);});
   return [h('h3',{text:'Border'}),
     row('Border',selI([['','None']].concat(list.map(x=>[x.id,x.name])),()=>b?b.type:'',v=>{P.border=v?newBorder(v,b):null;},{label:'Border'}),b&&t&&rep?editBtn('border','border.type'):null),
-    b&&t?[row('Goes Along',selI(crown?[['top','The top (not cut on this top)'],['all','Both sides']]:[['top','The top'],['all','The top and both sides']],()=>b.where==='all'?'all':'top',v=>{b.where=v;},{label:'Border goes along'})),
+    b&&t?[band?[row('Goes Along',sideChk('top','Top'),sideChk('bottom','Bottom'),sideChk('left','Left'),sideChk('right','Right')),
+        bandSidesOf().length>3?h('div',{class:'sub',text:'A band around all four edges (a full frame) is a closed ring that is not built yet — it comes with the ends and top. For now it runs the top and both sides and leaves the bottom open.'}):null]
+      :row('Goes Along',selI(crown?[['top','The top (not cut on this top)'],['all','Both sides']]:[['top','The top'],['all','The top and both sides']],()=>b.where==='all'?'all':'top',v=>{b.where=v;},{label:'Border goes along'})),
       band?[row('Comes onto the Face by',numI(()=>+b.band>0?+b.band:+band.w,v=>{b.band=v;},{min:0.25,label:'Border comes onto the face by'})),
         /* owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"" */
         row('Below the Polish',numI(()=>b.below!==''&&b.below!=null?+b.below:+(band.depth||0),v=>{b.below=v;},{min:0,max:BAND_DEPTH_MAX,step:0.125,label:'Border below the polish'})),
