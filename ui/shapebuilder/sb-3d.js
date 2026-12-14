@@ -27,7 +27,7 @@ function tex(g){
    when the piece is put on the page (SBX.libFill, sb-corel.js, Bridge 3.12): the same granite, the same finish file (Rock Pitch
    on a base Horizontal.fil on a face wider than tall, else Vertical.fil; on a top piece the rock face photo, owner 2026-12-10)
    and the same size: Polished, Steeled and Sawn repeat in tiles of the granite's size in inches, laid out from the middle of
-   each face; Rock Pitch and Starburst are one picture over the face's box (a top piece's rock face photo in its own proportion). A face CorelDRAW gives no picture shows its finish's plain gray (SBX.libInfo { gray, k }). Outside CorelDRAW and until the
+   each face; Rock Pitch and Starburst are one picture over the face's box (a top piece's rock face photo in its own proportion). A base's strip has one scale along a piece's sides (owner, 2026-12-14: stripPart; an end shows the middle of it, not all of it squeezed). A face CorelDRAW gives no picture shows its finish's plain gray (SBX.libInfo { gray, k }). Outside CorelDRAW and until the
    picture is in, the face keeps the builder's own look. */
 /* the shop gray of a finish (CMYK K 0-100) on screen */
 // a finish's flat shade: the color CorelDRAW uses (SBX.shadeHex: blue grays since 2026-12-06, or gray), else a gray from k
@@ -58,9 +58,9 @@ function fitUV(geo){
   }
   /* a face that lies mostly flat (a top) is measured along the outline and across the depth, as its uv already runs: the chips of
      a rock pitch top or a curved top must not tip it into "tall" (the 2D top view and CorelDRAW's wider-than-tall rule agree) */
-  if(na>0&&ny/na>0.5) return {W:u1-u0,H:v1-v0,map:(u,v)=>[(u-u0)/(u1-u0),(v-v0)/(v1-v0)]};
+  if(na>0&&ny/na>0.5) return {W:u1-u0,H:v1-v0,flat:true,map:(u,v)=>[(u-u0)/(u1-u0),(v-v0)/(v1-v0)]};
   const rot=au>av*1.2, W=rot?v1-v0:u1-u0, H=rot?u1-u0:v1-v0;
-  return {W,H,map:rot?(u,v)=>[(v-v0)/W,su>=0?(u-u0)/H:(u1-u)/H]:(u,v)=>[(u-u0)/W,sv>=0?(v-v0)/H:(v1-v)/H]};
+  return {W,H,rot,map:rot?(u,v)=>[(v-v0)/W,su>=0?(u-u0)/H:(u1-u)/H]:(u,v)=>[(u-u0)/W,sv>=0?(v-v0)/H:(v1-v)/H]};
 }
 function libTex(pic){
   const k=pic.url+(pic.stretch?'|fit':'|tile'); (T3.libUsed||(T3.libUsed=new Set())).add(k); let t=T3.lib[k]; if(t) return t;
@@ -98,7 +98,27 @@ function libFace(g,fin,geo,base){
   const asp=pic.tileIn>0&&pic.tileH>0?pic.tileH/pic.tileIn:1;
   const U=geo.attributes.uv.array; for(let i=0;i<U.length;i+=2){let q=fit.map(U[i],U[i+1]);if(pic.cover)q=coverUV(q,fit.W,fit.H,asp);U[i]=q[0];U[i+1]=q[1];}
   geo.attributes.uv.needsUpdate=true;
+  /* a side laid with a base's long strip (stretched, not cover): kept so stripPart lays it at its piece's scale */
+  if(!pic.cover&&!fit.flat&&!fit.rot&&fit.W>fit.H) geo.userData.strip={W:fit.W,url:pic.url};
   return {map:libTex(pic)};
+}
+/* owner, 2026-12-14: "The left and right ends of rock pitch on bases and flushes need work". A base's Rock Pitch strip
+   (Horizontal.fil) was stretched over each side's own box, so a 14 in end showed the whole 48 in strip squeezed into long
+   streaks. Now the strip has one scale along every side of a piece: the longest side keeps the whole picture as CorelDRAW
+   lays it, a shorter side (an end) shows the middle of it, as much as its length at that scale. list: [{U: the side's uv
+   (u 0..1 along it), W: its length, url: its picture}] -> how many sides were changed */
+function stripScale(list){
+  const big={}; list.forEach(s=>{if(!(big[s.url]>=s.W))big[s.url]=s.W;});
+  let n=0;
+  list.forEach(s=>{const k=s.W/big[s.url]; if(!(k<0.999)) return; for(let i=0;i<s.U.length;i+=2)s.U[i]=0.5+(s.U[i]-0.5)*k; n++;});
+  return n;
+}
+/* the strip sides of one part (meshes of G whose key starts with pref), each laid once */
+function stripPart(G,pref){
+  const list=[];
+  G.children.forEach(o=>{const g=o.isMesh&&o.geometry, s=g&&g.userData&&g.userData.strip;
+    if(!s||s.done||!String(o.userData.key||'').startsWith(pref)) return; s.done=true; list.push({U:g.attributes.uv.array,W:s.W,url:s.url,g});});
+  if(stripScale(list)) list.forEach(s=>{s.g.attributes.uv.needsUpdate=true;});
 }
 /* a mesh's face key with a hole wall's '~hole' taken off (review, owner 2026-12-08). A slope of a ridge or apex top
    ('<part>.t_front' ...; owner, 2026-12-10) is picked and lit as the Top: the whole top has one finish */
@@ -910,6 +930,8 @@ function rebuild3DMesh(e,parts,name){
       });
     }
   });
+  /* owner, 2026-12-14: the base strip at one scale along each part's sides (stripPart) */
+  parts.forEach(pt=>stripPart(G,(pre?pre+'|':'')+pt.id+'.'));
   /* owner, 2026-12-09: every face of the piece points out of it (the 3D Proof and Export 3D read these meshes) */
   try{orientPiece(G);}catch(err){console.warn('Shape Builder 3D: the faces were not turned out',err);}
   });
@@ -995,6 +1017,7 @@ function occSwap(G,item,pt,res,spec){
   old.forEach(o=>{G.remove(o);if(o.userData.line){G.remove(o.userData.line);o.userData.line.geometry.dispose();o.userData.line.material.dispose();}o.geometry.dispose();o.material.dispose();});
   const gone=new Set(old); T3.meshes=T3.meshes.filter(m=>!gone.has(m));
   res.meshes.forEach(m=>{occMesh(G,item.e,pt,pre,m.key,OccThree.geometry(THREE,m),lookOfKey(m.key)||m.look);});
+  stripPart(G,pref);
   return '';
 }
 function occBuild(list){
