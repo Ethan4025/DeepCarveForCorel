@@ -184,3 +184,6 @@ All in inches, y up. No CorelDRAW calls in this file.
 3. Fitting: **choose per band** (stretch slightly so whole sections fit, or keep exact size with cut ends).
 4. Name: **not part of the band builder.** "After placing the band we will add in the name." So: no name gap, no "Raised name in band" command.
 5. Pricing: not answered yet; leave the quote as it is for now.
+6. Pricing (owner, 2026-12-14): "By length, and a check box if it is shape carved. (we will add a feature for shape carving later)".
+   A band is priced by its running length on the sandblast quote, with a "Shape carved" check box per band (shape
+   carving itself comes later). To be built after the band builder steps.
