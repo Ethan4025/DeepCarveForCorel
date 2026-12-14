@@ -57,6 +57,7 @@ namespace DeepCarve.Corel
             // the update check (owner, 2026-12-09); only inside CorelDRAW, once per process, never blocking
             Updates.UpdateService.EnsureStarted();
             Policy.LicensePolicy.Current.Start();   // the license policy of this build (Policy\ILicensePolicy.cs)
+            Tools.DesignLibrarySync.EnsureStarted();      // the design library from deepcarve.design (granites, paints, leaf), in the background
         }
     }
 }

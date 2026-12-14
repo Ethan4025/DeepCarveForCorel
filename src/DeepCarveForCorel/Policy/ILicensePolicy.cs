@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace DeepCarve.Corel.Policy
 {
@@ -31,6 +31,10 @@ namespace DeepCarve.Corel.Policy
 
         /// <summary>Raised when this policy's decision may have changed (the pages refresh their "locked" note).</summary>
         event Action Changed;
+
+        /// <summary>The key and PC id this install shows deepcarve.design so it gets its own shop's design library
+        /// (Tools\Fills\DesignLibrarySync.cs). False: none (the library then has DeepCarve's stock items only). Never throws.</summary>
+        bool LibraryIdentity(out string key, out string machineId);
     }
 
     /// <summary>The policy of this build (src\Directory.Build.props, DeepCarveEdition).</summary>
@@ -54,5 +58,21 @@ namespace DeepCarve.Corel.Policy
         public bool Decides(out bool open, out string words) { open = true; words = null; return false; }
         public bool Prompt() => false;
         public event Action Changed { add { } remove { } }
+        // the deepcarve.online sign-in (owner, 2026-12-13: "you can use the deepcarve.online api to do it"): key =
+        // "online <organization id> <token>"; deepcarve.design checks the token with deepcarve.online and finds the
+        // organization linked to that id. Not signed in: none (stock library only).
+        public bool LibraryIdentity(out string key, out string machineId)
+        {
+            key = null; machineId = null;
+            try
+            {
+                if (!Tools.OnlineKey.Current(out var org, out var token)) return false;
+                machineId = Tools.PcId.Value;
+                if (machineId == null) return false;
+                key = Tools.OnlineKey.Make(org, token);
+                return true;
+            }
+            catch { key = null; machineId = null; return false; }
+        }
     }
 }

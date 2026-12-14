@@ -110,7 +110,26 @@ window.DCMock = (function () {
           ] }
       };
       var kind = payload.kind === "emblem" ? "emblem" : "monument", lib = libMock[kind];
-      if (action === "library.list") return { folder: "C:\\Users\\(you)\\Documents\\DeepCarve\\Library", reachable: true, admin: true, folders: lib.folders.slice(), items: lib.items.slice() };
+      if (action === "library.list") return { folder: "C:\\Users\\(you)\\Documents\\DeepCarve\\Library", reachable: true, admin: true, linked: true, folders: lib.folders.slice(), items: lib.items.slice() };
+      if (action === "library.onlineList") {
+        // the online library's answer as the host makes it (Tools\DesignLibrary\OnlineLibrary.cs), searched very simply here
+        var all = kind === "emblem" ? [
+          { id: "m1", kind: "emblem", name: "Cross with roses", number: "R-1", preview: null, width: 5, height: 6, tags: ["Crosses", "Roses"], f: ["religious", "religious/crosses", "flowers", "flowers/roses"] },
+          { id: "m2", kind: "emblem", name: "Praying hands", number: "", preview: null, width: 4, height: 5, tags: ["Praying hands"], f: ["religious", "religious/praying-hands"] }
+        ] : [];
+        var q = String(payload.q || "").toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w && ["a", "an", "and", "the", "with", "of", "in", "on", "for", "to"].indexOf(w) < 0; });
+        var fol = payload.folder || "";
+        var items = all.filter(function (it) {
+          var text = (it.name + " " + it.tags.join(" ") + " " + it.f.join(" ")).toLowerCase();
+          return (!fol || it.f.indexOf(fol) >= 0) && q.every(function (w) { return text.indexOf(w.replace(/s$/, "")) >= 0; });
+        });
+        return { linked: true, read: true, folder: fol, message: all.length ? null : "No templates in your online library yet. (preview only)", total: all.length,
+          folders: all.length ? [{ path: "flowers", name: "Flowers", depth: 0, count: 1 }, { path: "flowers/roses", name: "Roses", depth: 1, count: 1 },
+                                 { path: "religious", name: "Religious", depth: 0, count: 2 }, { path: "religious/crosses", name: "Crosses", depth: 1, count: 1 },
+                                 { path: "religious/praying-hands", name: "Praying hands", depth: 1, count: 1 }] : [],
+          items: items };
+      }
+      if (action === "library.onlinePlace") return { error: "Placing from the online library works in CorelDRAW, not in the browser preview." };
       if (action === "library.thumb") return { png: null };
       if (action === "library.suggest") return { number: "", folder: null, shopOnly: false, selected: 0 };
       if (action === "library.delete") {

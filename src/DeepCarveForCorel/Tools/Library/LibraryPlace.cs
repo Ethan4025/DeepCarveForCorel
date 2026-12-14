@@ -20,14 +20,22 @@ namespace DeepCarve.Corel.Tools
 
         internal static void Run(ToolArgs a)
         {
-            var root = LibraryStore.Root;
-            LibraryStore.MustReach(root);
-            try { LibraryStore.EnsureStarting(root); } catch (Exception ex) { Log.Write("library: starting folders not made: " + ex.Message); }
             bool page = LibraryTools.FromPage(a);
+            // a design from the online library (OnlineLibrary): its details come with it and its file is a temporary
+            // copy, so the shop library folder is not needed
+            var online = page && a.Values.TryGetValue("item", out var given) ? given as LibraryItem : null;
+            string root = null;
+            if (online == null)
+            {
+                root = LibraryStore.Root;
+                LibraryStore.MustReach(root);
+                try { LibraryStore.EnsureStarting(root); } catch (Exception ex) { Log.Write("library: starting folders not made: " + ex.Message); }
+            }
             // the Library tab gives the design it picked (round 3); the drop-down asks with a file picker
             var path = page ? LibraryTools.Text(a, "path") : Pick(root, Title);
             if (string.IsNullOrWhiteSpace(path)) return;
-            var item = Checked(root, path);
+            if (online != null && !File.Exists(path)) throw new ToolStop("The design from the online library could not be opened. Try again.");
+            var item = online ?? Checked(root, path);
             double? height = null;
             if (item.Kind == LibraryItem.Emblem)
             {

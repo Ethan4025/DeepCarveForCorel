@@ -258,6 +258,21 @@ namespace DeepCarve.Licensing
             }
         }
 
+        /// <summary>This PC's kept trial key and id (the design library asks download.deepcarve.design for its shop's
+        /// granites, paints and leaf with them, as the update check does). False when no key is kept. Never throws.</summary>
+        public static bool Identity(out string key, out string machineId)
+        {
+            key = null; machineId = null;
+            try
+            {
+                if (!LicenseGate.IsOn) return false;
+                key = TrialKey.Normalize(LicenseGate.Engine.Trial.KeptKey());
+                machineId = LicenseGate.Engine.MachineId;
+                return key != null && MachineId.LooksRight(machineId);
+            }
+            catch (Exception) { key = null; machineId = null; return false; }
+        }
+
         /// <summary>Asks download.deepcarve.design for a newer Trial build. Never throws.</summary>
         public static Task<TrialUpdateAnswer> AskAsync(string appVersion, CancellationToken cancel)
         {

@@ -78,6 +78,16 @@ namespace DeepCarve.Corel.Policy
             remove { lock (_gate) _changed -= value; }
         }
 
+        // the trial key; while also signed in to deepcarve.online, that sign-in with the trial key on the end, so
+        // deepcarve.design moves this user from DeepCarve Demo to their real organization (owner, 2026-12-14)
+        public bool LibraryIdentity(out string key, out string machineId)
+        {
+            if (!TrialUpdates.Identity(out key, out machineId)) return false;
+            try { if (Tools.OnlineKey.Current(out var org, out var token)) key = Tools.OnlineKey.WithOwnKey(org, token, key); }
+            catch { }
+            return true;
+        }
+
         private static bool InCorel()
         {
             try { using (var p = Process.GetCurrentProcess()) return string.Equals(p.ProcessName, "CorelDRW", StringComparison.OrdinalIgnoreCase); }

@@ -39,7 +39,12 @@ namespace DeepCarve.Corel.Tools
         internal const string LastKey = "fills.paint-last";
         internal const string PaletteName = "DeepCarve paints";
 
-        public static readonly PaintColor[] All =
+        /// <summary>The paints and leaf: the design library's list from deepcarve.design when one is kept
+        /// (<see cref="DesignLibrarySync"/>: DeepCarve's stock plus the shop's own, without the ones it hid), else <see cref="BuiltIn"/>.</summary>
+        public static PaintColor[] All => DesignLibrarySync.Paints() ?? BuiltIn;
+
+        /// <summary>The built-in list (the same as the design library's stock paints and leaf).</summary>
+        public static readonly PaintColor[] BuiltIn =
         {
             L("Violet", "#5E2E6A"), L("Purple", "#190740"), L("Blue", "#113870"), L("Light Blue", "#1386C5"),
             L("Dark Green", "#054C3E"), L("#5 Green", "#196743"), L("Leaf Green", "#467741"), L("Light Green", "#70C6A2"),

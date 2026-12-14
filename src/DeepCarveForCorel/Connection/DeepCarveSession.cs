@@ -627,6 +627,10 @@ namespace DeepCarve.Corel.Connection
 
         // ---- API calls ---------------------------------------------------------------------------------
 
+        /// <summary>The current sign-in token while it is good, else null (no refresh, no network). For the design library,
+        /// which shows it to deepcarve.design so that server can ask deepcarve.online which organization signed in.</summary>
+        internal string CurrentToken() { lock (_gate) return _token != null && DateTime.UtcNow < _expiresUtc ? _token : null; }
+
         private async Task<string> TokenAsync(bool refresh)
         {
             if (!refresh)
