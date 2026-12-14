@@ -1442,11 +1442,8 @@ function borderOf(e){
   if(!rep&&!band) return null;
   /* owner, 2026-12-14: the new Shell Rock band picks its own edges (b.sides: any of top/bottom/left/right, the bottom
      included), "so it goes by edge". A repeat (Scalloped) keeps the old where (the top, or the top and both sides). */
-  let where=tb&&Array.isArray(b.sides)?b.sides.filter(s=>s==='top'||s==='bottom'||s==='left'||s==='right')
+  const where=tb&&Array.isArray(b.sides)?b.sides.filter(s=>s==='top'||s==='bottom'||s==='left'||s==='right')
     :(b.where==='all'?['top','left','right']:['top']);
-  /* a band along all four edges is a closed ring round the panel, not yet watertight (that joins the ends/top work). Until
-     then it runs the other three, leaving the bottom open, so the mesh stays sound. The UI says so (borderRows). */
-  if(band&&where.length>3) where=where.filter(s=>s!=='bottom');
   return {t,rep,band,margin,where,fin:band?band.fin:(b.finish||'polished')};
 }
 /* owner, 2026-12-10: how far a band lies below the polish, held to 0 to 1" and to three tenths of the stone's thickness */
@@ -3150,8 +3147,7 @@ function borderRows(){
   const sideChk=(key,lab)=>chkI(lab,()=>bandSidesOf().includes(key),v=>{if(!Array.isArray(b.sides))b.sides=bandSidesOf().slice();const s=b.sides,i=s.indexOf(key);if(v){if(i<0)s.push(key);}else if(i>=0)s.splice(i,1);});
   return [h('h3',{text:'Border'}),
     row('Border',selI([['','None']].concat(list.map(x=>[x.id,x.name])),()=>b?b.type:'',v=>{P.border=v?newBorder(v,b):null;},{label:'Border'}),b&&t&&rep?editBtn('border','border.type'):null),
-    b&&t?[band?[row('Goes Along',sideChk('top','Top'),sideChk('bottom','Bottom'),sideChk('left','Left'),sideChk('right','Right')),
-        bandSidesOf().length>3?h('div',{class:'sub',text:'A band around all four edges (a full frame) is a closed ring that is not built yet — it comes with the ends and top. For now it runs the top and both sides and leaves the bottom open.'}):null]
+    b&&t?[band?row('Goes Along',sideChk('top','Top'),sideChk('bottom','Bottom'),sideChk('left','Left'),sideChk('right','Right'))
       :row('Goes Along',selI(crown?[['top','The top (not cut on this top)'],['all','Both sides']]:[['top','The top'],['all','The top and both sides']],()=>b.where==='all'?'all':'top',v=>{b.where=v;},{label:'Border goes along'})),
       band?[row('Comes onto the Face by',numI(()=>+b.band>0?+b.band:+band.w,v=>{b.band=v;},{min:0.25,label:'Border comes onto the face by'})),
         /* owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"" */

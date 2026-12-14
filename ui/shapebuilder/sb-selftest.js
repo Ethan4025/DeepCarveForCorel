@@ -1098,7 +1098,7 @@ if (B && B.LAST) {
               const size = (P, L, W, H, rise) => { P.dims.length = L; P.dims.width = W; P.dims.height = H; P.rise = rise; };
               const margins = P => bevels(P, [['left', 'edge:margin', ''], ['right', 'edge:margin', '']]);
               // owner, 2026-12-14: the new Shell Rock band picks its own edges (b.sides, any of top/bottom/left/right)
-              const shband = sides => ({ type: 'border:shell', pitch: '', depth: '', band: '', below: '', faces: 'front', sides });
+              const shband = (sides, more) => Object.assign({ type: 'border:shell', pitch: '', depth: '', band: '', below: '', faces: 'front', sides }, more || {});
               // owner, 2026-12-14: the polish margin for the top of a tablet's (or slant's) ends is the Margin edge on the
               // end-top edges. It must run DOWN the end (a polished band below the top), not across the top: the Margin's def
               // keeps its sized dimension down the side (def.h > def.w), so edgeGet lays the band on the end, not the top face.
@@ -1128,18 +1128,23 @@ if (B && B.LAST) {
                 // a polish margin for the top of the ends: the Margin edge on the top~end edges, a polished band down each end
                 ['a Margin along the top of both ends, flat top', P => { endTop(P); }],
                 ['a Margin along the top of both ends, serpentine top', P => { P.top = 'top:serp'; endTop(P); }],
-                // owner, 2026-12-14: the new Shell Rock band picks its own edges. Every open subset is watertight, the bottom
-                // included (the old band never ran it); only the full four-edge ring is not built yet (borderOf keeps it open).
+                // owner, 2026-12-14: the new Shell Rock band picks its own edges. Every subset is watertight, the bottom
+                // included (the old band never ran it), and a full four-edge ring round the panel (bandRuns: an annulus)
                 ['shell rock along the bottom only', P => { P.border = shband(['bottom']); }],
                 ['shell rock along the bottom and both ends', P => { P.border = shband(['bottom', 'left', 'right']); }],
                 ['shell rock along the left end only', P => { P.border = shband(['left']); }],
                 ['shell rock along the top and bottom', P => { P.border = shband(['top', 'bottom']); }],
-                ['shell rock picked on all four edges (kept open, bottom left off)', P => { P.border = shband(['top', 'bottom', 'left', 'right']); }]
+                ['shell rock as a full ring on all four edges', P => { P.border = shband(['top', 'bottom', 'left', 'right']); }],
+                ['shell rock full ring, polished sides, 3" band', P => { pol(P); P.border = shband(['top', 'bottom', 'left', 'right'], { band: 3 }); }],
+                ['shell rock full ring on both faces, round corners, serpentine top', P => { P.top = 'top:serp'; cnr(P, 'round', 3); P.border = shband(['top', 'bottom', 'left', 'right'], { faces: 'both' }); }],
+                ['shell rock full ring, OG corners', P => { cnr(P, 'og', 2); P.border = shband(['top', 'bottom', 'left', 'right']); }]
               ]) { const r = stone(set); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); }
-              // the four-edge ring is kept open (the bottom dropped), so it runs the same length as the top and both sides
+              // the full ring runs every edge, so it is longer than the open top-and-both-sides band, and it is one rock surface
               { const all4 = stone(P => { P.border = shband(['top', 'bottom', 'left', 'right']); }), tlr = stone(P => { P.border = shband(['top', 'left', 'right']); });
-                check(shut(all4) && !all4.err && all4.o.border && tlr.o.border && near(all4.o.border.run, tlr.o.border.run, 1e-6),
-                  'shell rock picked on all four edges does not fall back to the open top-and-both-sides band (run ' + (all4.o.border ? all4.o.border.run.toFixed(2) : 'none') + ' vs ' + (tlr.o.border ? tlr.o.border.run.toFixed(2) : 'none') + ')'); }
+                check(shut(all4) && !all4.err && all4.o.border && tlr.o.border && all4.o.border.run > tlr.o.border.run + 1,
+                  'shell rock on all four edges does not run further than the top and both sides (run ' + (all4.o.border ? all4.o.border.run.toFixed(2) : 'none') + ' vs ' + (tlr.o.border ? tlr.o.border.run.toFixed(2) : 'none') + ')');
+                check(all4.ms.filter(m => m.userData.key === 'main.b_front').length === 1 && all4.ms.some(m => m.userData.key === 'main.front'),
+                  'the full ring is not one band surface with a panel inside it: ' + all4.ms.map(m => m.userData.key).join()); }
               // a band picked on the bottom alone makes a band (the bottom edge used to carry none)
               { const bo = stone(P => { P.border = shband(['bottom']); });
                 check(shut(bo) && bo.o.border && bo.o.border.run > 0, 'shell rock along the bottom only makes no band'); }

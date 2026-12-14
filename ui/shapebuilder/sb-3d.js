@@ -472,7 +472,10 @@ const cutInto=(line,closed,others)=>{const out=[], n=line.length, m=closed?n:n-1
     others.forEach(o=>{for(let k=0;k<o.n;k++){const t=segX(a,b,o.p[k],o.p[(k+1)%o.p.length]);if(t!=null)ts.push(t);}});
     out.push(a); ts.sort((x,y)=>x-y).forEach((t,k)=>{if(!k||t-ts[k-1]>1e-9)out.push(lerp(a,b,t));});}
   if(!closed) out.push(line[n-1]); return out;};
-const bandInner=(rows,done)=>joinPts(...rows.map((r,i)=>done.get(i)?densify(r.cx||r.inner,done.get(i)*0.9,false):r.inner));
+/* owner, 2026-12-14: a full ring's panel contour is the whole closed loop. It densifies the raw interior contour the same
+   way the band's hole and its step do (rockCap, bandStep), so the three meet point for point round the closed seam. */
+const bandInner=(rows,done)=>done.ring?densify(joinPts(...rows.map(r=>r.cx||r.inner)),(done.ringStep||1)*0.9,true)
+  :joinPts(...rows.map((r,i)=>done.get(i)?densify(r.cx||r.inner,done.get(i)*0.9,false):r.inner));
 const bandPanel=(look,rows,done,holes,map3,nrm,seed)=>{const poly=bandInner(rows,done), chip=[...done.values()].some(v=>v>0);
   return chip&&look!=='rock'&&poly.length>2?rockCap(poly,done.holes||holes,map3,nrm,seed,{flat:true}):faceGeo(look,poly,holes,map3,nrm,seed);};
 function bandRuns(rows,cap,map3,nrm,place,seed,add,holes){
@@ -496,21 +499,32 @@ function bandRuns(rows,cap,map3,nrm,place,seed,add,holes){
     const i=(s+k)%n; if(!is(rows[i])||done.has(i)) continue;
     const run=[], at=[]; for(let j=i;is(rows[j])&&!done.has(j);j=(j+1)%n){run.push(rows[j]);at.push(j);done.set(j,0);}
     const ed=run[0].ed, w=Math.max(0.25,+ed.on[cap]||0), level=run.every(r=>r.D.every(v=>v<1e-6)), step=Math.max(0.35,Math.min(1.05,w/3));
+    /* owner, 2026-12-14: a band picked on every edge is a full ring round the panel: it takes the whole outline and leaves
+       the interior contour as a hole (an annulus), the panel is the closed shape inside it, and the step runs the loop. */
+    const ring=run.length===n&&rows.every(is);
     /* with the outline the band takes at each end (bandEnds): from where its contour meets the outline, round to there again */
-    const outer=joinPts(run[0].pre||[],...run.map(r=>r.o),run[run.length-1].post||[]), line=joinPts(...run.map(r=>r.cx||r.inner)), poly=joinPts(outer,line.slice().reverse());
+    const outer=ring?joinPts(...run.map(r=>r.o)):joinPts(run[0].pre||[],...run.map(r=>r.o),run[run.length-1].post||[]);
+    const line=joinPts(...run.map(r=>r.cx||r.inner)), poly=ring?outer:joinPts(outer,line.slice().reverse());
+    const holes=ring?[line].concat(done.holes||[]):(done.holes||[]);
+    if(ring){done.ring=true;done.ringStep=step;}
     /* owner, 2026-12-10: below the polish by sink (bandEdge): the band's surface is that far down, its chips further in */
     const sink=+ed.sink||0; if(sink>0) done.sink=Math.max(done.sink||0,sink);
     /* owner, 2026-12-10: with no add (bandLine, for the exact solid), only each run's interior contour, and the band itself
        (outer: the outline it takes, from where its contour leaves the outline to where it comes back) */
-    if(!add){(done.lines=done.lines||[]).push({key:ed.key,line,outer,sink});continue;}
+    if(!add){(done.lines=done.lines||[]).push({key:ed.key,line,outer,sink,ring});continue;}
     /* the step runs along the contour, and on to the outline where the band is cut across at an end (bandEnds: the cut
-       down the wall of a notch ends a little way from the outline) */
-    const pre=run[0].pre, post=run[run.length-1].post, stepLine=joinPts(pre&&pre.length?[pre[0]]:[],line,post&&post.length?[post[post.length-1]]:[]);
+       down the wall of a notch ends a little way from the outline); a ring's step runs the closed loop (first point again) */
+    const pre=run[0].pre, post=run[run.length-1].post;
+    const stepPts=ring?(ds=>ds.concat([ds[0]]))(densify(line,step*0.9,true))
+      :densify(joinPts(pre&&pre.length?[pre[0]]:[],line,post&&post.length?[post[post.length-1]]:[]),step*0.9,false);
+    /* the step runs ALONG the interior contour, so only a real cut-out (done.holes) breaks it, never the ring's own
+       contour (which is the band's hole for the annulus, not the step's) */
+    const stepHoles=done.holes||[];
     if(ed.look==='rock'&&level&&poly.length>2){
-      const g=rockCap(poly,done.holes||[],sink>0&&place?p=>place(p,sink):map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.5,0.5*w)});
-      add(ed.key,sink>0&&place?bandStep(g,densify(stepLine,step*0.9,false),sink,place,done.holes||[]):g,ed.look);at.forEach(j=>done.set(j,step));}
+      const g=rockCap(poly,holes,sink>0&&place?p=>place(p,sink):map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.5,0.5*w)});
+      add(ed.key,sink>0&&place?bandStep(g,stepPts,sink,place,stepHoles):g,ed.look);at.forEach(j=>done.set(j,step));}
     else{run.forEach(r=>add(ed.key,ringLoft(r,cap,place),ed.look));
-      if(sink>0&&place){const g=bandStep(null,stepLine,sink,place,done.holes||[]);if(g)add(ed.key,g,ed.look);}}
+      if(sink>0&&place){const g=bandStep(null,stepPts,sink,place,stepHoles);if(g)add(ed.key,g,ed.look);}}
   }
   return done;
 }
