@@ -1428,7 +1428,8 @@ function borderOf(e){
   const rep=t.repeat!==false?{pitch:Math.max(0.5,num(b.pitch,+d.w||4)||4),depth:num(b.depth,+d.h||0.75),jitter:+t.jitter||0}:null;
   /* the band stays well inside the face: at most three tenths of the smaller of the Length and the Height */
   const room=Math.max(0.25,0.3*Math.min(+((e.dims||{}).length)||1e6,+((e.dims||{}).height)||1e6));
-  const band=tb?{w:Math.max(0.25,Math.min(room,num(b.band,+tb.w)||+tb.w)),fin:tb.finish||'rock',faces:b.faces==='both'?['front','back']:['front'],
+  const band=tb?{w:Math.max(0.25,Math.min(room,num(b.band,+tb.w)||+tb.w)),fin:tb.finish||'rock',look:lookOf(tb.finish||'rock'),faces:b.faces==='both'?['front','back']:['front'],
+    walls:Array.isArray(b.wfaces)?b.wfaces.filter(s=>s==='left'||s==='right'||s==='top'):[],
     depth:bandDepth(num(b.below,num(tb.depth,0)),e)}:null;
   /* owner, 2026-12-10: the margin (Scalloped) follows the cut line in by its width and down by its drop, in its own
      finish; at most the same three tenths in, and 0 typed is none. Only where the repeat cuts (a depth), and not with a band */
@@ -1930,7 +1931,7 @@ const LIVE={
 /* ---------- 3D view and rock pitch: in shapebuilder/sb-3d.js (SB.make3D), moved there unchanged on 2026-12-07 ---------- */
 const {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,orientPiece}=window.SB.make3D({
   $,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,insetRing,bandEnds,gOf,
-  lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf});
+  lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf,borderOf});
 
 /* ---------- 2D views ---------- */
 const P2=p=>`${p.x.toFixed(3)},${(-p.y).toFixed(3)}`;
@@ -3145,6 +3146,10 @@ function borderRows(){
      closed ring, not yet watertight (borderOf keeps it open, leaving the bottom), so the UI says so. */
   const bandSidesOf=()=>Array.isArray(b.sides)?b.sides:(b.where==='all'?['top','left','right']:['top']);
   const sideChk=(key,lab)=>chkI(lab,()=>bandSidesOf().includes(key),v=>{if(!Array.isArray(b.sides))b.sides=bandSidesOf().slice();const s=b.sides,i=s.indexOf(key);if(v){if(i<0)s.push(key);}else if(i>=0)s.splice(i,1);});
+  /* owner, 2026-12-14: the band also goes on the ends and the top (the wall faces), framed round that face with its panel
+     inside. b.wfaces is any of left/right/top. On a face the front or back band already runs onto at an edge, the band keeps
+     to the front/back there, so the two do not fight over the corner. */
+  const wfaceChk=(key,lab)=>chkI(lab,()=>Array.isArray(b.wfaces)&&b.wfaces.includes(key),v=>{if(!Array.isArray(b.wfaces))b.wfaces=[];const s=b.wfaces,i=s.indexOf(key);if(v){if(i<0)s.push(key);}else if(i>=0)s.splice(i,1);});
   return [h('h3',{text:'Border'}),
     row('Border',selI([['','None']].concat(list.map(x=>[x.id,x.name])),()=>b?b.type:'',v=>{P.border=v?newBorder(v,b):null;},{label:'Border'}),b&&t&&rep?editBtn('border','border.type'):null),
     b&&t?[band?row('Goes Along',sideChk('top','Top'),sideChk('bottom','Bottom'),sideChk('left','Left'),sideChk('right','Right'))
@@ -3153,7 +3158,8 @@ function borderRows(){
         /* owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"" */
         row('Below the Polish',numI(()=>b.below!==''&&b.below!=null?+b.below:+(band.depth||0),v=>{b.below=v;},{min:0,max:BAND_DEPTH_MAX,step:0.125,label:'Border below the polish'})),
         row('On',selI([['front','The front'],['both','The front and the back']],()=>b.faces==='both'?'both':'front',v=>{b.faces=v;},{label:'Border is on'})),
-        h('div',{class:'sub',text:'The outline stays as it is. The band is '+finOf(band.finish||'rock').name+' from the outline in to a line on the face, and lies Below the Polish by the depth typed (1/4" to 3/8" is usual; 0 to 1" can be typed, 0 is level with the face), with a step down along that line. The stone is that much thinner under the band. The panel inside that line keeps the face\u2019s finish and is the part that is engraved. The band takes the place of an edge set on the same edges of the face (Finishing, Edges).'+(wings?' It is not made on a stone with wings.':'')})]:null,
+        row('Also on the Ends/Top',wfaceChk('left','Left End'),wfaceChk('right','Right End'),wfaceChk('top','Top')),
+        h('div',{class:'sub',text:'The outline stays as it is. The band is '+finOf(band.finish||'rock').name+' from the outline in to a line on the face, and lies Below the Polish by the depth typed (1/4" to 3/8" is usual; 0 to 1" can be typed, 0 is level with the face), with a step down along that line. The stone is that much thinner under the band. The panel inside that line keeps the face\u2019s finish and is the part that is engraved. The band takes the place of an edge set on the same edges of the face (Finishing, Edges). Tick an end or the top to frame that face the same way, with its panel inside.'+(wings?' It is not made on a stone with wings.':'')})]:null,
       rep?[row('Size of Each',numI(()=>+b.pitch||+d.w||4,v=>{b.pitch=v;},{min:0.5,label:'Border size of each'})),
         row('Depth',numI(()=>b.depth!==''&&b.depth!=null?+b.depth:(+d.h||0.75),v=>{b.depth=v;},{min:0,label:'Border depth'})),
         h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'+(crown?' This top slopes up from a straight line, so the border is not cut along the top: it is cut down both sides only.'+(b.where==='all'?'':' Pick Both sides to cut it.'):'')})]:null,

@@ -1148,6 +1148,37 @@ if (B && B.LAST) {
               // a band picked on the bottom alone makes a band (the bottom edge used to carry none)
               { const bo = stone(P => { P.border = shband(['bottom']); });
                 check(shut(bo) && bo.o.border && bo.o.border.run > 0, 'shell rock along the bottom only makes no band'); }
+              // owner, 2026-12-14: the band also frames the ends and the top (the wall faces: b.wfaces, any of left/right/top).
+              // Each wall it is picked on is a rock frame round that face with the face's own panel inside, and the stone stays
+              // closed to the file. A square corner of so thin a frame leaves a few edges where the rock touches itself (counted
+              // nonManifold, not a gap, as a 2" Ogee does); a curved end or top frames with none. Watertight here is the owner's
+              // bar: closed, no open edge, no gap, nothing inside-out -- what Export 3D and Make AR file test (X.problems/X.gaps).
+              { const wband = (wfaces, more) => Object.assign({ type: 'border:shell', pitch: '', depth: '', band: '', below: '', faces: 'front', sides: [], wfaces }, more || {});
+                const tight = r => !r.err && r.prob === null && X.gaps(r.rep) === '' && !!r.s && r.s.closed === true && r.s.open === 0 && r.s.inward === 0 && r.s.zero === 0 && r.s.tJunctions === 0;
+                for (const [what, set, keys] of [
+                  ['shell rock framing the left end', P => { pol(P); P.border = wband(['left']); }, ['main.b_left']],
+                  ['shell rock framing both ends', P => { pol(P); P.border = wband(['left', 'right']); }, ['main.b_left', 'main.b_right']],
+                  ['shell rock framing the ends and the top', P => { pol(P); P.border = wband(['left', 'right', 'top']); }, ['main.b_left', 'main.b_right', 'main.b_top']],
+                  ['shell rock framing the top, 3" band', P => { pol(P); P.border = wband(['top'], { band: 3 }); }, ['main.b_top']],
+                  ['shell rock framing the ends and the top, serpentine top', P => { P.top = 'top:serp'; pol(P); P.border = wband(['left', 'right', 'top']); }, ['main.b_left', 'main.b_right', 'main.b_top']]
+                ]) {
+                  const r = stone(set);
+                  check(tight(r), what + ': the stone is not closed to the file: ' + why(r)); if (r.err) continue;
+                  check(keys.every(k => r.ms.some(m => m.userData.key === k && m.userData.look === 'rock')), what + ': a wall band is not there as a rock surface: ' + r.ms.map(m => m.userData.key + '/' + m.userData.look).join());
+                  // the panel inside the frame keeps the wall face's own finish (here polished), so the band reads as a frame
+                  check(keys.every(k => r.ms.some(m => m.userData.key === k.replace('.b_', '.') && m.userData.look === 'polished')), what + ': the panel inside the frame does not keep the face polish: ' + r.ms.map(m => m.userData.key + '/' + m.userData.look).join());
+                }
+                // a wholly curved face (an oval top) frames with no self-touching edge at all: the full strict bar, nonManifold
+                // and all. (An end always keeps the square corners where it meets the flat base, so an end frame touches itself
+                // there a few times -- closed, not a gap; only its curved cousins come out strictly manifold.)
+                { const r = stone(P => { P.top = 'top:oval'; pol(P); P.border = wband(['top']); });
+                  check(shut(r) && r.ms.some(m => m.userData.key === 'main.b_top'), 'shell rock framing an oval top is not one closed mesh with a band: ' + why(r)); }
+                { const r = stone(P => { cnr(P, 'round', 2); pol(P); P.border = wband(['left', 'right']); });
+                  check(tight(r) && r.ms.some(m => m.userData.key === 'main.b_left'), 'shell rock framing the ends over round corners is not closed to the file with a band: ' + why(r)); }
+                // the ends/top band stands apart from a front/back band: a front ring with the top also framed stays closed to the file
+                { const r = stone(P => { pol(P); P.border = wband(['top'], { sides: ['top', 'bottom', 'left', 'right'] }); });
+                  check(tight(r), 'a front ring with the top also framed is not closed to the file: ' + why(r)); }
+              }
               // a tablet on a base with a Bevel Front: the tablet's bottom lies on the base and is left out of the file on purpose,
               // which is not a gap (Export 3D and Make AR file say nothing), and the base is closed
               const P = C.newPiece('tablet'); P.top = 'top:serp'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; P.rise = 4; cnr(P, 'og', 2); P.border = scal('all'); C.P = P; C.refresh(true);
