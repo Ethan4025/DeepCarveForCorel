@@ -244,7 +244,7 @@ function delaunay(P){
    {flat:true} (the panel inside a band): no chips at all, a level face of any finish cut into the same small triangles,
    so it has the band's own points along the interior contour and the two meet point for point. */
 function rockCap(poly,holes,map3,nrm,seed,o){
-  holes=holes||[]; const loops=[poly].concat(holes), rnd=rng(seed*7919+13), nz=rockNoise(seed*131+7), reach=(o&&o.reach)||2.2, out=o&&o.sink?-o.sink:1;
+  holes=holes||[]; const loops=[poly].concat(holes), rnd=rng(seed*7919+13), nz=rockNoise(seed*131+7), reach=(o&&o.reach)||2.2, out=o&&o.sink?-o.sink:1, fq=(o&&o.freq)||1;
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9, area=0; poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length];area+=p.x*q.y-q.x*p.y;x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
   const hstep=(o&&o.step)||Math.max(1.05,Math.sqrt(Math.abs(area)/2/620)), pts=[], edge=[];
   /* a hole that is only partly on this face (a cutout across a band's interior contour): only its points on the face */
@@ -257,7 +257,7 @@ function rockCap(poly,holes,map3,nrm,seed,o){
   }
   const pos=[],uv=[],idx=[];
   const level=!!(o&&o.flat);
-  pts.forEach((p,i)=>{const b=map3(p),dsp=edge[i]&&!level?out*rockDisp(nz,p.x,p.y,edge[i]):0;pos.push(b[0]+nrm[0]*dsp,b[1]+nrm[1]*dsp,b[2]+nrm[2]*dsp);uv.push(p.x,p.y);});
+  pts.forEach((p,i)=>{const b=map3(p),dsp=edge[i]&&!level?out*rockDisp(nz,p.x*fq,p.y*fq,edge[i]):0;pos.push(b[0]+nrm[0]*dsp,b[1]+nrm[1]*dsp,b[2]+nrm[2]*dsp);uv.push(p.x,p.y);});
   const sg=mapSign(map3,nrm);
   delaunay(pts).forEach(t=>{const c=V((pts[t[0]].x+pts[t[1]].x+pts[t[2]].x)/3,(pts[t[0]].y+pts[t[1]].y+pts[t[2]].y)/3);if(pip(c,poly)&&!holes.some(hh=>pip(c,hh)))idx.push(t[0],sg>0?t[1]:t[2],sg>0?t[2]:t[1]);});
   if(level){const g=geoFrom(pos,uv,idx);g.userData.cap=true;return g;}
@@ -498,7 +498,7 @@ function bandRuns(rows,cap,map3,nrm,place,seed,add,holes){
   for(let k=0;k<n;k++){
     const i=(s+k)%n; if(!is(rows[i])||done.has(i)) continue;
     const run=[], at=[]; for(let j=i;is(rows[j])&&!done.has(j);j=(j+1)%n){run.push(rows[j]);at.push(j);done.set(j,0);}
-    const ed=run[0].ed, w=Math.max(0.25,+ed.on[cap]||0), level=run.every(r=>r.D.every(v=>v<1e-6)), step=Math.max(0.35,Math.min(1.05,w/3));
+    const ed=run[0].ed, w=Math.max(0.25,+ed.on[cap]||0), level=run.every(r=>r.D.every(v=>v<1e-6)), step=Math.max(0.3,Math.min(0.8,w/4));
     /* owner, 2026-12-14: a band picked on every edge is a full ring round the panel: it takes the whole outline and leaves
        the interior contour as a hole (an annulus), the panel is the closed shape inside it, and the step runs the loop. */
     const ring=run.length===n&&rows.every(is);
@@ -520,8 +520,11 @@ function bandRuns(rows,cap,map3,nrm,place,seed,add,holes){
     /* the step runs ALONG the interior contour, so only a real cut-out (done.holes) breaks it, never the ring's own
        contour (which is the band's hole for the annulus, not the step's) */
     const stepHoles=done.holes||[];
+    /* owner, 2026-12-14: the band wants a real rock-pitch texture (chunky, like a rock-pitch end), not a smooth dish. It still
+       lies below the polish and chips back from there: a short reach (the chips reach full depth quickly, so the floor is
+       broken all across, not ramped into a bowl) and a finer step and freq (smaller, denser chips) make it read as chiselled. */
     if(ed.look==='rock'&&level&&poly.length>2){
-      const g=rockCap(poly,holes,sink>0&&place?p=>place(p,sink):map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.5,0.5*w)});
+      const g=rockCap(poly,holes,sink>0&&place?p=>place(p,sink):map3,nrm,seed,{sink:Math.min(0.35,0.18*w),step,reach:Math.max(0.35,0.28*w),freq:1.7});
       add(ed.key,sink>0&&place?bandStep(g,stepPts,sink,place,stepHoles):g,ed.look);at.forEach(j=>done.set(j,step));}
     else{run.forEach(r=>add(ed.key,ringLoft(r,cap,place),ed.look));
       if(sink>0&&place){const g=bandStep(null,stepPts,sink,place,stepHoles);if(g)add(ed.key,g,ed.look);}}
