@@ -176,10 +176,20 @@
   }
 
   // the two questions (and the name): -> { name, text, design }, or null when cancelled
-  function ask(counts) {
+  // the Display pick (owner, 2026-12-14): the last display picked on this PC
+  const LAST_DISPLAY = 'deepcarve.p3.display';
+  const lastDisplay = () => { try { return localStorage.getItem(LAST_DISPLAY) || ''; } catch (e) { return ''; } };
+
+  function ask(counts, list) {
     return new Promise(resolve => {
-      const dlg = $('#p3DispDlg'), form = $('#p3DispForm'), nameIn = $('#p3DispName');
+      const dlg = $('#p3DispDlg'), form = $('#p3DispForm'), nameIn = $('#p3DispName'), pick = $('#p3DispPick');
       nameIn.value = window.P3Display.name(last.order, shown.map(b => b.name));
+      const p = window.P3Display.picks(list, lastDisplay());
+      $('#p3DispWhere').hidden = !p.show;
+      pick.textContent = '';
+      p.options.forEach(o => { const op = document.createElement('option'); op.value = o.value; op.textContent = o.label; pick.append(op); });
+      pick.value = p.value;
+      $('#p3DispPickHint').textContent = p.hint;
       form.querySelector('input[name="p3DispText"][value="yes"]').checked = true;
       form.querySelector('input[name="p3DispDesign"][value="yes"]').checked = true;
       $('#p3DispTextHint').textContent = counts.text ? '' : '(none on these stones)';
@@ -195,9 +205,13 @@
       };
       const onGo = ev => {
         ev.preventDefault();
+        const display = p.show ? pick.value : '';
+        if (p.show) { try { localStorage.setItem(LAST_DISPLAY, display); } catch (e) { /* not kept */ } }
+        const chosen = display ? pick.options[pick.selectedIndex] : null;
         done({ name: nameIn.value.trim() || 'Monument',
           text: form.querySelector('input[name="p3DispText"]:checked').value === 'yes',
-          design: form.querySelector('input[name="p3DispDesign"]:checked').value === 'yes' });
+          design: form.querySelector('input[name="p3DispDesign"]:checked').value === 'yes',
+          display, displayName: chosen ? ((list.displays || []).find(d => String(d.id) === display) || {}).name || chosen.textContent : '' });
       };
       const onNo = () => done(null);
       const onKey = ev => { if (ev.key === 'Escape') { ev.preventDefault(); done(null); } };
@@ -220,7 +234,19 @@
     catch (err) { console.error(err); said(err && err.stop ? err.message : 'Add to Display needs the latest DeepCarve add-on.', 'bad'); return; }
     if (key && key.off) { said(key.offWords || 'Add to Display is part of the full DeepCarve.', 'warn'); return; }
     if (!key || !key.set) { noKey(); return; }
-    const ans = await ask(window.P3Display.counts(held ? held.arts : {}));
+    // the shop's displays for the Display pick (an older Virtual Display has no list: the library only)
+    let list = null;
+    status('Reading', 'wait');
+    try { list = await window.P3Host.call('displayList', {}); }
+    catch (err) {
+      console.error(err);
+      status('Shown', 'good');
+      if (err && err.stop && /Settings > Virtual Display/.test(err.message)) noKey(err.message);
+      else said(err && err.stop ? err.message : 'Your displays could not be read from the Virtual Display (details in the log). Try again.', 'bad');
+      return;
+    }
+    status('Shown', 'good');
+    const ans = await ask(window.P3Display.counts(held ? held.arts : {}), list);
     if (!ans || busy || saving || !view || !shown.length) return;
     saving = true; acts();
     status('Making', 'wait');
@@ -242,7 +268,7 @@
       status('Sending', 'wait');
       const fin = await finishing(ans, left);
       const glb = await send(f.glb);
-      const r = await window.P3Host.call('addToDisplay', { glb, name: ans.name, size, withText: ans.text, withDesign: ans.design, thumb, details: fin.details, packet: fin.packet });
+      const r = await window.P3Host.call('addToDisplay', { glb, name: ans.name, size, withText: ans.text, withDesign: ans.design, thumb, details: fin.details, packet: fin.packet, displayId: ans.display || null, displayName: ans.displayName || null });
       status('Sent', 'good');
       const more = [left.length ? 'Left off (a design made as a picture cannot be split): ' + left.join(', ') + '.' : '', f.note || ''].filter(Boolean).join(' ');
       said(((r && r.message) || 'Added to your Virtual Display library.') + (more ? ' ' + more : ''), f.gaps || left.length ? 'warn' : 'good');

@@ -41,8 +41,8 @@ button:disabled{cursor:default;opacity:.5}
 .p3box h2{margin:0;font-size:15px;font-weight:600;color:var(--navy)}
 .p3sub{margin:0;color:var(--muted);line-height:1.45;font-size:12px}
 .p3fld{display:flex;flex-direction:column;gap:4px;font-weight:500}
-.p3fld input{font:inherit;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px}
-.p3fld input:focus,.p3q input:focus-visible{outline:2px solid var(--navy);outline-offset:1px}
+.p3fld input,.p3fld select{font:inherit;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff}
+.p3fld input:focus,.p3fld select:focus,.p3q input:focus-visible{outline:2px solid var(--navy);outline-offset:1px}
 .p3q{border:0;margin:0;padding:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
 .p3q legend{float:left;width:100%;padding:0 0 4px;font-weight:500}
 .p3q label{display:inline-flex;align-items:center;gap:5px}

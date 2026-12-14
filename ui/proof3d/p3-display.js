@@ -12,6 +12,7 @@
  *   P3Display.details(stones, opts) // the finishing details the shop reads with each quote request (each piece's size and
  *                                   //   what is not standard, paint, services, notes), or null
  *   P3Display.packet(stones, opts)  // the add-on's design package kept with the library item (never shown), or null
+ *   P3Display.picks(list, last)     // the dialog's Display drop-down: the shop's displays, then "Library only"
  */
 (function (root) {
   'use strict';
@@ -179,7 +180,22 @@
     return null;
   }
 
-  const api = { filter, counts, size, name, details, packet, feetInches };
+  /* The dialog's Display pick (owner, 2026-12-14: "select the display they want to save to using a drop down of all of
+     their available displays"). list: the add-on's displayList answer { supported, displays: [{ id, name, published }] };
+     last: the id picked last time on this PC. -> { show, options: [{ value, label }], value, hint }. An older Virtual Display
+     with no list: no pick (the library only, as before). The last option always sends to the library only. */
+  const LIBRARY_ONLY = 'Library only (no display)';
+  function picks(list, last) {
+    if (!list || !list.supported) return { show: false, options: [], value: '', hint: '' };
+    const ds = (Array.isArray(list.displays) ? list.displays : []).filter(d => d && d.id);
+    const options = ds.map(d => ({ value: String(d.id), label: cut(d.name || 'Display', 100) + (d.published ? '' : ' (not published)') }));
+    options.push({ value: '', label: LIBRARY_ONLY });
+    const value = options.some(o => o.value === last) ? last : options[0].value;
+    const hint = ds.length ? '' : 'You have no display yet. Make one in your Virtual Display to send monuments straight to it.';
+    return { show: true, options, value, hint };
+  }
+
+  const api = { filter, counts, size, name, details, packet, feetInches, picks };
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.P3Display = api;
 })(typeof window !== 'undefined' ? window : globalThis);

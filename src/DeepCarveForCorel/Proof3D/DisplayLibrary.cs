@@ -174,7 +174,7 @@ namespace DeepCarve.Corel.Proof3D
 
         /// <summary>The library entry sent after the file (POST /api/library).</summary>
         internal static JObject EntryBody(string name, string url, double w, double h, double d, bool withText, bool withDesign, string thumb,
-                                          JArray details = null, JObject packet = null)
+                                          JArray details = null, JObject packet = null, string displayId = null)
         {
             var o = new JObject
             {
@@ -187,8 +187,15 @@ namespace DeepCarve.Corel.Proof3D
             if (thumb != null) o["thumb"] = thumb;
             if (details != null) o["details"] = details;
             if (packet != null) o["packet"] = packet;
+            if (DisplayId(displayId) != null) o["displayId"] = DisplayId(displayId);
             return o;
         }
+
+        /// <summary>What the page says once the monument is in: for the display picked, or the library only.</summary>
+        internal static string SentWords(string name, string displayName)
+            => "\"" + SafeName(name) + "\" was sent to your Virtual Display library"
+               + (displayName != null ? " for \"" + displayName + "\". Open that display's Edit yard" : ". Open Edit yard")
+               + " and pick Add monument > From my library to place it.";
 
         static int Bytes(JToken t) => Encoding.UTF8.GetByteCount(t.ToString(Formatting.None));
 
@@ -375,8 +382,57 @@ namespace DeepCarve.Corel.Proof3D
             catch (Refused r) { throw new ToolStop(r.Message); }
         }
 
+        /// <summary>A display's id as the Display gives it (letters, numbers, - and _), else null.</summary>
+        internal static string DisplayId(string v)
+        {
+            var s = (v ?? "").Trim();
+            return Regex.IsMatch(s, "^[A-Za-z0-9_-]{1,64}$") ? s : null;
+        }
+
+        /// <summary>The displays the shop's list gave ({ displays: [{ id, name, published }] }), cleaned: only those with a
+        /// good id, a name of 100 characters or less (else "Display"), at most 200.</summary>
+        internal static JArray DisplaysOf(JObject answer)
+        {
+            var list = new JArray();
+            foreach (var d in (answer?["displays"] as JArray)?.OfType<JObject>() ?? Enumerable.Empty<JObject>())
+            {
+                var id = DisplayId(d["id"]?.Type == JTokenType.String ? (string)d["id"] : null);
+                if (id == null || list.Count >= 200) continue;
+                var name = (d["name"]?.Type == JTokenType.String ? ((string)d["name"]).Trim() : "");
+                if (name.Length == 0) name = "Display";
+                if (name.Length > 100) name = name.Substring(0, 100);
+                list.Add(new JObject { ["id"] = id, ["name"] = name, ["published"] = d["published"]?.Type == JTokenType.Boolean && (bool)d["published"] });
+            }
+            return list;
+        }
+
         /// <summary>
-        /// addToDisplay { glb (a piece id, Proof3DSave.Pieces), name, size: [w, h, d] (meters), withText, withDesign, thumb }
+        /// displayList -> { supported, displays: [{ id, name, published }] }: the shop's displays for Add to Display's
+        /// "Display" pick (owner, 2026-12-14: "select the display they want to save to using a drop down of all of their
+        /// available displays"). supported is false when the Display does not offer the list yet (404, or 405 from a server that
+        /// only knows /api/library/:id): the monument then
+        /// goes to the library only, as before.
+        /// </summary>
+        public static async Task<object> ListDisplaysAsync()
+        {
+            if (!On) throw new ToolStop(OffWords);
+            var key = ReadKey();
+            if (key == null) throw new ToolStop(NoKey);
+            var site = BaseUrl(Environment.GetEnvironmentVariable(UrlVariable));
+            try
+            {
+                var r = await CallAsync(() => Json(HttpMethod.Get, site + "/api/library/displays", key, null)).ConfigureAwait(false);
+                var list = DisplaysOf(r);
+                Log.Write("display: " + list.Count + " display(s) listed");
+                return new { supported = true, displays = list };
+            }
+            catch (Refused r) when (r.Status == 404 || r.Status == 405) { return new { supported = false, displays = new JArray() }; }
+            catch (Refused r) { throw new ToolStop(r.Message); }
+        }
+
+        /// <summary>
+        /// addToDisplay { glb (a piece id, Proof3DSave.Pieces), name, size: [w, h, d] (meters), withText, withDesign, thumb,
+        /// details, packet, displayId, displayName (the display picked; none = the library only) }
         /// -> { message, id, name }. Refused (ToolStop) with plain words. As docs\CorelDRAW-Library-API.md (deepcarve-showroom)
         /// says: a new ticket for every try of the upload (a ticket works once), up to 3 tries when the Display or the file
         /// store had a problem or could not be reached; the entry tried once more on a server problem, and again without
@@ -404,6 +460,9 @@ namespace DeepCarve.Corel.Proof3D
             var thumb = Thumb((string)args?["thumb"]);
             var details = Details(args?["details"]);
             var packet = Packet(args?["packet"]);
+            var displayId = DisplayId((string)args?["displayId"]);
+            var dn = displayId == null ? "" : Regex.Replace((string)args?["displayName"] ?? "", @"\s+", " ").Trim();
+            var displayName = dn.Length == 0 ? null : SafeName(dn);
             bool extrasLeft = args?["details"] is JArray da && da.Count > 0 && details == null;   // said on the page; a packet left off is only logged
             if (extrasLeft || (args?["packet"] is JObject && packet == null)) Log.Write("display: finishing details or packet over the Display's limits; left off");
 
@@ -412,7 +471,7 @@ namespace DeepCarve.Corel.Proof3D
             try
             {
                 Log.Write("display: sending \"" + name + "\" (" + glb.Length / 1024 + " KB, " + Fmt(w) + " x " + Fmt(h) + " x " + Fmt(d)
-                    + " m, lettering " + (withText ? "yes" : "no") + ", design " + (withDesign ? "yes" : "no") + ") to " + new Uri(site).Host);
+                    + " m, lettering " + (withText ? "yes" : "no") + ", design " + (withDesign ? "yes" : "no") + (displayId != null ? ", display " + displayId : "") + ") to " + new Uri(site).Host);
                 // 1 and 2: a ticket, then the file; both again from a new ticket when a try fails on a problem at their end
                 string url = null;
                 for (int attempt = 1; url == null; attempt++)
@@ -430,7 +489,7 @@ namespace DeepCarve.Corel.Proof3D
                 for (int attempt = 1; made == null; attempt++)
                 {
                     var t = thumb; var dt = details; var pk = packet;
-                    try { made = await CallAsync(() => Json(HttpMethod.Post, site + "/api/library", key, EntryBody(name, url, w, h, d, withText, withDesign, t, dt, pk))).ConfigureAwait(false); }
+                    try { made = await CallAsync(() => Json(HttpMethod.Post, site + "/api/library", key, EntryBody(name, url, w, h, d, withText, withDesign, t, dt, pk, displayId))).ConfigureAwait(false); }
                     catch (Refused r) when (r.Code == "bad_thumb" && thumb != null) { Log.Write("display: the picture was refused; sent without it"); thumb = null; }
                     // the monument matters more than its details: sent again without what was refused (nothing was saved)
                     catch (Refused r) when (r.Code == "bad_details" && details != null) { Log.Write("display: the finishing details were refused (" + r.Message + "); sent without them"); details = null; extrasLeft = true; }
@@ -441,7 +500,7 @@ namespace DeepCarve.Corel.Proof3D
                 Log.Write("display: \"" + name + "\" is in the library" + (item?["id"] != null ? " (" + (string)item["id"] + ")" : ""));
                 return new
                 {
-                    message = "\"" + name + "\" was sent to your Virtual Display library. Open Edit yard and pick Add monument > From my library to place it."
+                    message = SentWords(name, displayName)
                               + (extrasLeft ? ExtrasLeft : ""),
                     details = details != null,
                     id = (string)item?["id"],

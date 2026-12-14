@@ -885,6 +885,15 @@ check(/data-view="reset"/.test(html) && (html.match(/class="primary"/g) || []).l
   check(JSON.stringify(D.packet(stones, { text: false, design: true, paint }).paint) === '{}' && D.packet([], {}) === null, 'display: no paint in the packet without the lettering');
   const big = D.packet(many, { text: true, design: true });
   check(big === null || (Buffer.byteLength(JSON.stringify(big)) <= 64 * 1024 && !big.stones[0].asks), 'display: the packet is 64 KB or less');
+  // the Display pick (owner, 2026-12-14)
+  const L = { supported: true, displays: [{ id: 'd1', name: 'Front yard', published: true }, { id: 'd2', name: 'Showroom', published: false }] };
+  const p1 = D.picks(L, 'd2');
+  check(p1.show && p1.value === 'd2' && p1.options.map(o => o.label).join('|') === 'Front yard|Showroom (not published)|Library only (no display)', 'display pick: every display, then Library only; the last pick kept');
+  check(D.picks(L, 'gone').value === 'd1' && D.picks(L, '').value === '', 'display pick: the first display when the last one is gone; Library only kept');
+  const p0 = D.picks({ supported: true, displays: [] }, 'd1');
+  check(p0.show && p0.options.length === 1 && p0.value === '' && /no display yet/.test(p0.hint), 'display pick: no display yet says so');
+  check(!D.picks({ supported: false, displays: [] }, '').show && !D.picks(null, '').show, 'display pick: none from an older Virtual Display');
+  check(/id="p3DispPick"/.test(fs.readFileSync(path.join(ui, 'proof3d.html'), 'utf8')), 'proof3d.html has the Display pick');
   const app = fs.readFileSync(path.join(here, 'p3-app.js'), 'utf8');
   check(!/^\s+let [^;]*\bheld\b/m.test(app.split('async function load(')[1] || ''), 'p3-app.js: load() does not hide the stones kept for Add to Display');
 }

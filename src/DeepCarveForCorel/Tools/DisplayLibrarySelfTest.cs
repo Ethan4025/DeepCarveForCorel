@@ -105,6 +105,19 @@ namespace DeepCarve.Corel.Tools
                 var body = DisplayLibrary.EntryBody("A", "https://x/y.glb", 1, 1, 0.2, true, true, null, det, new JObject { ["version"] = 1 });
                 Check(body["details"] is JArray && (int)body["packet"]["version"] == 1
                       && DisplayLibrary.EntryBody("A", "u", 1, 1, 1, true, true, null)["details"] == null, "entry: details and packet go only when there are some");
+                // the Display pick (owner, 2026-12-14)
+                Check(DisplayLibrary.DisplayId(" 3f2a9c1e-0b7d-4c2e-9a51-6d0e8f4b2a10 ") == "3f2a9c1e-0b7d-4c2e-9a51-6d0e8f4b2a10" && DisplayLibrary.DisplayId("a/b") == null
+                      && DisplayLibrary.DisplayId("") == null && DisplayLibrary.DisplayId(new string('a', 65)) == null, "display: ids as the Display gives them");
+                var ds = DisplayLibrary.DisplaysOf(JObject.Parse("{\"displays\":[{\"id\":\"d1\",\"name\":\" Front yard \",\"published\":true},{\"id\":\"bad id\",\"name\":\"x\"},{\"id\":\"d2\"},7]}"));
+                Check(ds.Count == 2 && (string)ds[0]["name"] == "Front yard" && (bool)ds[0]["published"] && (string)ds[1]["name"] == "Display" && !(bool)ds[1]["published"]
+                      && DisplayLibrary.DisplaysOf(null).Count == 0, "display: the list cleaned");
+                Check(DisplayLibrary.SentWords("Smith", "Front yard").Contains("for \"Front yard\". Open that display's Edit yard")
+                      && DisplayLibrary.SentWords("Smith", null) == "\"Smith\" was sent to your Virtual Display library. Open Edit yard and pick Add monument > From my library to place it.",
+                      "display: the words say which display");
+                Check((string)DisplayLibrary.EntryBody("A", "u", 1, 1, 1, true, true, null, null, null, "d1")["displayId"] == "d1"
+                      && DisplayLibrary.EntryBody("A", "u", 1, 1, 1, true, true, null, null, null, "bad id")["displayId"] == null
+                      && DisplayLibrary.EntryBody("A", "u", 1, 1, 1, true, true, null)["displayId"] == null, "entry: the display goes only when one is picked");
+
                 var was = ShapeBuilder.PaintCount.Source;
                 try
                 {

@@ -41,12 +41,13 @@ namespace DeepCarve.Corel.Proof3D
         public static bool RelayAllowed(string action) => action != null && Relayed.Contains(action, StringComparer.Ordinal);
 
         /// <summary>The calls that wait for DeepCarve (Save Picture uploads): the docker awaits <see cref="CallAsync"/>.</summary>
-        public static bool IsAsync(string action) => action == "savePicture" || action == "addToDisplay";
+        public static bool IsAsync(string action) => action == "savePicture" || action == "addToDisplay" || action == "displayList";
 
         public static System.Threading.Tasks.Task<object> CallAsync(string action, JObject args)
         {
             if (action == "savePicture") return Proof3DSave.SavePictureAsync(args);
             if (action == "addToDisplay") return DisplayLibrary.AddAsync(args);
+            if (action == "displayList") return DisplayLibrary.ListDisplaysAsync();
             return System.Threading.Tasks.Task.FromResult(Call(action, args));
         }
 
