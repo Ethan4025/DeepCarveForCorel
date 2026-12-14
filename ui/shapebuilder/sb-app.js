@@ -553,7 +553,7 @@ function addPieceOf(v){
   const [role,item]=String(v).split(':'); if(!role||!item) return;
   const np=withPiece(ROOT,()=>newPiece(item)); delete np.stack; delete np.place; delete np.nextUid;
   const uid=SBP.addPiece(ROOT,role,np,UIDMAX); UIDMAX=Math.max(UIDMAX,+ROOT.nextUid||0);
-  ACTIVE=uid; P=np; SEL=null; PSEL=null; PART='main'; T3.zoom=1; refresh(true);
+  ACTIVE=uid; P=np; SEL=null; PSEL=null; PART='main'; T3.zoom=1; T3.refit=true; refresh(true);
 }
 async function removePieceAsk(uid){
   if(uid==='main'||ED.open||ED.inplace) return;
@@ -1875,7 +1875,69 @@ const LIVE={
 /* ---------- 3D view and rock pitch: in shapebuilder/sb-3d.js (SB.make3D), moved there unchanged on 2026-12-07 ---------- */
 const {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,orientPiece}=window.SB.make3D({
   $,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,insetRing,bandEnds,gOf,
-  lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf});
+  lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf,moveHooks:{can:mvCan,free:()=>MOVE==='free',start:mvStart,drag:mvDrag,drop:mvDrop,cancel:mvCancel}});
+/* ---------- Move3D (owner, 2026-12-14; docs\Move3D-Plan.md): right-drag a piece in the 3D view (sb-3d.js init3D) ----------
+   MOVE: 'set' (the piece slides on what it sits on, or on the ground, in 2 in steps, snapping centred and flush) or 'free'
+   (anywhere, off what it sits on too; Shift: up and down). Set mode each time the builder opens (not saved). The piece moves
+   with everything that sits on it; its groups are moved as the mouse goes (no rebuild), and at the drop its place is written
+   to the stone (place.x / setback / z, or place.free: sb-place.js), it becomes the piece being worked on, and the whole drag
+   is ONE undo step. Escape, or a drop where it did not move, changes nothing. */
+let MOVE='set', MV=null;
+const mvUid=id=>id==='active'?ACTIVE:id;
+function mvCan(id){
+  if(ED.open||ED.inplace||MED.open) return false;
+  if(!isStack()) return 'Add a base or another piece to move pieces.';
+  return !!pieceOf(mvUid(id))&&!!(LAST&&LAST.place&&LAST.place[mvUid(id)]);
+}
+function mvStart(id){
+  const uid=mvUid(id), at=LAST&&LAST.place&&LAST.place[uid]; if(!at) return null;
+  /* anything typed just before is its own undo step, so the move's step holds the move only */
+  clearTimeout(HIST.timer); snap();
+  MV={uid,place:LAST.place,set:SBP.carried(ROOT,uid),from:{x:at.x,y:at.y,z:at.z},res:null};
+  /* the face designs on the view (sb-corel.js art3D) are hidden while it moves; they are put on again after the drop */
+  MV.hid=T3.scene.children.filter(o=>o!==T3.group&&o.isGroup&&o.visible); MV.hid.forEach(o=>{o.visible=false;});
+  return MV.from;
+}
+function mvSign(v){return (v>0?'+':v<0?'−':'')+fmtD(Math.abs(v));}
+function mvLabel(r){
+  if(MOVE==='free') return `Left-right ${mvSign(r.x)} · up ${fmtD(r.y)} · front-back ${mvSign(r.z)}`;
+  const p=r.place||{}, w=(r.snaps||[]).slice();
+  if(!w.length) w.push('Left-right '+mvSign(p.x||0)+(p.setback!=null?' · setback '+fmtD(p.setback):'')+(p.z!=null?' · front-back '+mvSign(p.z):''));
+  return w.join(' · ');
+}
+function mvDrag(want,shift){
+  if(!MV) return null;
+  const r=SBP.dragTo(ROOT,MV.uid,want,{mode:MOVE,place:MV.place,shift:MOVE==='free'&&!!shift}); MV.res=r;
+  const d=[r.x-MV.from.x,r.y-MV.from.y,r.z-MV.from.z];
+  T3.group.children.forEach(g=>{
+    const id=g.userData&&g.userData.piece; if(!id) return;
+    const u=mvUid(id), a=(LAST.all||[]).find(x=>x.uid===u); if(!a) return;
+    const o=a.off||[0,0,0], k=MV.set.indexOf(u)>=0?1:0; g.position.set(o[0]+d[0]*k,o[1]+d[1]*k,o[2]+d[2]*k);
+  });
+  return {x:r.x,y:r.y,z:r.z,label:mvLabel(r)};
+}
+function mvDrop(){
+  const m=MV; MV=null; if(!m) return;
+  m.hid.forEach(o=>{o.visible=true;});
+  const r=m.res;
+  if(!r||Math.hypot(r.x-m.from.x,r.y-m.from.y,r.z-m.from.z)<1e-6){refresh();return;}
+  SBP.moveTo(ROOT,m.uid,r,m.place);
+  if(m.uid!==ACTIVE&&pieceOf(m.uid)){ACTIVE=m.uid;P=pieceOf(m.uid);SEL=null;PSEL=null;PART='main';POPX=null;}
+  clearTimeout(HIST.timer); snap(); refresh(true);
+}
+function mvCancel(){const m=MV;MV=null;if(m)m.hid.forEach(o=>{o.visible=true;});refresh();}
+/* the mode button on the 3D view bar: an icon with a tooltip (owner: no names need to show) */
+const MV_ICON={set:'<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M2 17h16M2 13h16M5 10v8M10 10v8M15 10v8" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".6"/><rect x="6" y="4" width="8" height="7" rx="1" fill="currentColor"/></svg>',
+  free:'<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 1v18M1 10h18M10 1l-3 3M10 1l3 3M10 19l-3-3M10 19l3-3M1 10l3-3M1 10l3 3M19 10l-3-3M19 10l-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'};
+const MV_TIP={set:'Set mode: right-drag slides a piece on what it sits on, in 2 in steps, snapping centred, flush back and flush to the ends. Click for Free mode.',
+  free:'Free mode: right-drag puts a piece anywhere, off what it sits on too. Hold Shift to move it up or down. Click for Set mode.'};
+function mvModeShow(){
+  const b=$('#move3dMode'); if(!b) return;
+  b.classList.toggle('gone',VIEW!=='3d'||!T3.ok);
+  if(b.dataset.mode!==MOVE){b.dataset.mode=MOVE;b.innerHTML=MV_ICON[MOVE];}
+  b.title=MV_TIP[MOVE]; b.setAttribute('aria-label',MV_TIP[MOVE]); b.setAttribute('aria-pressed',MOVE==='free'?'true':'false');
+}
+{const b=$('#move3dMode');if(b)b.addEventListener('click',()=>{MOVE=MOVE==='set'?'free':'set';mvModeShow();});}
 
 /* ---------- 2D views ---------- */
 const P2=p=>`${p.x.toFixed(3)},${(-p.y).toFixed(3)}`;
@@ -2456,7 +2518,7 @@ function buildPiece(uid){
 }
 function doRefresh(panel){
   /* P is always one of the stone's pieces; a piece put in P some other way is a new stone (its own root) */
-  if(!ROOT||!allPieces().some(x=>x.piece===P)){ROOT=P;ACTIVE='main';}
+  if(!ROOT||!allPieces().some(x=>x.piece===P)){ROOT=P;ACTIVE='main';T3.refit=true;}
   else if(pieceOf(ACTIVE)!==P) ACTIVE=(allPieces().find(x=>x.piece===P)||{uid:'main'}).uid;
   if(ROOT.stack&&!ROOT.stack.length){delete ROOT.stack;delete ROOT.place;delete ROOT.nextUid;}
   POINTS=!!P.pt;
@@ -2480,11 +2542,12 @@ function doRefresh(panel){
   $('#faceSel').value=FACE; $('#faceWrap').classList.toggle('gone',VIEW==='3d'); $('#hint3d').classList.toggle('gone',VIEW!=='3d'||!T3.ok);
   /* owner, 2026-12-08: Export 3D on the 3D view; the note of designs left off shows only there */
   {const x=$('#exp3d');if(x)x.classList.toggle('gone',VIEW!=='3d'||!T3.ok);if(SBX.artNote)SBX.artNote();}
+  mvModeShow();
   /* branch opencascade: Save STEP when the exact solids can be made; the exact 3D note only on the 3D view */
   {const x=$('#expStep'),O=window.OccClient;if(x)x.classList.toggle('gone',VIEW!=='3d'||!T3.ok||!O||!O.enabled()||!(T3.occItems&&T3.occItems.length));
    {const w=$('#stepOnlyWrap');if(w&&x)w.classList.toggle('gone',x.classList.contains('gone'));}
    const n=$('#occNote');if(n)n.classList.toggle('gone',VIEW!=='3d'||!(T3.occNotes&&T3.occNotes.length));}
-  {const vh=$('#viewHint'), tip=VIEW==='3d'?(T3.ok?'Click a face to set its finish. Drag to turn, scroll to zoom.':'The 3D view is not available right now. Click 2D to see the drawing.'):!(FACE==='front'||FACE==='right')?'Click a face or an edge to set its finish. Reshape on the Front or Right End.':POINTS?'Drag a point to reshape. Click an edge to add one. Turning this off puts the standard shape back.':'Click an edge, a corner or a size to edit it. Drag the blue squares to reshape.';
+  {const vh=$('#viewHint'), tip=VIEW==='3d'?(T3.ok?HINT3D:'The 3D view is not available right now. Click 2D to see the drawing.'):!(FACE==='front'||FACE==='right')?'Click a face or an edge to set its finish. Reshape on the Front or Right End.':POINTS?'Drag a point to reshape. Click an edge to add one. Turning this off puts the standard shape back.':'Click an edge, a corner or a size to edit it. Drag the blue squares to reshape.';
    vh.title=tip; vh.textContent=tip;}
   if(PSEL&&!pointSlots(VIEW==='end'?'end':'front').includes(PSEL.slot)) PSEL=null;
   $('#ptSw').checked=POINTS; $('#ptWrap').classList.toggle('gone',ED.open);
@@ -2514,11 +2577,14 @@ $('#faceSel').addEventListener('change',ev=>{FACE=ev.target.value;VIEW=(FACE==='
 $('#adminSw').addEventListener('change',ev=>{ADMIN=ev.target.checked;if(!ADMIN&&PAGE==='admin')PAGE='builder';refresh(true);});
 
 const HIST={stack:[],idx:-1,timer:null};
+/* Move3D: the words under and over the 3D view (shapebuilder.html has the same in #hint3d and the view's label) */
+const HINT3D='Click a face to set its finish. Drag to turn, wheel-drag to pan, right-drag to move a piece, scroll to zoom.';
 function histButtons(){$('#undoBtn').disabled=HIST.idx<=0;$('#redoBtn').disabled=HIST.idx>=HIST.stack.length-1;}
 /* each step: {r: the stone as JSON, a: the piece being worked on}. Round 14 review: only a change to the stone makes a step;
    clicking another piece's chip only notes that piece on the step it is on, so undo goes back to it without an empty step */
 function snap(){
-  if(ED.open||ED.inplace||MED.open) return;
+  /* Move3D: no step from a pause in the middle of a move; the drop makes the one step (mvDrop) */
+  if(ED.open||ED.inplace||MED.open||T3.drag) return;
   const r=JSON.stringify(ROOT||P), cur=HIST.stack[HIST.idx];
   if(cur&&cur.r===r){cur.a=ACTIVE;histButtons();return;}
   HIST.stack=HIST.stack.slice(0,HIST.idx+1); HIST.stack.push({r,a:ACTIVE}); if(HIST.stack.length>100) HIST.stack.shift();
@@ -2622,7 +2688,7 @@ function stepShape(box){
   const it=itemOf(P.itemType);
   const s1=h('section',null,h('h2',{text:'Item and Size'}),
     h('div',{class:'two'},
-      h('label',{class:'fld'},h('span',{class:'lab',text:'Item Type'}),selI(offered('item',items(),[P.itemType]).filter(i=>!(isStack()||ACTIVE!=='main')||i.family!=='assembly'||i.id===P.itemType).map(i=>[i.id,i.name]),()=>P.itemType,v=>{replaceActive(newPiece(v));SEL=null;PART='main';T3.zoom=1;},{label:'Item type'}),h('span',{class:'sub',text:'Choosing a new type starts this piece fresh.'})),
+      h('label',{class:'fld'},h('span',{class:'lab',text:'Item Type'}),selI(offered('item',items(),[P.itemType]).filter(i=>!(isStack()||ACTIVE!=='main')||i.family!=='assembly'||i.id===P.itemType).map(i=>[i.id,i.name]),()=>P.itemType,v=>{replaceActive(newPiece(v));SEL=null;PART='main';T3.zoom=1;T3.refit=true;},{label:'Item type'}),h('span',{class:'sub',text:'Choosing a new type starts this piece fresh.'})),
       h('label',{class:'fld'},h('span',{class:'lab',text:'Stone Name'}),h('input',{type:'text',value:P.name,placeholder:it.name,'aria-label':'Stone name',oninput:ev=>{P.name=ev.target.value;},onchange:()=>refresh(true)}),h('span',{class:'sub',text:'The name it gets in CorelDRAW.'}))),
     h('div',{class:'row sizes'},h('span',{class:'lab',text:'Size'}),h('div',{class:'dims3'},
       /* owner, 2026-12-10: a model's size comes from its settings (Model Settings, below): shown, not typed */
@@ -4213,14 +4279,19 @@ function assemblySection(){
      this base itself) */
   const S=role==='die'?on[uid]:uid, row2=S==null?[]:list.filter(x=>x.role==='die'&&on[x.uid]===S);
   const wideOf=r=>Object.keys(LAST.place||{}).some(k=>LAST.place[k].wide&&roleOf(k)===r), wide=wideOf('die'), wideB=wideOf('base');
-  const nParts=(LAST.all||[]).reduce((s,a)=>s+a.parts.length,0);
+  const nParts=(LAST.all||[]).reduce((s,a)=>s+a.parts.length,0), free=!!SBP.freeOf(pl);
   return h('section',null,h('h2',{text:'Assembly'}),
     h('label',{class:'fld'},h('span',{class:'lab',text:'Sits on'}),selI(opts,()=>on[uid]||'',v=>{pl.on=v||null;},{label:'Sits on'})),
     h('div',{class:'two'},
       h('label',{class:'fld'},h('span',{class:'lab',text:'Left-right offset (blank = automatic)'}),numI(()=>pl.x,v=>{pl.x=v;},{nullable:true,min:-240,step:0.25,label:'Left-right offset (blank = automatic)',ph:'Automatic'})),
-      on[uid]!=null?h('label',{class:'fld'},h('span',{class:'lab',text:'Setback from front edge (blank = centred)'}),numI(()=>pl.setback,v=>{pl.setback=v;},{nullable:true,min:-120,step:0.25,label:'Setback from front edge (blank = centred)',ph:'Centred'})):null),
+      on[uid]!=null?h('label',{class:'fld'},h('span',{class:'lab',text:'Setback from front edge (blank = centred)'}),numI(()=>pl.setback,v=>{pl.setback=v;},{nullable:true,min:-120,step:0.25,label:'Setback from front edge (blank = centred)',ph:'Centred'}))
+      /* Move3D: a piece on the ground can be set forward or back too (+ is to the front) */
+      :h('label',{class:'fld'},h('span',{class:'lab',text:'Front-back offset (blank = in line)'}),numI(()=>pl.z,v=>{pl.z=v;},{nullable:true,min:-240,step:0.25,label:'Front-back offset (blank = in line)',ph:'In line'}))),
+    /* Move3D: a piece put down in Free mode stays where it was put until it is put back */
+    free?h('div',{class:'sub warn',role:'status'},h('span',{text:'Placed freely (Free mode in the 3D view): it stays where it was put, and the offsets above wait until it is put back. '}),
+      h('button',{class:'link',type:'button',onclick:()=>{delete pl.free;refresh(true);}},'Put back on its support')):null,
     /* round 14 review: a piece on the ground can be moved left or right too (pieces on the ground stand side by side) */
-    h('div',{class:'sub',text:on[uid]!=null?"Left-right offset: this piece's centre from the centre of what it sits on, in inches (+ is to the right). Setback: from the front edge of what it sits on to this piece's front. Blank: dies are spaced evenly and centred front to back.":"This piece stands on the ground. Pieces placed on it sit on its top. Pieces on the ground stand side by side; Left-right offset puts this piece's centre that far from the middle, in inches (+ is to the right)."}),
+    h('div',{class:'sub',text:(on[uid]!=null?"Left-right offset: this piece's centre from the centre of what it sits on, in inches (+ is to the right). Setback: from the front edge of what it sits on to this piece's front. Blank: dies are spaced evenly and centred front to back.":"This piece stands on the ground. Pieces placed on it sit on its top. Pieces on the ground stand side by side; Left-right offset puts this piece's centre that far from the middle, in inches (+ is to the right); Front-back offset sets it forward (+) or back.")+" In the 3D view, right-drag a piece to move it."}),
     row2.length>1?h('button',{class:'link',type:'button',onclick:()=>{row2.forEach(x=>{placeOf(x.uid).x=null;});refresh(true);}},'Space dies evenly'):null,
     wide?h('div',{class:'sub warn',role:'status',text:'The dies are wider than the base: they are set side by side, touching, centred on it.'}):null,
     wideB?h('div',{class:'sub warn',role:'status',text:'The base is wider than the sub-base it sits on.'}):null,
@@ -4720,7 +4791,9 @@ window.SBCore={
   finishIds:()=>finishes().map(f=>f.id), shopLooks, baseOf, isBasePart,
   GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelProblems, modelRefusal, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, saveModel, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,
   get STEP(){return STEP;}, set STEP(v){openWin(v);},
-  storeLoadAll, storeReload, storeNote:()=>storeNote, partRunOn, cardNoRun, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0
+  storeLoadAll, storeReload, storeNote:()=>storeNote, partRunOn, cardNoRun, exportDesign:sbExport, exportAll:sbExportAll, faceLink:sbFaceLink, finishGrid:sbFinishGrid, quoteAsks:sbQuoteAsks, dirty:()=>HIST.idx>0,
+  /* Move3D: the move hooks the 3D view calls, and undo / redo (sb-selftest.js) */
+  moveHooks:{can:mvCan,start:mvStart,drag:mvDrag,drop:mvDrop,cancel:mvCancel}, stepHist
 };
 /* ---------- start ---------- */
 P=newPiece('tablet'); ROOT=P; ACTIVE='main';

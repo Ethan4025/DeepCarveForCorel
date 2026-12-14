@@ -9,11 +9,14 @@
 const SB=window.SB=window.SB||{};
 
 SB.make3D=function({$,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,
-  insetRing,bandEnds,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf}){
+  insetRing,bandEnds,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf,moveHooks}){
 /* ---------- 3D view ----------
    Back in the CorelDRAW add-on on 2026-12-05 at the owner's request, as in the web page: the granite-textured model of every part,
    click a face to set its finish, drag to turn, scroll to zoom. The granite pictures are the same files the 2D views use (tileOf). */
-const T3={ok:false,theta:0.62,phi:1.2,zoom:1,meshes:[],tex:{},lib:{},hover:null,fit:60,tgt:null};
+/* Move3D (owner, 2026-12-14; docs\Move3D-Plan.md): pan, the wheel-drag offset added to the aim (tgt); drag, 'move' while a
+   piece is being moved (no refit of the camera, no exact 3D, no undo step until the drop); refit, set by the builder when the
+   camera should take in the stone again (a new stone, a new item type) */
+const T3={ok:false,theta:0.62,phi:1.2,zoom:1,meshes:[],tex:{},lib:{},hover:null,fit:60,tgt:null,pan:null,drag:null,refit:true};
 function tex(g){
   if(T3.tex[g]){const t0=T3.tex[g];if(t0._tile!==tileIn(g)){t0._tile=tileIn(g);t0.repeat.set(1/tileIn(g),1/tileIn(g));}return t0;}
   const img=new Image(), t=new THREE.Texture(img); t._tile=tileIn(g);
@@ -715,42 +718,121 @@ function init3D(){
     T3.scene.add(new THREE.HemisphereLight(0xffffff,0x9aa0a8,0.78));
     T3.sun=new THREE.DirectionalLight(0xffffff,0.62); T3.scene.add(T3.sun);
     T3.group=new THREE.Group(); T3.scene.add(T3.group);
-    T3.tgt=new THREE.Vector3(); T3.ray=new THREE.Raycaster(); T3.ok=true;
+    T3.tgt=new THREE.Vector3(); T3.pan=new THREE.Vector3(); T3.ray=new THREE.Raycaster(); T3.ok=true;
   }catch(err){
     host.append(h('div',{class:'nogl',text:'The 3D view is not available on this device. Use the 2D view.'}));
     return;
   }
-  const el=T3.r.domElement, ptrs=new Map(); let down=null, pinch=0;
+  const el=T3.r.domElement, ptrs=new Map(); let down=null, pinch=0, lastMid=null;
   /* the add-on: the graphics card can drop the 3D view (the PC slept, the driver restarted, a remote desktop switched).
      Say so while it is gone; three.js uploads the model and the granite pictures again when it comes back. */
   const lost=h('div',{class:'nogl gone',text:'The 3D view stopped. It comes back by itself in a moment; if it does not, use the 2D view or close and open the Shape Builder.'});
   host.append(lost);
   el.addEventListener('webglcontextlost',ev=>{ev.preventDefault();T3.ok=false;lost.classList.remove('gone');refresh();});
   el.addEventListener('webglcontextrestored',()=>{T3.ok=true;lost.classList.add('gone');refresh();});
+  const ndc=ev=>{const b=el.getBoundingClientRect();return new THREE.Vector2((ev.clientX-b.left)/b.width*2-1,-((ev.clientY-b.top)/b.height*2-1));};
+  const hitOf=ev=>{T3.ray.setFromCamera(ndc(ev),T3.cam);return T3.ray.intersectObjects(T3.meshes,false)[0]||null;};
   const pick=ev=>{
-    const b=el.getBoundingClientRect(), v=new THREE.Vector2((ev.clientX-b.left)/b.width*2-1,-((ev.clientY-b.top)/b.height*2-1));
-    T3.ray.setFromCamera(v,T3.cam); const hit=T3.ray.intersectObjects(T3.meshes,false)[0];
+    const hit=hitOf(ev);
     /* review, owner 2026-12-08: clicking a hole's wall picks the face it goes through, not a face key the panel does not know */
     return hit?faceKey3(hit.object.userData.key):null;
   };
-  el.addEventListener('pointerdown',ev=>{ptrs.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});el.setPointerCapture(ev.pointerId);down={x:ev.clientX,y:ev.clientY,moved:0};
+  /* Move3D (owner, 2026-12-14; docs\Move3D-Plan.md): each mouse button has its own job. Left: turn the view (a click picks a
+     face, as before). Wheel: pan the view in every direction, like CorelDRAW; a double click of the wheel centres the stone
+     again. Right: move a piece and everything that sits on it (moveHooks, sb-app.js: Set or Free mode). Only the button that
+     started a drag counts. The browser's own wheel autoscroll and right-click menu never show over the view. Escape puts a
+     piece being moved back where it was. */
+  const tip=h('div',{class:'mv3tip gone','aria-hidden':'true'}); host.append(tip);
+  let tipT=0;
+  const tipAt=(ev,text,ms)=>{clearTimeout(tipT);if(!text){tip.classList.add('gone');return;}const b=host.getBoundingClientRect();tip.textContent=text;tip.style.left=Math.round(ev.clientX-b.left+14)+'px';tip.style.top=Math.round(ev.clientY-b.top+14)+'px';tip.classList.remove('gone');if(ms)tipT=setTimeout(()=>tip.classList.add('gone'),ms);};
+  const pieceOfObj=o=>{while(o&&!(o.userData&&o.userData.piece))o=o.parent;return o?o.userData.piece:null;};
+  const onPlane=(ev,pl)=>{T3.ray.setFromCamera(ndc(ev),T3.cam);const p=new THREE.Vector3();if(!T3.ray.ray.intersectPlane(pl,p))return null;return p.distanceTo(T3.cam.position)>T3.cam.far?null:p;};
+  const panBy=(dx,dy)=>{
+    const hh=el.clientHeight||1, R=T3.cam.position.distanceTo(aim3D()), s=2*R*Math.tan(THREE.MathUtils.degToRad(T3.cam.fov/2))/hh, m=T3.cam.matrixWorld.elements;
+    T3.pan.addScaledVector(new THREE.Vector3(m[0],m[1],m[2]),-dx*s).addScaledVector(new THREE.Vector3(m[4],m[5],m[6]),dy*s); render3D();
+  };
+  const moveStart=ev=>{
+    const hit=hitOf(ev), id=hit&&pieceOfObj(hit.object); if(!id||!moveHooks) return null;
+    const ok=moveHooks.can(id); if(ok!==true){if(ok)tipAt(ev,ok,2500);return null;}
+    const from=moveHooks.start(id); if(!from) return null;
+    T3.drag='move'; el.style.cursor='grabbing';
+    return {grab:new THREE.Vector3(hit.point.x-from.x,hit.point.y-from.y,hit.point.z-from.z),at:{x:from.x,y:from.y,z:from.z}};
+  };
+  const moveOn=(ev,mv)=>{
+    let want=null;
+    if(ev.shiftKey&&moveHooks.free&&moveHooks.free()){
+      // Free mode with Shift: up and down only, on the upright plane through the grab point that faces the camera
+      const n=new THREE.Vector3(); T3.cam.getWorldDirection(n); n.y=0; if(n.lengthSq()<1e-9)n.set(0,0,1); n.normalize();
+      const p=onPlane(ev,new THREE.Plane().setFromNormalAndCoplanarPoint(n,new THREE.Vector3(mv.at.x+mv.grab.x,mv.at.y+mv.grab.y,mv.at.z+mv.grab.z)));
+      if(p) want={x:mv.at.x,y:p.y-mv.grab.y,z:mv.at.z};
+    } else {
+      // on the level plane through the grab point, so the piece stays under the mouse
+      const p=onPlane(ev,new THREE.Plane(new THREE.Vector3(0,1,0),-(mv.at.y+mv.grab.y)));
+      if(p) want={x:p.x-mv.grab.x,y:mv.at.y,z:p.z-mv.grab.z};
+    }
+    if(!want) return;
+    const r=moveHooks.drag(want,!!ev.shiftKey); if(r){mv.at={x:r.x,y:r.y,z:r.z};tipAt(ev,r.label||'');}
+    render3D();
+  };
+  const moveEnd=(drop)=>{T3.drag=null;tipAt(null,'');el.style.cursor='grab';if(moveHooks){if(drop)moveHooks.drop();else moveHooks.cancel();}};
+  el.addEventListener('contextmenu',ev=>ev.preventDefault());
+  el.addEventListener('auxclick',ev=>{if(ev.button===1)ev.preventDefault();});
+  el.addEventListener('mousedown',ev=>{if(ev.button===1)ev.preventDefault();});
+  el.addEventListener('pointerdown',ev=>{
+    if(ev.button===1) ev.preventDefault();
+    if(down&&ev.pointerType==='mouse') return;   // a second button pressed during a drag does nothing
+    ptrs.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});el.setPointerCapture(ev.pointerId);
+    const btn=ev.pointerType==='mouse'?ev.button:0;
+    down={x:ev.clientX,y:ev.clientY,moved:0,btn,mode:btn===1?'pan':btn===2?'none':'orbit'};
+    if(btn===2){const mv=moveStart(ev);if(mv){down.mode='move';down.mv=mv;}}
+    else if(btn===1) el.style.cursor='move';
     if(ptrs.size===2){const a=[...ptrs.values()];pinch=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);}});
   el.addEventListener('pointermove',ev=>{
     if(ptrs.has(ev.pointerId)){
       const prev=ptrs.get(ev.pointerId), dx=ev.clientX-prev.x, dy=ev.clientY-prev.y; ptrs.set(ev.pointerId,{x:ev.clientX,y:ev.clientY});
       if(ptrs.size===2){const a=[...ptrs.values()],dd=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);if(pinch){T3.zoom=Math.min(3,Math.max(0.35,T3.zoom*pinch/dd));}pinch=dd;if(down)down.moved=99;render3D();return;}
-      if(down){down.moved+=Math.abs(dx)+Math.abs(dy);T3.theta-=dx*0.008;T3.phi=Math.min(Math.PI-0.12,Math.max(0.12,T3.phi-dy*0.008));render3D();}
+      if(!down) return;
+      down.moved+=Math.abs(dx)+Math.abs(dy);
+      if(down.mode==='orbit'){T3.theta-=dx*0.008;T3.phi=Math.min(Math.PI-0.12,Math.max(0.12,T3.phi-dy*0.008));render3D();}
+      else if(down.mode==='pan') panBy(dx,dy);
+      else if(down.mode==='move'&&T3.drag==='move') moveOn(ev,down.mv);
     } else {
       const k=pick(ev); if(k!==T3.hover){T3.hover=k;T3.meshes.forEach(setMat);el.style.cursor=k?'pointer':'grab';render3D();}
     }
   });
   /* leaving the view clears the hover tint */
   el.addEventListener('pointerleave',()=>{if(T3.hover&&!down){T3.hover=null;T3.meshes.forEach(setMat);el.style.cursor='grab';render3D();}});
-  const up=ev=>{const was=down;ptrs.delete(ev.pointerId);if(ptrs.size<2)pinch=0;if(ptrs.size===0)down=null;if(was&&was.moved<6&&ev.type==='pointerup'){select(pick(ev));}};
+  const up=ev=>{
+    const was=down;ptrs.delete(ev.pointerId);if(ptrs.size<2)pinch=0;if(ptrs.size===0)down=null;
+    if(!was) return;
+    if(was.mode==='move'){if(T3.drag==='move')moveEnd(ev.type==='pointerup');return;}
+    if(was.mode==='pan'){
+      el.style.cursor='grab';
+      if(was.moved<6&&ev.type==='pointerup'){
+        // a double click of the wheel: the stone in the middle of the view again
+        const t=Date.now();
+        if(lastMid&&t-lastMid.t<350&&Math.hypot(ev.clientX-lastMid.x,ev.clientY-lastMid.y)<6){lastMid=null;recentre3D();}
+        else lastMid={t,x:ev.clientX,y:ev.clientY};
+      }
+      return;
+    }
+    if(was.mode==='orbit'&&was.moved<6&&ev.type==='pointerup'){select(pick(ev));}
+  };
   el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up);
+  document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&T3.drag==='move'){ev.preventDefault();down=null;ptrs.clear();moveEnd(false);}});
   el.addEventListener('wheel',ev=>{ev.preventDefault();T3.zoom=Math.min(3,Math.max(0.35,T3.zoom*Math.exp(ev.deltaY*0.0012)));render3D();},{passive:false});
   new ResizeObserver(()=>render3D()).observe(host);
 }
+/* Move3D: where the camera looks, the stone's centre plus the wheel-drag pan */
+function aim3D(){return T3.pan?T3.tgt.clone().add(T3.pan):T3.tgt.clone();}
+/* the camera takes in every piece (the stone's box); a double click of the wheel also drops the pan */
+function fitView(n){
+  T3.group.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(T3.group), size=new THREE.Vector3(); box.getSize(size); box.getCenter(T3.tgt);
+  T3.fit=Math.max(12,size.length()*0.5/Math.sin(THREE.MathUtils.degToRad(16))*1.08);
+  T3.fitR=size.length()*0.5; if(n!=null) T3.fitN=n; T3.refit=false;
+}
+function recentre3D(){if(!T3.ok)return;if(T3.pan)T3.pan.set(0,0,0);fitView();render3D();}
 function render3D(){
   if(!T3.ok||LIVE.VIEW!=='3d'||ED.open&&false) return;
   const host=$('#view3d'), w=host.clientWidth, hh=host.clientHeight; if(!w||!hh) return;
@@ -758,8 +840,9 @@ function render3D(){
   if(cv.width!==Math.floor(w*T3.r.getPixelRatio())||cv.height!==Math.floor(hh*T3.r.getPixelRatio())) T3.r.setSize(w,hh,false);
   T3.cam.aspect=w/hh;
   const R=T3.fit*T3.zoom*(w/hh<1?1/Math.max(0.55,w/hh):1), sp=Math.sin(T3.phi);
-  T3.cam.position.set(T3.tgt.x+R*sp*Math.sin(T3.theta),T3.tgt.y+R*Math.cos(T3.phi),T3.tgt.z+R*sp*Math.cos(T3.theta));
-  T3.cam.near=Math.max(0.5,R/200); T3.cam.far=R*10; T3.cam.lookAt(T3.tgt); T3.cam.updateProjectionMatrix();
+  const A=aim3D();
+  T3.cam.position.set(A.x+R*sp*Math.sin(T3.theta),A.y+R*Math.cos(T3.phi),A.z+R*sp*Math.cos(T3.theta));
+  T3.cam.near=Math.max(0.5,R/200); T3.cam.far=R*10; T3.cam.lookAt(A); T3.cam.updateProjectionMatrix();
   T3.sun.position.copy(T3.cam.position).add(new THREE.Vector3(R*0.3,R*0.6,0));
   T3.r.render(T3.scene,T3.cam);
 }
@@ -914,10 +997,14 @@ function rebuild3DMesh(e,parts,name){
   try{orientPiece(G);}catch(err){console.warn('Shape Builder 3D: the faces were not turned out',err);}
   });
   if(!T3.pg) T3.pg=T3.group.children[0]||null;
-  /* the camera takes in every piece */
+  /* the camera takes in every piece. Move3D: only when the number of pieces changed, the builder asks (a new stone or item
+     type), or the stone no longer fits the view or became much smaller; never while a piece is being moved, so the view does
+     not jump at each move */
   T3.group.updateMatrixWorld(true);
-  const box=new THREE.Box3().setFromObject(T3.group), size=new THREE.Vector3(); box.getSize(size); box.getCenter(T3.tgt);
-  T3.fit=Math.max(12,size.length()*0.5/Math.sin(THREE.MathUtils.degToRad(16))*1.08);
+  if(!T3.drag){
+    const box=new THREE.Box3().setFromObject(T3.group), sph=box.isEmpty()?null:box.getBoundingSphere(new THREE.Sphere()), r0=T3.fitR||0;
+    if(T3.refit||list.length!==T3.fitN||!r0||!sph||sph.radius<r0*0.6||sph.center.distanceTo(T3.tgt)+sph.radius>r0*1.15) fitView(list.length);
+  }
   render3D();
 }
 /* ---------- exact 3D (OpenCascade, branch opencascade, owner 2026-12-09: "you can start rebuilding the 3D model") ----------
@@ -1043,10 +1130,11 @@ function occBuild(list){
 function rebuild3D(e,parts,name){
   rebuild3DMesh(e,parts,name);
   if(!T3.ok) return;
-  try{occBuild(Array.isArray(e)?e:[{e,parts,off:[0,0,0],pre:'',name}]);}catch(err){console.warn('Shape Builder 3D: exact 3D not used',err);}
+  /* Move3D: the exact solids are asked once the piece is put down, not at each step of a move */
+  if(!T3.drag) try{occBuild(Array.isArray(e)?e:[{e,parts,off:[0,0,0],pre:'',name}]);}catch(err){console.warn('Shape Builder 3D: exact 3D not used',err);}
   render3D();
 }
-return {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,rebuild3DMesh,orientPiece};
+return {T3,tex,libGray,libFin,libSweep,libFace,setMat,capRing,ringCurve,init3D,render3D,rebuild3D,rebuild3DMesh,orientPiece,recentre3D};
 };
 
 SB.make3DCuts=function({lookOf,gOf,T3,tex,libFace,setMat,render3D,polyArea,holeDepth,isEdgeCut,addFinish,addKey,LIVE,orientPiece,baseOf}){

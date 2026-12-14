@@ -82,12 +82,20 @@
     return { by, on };
   }
 
+  // Move3D: a Free-mode place {x, y, z} (x and z the centre, y the bottom, never below the ground), or null
+  function freeOf(pl) {
+    const f = pl && pl.free; if (!f || typeof f !== 'object') return null;
+    const x = num(f.x), y = num(f.y), z = num(f.z);
+    return x == null || y == null || z == null ? null : { x, y: Math.max(0, y), z };
+  }
+  /* Move3D: a piece put down in Free mode (place.free) is at its own place and takes no room in the even spacing of the rest;
+     a ground piece's place.z is its centre front to back from the middle (+ is the front). With neither, as before. */
   function placeAll(r) {
     const list = pieces(r), { by, on } = supports(list), out = {}, busy = {};
     // the pieces on the ground: automatic ones side by side, centred as a group; a typed x is the centre from the middle
     const ground = {};
     {
-      const auto = list.filter(p => on[p.uid] == null && num((p.place || {}).x) == null);
+      const auto = list.filter(p => on[p.uid] == null && num((p.place || {}).x) == null && !freeOf(p.place));
       const Ls = auto.map(p => dim(p.piece, 'length')), total = Ls.reduce((a, b) => a + b, 0) + GROUND_GAP * Math.max(0, auto.length - 1);
       let at = -total / 2;
       auto.forEach((p, i) => { ground[p.uid] = auto.length === 1 ? 0 : +(at + Ls[i] / 2).toFixed(6); at += Ls[i] + GROUND_GAP; });
@@ -95,8 +103,10 @@
     }
     const pos = uid => {
       if (out[uid]) return out[uid];
-      const me = by[uid], s = on[uid];
-      if (s == null || busy[uid]) { out[uid] = { x: ground[uid] || 0, y: 0, z: 0 }; return out[uid]; }
+      const me = by[uid], s = on[uid], fr = freeOf(me.place);
+      // Move3D (owner, 2026-12-14): a piece put down in Free mode is where it was put; what sits on it sits on its top
+      if (fr) { out[uid] = { x: fr.x, y: fr.y, z: fr.z, free: true }; return out[uid]; }
+      if (s == null || busy[uid]) { const gz = num((me.place || {}).z); out[uid] = { x: ground[uid] || 0, y: 0, z: gz != null ? gz : 0 }; return out[uid]; }
       busy[uid] = true;
       const S = pos(s), sp = by[s].piece, SL = dim(sp, 'length'), SW = dim(sp, 'width'), SH = dim(sp, 'height');
       const pl = me.place || NONE(), W = dim(me.piece, 'width'), typedX = num(pl.x), sb = num(pl.setback);
@@ -104,7 +114,7 @@
       if (typedX != null) x = S.x + typedX;
       else {
         // the automatic pieces on this support, root first then in stack order, spread with even gaps
-        const auto = list.filter(c => on[c.uid] === s && num((c.place || {}).x) == null);
+        const auto = list.filter(c => on[c.uid] === s && num((c.place || {}).x) == null && !freeOf(c.place));
         const Ls = auto.map(c => dim(c.piece, 'length')), n = auto.length, free = SL - Ls.reduce((a, b) => a + b, 0);
         const gap = Math.max(0, free) / (n + 1), i = auto.findIndex(c => c.uid === uid);
         let before = 0; for (let j = 0; j < i; j++) before += Ls[j];
@@ -455,6 +465,83 @@
     return out;
   }
 
+  /* ---------- Move3D (owner, 2026-12-14; docs\Move3D-Plan.md): right-drag a piece in the 3D view ----------
+     carried(root, uid)  -> [uid, and every piece that sits on it, directly or through others] (they move with it)
+     dragTo(root, uid, want, opt) -> { x, y, z, place, snaps:[words] }: where the piece goes when the mouse asks for want
+       {x, y, z} (x, z its centre, y its bottom, in the stone). opt: { mode: 'set' | 'free', place: placeAll's answer,
+       step: 2, near: 1, shift: in Free mode it moves up or down only }.
+       Set mode: on a support the piece slides on the support's top, its left-right place and setback in 2 in steps, and
+       centred, flush back, flush front and flush with either end win when within 1 in; it stays over the support. On the
+       ground: left-right and front-back in 2 in steps from the middle; centred, in line (z 0) and flush back or front with
+       another ground piece win when within 1 in. Free mode: anywhere, to 1/4 in, never below the ground; nothing snaps.
+     moveTo(root, uid, res, place) writes res.place into the piece's place. Set mode also types in the current left-right
+       place of the other automatic pieces on the same support (so even spacing does not move them into it); a freely placed
+       piece it carries moves along with it. */
+  const r4 = v => Math.round(v * 4) / 4, fx = v => +(+v).toFixed(6);
+  function carried(r, uid) {
+    const list = pieces(r), { on } = supports(list), out = [uid];
+    for (let i = 0; i < out.length; i++) list.forEach(p => { if (on[p.uid] === out[i] && out.indexOf(p.uid) < 0) out.push(p.uid); });
+    return out;
+  }
+  // a value on the grid, held in [lo, hi]; an anchor within near of the asked value wins (the nearest one)
+  function snapTo(v, step, lo, hi, anchors, near) {
+    let best = null;
+    anchors.forEach(a => { const d = Math.abs(v - a.at); if (a.at >= lo - 1e-9 && a.at <= hi + 1e-9 && d <= near + 1e-9 && (!best || d < best.d)) best = { d, at: a.at, word: a.word }; });
+    if (best) return { v: best.at, word: best.word };
+    return { v: Math.min(hi, Math.max(lo, Math.round(v / step) * step)), word: null };
+  }
+  function dragTo(r, uid, want, opt) {
+    const o = opt || {}, list = pieces(r), { by, on } = supports(list), at = o.place || placeAll(r), me = by[uid];
+    const cur = at[uid] || { x: 0, y: 0, z: 0 }, w = { x: num(want && want.x), y: num(want && want.y), z: num(want && want.z) };
+    if (w.x == null) w.x = cur.x; if (w.y == null) w.y = cur.y; if (w.z == null) w.z = cur.z;
+    if (!me) return { x: cur.x, y: cur.y, z: cur.z, place: {}, snaps: [] };
+    const L = dim(me.piece, 'length'), W = dim(me.piece, 'width');
+    if (o.mode === 'free') {
+      const x = fx(o.shift ? cur.x : r4(w.x)), z = fx(o.shift ? cur.z : r4(w.z)), y = fx(o.shift ? Math.max(0, r4(w.y)) : Math.max(0, cur.y));
+      return { x, y, z, place: { free: { x, y, z } }, snaps: [] };
+    }
+    const step = o.step > 0 ? o.step : 2, near = o.near >= 0 ? o.near : 1, s = on[uid], snaps = [];
+    if (s != null) {
+      const S = at[s] || { x: 0, y: 0, z: 0 }, sp = by[s].piece, SL = dim(sp, 'length'), SW = dim(sp, 'width'), SH = dim(sp, 'height');
+      const lim = Math.abs(SL - L) / 2, u = snapTo(w.x - S.x, step, -lim, lim,
+        [{ at: 0, word: 'Centred' }, { at: -lim, word: 'Flush left end' }, { at: lim, word: 'Flush right end' }], near);
+      const back = SETBACK_FROM === 'back';
+      // the setback asked for: from the support's front (or back) edge to the piece's front (or back) face
+      const sbOf = z => (back ? (z - W / 2) - (S.z - SW / 2) : (S.z + SW / 2) - (z + W / 2));
+      const zOf = sb => (back ? S.z - SW / 2 + sb + W / 2 : S.z + SW / 2 - sb - W / 2);
+      const lo = Math.min(0, SW - W), hi = Math.max(0, SW - W), mid = (SW - W) / 2;
+      const v = snapTo(sbOf(w.z), step, lo, hi, [{ at: mid, word: 'Centred front to back' }, { at: back ? 0 : SW - W, word: 'Flush back' }, { at: back ? SW - W : 0, word: 'Flush front' }], near);
+      if (u.word) snaps.push(u.word); if (v.word) snaps.push(v.word);
+      const centred = Math.abs(v.v - mid) < 1e-9;
+      return { x: fx(S.x + u.v), y: fx(S.y + SH), z: fx(centred ? S.z : zOf(v.v)), place: { x: fx(u.v), setback: centred ? null : fx(v.v), free: null }, snaps };
+    }
+    // on the ground
+    const zs = [{ at: 0, word: 'In line' }];
+    list.forEach(p => { if (p.uid === uid || on[p.uid] != null || !at[p.uid] || at[p.uid].free) return; const pw = dim(p.piece, 'width'), q = at[p.uid];
+      zs.push({ at: q.z - pw / 2 + W / 2, word: 'Flush back' }, { at: q.z + pw / 2 - W / 2, word: 'Flush front' }); });
+    const x = snapTo(w.x, step, -1e6, 1e6, [{ at: 0, word: 'Centred' }], near), z = snapTo(w.z, step, -1e6, 1e6, zs, near);
+    if (x.word) snaps.push(x.word); if (z.word) snaps.push(z.word);
+    return { x: fx(x.v), y: 0, z: fx(z.v), place: { x: fx(x.v), z: Math.abs(z.v) < 1e-9 ? null : fx(z.v), free: null }, snaps };
+  }
+  function moveTo(r, uid, res, place) {
+    const list = pieces(r), { by, on } = supports(list), at = place || placeAll(r), me = by[uid];
+    if (!me || !res || !res.place) return false;
+    const plOf = u => { if (u === 'main') return r.place || (r.place = NONE()); const sl = (r.stack || []).find(x => x.uid === u); return sl ? (sl.place || (sl.place = NONE())) : null; };
+    const pl = plOf(uid); if (!pl) return false;
+    const was = at[uid] || { x: 0, y: 0, z: 0 }, d = { x: res.x - was.x, y: res.y - was.y, z: res.z - was.z };
+    if (!res.place.free) {
+      // the other automatic pieces beside it keep the place they have now
+      const s = on[uid];
+      list.forEach(p => { if (p.uid === uid || on[p.uid] !== s || !at[p.uid] || freeOf(p.place) || num((p.place || {}).x) != null) return;
+        const q = plOf(p.uid); if (q) q.x = fx(at[p.uid].x - (s != null && at[s] ? at[s].x : 0)); });
+    }
+    Object.keys(res.place).forEach(k => { const v = res.place[k]; if (v == null) delete pl[k]; else pl[k] = typeof v === 'object' ? Object.assign({}, v) : v; });
+    if (pl.x === undefined) pl.x = null; if (pl.setback === undefined) pl.setback = null;
+    // freely placed pieces it carries go with it
+    carried(r, uid).slice(1).forEach(c => { const q = plOf(c), f = freeOf(q); if (f) q.free = { x: fx(f.x + d.x), y: fx(Math.max(0, f.y + d.y)), z: fx(f.z + d.z) }; });
+    return true;
+  }
+
   /* ids at the edge to the add-on (contract A2): the root's ids never change; an added piece's part 'main' is its uid */
   const partId = (uid, pid) => (uid === 'main' || !uid ? pid : (pid === 'main' ? uid : uid + '-' + pid));
   const key = (uid, k) => { if (uid === 'main' || !uid || k == null) return k; const s = String(k), i = s.indexOf('.'); return i < 0 ? partId(uid, s) : partId(uid, s.slice(0, i)) + s.slice(i); };
@@ -501,6 +588,6 @@
     return true;
   }
 
-  root.SBPlace = { placeAll, pieces, supports, canSit, addPiece, removePiece, partId, key, SETBACK_FROM, GROUND_GAP,
+  root.SBPlace = { placeAll, carried, dragTo, moveTo, freeOf, pieces, supports, canSit, addPiece, removePiece, partId, key, SETBACK_FROM, GROUND_GAP,
     PRESETS, anchorAt, parseExpr, evalRule, evalWord, choicesOf, paramValue, modelParams, modelLayout, modelCheck, MAX_PARTS };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

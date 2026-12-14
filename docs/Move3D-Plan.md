@@ -286,3 +286,17 @@ p3-selftest.js: a group with a `userData.joint` pad mesh maps no face and is kep
 3. Spot joint: pads 4 x 4 in, 2 in in from the edges, about every 24 in - and should it be a price line?
 4. Set mode keeps a piece on what it sits on; dropping a die onto another base is done with "Sits on" in the Assembly
    panel. Should Set mode also move a die onto another base when it is dragged over it?
+
+## Progress
+
+- **Step 1 (2026-12-14, done):** wheel-drag pan in every direction and double-click of the wheel to re-centre
+  (`T3.pan`, `aim3D`, `recentre3D`); browser autoscroll and the right-click menu stopped over the view; camera refit only
+  when the piece count changes, the builder asks (`T3.refit`: new stone, new item type) or the stone no longer fits;
+  right-drag moves a piece and what sits on it (`moveHooks` -> sb-app.js `mvStart/mvDrag/mvDrop/mvCancel`), Escape puts
+  it back; the Set / Free toggle `#move3dMode`; `place.z` and `place.free` in `SBPlace.placeAll`, `carried`, `dragTo`
+  (Set: 2 in grid, centred / flush back / flush front / flush ends within 1 in, stays over its support; ground: grid,
+  in line, flush with another ground piece; Free: 1/4 in, Shift up and down, never below the ground) and `moveTo` (typed
+  places for the automatic siblings, free pieces carried along); one undo step per move; Assembly panel: ground
+  Front-back offset, Free note with Put back on its support. Self tests in sb-selftest.js.
+- **Not yet:** contact snapping and no-overlap in Set mode, rock pitch heights and the spot joint, face stretching and its
+  two settings (sections 3 "Joint together" / "No overlaps" / rock pitch, and 4).

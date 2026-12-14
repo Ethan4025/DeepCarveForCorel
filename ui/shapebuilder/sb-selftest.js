@@ -2465,5 +2465,113 @@ if (B && B.LAST) {
   } else check(false, 'finish pictures: SBCore has no isBasePart / baseOf');
 }
 
+// ---- Move3D step 1 (owner, 2026-12-14; docs\Move3D-Plan.md): pan, right-drag to move a piece, Set and Free mode ----
+{
+  const pcs = (l, w, h) => ({ dims: { length: l, width: w, height: h } });
+  // placeAll: Free mode places and ground z; a die on a free base follows the base; none of it changes an old stone
+  {
+    const r = pcs(24, 6, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    const before = JSON.stringify(S.placeAll(r));
+    r.place.free = null; r.stack[0].place.z = null;
+    check(JSON.stringify(S.placeAll(r)) === before, 'Move3D: an empty free / z changes where the pieces are');
+    r.stack[0].place.free = { x: 10, y: 0, z: 3 };
+    let p = S.placeAll(r);
+    check(p.p2.free === true && near(p.p2.x, 10) && near(p.p2.z, 3), 'Move3D: a free base is not at its free place: ' + JSON.stringify(p.p2));
+    same(p.main, { x: 10, y: 8, z: 3 }, 'Move3D: the die on a free base does not follow the base');
+    r.stack[0].place.free = { x: 0, y: -5, z: 0 }; p = S.placeAll(r);
+    check(near(p.p2.y, 0), 'Move3D: a free piece goes below the ground');
+    delete r.stack[0].place.free; r.stack[0].place.z = -4; p = S.placeAll(r);
+    check(near(p.p2.z, -4) && near(p.main.z, -4), 'Move3D: ground z does not move the base and what is on it: ' + JSON.stringify(p));
+    // a free die takes no room in the even spacing of the dies left on the base
+    const t = pcs(20, 6, 30); S.addPiece(t, 'base', pcs(60, 14, 8)); S.addPiece(t, 'die', pcs(20, 6, 30));
+    t.stack[1].place.free = { x: 50, y: 0, z: 20 }; const q = S.placeAll(t);
+    check(near(q.main.x, 0) && near(q.p3.x, 50), 'Move3D: a free die still counts in the spacing of the others: ' + JSON.stringify(q));
+  }
+  // carried: the piece and everything on it
+  {
+    const r = pcs(24, 6, 30); S.addPiece(r, 'base', pcs(36, 14, 8)); S.addPiece(r, 'subbase', pcs(44, 18, 6));
+    check(S.carried(r, 'p3').sort().join() === 'main,p2,p3' && S.carried(r, 'p2').sort().join() === 'main,p2' && S.carried(r, 'main').join() === 'main', 'Move3D: carried is wrong: ' + S.carried(r, 'p3'));
+  }
+  // Set mode on a support: 2 in grid, anchors within 1 in, stays over the support
+  {
+    const r = pcs(24, 6, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    const go = (x, z) => S.dragTo(r, 'main', { x, y: 8, z }, { mode: 'set' });
+    let a = go(3.1, 0);
+    check(near(a.x, 4) && a.place.x === 4 && a.place.setback === null && near(a.y, 8), 'Move3D set: 3.1 does not go to 4 on the grid: ' + JSON.stringify(a));
+    a = go(0.8, 0); check(a.place.x === 0 && a.snaps.indexOf('Centred') >= 0, 'Move3D set: 0.8 in from the centre does not snap centred');
+    a = go(5.3, 0); check(a.place.x === 6 && a.snaps.indexOf('Flush right end') >= 0, 'Move3D set: 0.7 in from the right end does not snap flush');
+    a = go(-40, 0); check(a.place.x === -6 && near(a.x, -6), 'Move3D set: a die leaves its base: ' + JSON.stringify(a));
+    a = go(0, -3.5); check(a.place.setback === 8 && near(a.z, -4) && a.snaps.indexOf('Flush back') >= 0, 'Move3D set: flush back is not setback SW - W: ' + JSON.stringify(a));
+    a = go(0, 1.3); check(a.place.setback === 2 && near(a.z, 2), 'Move3D set: the setback is not on the 2 in grid: ' + JSON.stringify(a));
+    a = go(0, 3.6); check(a.place.setback === 0 && a.snaps.indexOf('Flush front') >= 0, 'Move3D set: flush front does not win');
+    // the drop: written to the place, the die's free place gone, automatic dies beside it keep their place
+    const t = pcs(20, 6, 30); S.addPiece(t, 'base', pcs(60, 14, 8)); S.addPiece(t, 'die', pcs(20, 6, 30));
+    t.place.free = { x: 1, y: 2, z: 3 }; const was3 = S.placeAll(t).p3.x;
+    const res = S.dragTo(t, 'main', { x: -21, y: 8, z: 0 }, { mode: 'set', place: S.placeAll(t) });
+    S.moveTo(t, 'main', res, S.placeAll(t));
+    const q = S.placeAll(t);
+    check(!t.place.free && t.place.x === -20 && near(q.main.x, -20), 'Move3D set: the drop is not written, or the free place is kept: ' + JSON.stringify(t.place));
+    check(near(q.p3.x, was3) && t.stack[1].place.x != null, 'Move3D set: the other automatic die moved when the first was put down: ' + q.p3.x + ' / ' + was3);
+  }
+  // Set mode on the ground: x and z on the grid, in line and flush with another ground piece
+  {
+    const b = pcs(24, 6, 30); S.addPiece(b, 'die', pcs(20, 10, 30));
+    const at = S.placeAll(b), go = (x, z) => S.dragTo(b, 'p2', { x, y: 0, z }, { mode: 'set', place: at });
+    let a = go(at.p2.x + 0.3, 5.1); check(near(a.z, 6) && a.place.z === 6 && a.y === 0, 'Move3D set: ground z is not on the grid: ' + JSON.stringify(a));
+    a = go(at.p2.x, 0.6); check(a.place.z === null && a.snaps.indexOf('In line') >= 0, 'Move3D set: in line does not win within 1 in');
+    a = go(at.p2.x, 2.3); check(near(a.z, 2) && a.snaps.indexOf('Flush back') >= 0 && go(at.p2.x, -2.3).snaps.indexOf('Flush front') >= 0, 'Move3D set: flush back with the other ground piece does not win: ' + JSON.stringify(a));
+    S.moveTo(b, 'p2', go(30, 6), at); const q = S.placeAll(b);
+    check(near(q.p2.x, 30) && near(q.p2.z, 6) && b.stack[0].place.z === 6, 'Move3D set: a ground piece is not put down where it was dragged: ' + JSON.stringify(q.p2));
+  }
+  // Free mode: no snaps, 1/4 in, never below the ground, Shift moves up and down only; what it carries comes along
+  {
+    const r = pcs(24, 6, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    const at = S.placeAll(r);
+    let a = S.dragTo(r, 'main', { x: 3.13, y: 99, z: -1.1 }, { mode: 'free', place: at });
+    check(near(a.x, 3.25) && near(a.z, -1) && near(a.y, 8) && a.snaps.length === 0 && a.place.free && near(a.place.free.x, 3.25), 'Move3D free: not to 1/4 in, or y moved without Shift: ' + JSON.stringify(a));
+    a = S.dragTo(r, 'main', { x: 50, y: 12.6, z: 50 }, { mode: 'free', place: at, shift: true });
+    check(near(a.x, 0) && near(a.z, 0) && near(a.y, 12.5), 'Move3D free: Shift does not move only up and down: ' + JSON.stringify(a));
+    a = S.dragTo(r, 'main', { x: 0, y: -9, z: 0 }, { mode: 'free', place: at, shift: true }); check(a.y === 0, 'Move3D free: a piece goes below the ground');
+    S.moveTo(r, 'main', S.dragTo(r, 'main', { x: 40, z: 0 }, { mode: 'free', place: at }), at);
+    check(r.place.on === 'p2' && r.place.free && r.place.free.x === 40, 'Move3D free: the support is not kept, or free not written: ' + JSON.stringify(r.place));
+    // the base moved in Free mode takes the free die with it
+    const at2 = S.placeAll(r); S.moveTo(r, 'p2', S.dragTo(r, 'p2', { x: 10, z: 0 }, { mode: 'free', place: at2 }), at2);
+    check(r.place.free.x === 50, 'Move3D free: a free die does not go with its base: ' + JSON.stringify(r.place.free));
+  }
+  // the 3D view: buttons, pan, re-centre, no autoscroll or menu, no refit or exact 3D during a move
+  {
+    const fs = require('fs'), s3 = fs.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8'), app = fs.readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8'), html = fs.readFileSync(path.join(path.dirname(__dirname), 'shapebuilder.html'), 'utf8');
+    check(s3.includes("el.addEventListener('contextmenu',ev=>ev.preventDefault());") && s3.includes("el.addEventListener('auxclick',ev=>{if(ev.button===1)ev.preventDefault();});") && s3.includes("el.addEventListener('mousedown',ev=>{if(ev.button===1)ev.preventDefault();});") && /'pointerdown',ev=>\{\s*if\(ev\.button===1\) ev\.preventDefault\(\);/.test(s3), 'sb-3d.js: the right-click menu or the wheel autoscroll is not stopped over the 3D view');
+    check(s3.includes("mode:btn===1?'pan':btn===2?'none':'orbit'") && s3.includes("if(btn===2){const mv=moveStart(ev)"), 'sb-3d.js: the wheel does not pan or the right button does not move a piece');
+    check(s3.includes('T3.cam.lookAt(A)') && s3.includes('function aim3D(){return T3.pan?T3.tgt.clone().add(T3.pan)'), 'sb-3d.js: render3D does not aim at the target plus the pan');
+    check(s3.includes('t-lastMid.t<350') && s3.includes('recentre3D()') && /function recentre3D\(\)\{[^\n]*T3\.pan\.set\(0,0,0\)/.test(s3), 'sb-3d.js: a double click of the wheel does not centre the stone again');
+    check(s3.includes('if(!T3.drag) try{occBuild(') && s3.includes('if(!T3.drag){\n    const box=new THREE.Box3()'), 'sb-3d.js: exact 3D or the camera fit runs during a move');
+    check(s3.includes("ev.key==='Escape'&&T3.drag==='move'"), 'sb-3d.js: Escape does not put a moved piece back');
+    check(app.includes('if(ED.open||ED.inplace||MED.open||T3.drag) return;') && /function mvDrop\(\)\{[\s\S]*?SBP\.moveTo\(ROOT,m\.uid,r,m\.place\);[\s\S]*?clearTimeout\(HIST\.timer\); snap\(\); refresh\(true\);/.test(app), 'sb-app.js: a move is not one undo step at the drop');
+    check(/<button[^>]*id="move3dMode"[^>]*aria-pressed="false"[^>]*title="Set mode: right-drag/.test(html) && html.includes('wheel-drag to pan, right-drag to move a piece') && app.includes("const HINT3D='Click a face to set its finish. Drag to turn, wheel-drag to pan, right-drag to move a piece, scroll to zoom.'"), 'shapebuilder.html / sb-app.js: no Set / Free mode button, or the 3D hints do not name the new buttons');
+  }
+  // the builder: a move then Undo puts the place back (the page functions under node)
+  {
+    const C = loadBuilder(), T3 = C && C.T3;
+    if (C && C.LAST && T3) {
+      C.P = C.newPiece('tablet'); C.refresh(true);
+      const R = C.ROOT; S.addPiece(R, 'base', C.newPiece('base')); C.refresh(true);
+      const keep = JSON.stringify(R.place);
+      // as sb-3d.js does: start, drag, drop (the hooks are the ones given to make3D)
+      const hk = C.moveHooks;
+      check(hk && hk.can('active') === true, 'Move3D: the builder will not move a piece of an assembly');
+      if (hk && hk.can('active') === true) {
+        const from = hk.start('active'); T3.drag = 'move';
+        const r = hk.drag({ x: from.x + 4.2, y: from.y, z: from.z }, false); T3.drag = null; hk.drop();
+        check(r && near(r.x, from.x + 4) && C.ROOT.place.x === 4, 'Move3D: the drop did not write the place: ' + JSON.stringify(C.ROOT.place));
+        C.stepHist(-1);
+        check(JSON.stringify(C.ROOT.place) === keep, 'Move3D: Undo does not put the place back: ' + JSON.stringify(C.ROOT.place) + ' / ' + keep);
+      }
+      C.P = C.newPiece('tablet'); C.refresh(true);
+      check(C.moveHooks.can('active') === 'Add a base or another piece to move pieces.', 'Move3D: a single stone can be moved');
+    } else check(false, 'Move3D: the builder did not load for the move test');
+  }
+}
+
 bad.forEach(b => console.log('sb-selftest: ' + b));
 if (bad.length) process.exitCode = 1;

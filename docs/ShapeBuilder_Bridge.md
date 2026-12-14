@@ -1134,6 +1134,11 @@ ROOT.nextUid = 3
 - A sub-base is item type `base` with role `subbase`. Only `base` / `subbase` pieces can be in `on`: a die sits on a base
   or sub-base, a base on a sub-base or the ground, a sub-base on the ground. A cycle or a missing `on` falls to the ground.
 - Not offered for an item of family `assembly` (Columbarium).
+- Move3D (owner, 2026-12-14; docs\Move3D-Plan.md), both optional, so a stone without them is placed as before:
+  `place.z: null | number` (a ground piece's centre front to back from the middle, + is the front; Set mode or the
+  Assembly panel) and `place.free: null | {x, y, z}` (Free mode in the 3D view: the piece's own place in the stone, x and
+  z its centre, y its bottom; `on` is kept). Written by right-dragging a piece in the 3D view (`SBPlace.dragTo` /
+  `moveTo`); no add-on code reads them, they travel in the piece JSON.
 
 ### A2. Part ids
 
@@ -1155,6 +1160,9 @@ centre from the support's centre. `setback == null`: centred front to back; else
 setback is the gap from the support's **front** edge to the piece's front face (open owner question: docs\Later.md).
 Export positions are relative to the root die: (piece offset + part pos) - (root offset + root part pos), so a base
 under the die has a negative y.
+Move3D: a piece with `place.free` is at `free` (`o.free = true`, y never below 0) and takes no room in the even spacing
+of the others; what sits on it sits on its top. A ground piece with `place.z` is at that z. The 3D view, the 2D views of
+the other pieces, `insert` (drawing and face pages), exact 3D / Save STEP and the 3D Proof all take positions from here.
 
 ### A4. `insert` (section 3.4)
 
