@@ -540,6 +540,13 @@ label.opt.pp input, label.opt.send input { flex: none; margin: 0; accent-color: 
 .placeholder.lib { padding-top: 12px; }
 .lib-top { display: flex; align-items: center; gap: 8px; }
 .lib-top .spacer { flex: 1; }
+.lib-top.lib-src { margin-bottom: 8px; }
+/* the online library's folders: a tree (a folder's children show when it or one inside it is picked) */
+.lib-tree { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin-top: 8px; }
+.lib-tree .lib-chip { align-self: flex-start; max-width: 100%; }
+.lib-tree .lib-chip .lib-chip-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-online-send { display: flex; flex-direction: column; gap: 6px; }
+.lib-online-send label.opt.send { padding: 0; }
 .lib-search { margin-top: 8px; }
 .lib-search input { height: 28px; }
 .placeholder p.lib-where { margin-top: 6px; font-size: var(--fs-sm); line-height: 15px; color: var(--gray-500); overflow-wrap: anywhere; }

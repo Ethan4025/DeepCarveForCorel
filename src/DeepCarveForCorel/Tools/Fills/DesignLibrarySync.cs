@@ -81,6 +81,8 @@ namespace DeepCarve.Corel.Tools
                 var ui = System.Windows.Application.Current?.Dispatcher;
                 var t = new Thread(() =>
                 {
+                    // the online library's cache expires even when the site is not reached (60 days unused or unverified)
+                    try { OnlineLibrary.Sweep(DateTime.UtcNow); } catch (Exception ex) { Log.Write("online library: cache not tidied: " + ex.Message); }
                     try
                     {
                         Thread.Sleep(TimeSpan.FromSeconds(20));
@@ -124,6 +126,9 @@ namespace DeepCarve.Corel.Tools
             Log.Write("library: catalogue " + (string)c["version"] + (old != null && (string)old["version"] == (string)c["version"] ? " (same)" : "")
                 + ", " + ((JArray)c["granites"]).Count + " granites, " + ((JArray)c["paints"]).Count + " paints, " + ((c["leaf"] as JArray)?.Count ?? 0) + " leaf"
                 + (c["company"] is JObject co ? " for " + (string)co["name"] : " (stock)"));
+            // the online library's cache (OnlineLibrary): a catalogue for this install's own company restarts its 60 days
+            if (FolderForTest == null || OnlineLibrary.CacheDirForTest != null)
+                OnlineLibrary.CatalogFetched(key != null && machine != null && c["company"] is JObject);
             var changed = await SyncGranitesAsync(http, (JArray)c["granites"], root, cancel).ConfigureAwait(false);
             // Art and fonts are not copied in bulk (owner, 2026-12-13): art comes one piece at a time onto the art board, fonts
             // install against their license count. DesignLibraryFiles holds the install code until those are built.

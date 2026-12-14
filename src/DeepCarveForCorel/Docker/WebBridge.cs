@@ -410,6 +410,8 @@ namespace DeepCarve.Corel
                     case LibraryBridge.ReplaceEmblem:
                     case LibraryBridge.Resize:
                     case LibraryBridge.Delete:
+                    case LibraryBridge.Online:
+                    case LibraryBridge.OnlinePlace:
                         result = await LibraryBridge.RunAsync(action, payload);
                         break;
                     case "printProof":            // the page has put the proof sheet in its print layout

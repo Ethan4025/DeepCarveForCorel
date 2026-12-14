@@ -167,6 +167,12 @@
   <!-- Library tab: the shop library of monument templates and emblems (ui/orders-library.js, Docker\LibraryBridge.cs;
        owner, 2026-12-09), then Import Monu-Cad as before -->
   <section class="module placeholder lib" id="mod-library" hidden>
+    <div class="lib-top lib-src">
+      <div class="seg" role="group" aria-label="Where the designs come from">
+        <button type="button" data-lib="source" data-source="pc" aria-pressed="true" title="Your shop library folder">This PC</button>
+        <button type="button" data-lib="source" data-source="online" aria-pressed="false" title="Your company's online library and DeepCarve's stock designs, brought in one at a time">Online library</button>
+      </div>
+    </div>
     <div class="lib-top">
       <div class="seg" role="group" aria-label="Monuments or emblems">
         <button type="button" data-lib="kind" data-kind="monument" aria-pressed="true">Monuments</button>
@@ -194,8 +200,14 @@
       <label class="field"><span class="f-label">Name</span><input id="libName" type="text" maxlength="120"/></label>
       <label class="field"><span class="f-label">Folder</span><select id="libFolder"></select></label>
       <label class="field"><span class="f-label">Tags</span><input id="libTags" type="text" maxlength="200"/>
-        <span class="f-hint">Words to search by, with commas between them.</span></label>
+        <span class="f-hint">Words to search by, with commas between them (for example: crosses, roses). It is found in the folder of each tag.</span></label>
       <p id="libShopOnly" class="f-hint" hidden>It came from Monu-Cad, so it is marked Shop only: it stays in this shop and is never synced.</p>
+      <div id="libOnlineBox" class="lib-online-send">
+        <label class="opt send"><input type="checkbox" id="libOnlineSend"/><span class="o-name">Also put it in our online library</span></label>
+        <label class="field" id="libAudienceRow" hidden><span class="f-label">Who sees it</span>
+          <select id="libAudience"><option value="org">Our organization</option><option value="children">Our child accounts (once linked)</option></select></label>
+        <p id="libOnlineOff" class="f-hint" hidden></p>
+      </div>
       <p class="lib-acts"><button type="submit" id="libSaveBtn" class="btn-navy">Save</button> <button type="button" class="btn-sec" data-lib="saveCancel">Cancel</button></p>
     </form>
 
