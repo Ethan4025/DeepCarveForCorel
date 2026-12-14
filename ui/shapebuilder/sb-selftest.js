@@ -578,7 +578,11 @@ if (B && B.LAST) {
       check((where === 'all') === sides.some(p => p.p.length > 4), bt + ' ' + where + ': the sides are ' + (where === 'all' ? 'not ' : '') + 'cut');
       // (owner, 2026-12-10: Scalloped has a bevelled margin, a band of the face's drawing; with the margin set to 0 it has none)
       const bs = () => B.exportDesign().parts[0].front.bands.filter(b => /\.b_/.test(b.key));
-      check(bs().length > 0 && bs().every(b => b.name === 'Scalloped Border Margin' && Math.abs(b.w - 1) < 1e-6) && Math.abs(B.facesSVG(B.LAST.e, B.LAST.parts).facets.find(f => f.key === 'main.front').w - (where === 'all' ? 34 : 36)) < 1e-6, bt + ' ' + where + ': the margin is not drawn on the face: ' + JSON.stringify(bs().map(b => [b.name, b.w])));
+      // owner, 2026-12-14: the scallops point outwards, so the bevelled margin mitres in a little past its 1" where it rounds
+      // each outward point. Along the top the panel still spans the full 36; cut on both sides too ('all'), the panel loses a
+      // bit more than 1" to that mitre on each side, landing near 33.7 rather than a clean 34.
+      const fw = () => B.facesSVG(B.LAST.e, B.LAST.parts).facets.find(f => f.key === 'main.front').w;
+      check(bs().length > 0 && bs().every(b => b.name === 'Scalloped Border Margin' && Math.abs(b.w - 1) < 1e-6) && (where === 'all' ? (fw() > 33 && fw() < 34.5) : Math.abs(fw() - 36) < 1e-6), bt + ' ' + where + ': the margin is not drawn on the face: ' + JSON.stringify(bs().map(b => [b.name, b.w])) + ' faceW ' + fw().toFixed(3));
       T.border.margin = 0; B.refresh(true);
       check(!bs().length && !B.LAST.parts[0].front.border.margin, bt + ' ' + where + ': a margin of 0 still has a band on the face');
     }
@@ -603,12 +607,14 @@ if (B && B.LAST) {
         const what = 'scalloped margin, ' + top + ', ' + where;
         mk(where, null, top); const o = B.LAST.parts[0].front, M = o.border && o.border.margin;
         check(!!M && M.w === 1 && M.d === 0.5 && M.fin === 'polished' && M.t.id === 'edge:bevel' && near(M.run, o.border.run), what + ': the margin is ' + JSON.stringify(M && { w: M.w, d: M.d, fin: M.fin, run: M.run }));
-        // the inner line follows the scalloped line in: never nearer to it than nine tenths of the margin but where it ends against a plain
-        // side (within 1.7" of an end of its run), and on the stone
+        // the inner line follows the scalloped line in: most of it (over four fifths) a full ~1" in, and never pinched below
+        // 0.6" even where the bevel mitres around an outward point or into a scoop — except where it ends against a plain side
+        // (within 1.7" of an end of its run); and on the stone. (owner, 2026-12-14: the outward-pointing scallops mitre the
+        // bevel closer to the line at the tightest turns than the old inward bellies did, so the floor is 0.6", not 0.9".)
         const bands = B.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.b_front');
         const xy = q => ({ x: q[0], y: q[1] }), inner = [].concat(...bands.map(b => b.inner)).map(xy);
         const ends = [].concat(...bands.map(b => [b.points[0], b.points[b.points.length - b.inner.length - 1]])).map(xy), byEnd = q => ends.some(z => Math.hypot(q.x - z.x, q.y - z.y) < 1.7);
-        check(bands.length >= 1 && inner.length > 20 && inner.every(q => toLine(q, o.poly) > 0.9 || byEnd(q)) && inner.filter(q => toLine(q, o.poly) > 0.9).length > inner.length * 0.8 && inner.every(q => q.x > -1e-6 && q.x < 36 + 1e-6 && q.y > -1e-6 && q.y < 24 + 1e-6), what + ': the margin’s inner line does not follow the scallops 1" in (' + inner.length + ' points, nearest ' + Math.min(...inner.filter(q => !byEnd(q)).map(q => toLine(q, o.poly))).toFixed(3) + ')');
+        check(bands.length >= 1 && inner.length > 20 && inner.every(q => toLine(q, o.poly) > 0.6 || byEnd(q)) && inner.filter(q => toLine(q, o.poly) > 0.9).length > inner.length * 0.8 && inner.every(q => q.x > -1e-6 && q.x < 36 + 1e-6 && q.y > -1e-6 && q.y < 24 + 1e-6), what + ': the margin’s inner line does not follow the scallops 1" in (' + inner.length + ' points, nearest ' + Math.min(...inner.filter(q => !byEnd(q)).map(q => toLine(q, o.poly))).toFixed(3) + ')');
         // the quote: the border, and its margin per linear foot of the run under the border's group, in its finish
         const ln = mline();
         check(!!ln && ln.key === 'main.b_front' && ln.group === 'b_scallop' && ln.unit === 'linft' && ln.finish === 'polished' && ln.size === 'margin' && ln.shape === 'edge:bevel' && near(ln.qty, ftOf(M.run)) && /Scalloped, Bevel or Chamfer 1" .* Polished$/.test(ln.label) && B.LAST.q.lines.filter(l => l.key === 'main.border').length === 1, what + ': the margin’s quote line is ' + JSON.stringify(ln));

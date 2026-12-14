@@ -1440,9 +1440,10 @@ function borderOf(e){
   const margin=tm&&mt&&mt.id===(tm.profile||'edge:bevel')&&mt.nodes&&mw>0&&md>0?{w:Math.max(0.125,Math.min(room,rep.pitch/2,mw)),d:Math.max(0.0625,md),t:mt,
     fin:b.mfinish||tm.finish||'polished',faces:b.faces==='both'?['front','back']:['front']}:null;
   if(!rep&&!band) return null;
-  /* owner, 2026-12-14: the new Shell Rock band picks its own edges (b.sides: any of top/bottom/left/right, the bottom
-     included), "so it goes by edge". A repeat (Scalloped) keeps the old where (the top, or the top and both sides). */
-  const where=tb&&Array.isArray(b.sides)?b.sides.filter(s=>s==='top'||s==='bottom'||s==='left'||s==='right')
+  /* owner, 2026-12-14: every border picks its own edges (b.sides: any of top/bottom/left/right, the bottom included), "so
+     it goes by edge" — a band (Shell Rock) and a repeat (Scalloped) alike. Older data that kept where (the top, or the
+     top and both sides) is read that way when it has no sides. */
+  const where=Array.isArray(b.sides)?b.sides.filter(s=>s==='top'||s==='bottom'||s==='left'||s==='right')
     :(b.where==='all'?['top','left','right']:['top']);
   return {t,rep,band,margin,where,fin:band?band.fin:(b.finish||'polished')};
 }
@@ -1479,16 +1480,20 @@ function borderOutline(o,e,crown){
     if(!B.where.includes(pc.tag)||(crown&&pc.tag==='top')||pc.p.length<2) return pc;
     const Q=pc.p, cum=[0]; for(let i=1;i<Q.length;i++) cum.push(cum[i-1]+dist(Q[i-1],Q[i]));
     const len=cum[cum.length-1]; if(len<R.pitch*0.6) return pc;
-    /* an even count on the top keeps a high point in the middle, so a top that peaks there keeps its Height */
+    /* an even count on the top keeps a point in the middle, so a top that peaks there keeps its Height */
     const n=pc.tag==='top'&&!R.jitter?2*Math.max(1,Math.round(len/R.pitch/2)):Math.max(1,Math.round(len/R.pitch));
-    /* the low points between repeats (0..1 along the side), each with its own share of the depth */
-    const cusp=[],fac=[]; for(let k=0;k<n;k++){cusp.push((k+0.5+(R.jitter?(rnd()-0.5)*0.6*R.jitter:0))/n);fac.push(1-(R.jitter?rnd()*0.55*R.jitter:0));}
+    /* owner, 2026-12-14: the scallops point outwards. The points sit on the outline — at the two corners and at every
+       repeat boundary (bnd, 0..1 along the side) — and the round scoop is cut in between them, so each side begins and
+       ends with a point on the outline. The line that follows it in (the margin) and the corner it shares with the next
+       side both have room there, where the old inward-pointing scallops started each side mid-scoop and left none. Each
+       scoop takes its own share of the depth (fac); the node profile (mAt) is 0 at the boundaries, deepest mid-scoop. */
+    const bnd=[],fac=[]; for(let k=0;k<=n;k++) bnd.push(k/n+(k>0&&k<n&&R.jitter?(rnd()-0.5)*0.6*R.jitter/n:0));
+    for(let k=0;k<n;k++) fac.push(1-(R.jitter?rnd()*0.55*R.jitter:0));
     const at=s=>{let i=1;while(i<Q.length-1&&cum[i]<s)i++;const a=Q[i-1],b=Q[i],sl=cum[i]-cum[i-1],k=sl>1e-9?(s-cum[i-1])/sl:0,tx=sl>1e-9?(b.x-a.x)/sl:1,ty=sl>1e-9?(b.y-a.y)/sl:0;return {p:lerp(a,b,k),n:V(-ty*sg,tx*sg)};};
     const out=[Q[0]], K=10;
-    const span=(t0,t1,u0,u1,f0,f1)=>{for(let j=1;j<=K;j++){const k=j/K, u=u0+(u1-u0)*k, a=at((t0+(t1-t0)*k)*len), dep=R.depth*mAt(u)*(f0+(f1-f0)*k);out.push(add(a.p,mul(a.n,dep)));}};
-    span(0,cusp[0],0.5,1,fac[0],fac[0]);
-    for(let k=1;k<n;k++) span(cusp[k-1],cusp[k],0,1,fac[k-1],fac[k]);
-    span(cusp[n-1],1,0,0.5,fac[n-1],fac[n-1]);
+    /* one scoop over [t0,t1]: u runs 0..1, the depth 0 at each end (a point on the outline) and deepest in the middle */
+    const span=(t0,t1,f)=>{for(let j=1;j<=K;j++){const u=j/K, a=at((t0+(t1-t0)*u)*len), dep=R.depth*mAt(u)*f;out.push(add(a.p,mul(a.n,dep)));}};
+    for(let k=0;k<n;k++) span(bnd[k],bnd[k+1],fac[k]);
     out[out.length-1]=Q[Q.length-1]; run+=len;
     return Object.assign({},pc,{p:out});
   });
@@ -3140,15 +3145,15 @@ function borderRows(){
   const rep=!!t&&t.repeat!==false, band=t&&t.band&&+t.band.w>0?t.band:null, mg=rep&&!band&&t.margin&&+t.margin.w>0?t.margin:null, m=LAST&&LAST.parts&&LAST.parts.find(p=>p.id==='main'), wings=!!((band||mg)&&m&&m.front&&m.front.wings);
   /* a repeat under a Ridge or Apex top is cut down the sides only (borderOutline) */
   const crown=!!(rep&&!band&&m&&m.front&&m.front.crown);
-  /* owner, 2026-12-14: a band (Shell Rock) picks its own edges, "so it goes by edge". b.sides is any of the four; an older
-     band kept where (the top, or the top and both sides), so read that the first time. A band round all four edges is a
-     closed ring, not yet watertight (borderOf keeps it open, leaving the bottom), so the UI says so. */
+  /* owner, 2026-12-14: every border picks its own edges with these boxes, "so they go by edge" — a band (Shell Rock) and a
+     repeat (Scalloped) alike. b.sides is any of the four; an older border kept where (the top, or the top and both sides),
+     so read that the first time. A Shell Rock band never takes to the bottom (the stone sits there), so its Bottom box does
+     nothing; a Scalloped cut can follow any of the four, the bottom included, and stays watertight either way. */
   const bandSidesOf=()=>Array.isArray(b.sides)?b.sides:(b.where==='all'?['top','left','right']:['top']);
   const sideChk=(key,lab)=>chkI(lab,()=>bandSidesOf().includes(key),v=>{if(!Array.isArray(b.sides))b.sides=bandSidesOf().slice();const s=b.sides,i=s.indexOf(key);if(v){if(i<0)s.push(key);}else if(i>=0)s.splice(i,1);});
   return [h('h3',{text:'Border'}),
     row('Border',selI([['','None']].concat(list.map(x=>[x.id,x.name])),()=>b?b.type:'',v=>{P.border=v?newBorder(v,b):null;},{label:'Border'}),b&&t&&rep?editBtn('border','border.type'):null),
-    b&&t?[band?row('Goes Along',sideChk('top','Top'),sideChk('bottom','Bottom'),sideChk('left','Left'),sideChk('right','Right'))
-      :row('Goes Along',selI(crown?[['top','The top (not cut on this top)'],['all','Both sides']]:[['top','The top'],['all','The top and both sides']],()=>b.where==='all'?'all':'top',v=>{b.where=v;},{label:'Border goes along'})),
+    b&&t?[row('Goes Along',sideChk('top','Top'),sideChk('bottom','Bottom'),sideChk('left','Left'),sideChk('right','Right')),
       band?[row('Comes onto the Face by',numI(()=>+b.band>0?+b.band:+band.w,v=>{b.band=v;},{min:0.25,label:'Border comes onto the face by'})),
         /* owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"" */
         row('Below the Polish',numI(()=>b.below!==''&&b.below!=null?+b.below:+(band.depth||0),v=>{b.below=v;},{min:0,max:BAND_DEPTH_MAX,step:0.125,label:'Border below the polish'})),
@@ -3156,7 +3161,7 @@ function borderRows(){
         h('div',{class:'sub',text:'The outline stays as it is. The band is '+finOf(band.finish||'rock').name+' from the outline in to a line on the face, and lies Below the Polish by the depth typed (1/4" to 3/8" is usual; 0 to 1" can be typed, 0 is level with the face), with a step down along that line. The stone is that much thinner under the band. The panel inside that line keeps the face\u2019s finish and is the part that is engraved. The band takes the place of an edge set on the same edges of the face (Finishing, Edges).'+(wings?' It is not made on a stone with wings.':'')})]:null,
       rep?[row('Size of Each',numI(()=>+b.pitch||+d.w||4,v=>{b.pitch=v;},{min:0.5,label:'Border size of each'})),
         row('Depth',numI(()=>b.depth!==''&&b.depth!=null?+b.depth:(+d.h||0.75),v=>{b.depth=v;},{min:0,label:'Border depth'})),
-        h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'+(crown?' This top slopes up from a straight line, so the border is not cut along the top: it is cut down both sides only.'+(b.where==='all'?'':' Pick Both sides to cut it.'):'')})]:null,
+        h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'+(crown?' This top slopes up from a straight line, so the border is not cut along the top (the Top box does nothing here). Tick Left and Right to cut it down the sides.':'')})]:null,
       /* owner, 2026-12-10: the margin a scalloped border has inside its line ("a row of scallops with a bevelled margin") */
       mg?[row('Margin',numI(()=>b.margin!==''&&b.margin!=null?+b.margin:+mg.w,v=>{b.margin=v;},{min:0,label:'Border margin'})),
         row('Margin Drop',numI(()=>b.mdepth!==''&&b.mdepth!=null?+b.mdepth:+mg.d,v=>{b.mdepth=v;},{min:0.0625,label:'Border margin drop'})),
