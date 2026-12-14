@@ -249,7 +249,7 @@ namespace DeepCarve.Corel.Proof3D
                 var vs = new FaceVectorPure.VShape { d = FaceVectorPure.PathData(els, ox, oy, k) };
                 // correctness review 2026-12-09: a font's letters fill by the nonzero rule (overlapping strokes of script
                 // fonts are not holes)
-                if (text) vs.rule = "nonzero";
+                if (text) { vs.rule = "nonzero"; vs.text = true; }
                 try { vs.src = s.StaticID; } catch { }
                 if (string.IsNullOrEmpty(vs.d)) { Skip(text ? "text" : "shape"); continue; }
                 Paint(s, vs, k, granites, said, Skip);

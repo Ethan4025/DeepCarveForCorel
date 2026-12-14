@@ -31,9 +31,36 @@
   </span>
   <span class="grow"></span>
   <button type="button" class="sec" id="p3Load" title="Read the stones in the drawing again, with each face page's design on its side">Load Again</button>
+  <button type="button" class="sec" id="p3Disp" disabled title="Send this monument at its real size to your Virtual Display library, with or without the lettering and the design, to place it later in Edit yard">Add to Display</button>
   <button type="button" class="sec" id="p3Ar" disabled title="Save an iPhone and iPad file (.usdz) and an Android file (.glb) of the stones at real size in the order's proofs\3D folder, then open that folder">Make AR file</button>
   <button type="button" class="primary" id="p3Save" disabled title="Save the view as turned now as a new proof version of the order and upload it to DeepCarve">Save Picture</button>
 </footer>
+<!-- Add to Display (owner, 2026-12-12): the two questions, then the monument goes to the Virtual Display library -->
+<div class="p3dlg" id="p3DispDlg" role="dialog" aria-modal="true" aria-labelledby="p3DispT" hidden>
+  <form class="p3box" id="p3DispForm">
+    <h2 id="p3DispT">Add to Display</h2>
+    <p class="p3sub">The monument goes to your Virtual Display library at its real size. Place it later in Edit yard &gt; Add monument &gt; From my library.</p>
+    <label class="p3fld">Name in the library <input id="p3DispName" maxlength="100" autocomplete="off" spellcheck="false" /></label>
+    <label class="p3fld" id="p3DispWhere" hidden>Display <select id="p3DispPick"></select>
+      <span class="p3hint" id="p3DispPickHint"></span></label>
+    <fieldset class="p3q">
+      <legend>Include the lettering?</legend>
+      <label><input type="radio" name="p3DispText" value="yes" checked /> Yes</label>
+      <label><input type="radio" name="p3DispText" value="no" /> No</label>
+      <span class="p3hint" id="p3DispTextHint"></span>
+    </fieldset>
+    <fieldset class="p3q">
+      <legend>Include the design?</legend>
+      <label><input type="radio" name="p3DispDesign" value="yes" checked /> Yes</label>
+      <label><input type="radio" name="p3DispDesign" value="no" /> No</label>
+      <span class="p3hint" id="p3DispDesignHint"></span>
+    </fieldset>
+    <div class="p3acts">
+      <button type="button" class="sec" id="p3DispNo">Cancel</button>
+      <button type="submit" class="sec go" id="p3DispGo">Add to Display</button>
+    </div>
+  </form>
+</div>
 <script src="common/call-bridge.js"></script>
 <script src="common/page-kit.js"></script>
 <script src="proof3d/p3-host.js"></script>
@@ -48,6 +75,7 @@
 <script src="proof3d/p3-glb.js"></script>
 <script src="proof3d/p3-usdz.js"></script>
 <script src="proof3d/p3-export.js"></script>
+<script src="proof3d/p3-display.js"></script>
 <script src="proof3d/p3-app.js"></script>
 </body>
 </html>

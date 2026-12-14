@@ -176,6 +176,8 @@ namespace DeepCarve.Corel.Proof3D
             public int src;
             /// <summary>A sunk panel's drawn shadow: drawn only while the design is shown flat (carving draws real shadows).</summary>
             public bool shadow;
+            /// <summary>Live CorelDRAW text (lettering). Add to Display (2026-12-12) leaves it out when the lettering is not wanted.</summary>
+            public bool text;
         }
 
         /// <summary>The outline of a shape as the page reads it: { color, w (inches), behind }.</summary>
@@ -204,6 +206,7 @@ namespace DeepCarve.Corel.Proof3D
             {
                 var o = new JObject { ["d"] = s.d, ["rule"] = s.rule, ["fill"] = s.fill, ["granite"] = s.granite, ["a"] = Math.Round(s.a, 3), ["line"] = s.line, ["id"] = s.id, ["src"] = s.src };
                 if (s.shadow) o["shadow"] = true;
+                if (s.text) o["text"] = true;
                 list.Add(o);
             }
             var cls = classes == null ? new JArray() : JArray.FromObject(classes);
