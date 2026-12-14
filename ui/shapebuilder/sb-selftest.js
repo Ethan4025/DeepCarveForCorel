@@ -1097,6 +1097,11 @@ if (B && B.LAST) {
             {
               const size = (P, L, W, H, rise) => { P.dims.length = L; P.dims.width = W; P.dims.height = H; P.rise = rise; };
               const margins = P => bevels(P, [['left', 'edge:margin', ''], ['right', 'edge:margin', '']]);
+              // owner, 2026-12-14: the polish margin for the top of a tablet's (or slant's) ends is the Margin edge on the
+              // end-top edges. It must run DOWN the end (a polished band below the top), not across the top: the Margin's def
+              // keeps its sized dimension down the side (def.h > def.w), so edgeGet lays the band on the end, not the top face.
+              { const md = C.typeOf('edge:margin', 'edge').def; check(md && md.h > md.w, 'the Margin edge no longer runs down the side (def.h > def.w): a Margin on an end-top edge would polish across the top, not a band down the end'); }
+              const endTop = P => { P.edges = { 'main.top~left': { type: 'edge:margin', size: '2', finish: 'polished' }, 'main.top~right': { type: 'edge:margin', size: '2', finish: 'polished' } }; };
               for (const [what, set] of [
                 // a fold closed up at an OG corner left its point 0.0015" from the next (insetRing: points under 0.004" made one)
                 ['shell rock all round, 4" OG corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'og', 4); P.border = shell('all', { band: 2 }); }],
@@ -1117,7 +1122,10 @@ if (B && B.LAST) {
                 ['a bevel along the middle half of the top, 2" round corners', P => { cnr(P, 'round', 2); P.edges = { 'main.front~top': { type: 'edge:bevel', size: '1', finish: 'polished', run: { from: 9, to: 27, out: 0 } } }; }],
                 ['a Scalloped border all round with no margin, check corners, apex top, a Margin on both side arrises', P => { P.top = 'top:apex'; cnr(P, 'check', 2); P.border = Object.assign(scal('all'), { margin: 0 }); margins(P); }],
                 ['Shell Rock all round, 6" OG corners, oval top 48 x 10 x 30, 1" bevels', P => { size(P, 48, 10, 30, 5); P.top = 'top:oval'; cnr(P, 'og', 6); P.border = shell('all'); bevels(P, [['top', 'edge:bevel', '1'], ['left', 'edge:bevel', '1'], ['right', 'edge:bevel', '1']]); }],
-                ['a Scalloped border along the top, 6" round corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'round', 6); P.border = scal('top'); }]
+                ['a Scalloped border along the top, 6" round corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'round', 6); P.border = scal('top'); }],
+                // a polish margin for the top of the ends: the Margin edge on the top~end edges, a polished band down each end
+                ['a Margin along the top of both ends, flat top', P => { endTop(P); }],
+                ['a Margin along the top of both ends, serpentine top', P => { P.top = 'top:serp'; endTop(P); }]
               ]) { const r = stone(set); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); }
               // a tablet on a base with a Bevel Front: the tablet's bottom lies on the base and is left out of the file on purpose,
               // which is not a gap (Export 3D and Make AR file say nothing), and the base is closed
