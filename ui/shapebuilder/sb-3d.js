@@ -995,6 +995,15 @@ function rebuild3DMesh(e,parts,name){
   });
   /* owner, 2026-12-09: every face of the piece points out of it (the 3D Proof and Export 3D read these meshes) */
   try{orientPiece(G);}catch(err){console.warn('Shape Builder 3D: the faces were not turned out',err);}
+  /* Move3D step 2 (owner, 2026-12-14): the spot joint (setting pads) that fills the gap under a piece set on the highest
+     point of a rock pitch face (sb-place.js placeAll: item.joints, each pad {x, y, z, w, d, t} from the piece's place).
+     Setting compound grey; no key: not picked, no finish, no face page, no carving; a stone of its own in Export 3D. */
+  (item.joints||[]).forEach(j=>(j.pads||[]).forEach(pd=>{
+    if(!(pd.w>0&&pd.t>0&&pd.d>0)) return;
+    const g=new THREE.BoxGeometry(pd.w,pd.t,pd.d); g.translate(+pd.x||0,(+pd.y||0)+pd.t/2,+pd.z||0);
+    const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xc9c4b8,metalness:0,roughness:0.95}));
+    m.userData={joint:true,stone:'spot-joint'}; m.name='Spot joint'; G.add(m);
+  }));
   });
   if(!T3.pg) T3.pg=T3.group.children[0]||null;
   /* the camera takes in every piece. Move3D: only when the number of pieces changed, the builder asks (a new stone or item

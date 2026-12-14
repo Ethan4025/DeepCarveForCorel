@@ -2573,5 +2573,112 @@ if (B && B.LAST) {
   }
 }
 
+// ---- Move3D step 2 (owner, 2026-12-14; docs\Move3D-Plan.md): Set mode joints pieces together, no overlaps, rock pitch and the spot joint ----
+{
+  const pcs = (l, w, h) => ({ dims: { length: l, width: w, height: h } }), R = S.ROCK_HIGH;
+  const names = { main: 'Die 1', p2: 'Base', p3: 'Die 2' }, nm = u => names[u] || u;
+  const boxAt = (r, at, u) => S.boxOf(S.pieces(r).find(p => p.uid === u), at);
+  const clash = (A, B) => Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0) > 1e-6 && Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0) > 1e-6 && Math.min(A.z1, B.z1) - Math.max(A.z0, B.z0) > 1e-6;
+  // no option: placeAll exactly as before (no joints, no rock height)
+  {
+    const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    check(JSON.stringify(S.placeAll(r)) === JSON.stringify(S.placeAll(r, { proud: () => ({}) })), 'Move3D 2: placeAll changes with no rock pitch');
+  }
+  // contact: a die 0.6 in from another snaps to touch it; a die dragged into another stops touching it
+  {
+    const t = pcs(20, 6, 30); S.addPiece(t, 'base', pcs(60, 14, 8)); S.addPiece(t, 'die', pcs(20, 6, 30));
+    const at = S.placeAll(t), go = x => S.dragTo(t, 'main', { x, y: 8, z: 0 }, { mode: 'set', place: at, name: nm });
+    let a = go(at.p3.x - 20 - 0.6);
+    check(near(a.x, at.p3.x - 20) && a.snaps[0] === 'Touching Die 2' && near(a.place.x, at.p3.x - 20), 'Move3D 2: a die 0.6 in from another does not snap to touch it: ' + JSON.stringify(a));
+    a = go(at.p3.x - 20 - 1.6); check(!a.snaps.some(w => /^Touching/.test(w)) && a.place.x === -8, 'Move3D 2: a die 1.6 in away snaps to touch (only within 1 in): ' + JSON.stringify(a));
+    a = go(2); check(near(a.x, at.p3.x - 20) && a.snaps[0] === 'Touching Die 2', 'Move3D 2: a die dragged into another is not stopped touching it: ' + JSON.stringify(a));
+    a = go(at.p3.x); check(near(a.x, at.p3.x - 20), 'Move3D 2: a die dragged onto another is not put back beside it, on the side it came from: ' + JSON.stringify(a));
+    // collision refused: wherever the mouse goes, the die never overlaps the other die, and stays on its base
+    let bad1 = null;
+    for (let i = 0; i < 300 && !bad1; i++) {
+      const w = { x: -40 + (i * 37 % 80) + (i % 7) * 0.13, y: 8, z: -8 + (i * 11 % 16) * 1.07 }, q = S.dragTo(t, 'main', w, { mode: 'set', place: at });
+      const p = Object.assign({}, at, { main: { x: q.x, y: q.y, z: q.z } });
+      if (clash(boxAt(t, p, 'main'), boxAt(t, p, 'p3')) || Math.abs(q.x) > 20 + 1e-6 || Math.abs(q.z) > 4 + 1e-6) bad1 = JSON.stringify({ w, q });
+    }
+    check(!bad1, 'Move3D 2: a die overlaps another die or leaves its base: ' + bad1);
+    // the last good place is kept when nothing else will do (a die hanging past its base's end, a die beside it, as deep as
+    // the base: no room on the base to push it to), with the word of what is in the way
+    {
+      const u = pcs(20, 6, 30); S.addPiece(u, 'base', pcs(60, 6, 8)); S.addPiece(u, 'die', pcs(20, 6, 30)); u.place.x = -25; u.stack[1].place.x = -5;
+      const au = S.placeAll(u), last = { x: -25, y: 8, z: 0, place: { x: -25, setback: null, free: null }, snaps: [] };
+      const bl = S.dragTo(u, 'main', { x: -6, y: 8, z: 0 }, { mode: 'set', place: au, name: nm, last });
+      check(bl.blocked === 'p3' && bl.x === -25 && bl.snaps[0] === 'Blocked by Die 2', 'Move3D 2: a move with no room is not refused: ' + JSON.stringify(bl));
+    }
+    // the drop keeps the other automatic die where it is (it does not slide into the moved one)
+    const res = go(at.p3.x - 20 - 0.4); S.moveTo(t, 'main', res, at); const q = S.placeAll(t);
+    check(near(q.p3.x, at.p3.x) && near(q.main.x, at.p3.x - 20) && !clash(boxAt(t, q, 'main'), boxAt(t, q, 'p3')), 'Move3D 2: the dies do not stay touching after the drop: ' + JSON.stringify(q));
+  }
+  // two ground bases butt together; with rock pitch ends they keep the rock gap and a side spot joint fills it
+  {
+    const b = pcs(24, 6, 30); S.addPiece(b, 'base', pcs(36, 14, 8)); S.addPiece(b, 'base', pcs(36, 14, 8));
+    const at = S.placeAll(b), go = (x, o) => S.dragTo(b, 'p3', { x, y: 0, z: 0 }, Object.assign({ mode: 'set', place: at, name: nm }, o || {}));
+    let a = go(at.p2.x + 36 + 0.7);
+    check(near(a.x, at.p2.x + 36) && a.snaps[0] === 'Touching Base' && a.y === 0, 'Move3D 2: two ground bases do not butt together: ' + JSON.stringify(a));
+    a = go(at.p2.x + 10); check(!clash(boxAt(b, Object.assign({}, at, { p3: a }), 'p3'), boxAt(b, at, 'p2')) && !clash(boxAt(b, Object.assign({}, at, { p3: a }), 'p3'), boxAt(b, at, 'main')), 'Move3D 2: a ground base runs into another: ' + JSON.stringify(a));
+    const rk = u => (u === 'p2' ? { right: R } : {}), atR = S.placeAll(b, { proud: rk });
+    a = go(at.p2.x + 36 + 0.7, { place: atR, proud: rk });
+    check(near(a.x, at.p2.x + 36 + R), 'Move3D 2: a base against a rock pitch end does not keep the rock gap: ' + JSON.stringify(a));
+    S.moveTo(b, 'p3', a, atR); const q = S.placeAll(b, { proud: rk }), j = q.p3.joints && q.p3.joints.find(x => x.side === 'left');
+    check(j && near(j.h, R) && j.pads.length === 2 && j.pads.every(p => near(p.w, R) && near(p.x, -18 - R / 2)) && !q.p2.joints, 'Move3D 2: no side spot joint in the rock gap between two bases: ' + JSON.stringify(q.p3));
+  }
+  // rock pitch top: the die rests on the highest point of the rock, and a spot joint fills the gap
+  {
+    const top = u => (u === 'p2' ? { top: R } : {});
+    const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(36, 14, 8)); const p = S.placeAll(r, { proud: top }), sp = p.main.spot;
+    check(near(p.main.y, 8 + R) && near(p.p2.y, 0), 'Move3D 2: the die does not sit on the highest point of a rock pitch top: ' + JSON.stringify(p.main));
+    check(sp && sp.side === 'top' && sp.on === 'p2' && near(sp.h, R) && sp.pads.length === 4 && p.main.joints.length === 1, 'Move3D 2: no spot joint under the die (2 rows of 2 under a 24 in die): ' + JSON.stringify(sp));
+    check(sp && sp.pads.every(q => near(q.w, 2.5) && near(q.d, 2.5) && near(q.t, R) && near(q.y, -R) && Math.abs(q.x) + q.w / 2 <= 12 - 2 + 1e-6 && Math.abs(q.z) + q.d / 2 <= 5 - 2 + 1e-6)
+      && near(Math.max(...sp.pads.map(q => q.x + q.w / 2)), 10), 'Move3D 2: the pads are not inside the contact area, 2 in from its edges: ' + JSON.stringify(sp && sp.pads));
+    const r2 = pcs(48, 12, 30); S.addPiece(r2, 'base', pcs(60, 16, 8)); const s2 = S.placeAll(r2, { proud: top }).main.spot;
+    check(s2 && s2.pads.length === 6 && s2.pads.every(q => near(q.w, 3)), 'Move3D 2: a 48 in die does not get 2 rows of 3 pads: ' + JSON.stringify(s2));
+    const r3 = pcs(24, 6, 30); S.addPiece(r3, 'base', pcs(36, 14, 8)); const s3 = S.placeAll(r3, { proud: top }).main.spot;
+    check(s3 && s3.pads.length === 2 && s3.pads.every(q => near(q.z, 0)), 'Move3D 2: under 8 in deep the spot joint is not one row: ' + JSON.stringify(s3));
+    // a die on the rock overhanging its base: the pads stay on the contact area only
+    r.place.x = 10; const s4 = S.placeAll(r, { proud: top }).main.spot;
+    check(s4 && near(Math.max(...s4.pads.map(q => q.x + q.w / 2)), 8 - 2), 'Move3D 2: the spot joint goes past the edge of the base: ' + JSON.stringify(s4));
+    delete r.place.x;
+    // Set mode keeps the rock height; Free mode does not snap to it
+    const a = S.dragTo(r, 'main', { x: 3.1, y: 0, z: 0 }, { mode: 'set', place: p, proud: top });
+    check(near(a.y, 8 + R) && a.place.x === 4, 'Move3D 2: Set mode puts the die into the rock: ' + JSON.stringify(a));
+  }
+  // ROCK_HIGH is the highest a chip stands out in the 3D view: the same rockDisp in sb-3d.js and occ-rock.js, sampled
+  {
+    const fs = require('fs'), s3 = fs.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8'), oc = fs.readFileSync(path.join(path.dirname(__dirname), 'proof3d', 'occ', 'occ-rock.js'), 'utf8');
+    const rawOf = (src, name) => { const i = src.indexOf('function ' + name + '('), j = src.indexOf('\n}', i); return i < 0 ? '' : src.slice(i, j + 2); }, fnOf = (src, name) => rawOf(src, name).replace(/\s+/g, '');
+    const a = fnOf(s3, 'rockDisp'), b = fnOf(oc, 'rockDisp');
+    check(a && a === b, 'Move3D 2: rockDisp in sb-3d.js and occ-rock.js are not the same (ROCK_HIGH reads it)');
+    const rockDisp = new Function('return ' + rawOf(s3, 'rockDisp').replace(/^function rockDisp/, 'function'))(), noise = new Function('return ' + rawOf(s3, 'rockNoise').replace(/^function rockNoise/, 'function'))();
+    let mx = 0; for (let sd = 0; sd < 6; sd++) { const nz = noise(sd * 977 + 13); for (let u = 0; u < 60; u += 0.37) for (let v = 0; v < 30; v += 0.41) mx = Math.max(mx, rockDisp(nz, u, v, 1)); }
+    check(mx > 1.2 && mx <= R + 1e-9 && R - mx < 0.3, 'Move3D 2: ROCK_HIGH is not the highest point of the rock: ' + mx.toFixed(3) + ' / ' + R);
+  }
+  // the builder: a die on a base with a rock pitch top sits on the rock; the spot joint shows in the 3D view, the Assembly
+  // panel and goes to CorelDRAW with the piece; a move in Set mode keeps the dies apart
+  {
+    let K = null; try { K = kit.loadBuilder({ real: true }); } catch (e) { check(false, 'Move3D 2: the builder did not load with three.js: ' + e.message); }
+    if (K && K.C && K.C.T3 && K.C.T3.ok) {
+      const C = K.C; C.P = C.newPiece('tablet'); C.P.dims.length = 24; C.P.dims.width = 10; C.refresh(true);
+      const R0 = C.ROOT, bu = S.addPiece(R0, 'base', C.newPiece('base')); C.refresh(true);
+      const base = R0.stack[0].piece, bh = base.dims.height; base.faces['main.top'] = { finish: 'rock', billing: 'granite' }; C.refresh(true);
+      const at = C.LAST.place.main, die = C.LAST.all.find(a => a.uid === 'main');
+      check(near(at.y, bh + R) && at.spot && at.spot.on === bu && die.joints && die.joints.length === 1, 'Move3D 2: in the builder the die does not sit on the rock pitch top: ' + JSON.stringify(at));
+      if (C.VIEW !== '3d') check(false, 'Move3D 2: the builder does not open on the 3D view');
+      const pads = []; C.T3.group.traverse(o => { if (o.isMesh && o.userData && o.userData.joint) pads.push(o); });
+      check(pads.length === at.spot.pads.length && pads.every(m => !m.userData.key && m.name === 'Spot joint' && m.parent && m.parent.userData.piece === 'active') && !C.T3.meshes.some(m => m.userData.joint),
+        'Move3D 2: the spot joint is not drawn in the 3D view under the die (or it can be picked): ' + pads.length);
+      const ex = C.exportDesign().parts.find(p => p.piece === 'main');
+      check(ex && ex.spotJoints && ex.spotJoints[0].on === bu && ex.spotJoints[0].pads.length === at.spot.pads.length && near(ex.spotJoints[0].gap, R), 'Move3D 2: the spot joint is not sent with the piece: ' + JSON.stringify(ex && ex.spotJoints));
+      base.faces['main.top'] = { finish: 'polished', billing: 'granite' }; C.refresh(true);
+      check(near(C.LAST.place.main.y, bh) && !C.LAST.place.main.spot, 'Move3D 2: a polished top still lifts the die');
+    } else check(false, 'Move3D 2: the builder did not load with three.js for the rock pitch test');
+    const app = require('fs').readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
+    check(app.includes('...spotLines(uid),') && app.includes('Spot joint: ${n} setting') && app.includes('last:MV.good}); MV.res=r;'), 'sb-app.js: the Assembly panel does not list the spot joint, or a move does not keep its last good place');
+  }
+}
+
 bad.forEach(b => console.log('sb-selftest: ' + b));
 if (bad.length) process.exitCode = 1;

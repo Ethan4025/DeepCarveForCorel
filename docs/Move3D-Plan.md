@@ -298,5 +298,13 @@ p3-selftest.js: a group with a `userData.joint` pad mesh maps no face and is kep
   in line, flush with another ground piece; Free: 1/4 in, Shift up and down, never below the ground) and `moveTo` (typed
   places for the automatic siblings, free pieces carried along); one undo step per move; Assembly panel: ground
   Front-back offset, Free note with Put back on its support. Self tests in sb-selftest.js.
-- **Not yet:** contact snapping and no-overlap in Set mode, rock pitch heights and the spot joint, face stretching and its
-  two settings (sections 3 "Joint together" / "No overlaps" / rock pitch, and 4).
+- **Step 2 (2026-12-14, done):** Set mode joints pieces together and never overlaps them: `SBPlace.dragTo` takes
+  `opt.proud` / `opt.boxes` / `opt.name` / `opt.last`; a face within 1 in of another piece's face snaps to touch it (rock
+  gap kept on a rock pitch face, "Touching Base"), this wins over the grid and anchors; an overlap is pushed out toward
+  where the piece came from, else the last good place is kept (`blocked`, "Blocked by Die 2"). Pieces overlapping before
+  the move are left alone. Rock pitch: `SBPlace.ROCK_HIGH` (1.667), `placeAll(root, opt)` lifts a piece on a rock pitch top
+  to the rock's highest point and adds `o.spot` / `o.joints` (setting pads, `spotPads`; side joints for a rock gap
+  between pieces side by side). sb-app.js: `rockSides`, `partsBox`, `placeOpt` (LAST.popt) passed to placeAll and dragTo;
+  pads drawn grey in the piece's group (sb-3d.js, `userData.joint`, not pickable, own stone in Export 3D); Assembly panel
+  line (`spotLines`); `spotJoints` on the piece's first part in `insert` (Bridge A3/A4); help and tooltip words.
+- **Not yet:** face stretching and its two settings (section 4).

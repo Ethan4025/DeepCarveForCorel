@@ -1907,7 +1907,8 @@ function mvLabel(r){
 }
 function mvDrag(want,shift){
   if(!MV) return null;
-  const r=SBP.dragTo(ROOT,MV.uid,want,{mode:MOVE,place:MV.place,shift:MOVE==='free'&&!!shift}); MV.res=r;
+  const po=LAST.popt||{}, r=SBP.dragTo(ROOT,MV.uid,want,{mode:MOVE,place:MV.place,shift:MOVE==='free'&&!!shift,proud:po.proud,boxes:po.boxes,name:po.name,last:MV.good}); MV.res=r;
+  if(!r.blocked) MV.good=r;
   const d=[r.x-MV.from.x,r.y-MV.from.y,r.z-MV.from.z];
   T3.group.children.forEach(g=>{
     const id=g.userData&&g.userData.piece; if(!id) return;
@@ -1929,7 +1930,7 @@ function mvCancel(){const m=MV;MV=null;if(m)m.hid.forEach(o=>{o.visible=true;});
 /* the mode button on the 3D view bar: an icon with a tooltip (owner: no names need to show) */
 const MV_ICON={set:'<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M2 17h16M2 13h16M5 10v8M10 10v8M15 10v8" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".6"/><rect x="6" y="4" width="8" height="7" rx="1" fill="currentColor"/></svg>',
   free:'<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 1v18M1 10h18M10 1l-3 3M10 1l3 3M10 19l-3-3M10 19l3-3M1 10l3-3M1 10l3 3M19 10l-3-3M19 10l-3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'};
-const MV_TIP={set:'Set mode: right-drag slides a piece on what it sits on, in 2 in steps, snapping centred, flush back and flush to the ends. Click for Free mode.',
+const MV_TIP={set:'Set mode: right-drag slides a piece on what it sits on, in 2 in steps, snapping centred, flush back and flush to the ends. Pieces joint together and never overlap. Click for Free mode.',
   free:'Free mode: right-drag puts a piece anywhere, off what it sits on too. Hold Shift to move it up or down. Click for Set mode.'};
 function mvModeShow(){
   const b=$('#move3dMode'); if(!b) return;
@@ -2516,6 +2517,30 @@ function buildPiece(uid){
   PRICE_UID=uid||'main'; try{q=priceAll(e,parts);}finally{PRICE_UID='main';}
   return {e,parts,q};
 }
+/* Move3D step 2 (owner, 2026-12-14): what sb-place.js needs of each built piece (ents: uid, e, parts).
+   proud: inches each face of the piece's main part stands out: SBPlace.ROCK_HIGH where its finish looks like rock pitch
+   (the top counts its crown's slopes: they carry the top's finish). boxes: the union of its parts round its place (x, z the
+   centre, y the bottom), outlines, crowns and wings included. name: the piece bar's names, for 'Touching Base'. */
+function rockSides(a){
+  const o={}, pt=a&&a.parts&&a.parts[0]; if(!pt) return o;
+  ['top','bottom','left','right','front','back'].forEach(f=>{let rock=false;try{rock=lookForKey(a.e,pt.id+'.'+f)==='rock';}catch(err){rock=false;}o[f]=rock?SBP.ROCK_HIGH:0;});
+  return o;
+}
+function partsBox(parts){
+  let b=null;
+  (parts||[]).forEach(pt=>{
+    const d=pt.dims||{}, p=pt.pos||[0,0,0], L=+d.length||0, W=+d.width||0, H=+d.height||0, fr=pt.kind==='upright'&&pt.front;
+    const pts=fr?[].concat(...(fr.pieces||[]).map(pc=>pc.p||[]),(fr.crown&&fr.crown.whole)||[]):[];
+    let x0=0,x1=L,y0=0,y1=H; if(pts.length){x0=Math.min(...pts.map(q=>q.x));x1=Math.max(...pts.map(q=>q.x));y0=Math.min(...pts.map(q=>q.y));y1=Math.max(...pts.map(q=>q.y));}
+    const c={x0:x0-L/2+p[0],x1:x1-L/2+p[0],y0:y0+p[1],y1:y1+p[1],z0:-W/2+p[2],z1:W/2+p[2]};
+    if(!b) b=c; else{b.x0=Math.min(b.x0,c.x0);b.x1=Math.max(b.x1,c.x1);b.y0=Math.min(b.y0,c.y0);b.y1=Math.max(b.y1,c.y1);b.z0=Math.min(b.z0,c.z0);b.z1=Math.max(b.z1,c.z1);}
+  });
+  return b;
+}
+function placeOpt(ents){
+  const pr={}, bx={}; (ents||[]).forEach(a=>{pr[a.uid]=rockSides(a);bx[a.uid]=partsBox(a.parts);});
+  return {proud:u=>pr[u]||null,boxes:u=>bx[u]||null,name:u=>{try{return pieceName(u);}catch(err){return u;}}};
+}
 function doRefresh(panel){
   /* P is always one of the stone's pieces; a piece put in P some other way is a new stone (its own root) */
   if(!ROOT||!allPieces().some(x=>x.piece===P)){ROOT=P;ACTIVE='main';T3.refit=true;}
@@ -2526,14 +2551,16 @@ function doRefresh(panel){
   LAST={e,parts,q}; LAST.marks=marksOf(e,parts);
   /* every piece of the stone, where it sits (sb-place.js): LAST.all, root first then the stack in its order. A single stone
      is one entry at the origin. LAST.qAll: the price lines of every piece. */
-  const place=isStack()?SBP.placeAll(ROOT):{main:{x:0,y:0,z:0}};
-  LAST.place=place;
-  LAST.all=allPieces().map(x=>{
-    const o=place[x.uid]||{x:0,y:0,z:0}, off=[o.x,o.y,o.z];
-    if(x.uid===ACTIVE) return {uid:x.uid,role:x.role,e,parts,q,off};
-    try{return Object.assign({uid:x.uid,role:x.role,off},withPiece(x.piece,()=>buildPiece(x.uid)));}
+  const ents=allPieces().map(x=>{
+    if(x.uid===ACTIVE) return {uid:x.uid,role:x.role,e,parts,q};
+    try{return Object.assign({uid:x.uid,role:x.role},withPiece(x.piece,()=>buildPiece(x.uid)));}
     catch(err){console.error('shape builder: a piece of the assembly could not be built',err);return null;}
   }).filter(Boolean);
+  /* Move3D step 2: rock pitch faces (a piece rests on the rock's highest point, the spot joint fills the gap) and each piece's
+     box (no overlaps in Set mode) go to sb-place.js */
+  const popt=placeOpt(ents), place=isStack()?SBP.placeAll(ROOT,popt):{main:{x:0,y:0,z:0}};
+  LAST.place=place; LAST.popt=popt;
+  LAST.all=ents.map(a=>{const o=place[a.uid]||{x:0,y:0,z:0};a.off=[o.x,o.y,o.z];if(o.joints)a.joints=o.joints;return a;});
   LAST.qAll=sumQ(LAST.all);
   if(!parts.some(p=>p.id===PART)) PART=parts[0].id;
   if(SEL&&!parts.some(p=>SEL.startsWith(p.id+'.'))) SEL=null;
@@ -2554,7 +2581,7 @@ function doRefresh(panel){
   const pn=PSEL&&POINTS?slotNodes(PSEL.slot)[PSEL.i]:null, plast=PSEL&&POINTS?slotNodes(PSEL.slot).length-1:0;
   $('#ptCurve').classList.toggle('gone',!POINTS||ED.open); $('#ptDel').classList.toggle('gone',!POINTS||ED.open);
   $('#ptCurve').disabled=!pn; $('#ptCurve').textContent=pn&&(pn.hi||pn.ho)?'Make Corner':'Make Curve'; $('#ptDel').disabled=!pn||PSEL.i<=0||PSEL.i>=plast;
-  if(VIEW==='3d'){/* owner, 2026-12-09: each piece named (Tablet, Base): Export 3D names its mesh so */let nm=null;try{nm=pieceName(ACTIVE);}catch(err){nm=null;}rebuild3D(LAST.all.length>1?LAST.all.map(a=>({e:a.e,parts:a.parts,off:a.off,pre:a.uid===ACTIVE?'':a.uid,name:(()=>{try{return pieceName(a.uid);}catch(err){return null;}})()})):e,parts,nm);marks3D();libSweep();/* owner, 2026-12-08: the face pages' designs on this 3D view (sb-corel.js) */if(window.SBX&&SBX.art3D)SBX.art3D();} else if(VIEW==='front'){if(FACE==='top'||FACE==='bottom')drawPlan(e,parts);else drawFront(e,parts);} else drawEnd(e,parts);
+  if(VIEW==='3d'){/* owner, 2026-12-09: each piece named (Tablet, Base): Export 3D names its mesh so */let nm=null;try{nm=pieceName(ACTIVE);}catch(err){nm=null;}rebuild3D(LAST.all.length>1?LAST.all.map(a=>({e:a.e,parts:a.parts,off:a.off,joints:a.joints||null,pre:a.uid===ACTIVE?'':a.uid,name:(()=>{try{return pieceName(a.uid);}catch(err){return null;}})()})):e,parts,nm);marks3D();libSweep();/* owner, 2026-12-08: the face pages' designs on this 3D view (sb-corel.js) */if(window.SBX&&SBX.art3D)SBX.art3D();} else if(VIEW==='front'){if(FACE==='top'||FACE==='bottom')drawPlan(e,parts);else drawFront(e,parts);} else drawEnd(e,parts);
   const it=itemOf(e.itemType);
   /* the total beside the navy button (click it for every line, renderPrice) */
   const sm=$('#summary');sm.innerHTML='';{const qa=LAST.qAll||q, w=SBX.priceWord(qa.state,qa.total), many=LAST.all.length>1;
@@ -4270,6 +4297,12 @@ function renderPieces(){
     h('option',{value:''},'+ Add piece'),...addPieceGroups()));
 }
 /* step 1's Assembly section, shown while the stone has more than one piece: where the piece being worked on sits */
+function spotLines(uid){
+  const at=LAST&&LAST.place&&LAST.place[uid];
+  return ((at&&at.joints)||[]).filter(j=>j.pads&&j.pads.length).map(j=>{const q=j.pads[0], n=j.pads.length, sz=j.side==='top'?fmtD(q.w)+' × '+fmtD(q.d)+' × '+fmtD(q.t):fmtD(q.t)+' × '+fmtD(q.t)+' × '+fmtD(j.h);
+    const where=j.side==='top'?'under this piece (rock pitch top of the '+(j.on?pieceName(j.on):'support')+')':'at its '+j.side+' (a rock pitch face beside it)';
+    return h('div',{class:'sub',role:'note',text:`Spot joint: ${n} setting ${n===1?'pad':'pads'} ${sz} in ${where}. The piece sits on the highest point of the rock; the pads fill the gap.`});});
+}
 function assemblySection(){
   const uid=ACTIVE, role=roleOf(uid), pl=placeOf(uid), list=allPieces();
   const sup=list.filter(x=>x.uid!==uid&&SBP.canSit(role,x.role));
@@ -4293,6 +4326,9 @@ function assemblySection(){
     /* round 14 review: a piece on the ground can be moved left or right too (pieces on the ground stand side by side) */
     h('div',{class:'sub',text:(on[uid]!=null?"Left-right offset: this piece's centre from the centre of what it sits on, in inches (+ is to the right). Setback: from the front edge of what it sits on to this piece's front. Blank: dies are spaced evenly and centred front to back.":"This piece stands on the ground. Pieces placed on it sit on its top. Pieces on the ground stand side by side; Left-right offset puts this piece's centre that far from the middle, in inches (+ is to the right); Front-back offset sets it forward (+) or back.")+" In the 3D view, right-drag a piece to move it."}),
     row2.length>1?h('button',{class:'link',type:'button',onclick:()=>{row2.forEach(x=>{placeOf(x.uid).x=null;});refresh(true);}},'Space dies evenly'):null,
+    /* Move3D step 2 (owner, 2026-12-14): on a rock pitch face the piece rests on the rock's highest point and a spot joint
+       (setting pads) fills the gap; shown grey in the 3D view, sent with the piece (spotJoints), not priced */
+    ...spotLines(uid),
     wide?h('div',{class:'sub warn',role:'status',text:'The dies are wider than the base: they are set side by side, touching, centred on it.'}):null,
     wideB?h('div',{class:'sub warn',role:'status',text:'The base is wider than the sub-base it sits on.'}):null,
     nParts>60?h('div',{class:'sub warn',role:'status',text:`This stone has ${nParts} parts. CorelDRAW draws at most 60: take a piece or some wings off.`}):null);
@@ -4544,6 +4580,11 @@ function sbExportOf(a,ref,many){
       o.piece=a.uid; o.pieceRole=a.role==='subbase'?'subbase':(a.role==='base'?'base':'die');
       if(a.uid==='main'&&pt===parts[0]) o.primary=true;
       o.finishGrid=grid; o.quote=pq;
+      /* Move3D step 2 (Bridge A3): the spot joint under (or beside) the piece, on its first part: setting pads that fill the gap
+         left by a rock pitch face. Each pad {x, y, z, w, d, t} in inches from this part's position (x, z the centre, y the bottom);
+         not granite, not priced (an older add-on ignores it) */
+      if(pt===parts[0]&&a.joints&&a.joints.length) o.spotJoints=a.joints.map(j=>({side:j.side,gap:j.h,on:j.on?SBP.partId(j.on,'main'):null,
+        pads:j.pads.map(q=>({x:+(q.x-pt.pos[0]).toFixed(4),y:+(q.y-pt.pos[1]).toFixed(4),z:+(q.z-pt.pos[2]).toFixed(4),w:q.w,d:q.d,t:q.t}))}));
     }
     return o;
   });

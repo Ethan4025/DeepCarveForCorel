@@ -1163,6 +1163,13 @@ under the die has a negative y.
 Move3D: a piece with `place.free` is at `free` (`o.free = true`, y never below 0) and takes no room in the even spacing
 of the others; what sits on it sits on its top. A ground piece with `place.z` is at that z. The 3D view, the 2D views of
 the other pieces, `insert` (drawing and face pages), exact 3D / Save STEP and the 3D Proof all take positions from here.
+Move3D step 2: `placeAll(root, opt)`, opt `{proud(uid), boxes(uid)}` (the page gives them; with none the result is as
+before). A piece on a rock pitch top (`proud(support).top`, `SBPlace.ROCK_HIGH` = 1.667 in, the highest chip of the
+3D view's rock) sits that much higher, on the rock's highest point, and `o.spot = {h, side: 'top', on, pads}` is the
+spot joint that fills the gap (setting pads, each `{x, y, z, w, d, t}` from the piece's place: 4 x 4 in or a quarter
+of the contact, as thick as the gap, 2 in in from the contact's edges, a front and a back row of
+max(2, ceil(L / 24) + 1); one row under 8 in deep). Two pieces standing side by side with the rock gap between them
+(a rock pitch end or front) get a side joint on the second piece (two upright pads). `o.joints` lists every joint.
 
 ### A4. `insert` (section 3.4)
 
@@ -1177,6 +1184,8 @@ role:      SB_ROLE[item], or 'sub-base' for a sub-base piece
 primary:   true                                     // on the root's main part only
 finishGrid, quote                                   // that piece's own (section 4.4 / 4.5), on each of its parts
 noEnd:     true                                     // a die whose end view is hidden (see below)
+spotJoints: [{side, gap, on, pads:[{x, y, z, w, d, t}]}] // Move3D: on a piece's first part, the spot joint
+                                                    // (pads in inches from the part's position; not granite, not priced)
 ```
 
 `endView.parts` uses the same ids, x = MINUS the relative z for an assembly (round 14 review: the end view's outline has
