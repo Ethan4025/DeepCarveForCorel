@@ -57,6 +57,14 @@ namespace DeepCarve.Corel.Tools
         /// band drawn before 2026-12-14 (the quote then measures its box and says so).
         /// </summary>
         [JsonProperty("length")] public double Length;
+        /// <summary>
+        /// A wrapped band's piece: its own share of the run (inches, along the middle line, on this face page only), and how
+        /// many face pages the band was drawn on. The quote prices the whole run (<see cref="Length"/>) once when it finds
+        /// every piece of the band; a copy of only some of its pieces (one pasted on its own, or the copy left with the old id
+        /// when the band took a new one) is priced by those pieces' own lengths (SbBands). 0 on a band drawn before.
+        /// </summary>
+        [JsonProperty("pieceLength", DefaultValueHandling = DefaultValueHandling.Ignore)] public double PieceLength;
+        [JsonProperty("pieces", DefaultValueHandling = DefaultValueHandling.Ignore)] public int Pieces;
 
         /// <summary>The stone piece the band is on (BandKeys): a Shape Builder part, or a face page's outline. Empty for a
         /// plain drawn stone.</summary>
@@ -118,6 +126,8 @@ namespace DeepCarve.Corel.Tools
                 r.Fill = r.Fill == "pattern" ? "pattern" : "plain";
                 if (string.IsNullOrEmpty(r.Part)) r.Part = "main";
                 if (double.IsNaN(r.Length) || double.IsInfinity(r.Length) || r.Length < 0) r.Length = 0;
+                if (double.IsNaN(r.PieceLength) || double.IsInfinity(r.PieceLength) || r.PieceLength < 0) r.PieceLength = 0;
+                if (r.Pieces < 0) r.Pieces = 0;
                 if (r.Open != null)
                 {
                     r.Open = r.Open.Where(o => o == "left" || o == "right" || o == "top" || o == "bottom").Distinct().ToList();

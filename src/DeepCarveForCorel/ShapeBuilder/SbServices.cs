@@ -365,11 +365,11 @@ namespace DeepCarve.Corel.ShapeBuilder
         internal static void SayPrices(JArray items, Plan plan)
         {
             if (items == null || plan == null) return;
-            foreach (var a in plan.Added)
+            for (int n = 0; n < plan.Added.Count; n++)
             {
+                var a = plan.Added[n];
                 if (a.Line < 0 || a.Line >= items.Count || a.Line >= plan.Count.Length) continue;
-                var row = ((items[a.Line] as JObject)?["service"] as JArray)?.OfType<JObject>().Take(plan.Count[a.Line])
-                          .FirstOrDefault(r => SbSiteBook.SameName(SbSiteBook.Str(r, "service_type_name", "group_name", "service_group_name"), a.Service));
+                var row = RowOf(items, plan, n);
                 var total = SbSiteBook.Num(row?["total_price"]);
                 if (total == null || total.Value < 0) continue;
                 const string tail = " is on the quote.";
@@ -383,19 +383,40 @@ namespace DeepCarve.Corel.ShapeBuilder
 
         internal static string Money(double v) => "$" + v.ToString("#,0.00", CultureInfo.InvariantCulture);
 
+        static string NameOf(JObject r) => SbSiteBook.Str(r, "service_type_name", "group_name", "service_group_name");
+
+        /// <summary>
+        /// The service row of plan.Added[<paramref name="index"/>]: rows are put on a line's first Count[line] in the order
+        /// they are added, so the n-th Added entry of a service name on a line is the n-th row of that name there (band
+        /// review, 2026-12-14: two "Sunk Band" rows on one line, one per band, each keep their own row, not the first's).
+        /// Null when there is none. Pure.
+        /// </summary>
+        internal static JObject RowOf(JArray items, Plan plan, int index)
+        {
+            if (items == null || plan == null || index < 0 || index >= plan.Added.Count) return null;
+            var a = plan.Added[index];
+            if (a.Line < 0 || a.Line >= items.Count || a.Line >= plan.Count.Length) return null;
+            int nth = 0;
+            for (int j = 0; j < index; j++)
+                if (plan.Added[j].Line == a.Line && SbSiteBook.SameName(plan.Added[j].Service, a.Service)) nth++;
+            var same = ((items[a.Line] as JObject)?["service"] as JArray)?.OfType<JObject>().Take(plan.Count[a.Line])
+                       .Where(r => SbSiteBook.SameName(NameOf(r), a.Service)).ToList() ?? new List<JObject>();
+            return nth < same.Count ? same[nth] : same.FirstOrDefault();
+        }
+
         /// <summary>The services put on the lines with DeepCarve's total of each (null until the 409 answer gave one), for the page.</summary>
         internal static List<object> Rows(JArray items, Plan plan, bool priced)
         {
             var list = new List<object>();
             if (plan == null) return list;
-            foreach (var a in plan.Added)
+            for (int n = 0; n < plan.Added.Count; n++)
             {
+                var a = plan.Added[n];
                 double? total = null;
                 double quantity = PerPiece;
                 if (items != null && a.Line >= 0 && a.Line < items.Count && a.Line < plan.Count.Length)
                 {
-                    var row = ((items[a.Line] as JObject)?["service"] as JArray)?.OfType<JObject>().Take(plan.Count[a.Line])
-                              .FirstOrDefault(r => SbSiteBook.SameName(SbSiteBook.Str(r, "service_type_name", "group_name", "service_group_name"), a.Service));
+                    var row = RowOf(items, plan, n);
                     // round 11: a sandblast or etching row carries a count or square inches, not 1
                     quantity = SbSiteBook.Num(row?["quantity"]) ?? PerPiece;
                     if (priced)
@@ -539,9 +560,19 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (items == null || plan == null || line < 0 || line >= items.Count || line >= plan.Count.Length || row < 0 || row >= plan.Count[line]) return null;
             if (!(items[line]["service"] is JArray rows) || row >= rows.Count) return null;
             var name = SbSiteBook.Str(rows[row] as JObject, "service_type_name", "group_name", "service_group_name");
+            // which row of that name it is on the line: the same Added entry (RowOf), not the first of the name (band review,
+            // 2026-12-14: two "Sunk Band" rows on one line)
+            int nth = 0;
+            for (int k = 0; k < row; k++) if (SbSiteBook.SameName(NameOf(rows[k] as JObject), name)) nth++;
             rows.RemoveAt(row);
             plan.Count[line]--;
-            var at = plan.Added.FindIndex(a => a.Line == line && SbSiteBook.SameName(a.Service, name));
+            int at = -1;
+            for (int j = 0, seen = 0; j < plan.Added.Count; j++)
+            {
+                if (plan.Added[j].Line != line || !SbSiteBook.SameName(plan.Added[j].Service, name)) continue;
+                if (at < 0) at = j;   // the first of the name when there are fewer entries than rows
+                if (seen++ == nth) { at = j; break; }
+            }
             if (at >= 0)
             {
                 var a = plan.Added[at];

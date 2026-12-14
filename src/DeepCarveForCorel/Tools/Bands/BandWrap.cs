@@ -225,7 +225,11 @@ namespace DeepCarve.Corel.Tools
                             Style = BandRing.Moved(r.Style, l, b),
                             Clip = r.Clip == null ? ((double, double)?)null : (r.Clip.Value.X0 + l, r.Clip.Value.X1 + l)
                         }).ToList();
-                        var m = BandDraw.DrawOn(d, piece, BandRing.RecordFor(rec, pl.Part), poly, runs, lay.Summary);
+                        var pr = BandRing.RecordFor(rec, pl.Part);
+                        // its own share of the run and how many pieces the band has (a copy of only some is priced by these)
+                        pr.PieceLength = Math.Round(pl.Length, 3);
+                        pr.Pieces = lay.Parts.Count;
+                        var m = BandDraw.DrawOn(d, piece, pr, poly, runs, lay.Summary);
                         made.Add(m);
                         if (pl.Part.Role == "end") master = m;
                         // the new piece where an old one on this page was in the stacking order
@@ -292,6 +296,7 @@ namespace DeepCarve.Corel.Tools
                 rec.Piece = piece.Ref;
                 rec.Part = "main";
                 rec.Open = null;
+                rec.PieceLength = 0; rec.Pieces = 0;
                 var made = BandDraw.Draw(d, piece, rec);
                 var there = old.FirstOrDefault(o => SamePage(o, endPage));
                 if (there != null) { try { made.Top.OrderFrontOf(there); } catch (Exception ex) { Log.Write("bands: the band was not put where its old piece was: " + ex.Message); } }

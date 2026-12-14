@@ -16,7 +16,8 @@ namespace DeepCarve.Corel.ShapeBuilder
     /// "Sunk Band, Shape Carved" when Shape carved is ticked in the Band window), at its running length in linear feet. The
     /// length is the record's (worked out when the band was drawn: along its middle line; for a band wrapped round the
     /// corners the whole run round every face it covers, the same on each piece), so a wrapped band is counted once, not
-    /// once per face page piece (<see cref="Bands"/>). A pasted copy that still shares its band's id is its own band. Both
+    /// once per face page piece (<see cref="Bands"/>). A pasted copy that still shares its band's id is its own band (a copy
+    /// of only some pieces of a wrapped band at those pieces' own lengths, not the whole run). Both
     /// services must be priced by the linear foot on DeepCarve; DeepCarve's price is the price, and the shop's rates in
     /// Settings are only said in the quote note. Shape carving itself is not built yet: the check box only picks the price.
     /// Everything but <see cref="Read"/> is pure (SbBandsSelfTest).
@@ -31,6 +32,10 @@ namespace DeepCarve.Corel.ShapeBuilder
             public string Part, Face, Id, Role;
             public double Length, BoxWidth;
             public bool ShapeCarved, Wrapped;
+            /// <summary>A wrapped band's piece: its own share of the run (inches; 0 when the record has none) and how many
+            /// face pages the band was drawn on (0 when the record does not say).</summary>
+            public double PieceLength;
+            public int Of;
         }
 
         /// <summary>One band on the quote: its length (inches), whether it is shape carved, how many face pages it is on,
@@ -41,6 +46,11 @@ namespace DeepCarve.Corel.ShapeBuilder
             public double Length;
             public bool ShapeCarved, Estimated;
             public int Pieces;
+            /// <summary>Only some pieces of a wrapped band (a copy pasted on its own, or left with the old id when the band
+            /// took a new one): priced by those pieces' own lengths, not the whole run. <see cref="Of"/>: how many pieces the
+            /// whole band has (0 when not known).</summary>
+            public bool Partial;
+            public int Of;
             public double Feet => R2(Length / 12);
         }
 
@@ -63,7 +73,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             if (rec == null) { Log.Write("shape builder: a band's record was not read for the quote"); return; }
             double x = 0, y = 0, w = 0, h = 0;
             try { s.GetBoundingBox(out x, out y, out w, out h); } catch { w = 0; }
-            bands.Add(new Piece { Part = part, Face = face, Id = rec.Id, Role = rec.Part, Length = rec.Length, BoxWidth = Math.Max(0, w), ShapeCarved = rec.ShapeCarved, Wrapped = rec.Wrap != null });
+            bands.Add(new Piece { Part = part, Face = face, Id = rec.Id, Role = rec.Part, Length = rec.Length, BoxWidth = Math.Max(0, w), ShapeCarved = rec.ShapeCarved, Wrapped = rec.Wrap != null,
+                                   PieceLength = rec.PieceLength, Of = rec.Pieces });
         }
 
         // ------------------------------------------------------------------ the bands (pure)
@@ -71,7 +82,8 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// <summary>
         /// The bands of the pieces read, in the order read: the pieces of one band (same stone piece, same id) on different
         /// face pages are one band, its length the record's (the whole run, counted once). A pasted copy that still shares
-        /// the id (a second piece on the same face page in the same role) is a band of its own. A band whose record has no
+        /// the id (a second piece on the same face page in the same role) is a band of its own; a copy holding only some pieces
+        /// of a wrapped band (Partial) is priced by those pieces' own lengths, not the whole run. A band whose record has no
         /// length (drawn before 2026-12-14) is measured from its strips' box widths, added up, and is Estimated. Pure.
         /// </summary>
         internal static List<Band> Bands(IEnumerable<Piece> pieces)
@@ -89,7 +101,18 @@ namespace DeepCarve.Corel.ShapeBuilder
                     var first = mine[0];
                     var withLength = mine.FirstOrDefault(p => p.Length > 0);
                     var b = new Band { Part = first.Part, Id = first.Id, Pieces = mine.Count, ShapeCarved = mine.Any(p => p.ShapeCarved) };
-                    if (withLength != null) b.Length = withLength.Length;
+                    // a wrapped band's whole run only when every piece of it is here; a copy of only some of its pieces
+                    // (pasted on its own, or left with the old id when the band took a new one) is priced by those
+                    // pieces' own lengths (their box widths for a record that has none), not the whole run
+                    int of = mine.Max(p => p.Of);
+                    bool partial = mine.Any(p => p.Wrapped) && (of > 0 ? mine.Count < of : k > 0);
+                    if (partial)
+                    {
+                        b.Partial = true;
+                        b.Of = of;
+                        b.Length = mine.Sum(p => p.PieceLength > 0 ? p.PieceLength : p.BoxWidth);
+                    }
+                    else if (withLength != null) b.Length = withLength.Length;
                     else { b.Length = mine.Sum(p => p.BoxWidth); b.Estimated = true; }
                     if (b.Length > 0) result.Add(b);
                 }
@@ -121,7 +144,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             double rate = b.ShapeCarved ? c.BandShapeRate : c.BandRate;
             var text = Kind(b.ShapeCarved) + ": " + Ft(b.Feet) + " linear ft";
             text += rate > 0 ? " x " + D(rate) + " = " + SbServices.Money(R2(b.Feet * rate)) : " (DeepCarve prices it)";
-            if (b.Pieces > 1) text += ", round " + b.Pieces + " faces";
+            if (b.Partial) text += ", only part of a wrapped band (" + b.Pieces + (b.Of > 0 ? " of its " + b.Of : "") + " face piece" + (b.Pieces == 1 && b.Of <= 0 ? "" : "s") + ")";
+            else if (b.Pieces > 1) text += ", round " + b.Pieces + " faces";
             if (b.Estimated) text += ", measured from its box: open the band and build it again for its exact length";
             return text;
         }

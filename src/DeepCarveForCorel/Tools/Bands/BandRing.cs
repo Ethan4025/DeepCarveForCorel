@@ -138,6 +138,8 @@ namespace DeepCarve.Corel.Tools
             public BandGeometry.RingPart Part;
             public List<(double X, double Y)> Strip;
             public readonly List<Run> Runs = new List<Run>();
+            /// <summary>This piece's own share of the run (inches, along the middle line, T0 to T1).</summary>
+            public double Length;
         }
 
         internal sealed class Layout
@@ -230,7 +232,10 @@ namespace DeepCarve.Corel.Tools
                 lay.Parts.Add(new PartLayout { Part = p, Strip = strip });
             }
             // owner, 2026-12-14 (answer 6, "By length"): the run along the band's middle, round the faces it covers, once
-            lay.Length = BandGeometry.PathLength(topAt == null ? null : (Func<double, double>)(t => topAt(t) - rec.Offset - h / 2), plan.Start, plan.End);
+            Func<double, double> middle = topAt == null ? null : (Func<double, double>)(t => topAt(t) - rec.Offset - h / 2);
+            lay.Length = BandGeometry.PathLength(middle, plan.Start, plan.End);
+            // each face page's own share of it (a copy of only some pieces is priced by these, SbBands)
+            foreach (var pl in lay.Parts) pl.Length = BandGeometry.PathLength(middle, Math.Max(pl.Part.T0, plan.Start), Math.Min(pl.Part.T1, plan.End));
             string where = rec.Wrap.All ? "all the way round" : "on " + plan.Parts.Count + " faces";
             if (!rec.Patterned) { lay.Summary = "Plain band, " + where; return; }
 

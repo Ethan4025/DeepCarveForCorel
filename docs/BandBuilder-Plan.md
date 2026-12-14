@@ -191,3 +191,6 @@ All in inches, y up. No CorelDRAW calls in this file.
    in linear feet (the record's "length", worked out when drawn; a wrapped band once, round every face it covers). DeepCarve
    services "Sunk Band" and "Sunk Band, Shape Carved" (by the linear foot), matched in the Pricing docker's Services tab (rows
    band, band-shape); shop rates per linear foot in Settings, said in the quote note only. Shape carving geometry: not built.
+   Review fix: each wrapped piece also keeps its own share of the run and how many pieces the band has; a copy of only some
+   pieces (pasted on its own, or left with the old id) is priced at those pieces' own lengths, not the whole run. Two
+   "Sunk Band" rows on one line each keep their own price, page row and sentence (SbServices.RowOf / TakeOff).

@@ -31,6 +31,10 @@ namespace DeepCarve.Corel.Tools
         static SbBands.Piece P(string face, string id, string role, double length, bool carved = false, string part = "main", double box = 0)
             => new SbBands.Piece { Part = part, Face = face, Id = id, Role = role, Length = length, ShapeCarved = carved, BoxWidth = box };
 
+        // a wrapped band's piece: the whole run, its own share of it and how many pieces the band has
+        static SbBands.Piece W(string face, string id, string role, double length, double own, int of, double box = 0)
+            => new SbBands.Piece { Part = "p1", Face = face, Id = id, Role = role, Length = length, Wrapped = true, PieceLength = own, Of = of, BoxWidth = box };
+
         static ShapesLine Rect(double w, double h) => new ShapesLine(new[] { (0.0, 0.0), (w, 0.0), (w, h), (0.0, h) }, true);
 
         static BandRing.Input Tablet(string end)
@@ -74,6 +78,15 @@ namespace DeepCarve.Corel.Tools
                 // a full ring round a 36 x 8 tablet: 88 in, once
                 var ring = BandRing.Lay(Tablet("p1.right"), Wrapped(0, 0, true, true), null, null);
                 Check(ring.Refusal == null && Near(ring.Length, 88, 1e-6) && ring.Parts.Count == 4, "a full ring round 36 x 8 is 88 in on 4 faces (" + ring.Length + ")");
+                // each piece's own share of the run (a copy of only some pieces is priced by these)
+                Check(ring.Parts.Select(x => x.Length).OrderBy(x => x).Zip(new[] { 8.0, 8, 36, 36 }, (a, b) => Near(a, b, 1e-6)).All(x => x),
+                      "a full ring's pieces are 8, 36, 8 and 36 in (" + string.Join(", ", ring.Parts.Select(x => x.Length)) + ")");
+                Check(Near(part.Parts.Sum(x => x.Length), 21, 1e-6) && part.Parts.Any(x => x.Part.Role == "end" && Near(x.Length, 8, 1e-6)),
+                      "a part-way band's pieces add up to its 21 in, the end piece 8 in (" + string.Join(", ", part.Parts.Select(x => x.Part.Role + " " + x.Length)) + ")");
+                var rec = new BandRecord { Id = "x", Height = 2, PieceLength = 8, Pieces = 4 };
+                var back = BandRecord.Parse(rec.ToJson());
+                Check(Near(back.PieceLength, 8) && back.Pieces == 4 && BandRecord.Parse("{\"id\":\"x\",\"height\":2,\"pieceLength\":-1,\"pieces\":-2}") is BandRecord bad && bad.PieceLength == 0 && bad.Pieces == 0,
+                      "a piece's own length and the band's piece count are kept in the record, and read as none below 0");
                 // a wavy middle: PathLength of y = 0 over 0..10 is 10; of a 3-4-5 slope is 5
                 Check(Near(BandGeometry.PathLength(null, 0, 10), 10) && Near(BandGeometry.PathLength(t => 0.75 * t, 0, 4), 5, 1e-9), "path length: level and a 3-4-5 slope");
             });
@@ -86,9 +99,30 @@ namespace DeepCarve.Corel.Tools
                 // two bands on one face, and a pasted copy that still shares the first one's id: three bands
                 var pasted = SbBands.Bands(new[] { P("main.front", "a", "main", 36), P("main.front", "b", "main", 30), P("main.front", "a", "main", 36) });
                 Check(pasted.Count == 3 && pasted.Count(b => b.Id == "a") == 2, "a pasted copy sharing its band's id is its own band");
-                // a part-way band and a copy of its end piece pasted on the same end page: the band (21) and the copy
-                var partCopy = SbBands.Bands(new[] { P("p1.front", "w", "front", 21), P("p1.right", "w", "end", 21), P("p1.back", "w", "back", 21), P("p1.right", "w", "end", 21) });
-                Check(partCopy.Count == 2 && partCopy[0].Pieces == 3 && partCopy[1].Pieces == 1, "a wrapped band's three pieces are one band; a pasted copy of its end piece is another");
+                // a part-way band and a copy of its end piece pasted on the same end page: the band (21) and the copy, at
+                // the end piece's own 8 in, not the whole run (band review, 2026-12-14)
+                var partCopy = SbBands.Bands(new[] { W("p1.front", "w", "front", 21, 10, 3), W("p1.right", "w", "end", 21, 8, 3), W("p1.back", "w", "back", 21, 3, 3), W("p1.right", "w", "end", 21, 8, 3) });
+                Check(partCopy.Count == 2 && partCopy[0].Pieces == 3 && Near(partCopy[0].Length, 21) && !partCopy[0].Partial
+                      && partCopy[1].Pieces == 1 && Near(partCopy[1].Length, 8) && partCopy[1].Partial,
+                      "a wrapped band's three pieces are one band (21 in); a pasted copy of its end piece is another at its own 8 in");
+                // a full ring (88 in) with a copy of its front piece pasted on the front page: 88 + 36, not 88 + 88
+                var ringCopy = SbBands.Bands(new[] { W("p1.right", "r", "end", 88, 8, 4), W("p1.front", "r", "front", 88, 36, 4), W("p1.left", "r", "far end", 88, 8, 4),
+                                                     W("p1.back", "r", "back", 88, 36, 4), W("p1.front", "r", "front", 88, 36, 4) });
+                Check(ringCopy.Count == 2 && Near(ringCopy[0].Length, 88) && Near(ringCopy[1].Length, 36) && ringCopy[1].Partial && ringCopy[1].Of == 4,
+                      "a pasted copy of a full ring's front piece is its own 36 in, not the whole 88 in ring");
+                Check(SbBands.PriceLine(ringCopy[1], cfg).Contains("only part of a wrapped band (1 of its 4 face pieces)"), "the note says the copy is only part of a wrapped band (" + SbBands.PriceLine(ringCopy[1], cfg) + ")");
+                // the band drawn again took a new id: the copy left with the old id alone is its own 36 in
+                var left = SbBands.Bands(new[] { W("p1.right", "n", "end", 88, 8, 4), W("p1.front", "n", "front", 88, 36, 4), W("p1.left", "n", "far end", 88, 8, 4),
+                                                 W("p1.back", "n", "back", 88, 36, 4), W("p1.front", "r", "front", 88, 36, 4) });
+                Check(left.Count == 2 && Near(left.First(b => b.Id == "n").Length, 88) && Near(left.First(b => b.Id == "r").Length, 36),
+                      "the copy left with the old id after the band took a new one is its own 36 in");
+                // a copy of every piece of the band (each face page's piece pasted): a whole second band at the whole run
+                var whole = SbBands.Bands(new[] { W("p1.front", "w", "front", 21, 10, 3), W("p1.right", "w", "end", 21, 8, 3), W("p1.back", "w", "back", 21, 3, 3),
+                                                  W("p1.front", "w", "front", 21, 10, 3), W("p1.right", "w", "end", 21, 8, 3), W("p1.back", "w", "back", 21, 3, 3) });
+                Check(whole.Count == 2 && whole.All(b => Near(b.Length, 21) && !b.Partial), "a copy of every piece of a wrapped band is a whole second band");
+                // pieces drawn before the piece lengths were kept: a second copy is measured from its box
+                var oldCopy = SbBands.Bands(new[] { W("p1.right", "o", "end", 21, 0, 0, box: 8.5), W("p1.front", "o", "front", 21, 0, 0), W("p1.right", "o", "end", 21, 0, 0, box: 8.5) });
+                Check(oldCopy.Count == 2 && Near(oldCopy[0].Length, 21) && Near(oldCopy[1].Length, 8.5) && oldCopy[1].Partial, "an older wrapped copy is measured from its box (8.5 in)");
                 // the same id on two pieces of the stone: two bands
                 Check(SbBands.Bands(new[] { P("main.front", "a", "main", 36, part: "main"), P("base.front", "a", "main", 40, part: "base") }).Count == 2, "the same id on two pieces of the stone is two bands");
                 // a band drawn before its length was kept: its strips' box widths, and it says so
@@ -129,6 +163,29 @@ namespace DeepCarve.Corel.Tools
                             i => Services(), i => null, -1, ringPlan, cfg);
                 var ringRows = (JArray)ringItems[0]["service"];
                 Check(ringRows.Count == 1 && Near((double)ringRows[0]["quantity"], 7.33), "a full ring is one row of 7.33 linear ft");
+
+                // band review, 2026-12-14: two plain bands on one line are two "Sunk Band" rows; each sentence and page row
+                // gets its own row's price and quantity, and taking the second off takes its own sentence
+                var pair = Lines(1); var pairPlan = new SbServices.Plan { Count = new int[1] };
+                SbBands.Put(pair, new[] { "main" }, null, new[] { P("main.front", "a", "main", 72), P("main.front", "b", "main", 36) }, i => Services(), i => null, -1, pairPlan, cfg);
+                var pairRows = (JArray)pair[0]["service"];
+                Check(pairRows.Count == 2 && pairPlan.Added.Count == 2, "two plain bands: two Sunk Band rows (" + pairRows.Count + ")");
+                if (pairRows.Count == 2)
+                {
+                    pairRows[0]["total_price"] = 240; pairRows[1]["total_price"] = 120;
+                    var page = SbServices.Rows(pair, pairPlan, true).Select(JObject.FromObject).ToList();
+                    Check(page.Count == 2 && Near((double)page[0]["quantity"], 6) && Near((double)page[0]["total"], 240) && Near((double)page[1]["quantity"], 3) && Near((double)page[1]["total"], 120),
+                          "the page shows each band's own row: 6 ft $240 and 3 ft $120 (" + string.Join(" | ", page.Select(x => x.ToString(Newtonsoft.Json.Formatting.None))) + ")");
+                    var copy = new SbServices.Plan { Count = (int[])pairPlan.Count.Clone() };
+                    copy.Added.AddRange(pairPlan.Added); copy.Said.AddRange(pairPlan.Said);
+                    SbServices.SayPrices(pair, copy);
+                    Check(copy.Said.Contains("Sunk Band (6.00 linear ft of sunk band): $240.00 (DeepCarve's price).") && copy.Said.Contains("Sunk Band (3.00 linear ft of sunk band): $120.00 (DeepCarve's price)."),
+                          "each band's sentence gets its own row's price (" + string.Join(" | ", copy.Said) + ")");
+                    // the 3 ft row deleted on the site and Keep picked: the 3 ft sentence goes, the 6 ft one stays
+                    SbServices.TakeOff(pair, pairPlan, 0, 1);
+                    Check(pairPlan.Added.Count == 1 && pairPlan.Said.Any(s => s.Contains("6.00 linear ft")) && !pairPlan.Said.Any(s => s.Contains("3.00 linear ft")),
+                          "taking off the second Sunk Band row takes its own sentence (" + string.Join(" | ", pairPlan.Said) + ")");
+                }
 
                 // DeepCarve prices it another way, has no such service, or it is Not sent: no row, said
                 var each = Lines(1); var eachPlan = new SbServices.Plan { Count = new int[1] };
