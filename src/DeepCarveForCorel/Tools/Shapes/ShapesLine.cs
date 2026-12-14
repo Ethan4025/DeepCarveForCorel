@@ -135,6 +135,145 @@ namespace DeepCarve.Corel.Tools
             return new ShapesLine(q, Closed);
         }
 
+        /// <summary>
+        /// <see cref="Offset"/> with its loops taken out (band builder, 2026-12-14): where the line bends towards the side it
+        /// is moved to more tightly than <paramref name="d"/> (a tight dip or bump in a serp top), the moved line crosses
+        /// itself and makes a small loop; the old band builder drew those loops. Each crossing is cut out, from the first
+        /// segment of the crossing to the last, so the line runs on through the crossing point. Segments are looked up in a
+        /// grid, so a line of 4000 points is quick. A closed line is cleaned as one run from its first point round to it.
+        /// </summary>
+        public ShapesLine OffsetClean(double d)
+        {
+            var raw = Offset(d);
+            if (ReferenceEquals(raw, this) || raw.P.Count < 4) return raw;
+            var pts = new List<(double X, double Y)>(raw.P);
+            if (raw.Closed) pts.Add(raw.P[0]);
+            var clean = WithoutLoops(pts);
+            if (raw.Closed && clean.Count > 1 && Near(clean[0], clean[clean.Count - 1])) clean.RemoveAt(clean.Count - 1);
+            return new ShapesLine(clean, raw.Closed);
+        }
+
+        /// <summary>The number of places an open line (or a closed one, round to its start) crosses itself (segments next to
+        /// each other do not count). For the self-tests and the band builder's checks.</summary>
+        public int SelfCrossings()
+        {
+            var pts = new List<(double X, double Y)>(P);
+            if (Closed && P.Count > 2) pts.Add(P[0]);
+            var grid = SegmentGrid(pts, out double cell);
+            int n = pts.Count - 1, count = 0;
+            for (int i = 0; i < n; i++)
+                foreach (int j in Candidates(grid, cell, pts[i], pts[i + 1]))
+                {
+                    if (j <= i + 1) continue;
+                    if (Closed && i == 0 && j == n - 1) continue;          // the closing segment meets the first one
+                    if (Cross(pts[i], pts[i + 1], pts[j], pts[j + 1], out _, out _)) count++;
+                }
+            return count;
+        }
+
+        // the loop cutter: walks the line; from each segment it jumps to the LAST later segment that crosses it (2026-12-14)
+        private static List<(double X, double Y)> WithoutLoops(List<(double X, double Y)> pts)
+        {
+            int n = pts.Count - 1;
+            var grid = SegmentGrid(pts, out double cell);
+            var outPts = new List<(double X, double Y)> { pts[0] };
+            var cur = pts[0];
+            int i = 0, guard = 0;
+            while (i < n && guard++ < 4 * n + 10)
+            {
+                int best = -1; double bestTb = -1; (double X, double Y) hit = (0, 0);
+                foreach (int j in Candidates(grid, cell, cur, pts[i + 1]))
+                {
+                    if (j < i + 2 || j < best) continue;
+                    if (!Cross(cur, pts[i + 1], pts[j], pts[j + 1], out double ta, out double tb)) continue;
+                    if (ta < 1e-9) continue;                                // the point we are standing on
+                    if (j > best || tb > bestTb)
+                    {
+                        best = j; bestTb = tb;
+                        hit = (cur.X + (pts[i + 1].X - cur.X) * ta, cur.Y + (pts[i + 1].Y - cur.Y) * ta);
+                    }
+                }
+                if (best < 0) { cur = pts[i + 1]; outPts.Add(cur); i++; continue; }
+                cur = hit; outPts.Add(cur); i = best;                       // on along segment best, from the crossing
+            }
+            return outPts;
+        }
+
+        private static Dictionary<long, List<int>> SegmentGrid(List<(double X, double Y)> pts, out double cell)
+        {
+            int n = pts.Count - 1;
+            double total = 0;
+            for (int i = 0; i < n; i++) total += Math.Sqrt(Sq(pts[i + 1].X - pts[i].X) + Sq(pts[i + 1].Y - pts[i].Y));
+            cell = Math.Max(1e-6, n > 0 ? 2 * total / n : 1);
+            var grid = new Dictionary<long, List<int>>();
+            for (int i = 0; i < n; i++)
+                foreach (long k in Cells(cell, pts[i], pts[i + 1]))
+                {
+                    if (!grid.TryGetValue(k, out var l)) grid[k] = l = new List<int>();
+                    l.Add(i);
+                }
+            return grid;
+        }
+
+        private static IEnumerable<long> Cells(double cell, (double X, double Y) a, (double X, double Y) b)
+        {
+            long x0 = (long)Math.Floor(Math.Min(a.X, b.X) / cell), x1 = (long)Math.Floor(Math.Max(a.X, b.X) / cell);
+            long y0 = (long)Math.Floor(Math.Min(a.Y, b.Y) / cell), y1 = (long)Math.Floor(Math.Max(a.Y, b.Y) / cell);
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) { x1 = x0 + 63; y1 = y0 + 63; }     // a very long segment: never in a sampled line
+            for (long x = x0; x <= x1; x++)
+                for (long y = y0; y <= y1; y++)
+                    yield return (x * 73856093L) ^ (y * 19349663L);
+        }
+
+        private static IEnumerable<int> Candidates(Dictionary<long, List<int>> grid, double cell, (double X, double Y) a, (double X, double Y) b)
+        {
+            var seen = new HashSet<int>();
+            foreach (long k in Cells(cell, a, b))
+                if (grid.TryGetValue(k, out var l))
+                    foreach (int j in l) if (seen.Add(j)) yield return j;
+        }
+
+        /// <summary>True when segment a-b crosses segment c-d (touching counts); ta and tb say where along each.</summary>
+        internal static bool Cross((double X, double Y) a, (double X, double Y) b, (double X, double Y) c, (double X, double Y) d, out double ta, out double tb)
+        {
+            ta = tb = 0;
+            double rx = b.X - a.X, ry = b.Y - a.Y, sx = d.X - c.X, sy = d.Y - c.Y;
+            double den = rx * sy - ry * sx;
+            if (Math.Abs(den) < 1e-15) return false;                        // parallel: never a loop of an offset line
+            double qx = c.X - a.X, qy = c.Y - a.Y;
+            ta = (qx * sy - qy * sx) / den;
+            tb = (qx * ry - qy * rx) / den;
+            const double e = 1e-12;
+            return ta >= -e && ta <= 1 + e && tb >= -e && tb <= 1 + e;
+        }
+
+        private static double Sq(double v) => v * v;
+
+        /// <summary>
+        /// An open line carried on past both ends along its OWN end directions (band builder, 2026-12-14), far enough to be
+        /// outside the box (<paramref name="box"/> grown by <paramref name="margin"/>). The old builder always carried a
+        /// band on level (<see cref="Extended"/> with (1, 0)), so a band along a serp top kinked at the shoulders. The end
+        /// direction is taken over the last <paramref name="span"/> of the line, so one short sample does not turn it.
+        /// </summary>
+        public ShapesLine ExtendedAlongEnds((double L, double B, double R, double T) box, double margin, double span = 0.1)
+        {
+            if (Closed || P.Count < 2) return this;
+            double len = Length;
+            span = Math.Max(1e-6, Math.Min(span, len / 4));
+            double cx = (box.L + box.R) / 2, cy = (box.B + box.T) / 2;
+            double diag = Math.Sqrt(Sq(box.R - box.L) + Sq(box.T - box.B)) + 2 * margin;
+            var s = P[0]; var s1 = At(span);
+            var e = P[P.Count - 1]; var e1 = At(len - span);
+            (double X, double Y) Unit(double dx, double dy) { double l = Math.Sqrt(dx * dx + dy * dy); return l < 1e-12 ? (0, 0) : (dx / l, dy / l); }
+            var us = Unit(s.X - s1.X, s.Y - s1.Y); var ue = Unit(e.X - e1.X, e.Y - e1.Y);
+            double rs = Math.Sqrt(Sq(s.X - cx) + Sq(s.Y - cy)) + diag, re = Math.Sqrt(Sq(e.X - cx) + Sq(e.Y - cy)) + diag;
+            var pts = new List<(double, double)>();
+            pts.Add((s.X + us.X * rs, s.Y + us.Y * rs));
+            pts.AddRange(P);
+            pts.Add((e.X + ue.X * re, e.Y + ue.Y * re));
+            return new ShapesLine(pts, false);
+        }
+
         private static (double X, double Y) LeftNormal((double X, double Y) a, (double X, double Y) b)
         {
             double dx = b.X - a.X, dy = b.Y - a.Y, l = Math.Sqrt(dx * dx + dy * dy);

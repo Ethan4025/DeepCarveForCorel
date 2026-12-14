@@ -574,25 +574,9 @@ namespace DeepCarve.Corel.Tools
             return path;
         }
 
-        // the part of a cubic bezier from t0 to t1, as its 4 points (x0 y0 c1x c1y c2x c2y x1 y1)
-        private static double[] SubBezier(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3, double t0, double t1)
-        {
-            (double, double) P(double t)
-            {
-                double u = 1 - t;
-                return (u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
-                        u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3);
-            }
-            (double, double) D(double t)
-            {
-                double u = 1 - t;
-                return (3 * u * u * (x1 - x0) + 6 * u * t * (x2 - x1) + 3 * t * t * (x3 - x2),
-                        3 * u * u * (y1 - y0) + 6 * u * t * (y2 - y1) + 3 * t * t * (y3 - y2));
-            }
-            var a = P(t0); var b = P(t1); var da = D(t0); var db = D(t1);
-            double s = (t1 - t0) / 3;
-            return new[] { a.Item1, a.Item2, a.Item1 + da.Item1 * s, a.Item2 + da.Item2 * s, b.Item1 - db.Item1 * s, b.Item2 - db.Item2 * s, b.Item1, b.Item2 };
-        }
+        // the part of a cubic bezier from t0 to t1 (moved to BandGeometry with the new band builder, 2026-12-14)
+        private static double[] SubBezier(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3, double t0, double t1) =>
+            BandGeometry.SubBezier(x0, y0, x1, y1, x2, y2, x3, y3, t0, t1);
 
         // ------------------------------------------------------------------ where the band goes (pure)
 
