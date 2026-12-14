@@ -29,6 +29,20 @@ namespace DeepCarve.Corel.Tools
 
         private static ShapesLine Box(double w, double h) => new ShapesLine(new[] { (0.0, 0.0), (w, 0.0), (w, h), (0.0, h) }, true);
 
+        // a closed polygon with a point every step along its edges (as a CorelDRAW outline is read)
+        private static ShapesLine Dense(IList<(double X, double Y)> corners, double step)
+        {
+            var pts = new List<(double, double)>();
+            for (int i = 0; i < corners.Count; i++)
+            {
+                var a = corners[i]; var b = corners[(i + 1) % corners.Count];
+                double len = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+                int k = Math.Max(1, (int)Math.Ceiling(len / step));
+                for (int j = 0; j < k; j++) pts.Add((a.X + (b.X - a.X) * j / k, a.Y + (b.Y - a.Y) * j / k));
+            }
+            return new ShapesLine(pts, true);
+        }
+
         // a 24 wide die with a serp top: 18 at the shoulders, 24 in the middle (steep right at the shoulders)
         private static ShapesLine Serp()
         {
@@ -136,6 +150,31 @@ namespace DeepCarve.Corel.Tools
                 Check(!flat.Bends && N(flat.Length, 24, 1e-6), "flat top: straight, 24 long (" + F(flat.Length) + ")");
                 Check(SimplePolygon(flat.Polygon), "flat top: the strip does not cross itself");
             }
+
+            // band builder review, 2026-12-14: "On a peaked (gable) top, the band follows only one slope". A gable 18 high at
+            // its sides and 24 at its peak (27 degree slopes), and a low one 20 / 24 (18 degrees): the top runs over both
+            // slopes, and the band's middle is on the stone from near its left side to near its right, drawn as the
+            // CorelDRAW outline is read (a point every 0.03") or with its corners only
+            foreach (var (name, side) in new[] { ("gable", 18.0), ("low gable", 20.0) })
+                foreach (var dense in new[] { false, true })
+                {
+                    var corners = new[] { (0.0, 0.0), (24.0, 0.0), (24.0, side), (12.0, 24.0), (0.0, side) };
+                    var gable = dense ? Dense(corners, 0.03) : new ShapesLine(corners, true);
+                    string what = name + (dense ? " (sampled)" : "");
+                    var top = BandGeometry.TopLine(gable);
+                    Check(top != null && top.Box().L < 0.5 && top.Box().R > 23.5 && N(top.Box().T, 24, 1e-6), what + ": the top runs over both slopes");
+                    var g = BandGeometry.AlongTop(gable, 1, 2);
+                    Check(g.Refusal == null, what + ": " + g.Refusal);
+                    if (g.Refusal != null) continue;
+                    var a = g.Middle.At(g.S0); var b = g.Middle.At(g.S1);
+                    Check(a.X < 1.5 && b.X > 22.5, what + ": the band runs from side to side (" + F(a.X) + " to " + F(b.X) + ")");
+                    double drop = 1 / Math.Cos(Math.Atan((24 - side) / 12));   // 1 in square to a slope is this far down
+                    Check(N(g.Upper.YAt(12) ?? 0, 24 - drop, 0.15) && N(g.Upper.YAt(6) ?? 0, (side + 24) / 2 - drop, 0.05) && N(g.Upper.YAt(18) ?? 0, (side + 24) / 2 - drop, 0.05),
+                          what + ": 1 in from both slopes (" + F(g.Upper.YAt(6) ?? 0) + ", " + F(g.Upper.YAt(12) ?? 0) + ", " + F(g.Upper.YAt(18) ?? 0) + ")");
+                }
+            // a flat top with 45 degree chamfered corners is not a peak: the top stays the flat part (as before)
+            var chamfer = BandGeometry.TopLine(new ShapesLine(new[] { (0.0, 0.0), (24.0, 0.0), (24.0, 16.0), (22.0, 18.0), (2.0, 18.0), (0.0, 16.0) }, true));
+            Check(chamfer != null && N(chamfer.Box().L, 2, 1e-6) && N(chamfer.Box().R, 22, 1e-6), "chamfered corners: the top is the flat part only");
 
             // serp top: even height all along, no loops, reaches both sides
             var serp = Serp();

@@ -338,7 +338,11 @@ namespace DeepCarve.Corel.Tools
         /// runs right to left, the bottom left to right, the left side top to bottom, the right side bottom to top. Null
         /// when there is none.
         /// </summary>
-        public ShapesLine EdgeRun(double dx, double dy, double minDot = 0.05, double cornerDeg = 35)
+        /// <param name="joinPeaks">Band builder review, 2026-12-14 (a gable top gave a band on one slope only): a peak, where
+        /// the outline rises toward (<paramref name="dx"/>, <paramref name="dy"/>) and falls away again (a gable's ridge),
+        /// does not end the run when both edges face that way within 60 degrees, however sharply they turn; a corner where a
+        /// top meets a side (one edge level or steep) still does.</param>
+        public ShapesLine EdgeRun(double dx, double dy, double minDot = 0.05, double cornerDeg = 35, bool joinPeaks = false)
         {
             if (!Closed) return this;
             var c = Ccw();
@@ -367,11 +371,27 @@ namespace DeepCarve.Corel.Tools
             const double steepDot = 0.7;
             double cosSteep = Math.Cos(15 * Math.PI / 180);
             double Cos(int a, int b) => dir[a].X * dir[b].X + dir[a].Y * dir[b].Y;
+            // band builder review, 2026-12-14 ("On a peaked (gable) top, the band follows only one slope"): edges j then i make
+            // a peak when j rises toward (dx, dy) and i falls away, both facing that way within 60 degrees; a short level
+            // sample right at the ridge (under 0.1") may sit between them
+            double Up(int e) => dir[e].X * dx + dir[e].Y * dy;
+            bool Gable(int e) => ok[e] && dot[e] >= 0.5;
+            bool Peak(int j, int i)
+            {
+                if (!Gable(j) || !Gable(i)) return false;
+                double uj = Up(j), ui = Up(i);
+                if (uj > 0.05 && ui < -0.05) return true;
+                int h = (j - 1 + n) % n, k = (i + 1) % n;
+                if (uj > 0.05 && Math.Abs(ui) <= 0.05 && c.SegLength(i) < 0.1 && Gable(k) && Up(k) < -0.05) return true;
+                if (ui < -0.05 && Math.Abs(uj) <= 0.05 && c.SegLength(j) < 0.1 && Gable(h) && Up(h) > 0.05) return true;
+                return false;
+            }
             // a run breaks before edge i when edge i is not on this side, or when edges i-1 and i meet at a sharp corner
             bool Joined(int i)
             {
                 int j = (i - 1 + n) % n;
                 if (!ok[i] || !ok[j]) return false;
+                if (joinPeaks && Peak(j, i)) return true;
                 if (Cos(j, i) < cosMax) return false;
                 if (dot[i] < steepDot || dot[j] < steepDot)
                 {

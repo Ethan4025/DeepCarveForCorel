@@ -47,6 +47,13 @@ namespace DeepCarve.Corel.Tools
             if (rec == null) throw new ToolStop("The band has no settings.");
             if (string.IsNullOrEmpty(rec.Id)) rec.Id = BandRecord.NewId();
             if (rec.Piece == null) rec.Piece = piece.Ref;
+            // a band on a face page whose face is Rock Pitch is refused whatever the wrap choice (band builder review,
+            // 2026-12-14: "On this end only" drew a frosted band on a pitched end with no word; plan part A, end bands 5)
+            if (!string.IsNullOrEmpty(piece.Ref?.FaceKey))
+            {
+                var rock = BandWrap.RockWords(PageOf(piece.Source));
+                if (rock != null) throw new ToolStop(rock);
+            }
             var strip = BandModel.StripFor(rec, piece.Line);
             if (strip.Refusal != null) throw new ToolStop(strip.Refusal);
 

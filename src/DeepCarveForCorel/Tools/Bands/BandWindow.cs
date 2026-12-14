@@ -95,8 +95,8 @@ namespace DeepCarve.Corel.Tools
         private static string _lastSvg;
         private static readonly Dictionary<string, BandGeometry.Art> _arts = new Dictionary<string, BandGeometry.Art>(StringComparer.Ordinal);
         /// <summary>The face pages round the target's end, read once for the wrapped preview (reading puts each page in front
-        /// for a moment, so it is not done per keystroke); read again when the window works on another stone, on Show on
-        /// drawing and after a build.</summary>
+        /// for a moment, quietly: BandWrap.Read, so it is not done per keystroke); read again when the window works on another
+        /// stone and on Show on drawing, kept after a build.</summary>
         private static BandWrap.Ring _ring;
 
         /// <summary>The window is closed: nothing is held for it any more.</summary>
@@ -206,9 +206,11 @@ namespace DeepCarve.Corel.Tools
             return r - l >= 2 && t - b >= 2;
         }
 
-        // a section frame, a shape kept on the Band sections layer, or a shape drawn in a frame on this page
+        // a section frame, a shape kept on the Band sections layer, or a shape drawn in a frame on this page; and Show on
+        // drawing's own preview (band builder review, 2026-12-14: clicking it made the preview strip the stone)
         private static bool ArtOrFrame(Shape s)
         {
+            if (BandKeys.OnPreviewLayer(s)) return true;
             if (BandSection.RecordOf(s) != null) return true;
             try { if (s.Layer != null && s.Layer.Name == ShapesBand.SectionsLayerName) return true; }
             catch (Exception ex) { Log.Write("bands: a shape's layer was not read: " + ex.Message); }
@@ -359,7 +361,17 @@ namespace DeepCarve.Corel.Tools
                     res = BandPreview.MakeWrap(_ring?.Input, rec, section, centre);
                     if (string.IsNullOrEmpty(_target.Stone)) res.Refusal = res.Refusal ?? NoStone;
                 }
-                else res = BandPreview.Make(_target.Line, rec, section, centre);
+                else
+                {
+                    res = BandPreview.Make(_target.Line, rec, section, centre);
+                    // a Rock Pitch face page: said whatever the wrap choice, in the same words as a build (band builder
+                    // review, 2026-12-14)
+                    if (!string.IsNullOrEmpty(_target.Ref?.FaceKey))
+                    {
+                        var rock = BandWrap.RockWords(PageAt(d, _target.Page));
+                        if (rock != null) res.Refusal = rock;
+                    }
+                }
                 res.Notes.AddRange(notes);
                 return res;
             });
@@ -550,7 +562,8 @@ namespace DeepCarve.Corel.Tools
                 ShapesDraw.Select(d, new[] { made.Top });
             });
             Remember(settings);
-            _ring = null;
+            // the ring read before is kept (band builder review, 2026-12-14): a build does not change the face outlines, and
+            // reading it again put every face page in front once more
             // the window now works on the band just made (the selection event says so too)
             if (made?.Top != null)
             {

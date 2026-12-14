@@ -16,7 +16,7 @@ namespace DeepCarve.Corel.Tools
         {
             var fails = new List<string>();
             void Check(bool ok, string what) { if (!ok) fails.Add(what); }
-            foreach (var part in new Action<Action<bool, string>>[] { Keys, Rings, PartWay, FullRing, Refusals, Records, Window })
+            foreach (var part in new Action<Action<bool, string>>[] { Keys, Rings, PartWay, FullRing, Corners, Refusals, Records, Window })
             {
                 try { part(Check); }
                 catch (Exception ex) { fails.Add(part.Method.Name + " checks threw: " + ex.GetType().Name + ": " + ex.Message); }
@@ -165,6 +165,64 @@ namespace DeepCarve.Corel.Tools
             var plain = BandRing.Lay(Tablet("p1.left"), Rec("p1.left", 0, 0, true), null, null);
             Check(plain.Refusal == null && plain.Parts.Select(p => p.Part.Key).SequenceEqual(new[] { "p1.left", "p1.front", "p1.right", "p1.back" })
                   && plain.Parts[2].Part.Role == "far end", "full ring from the left end: round over the front, the right end (far end) and the back");
+        }
+
+        // ------------------------------------------------------------------ the heights at the corners
+
+        // a front 24 long whose top meets its sides at height h, with the top shape given between: x from 0 to 24
+        private static ShapesLine FrontWith(Func<double, double> top, int n = 2400)
+        {
+            var pts = new List<(double, double)> { (24, 0), (0, 0) };
+            for (int i = 0; i <= n; i++) { double x = 24.0 * i / n; pts.Add((x, top(x))); }
+            return new ShapesLine(pts, true);
+        }
+
+        // band builder review, 2026-12-14: "A wrapped band that follows the top does not have the same height on both sides of
+        // a corner when the face's top is curved or rounded at that corner" (0.5" at an r=1 rounded corner, 1.4" on a serp,
+        // 6" on a half round). Along the top, offset 1, height 2, part way 4 / 3 from the right end: the band's upper and lower
+        // edges are the same height on the front's right edge and on the end's left edge.
+        private static void Corners(Action<bool, string> Check)
+        {
+            var fronts = new (string Name, Func<double, double> Top, double Arris)[]
+            {
+                ("r=1 rounded corners", x => x < 1 ? 29 + Math.Sqrt(Math.Max(0, 1 - (1 - x) * (1 - x))) : x > 23 ? 29 + Math.Sqrt(Math.Max(0, 1 - (x - 23) * (x - 23))) : 30, 29),
+                ("serp", x => 17 + 6 * Math.Sqrt(Math.Sin(Math.PI * x / 24)), 17),
+                ("half round", x => 11 + Math.Sqrt(Math.Max(0, 144 - (x - 12) * (x - 12))), 11),
+            };
+            foreach (var (name, topOf, arris) in fronts)
+            {
+                var inp = new BandRing.Input { EndKey = "p1.right" };
+                var front = FrontWith(topOf);
+                inp.Faces.Add(new BandRing.Face { Key = "p1.front", W = 24, H = front.Box().T, Outline = front });
+                inp.Faces.Add(new BandRing.Face { Key = "p1.right", W = W, H = arris, Outline = Rect(W, arris) });
+                inp.Faces.Add(new BandRing.Face { Key = "p1.back", W = 24, H = front.Box().T, Outline = front });
+                inp.Faces.Add(new BandRing.Face { Key = "p1.left", W = W, H = arris, Outline = Rect(W, arris) });
+                var lay = BandRing.Lay(inp, Rec("p1.right", 4, 3, false, false), null, null);
+                Check(lay.Refusal == null && lay.Parts.Count == 3, name + ": laid out (" + lay.Refusal + ")");
+                if (lay.Refusal != null || lay.Parts.Count != 3) continue;
+                // the front's strip at its right edge (x 24) and the end's strip at its left edge (x 0)
+                double FrontAt(double x, bool upper) => Edge(lay.Parts[0].Strip, x, upper);
+                double EndAt(double x, bool upper) => Edge(lay.Parts[1].Strip, x, upper);
+                double fu = FrontAt(24, true), fl = FrontAt(24, false), eu = EndAt(0, true), el = EndAt(0, false);
+                Check(N(fu, eu, 0.02) && N(fl, el, 0.02) && N(eu, arris - 1, 0.02),
+                      name + ": the same heights both sides of the corner (front " + fu.ToString("0.###") + " / " + fl.ToString("0.###") + ", end " + eu.ToString("0.###") + " / " + el.ToString("0.###") + ")");
+            }
+        }
+
+        // the height of a strip's upper (or lower) edge at page x: the strip is its upper line left to right, then its lower
+        // line back
+        private static double Edge(List<(double X, double Y)> strip, double x, bool upper)
+        {
+            int half = strip.Count / 2;
+            var line = upper ? strip.Take(half).ToList() : strip.Skip(half).Reverse().ToList();
+            for (int i = 0; i + 1 < line.Count; i++)
+            {
+                var a = line[i]; var b = line[i + 1];
+                if (x < Math.Min(a.X, b.X) - 1e-9 || x > Math.Max(a.X, b.X) + 1e-9) continue;
+                if (Math.Abs(b.X - a.X) < 1e-12) return a.Y;
+                return a.Y + (b.Y - a.Y) * (x - a.X) / (b.X - a.X);
+            }
+            return double.NaN;
         }
 
         // ------------------------------------------------------------------ refusals

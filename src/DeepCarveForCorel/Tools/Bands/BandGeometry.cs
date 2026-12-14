@@ -102,7 +102,9 @@ namespace DeepCarve.Corel.Tools
         internal static ShapesLine TopLine(ShapesLine outline, double maxDeg = MaxTopSteepDeg)
         {
             if (outline == null || !outline.Closed) return null;
-            var run = outline.EdgeRun(0, 1);
+            // band builder review, 2026-12-14: "On a peaked (gable) top, the band follows only one slope", so a peak does
+            // not end the top (ShapesLine.EdgeRun joinPeaks); a corner where the top meets a side still does
+            var run = outline.EdgeRun(0, 1, joinPeaks: true);
             if (run == null || run.P.Count < 2) return null;
             run = run.LeftToRight();
             double len = run.Length, step = Math.Min(0.02, len / 50), span = Math.Min(0.1, len / 10);
@@ -730,8 +732,13 @@ namespace DeepCarve.Corel.Tools
         /// <summary>
         /// The tops of the faces joined round the ring (plan B4: "each face's top line is joined along t"): the height of
         /// the top at ring t, measured from the STONE'S BOTTOM, read from the face page t is on. <paramref name="tops"/>
-        /// holds each face's top line by key, in its page's x (from the face's left edge) and y from the stone's bottom.
-        /// Past the ends of a face's top the nearest end's height is used. Null when a face on the band has no top.
+        /// holds each face by key, in its page's x (from the face's left edge) and y from the stone's bottom: its closed
+        /// face outline (the top is the outline's highest point at each x, right out to the arris), or an open top line
+        /// (past its ends the nearest end's height is used). Null when a face on the band has none.
+        /// Band builder review, 2026-12-14: a face's top read from its 60-degree trimmed line (<see cref="TopLine"/>) held the
+        /// cut end's height flat out to the arris, so a rounded or serp corner met the next face higher than that face's own
+        /// top ("a 0.5 inch step at the arris"); the outline's real height at the arris is the same on both faces (B4: "heights
+        /// match exactly at the corners").
         /// </summary>
         internal static Func<double, double> RingTop(RingPlan plan, IDictionary<string, ShapesLine> tops)
         {
@@ -741,6 +748,10 @@ namespace DeepCarve.Corel.Tools
             double acc = 0;
             for (int k = 0; k < plan.Faces.Count; k++) { int i = (plan.EndFace + k) % plan.Faces.Count; faceT[i] = acc; acc += plan.Faces[i].Width; }
             foreach (var p in plan.Parts) if (!tops.ContainsKey(p.Key) || tops[p.Key] == null) return null;
+            var heightOf = new Dictionary<string, Func<double, double>>(StringComparer.Ordinal);
+            foreach (var kv in tops)
+                if (kv.Value != null && kv.Value.P.Count >= 2) heightOf[kv.Key] = kv.Value.Closed ? HighestAt(kv.Value) : TopHeight(kv.Value);
+            foreach (var p in plan.Parts) if (!heightOf.ContainsKey(p.Key)) return null;
             double P = plan.Perimeter;
             return t =>
             {
@@ -749,23 +760,68 @@ namespace DeepCarve.Corel.Tools
                 for (int i = 0; i < faceT.Length; i++) if (r >= faceT[i] - 1e-9 && r <= faceT[i] + plan.Faces[i].Width + 1e-9) { face = i; break; }
                 if (face < 0) face = plan.EndFace;
                 // a part-way band also reads a face it does not reach (its strip runs a little past an open border)
-                if (!tops.TryGetValue(plan.Faces[face].Key, out var top) || top == null)
+                if (!heightOf.TryGetValue(plan.Faces[face].Key, out var at))
                 {
                     var near = plan.Parts.OrderBy(p => Math.Min(Math.Abs(t - p.T0), Math.Abs(t - p.T1))).First();
-                    top = tops[near.Key];
                     double xn = Math.Max(near.X0, Math.Min(near.X1, t - near.FaceT));
-                    return HeightAt(top, xn);
+                    return heightOf[near.Key](xn);
                 }
-                return HeightAt(top, r - faceT[face]);
+                return at(r - faceT[face]);
             };
         }
 
-        private static double HeightAt(ShapesLine top, double x)
+        // an open top line's height at x; past its ends, the nearest end's
+        private static Func<double, double> TopHeight(ShapesLine top)
         {
             var l = top.LeftToRight();
-            var y = l.YAt(x);
-            if (y.HasValue) return y.Value;
-            return x < l.P[0].X ? l.P[0].Y : l.P[l.P.Count - 1].Y;
+            return x =>
+            {
+                var y = l.YAt(x);
+                if (y.HasValue) return y.Value;
+                return x < l.P[0].X ? l.P[0].Y : l.P[l.P.Count - 1].Y;
+            };
+        }
+
+        /// <summary>
+        /// The highest point of a closed outline at each x (its top, right out to its left and right edges: at an upright
+        /// side the side's top), sampled every 0.01" or so and read between the samples; outside the outline the nearest
+        /// edge's height. Each edge is laid on the sample columns it spans, so it costs about one pass over the outline.
+        /// </summary>
+        internal static Func<double, double> HighestAt(ShapesLine outline)
+        {
+            var pts = outline.P;
+            var (l, _, r, _) = outline.Box();
+            double w = r - l;
+            if (!(w > 1e-9)) { double top = pts.Max(p => p.Y); return x => top; }
+            int n = Math.Max(2, Math.Min(20000, (int)Math.Ceiling(w / 0.01)));
+            double dx = w / n;
+            var ys = new double[n + 1];
+            for (int i = 0; i <= n; i++) ys[i] = double.NegativeInfinity;
+            int m = pts.Count;
+            for (int k = 0; k < m; k++)
+            {
+                var a = pts[k]; var b = pts[(k + 1) % m];
+                double lo = Math.Min(a.X, b.X), hi = Math.Max(a.X, b.X);
+                int i0 = Math.Max(0, (int)Math.Ceiling((lo - l) / dx - 1e-9)), i1 = Math.Min(n, (int)Math.Floor((hi - l) / dx + 1e-9));
+                for (int i = i0; i <= i1; i++)
+                {
+                    double x = l + i * dx, y;
+                    if (hi - lo < 1e-12) y = Math.Max(a.Y, b.Y);
+                    else y = a.Y + (b.Y - a.Y) * Math.Max(0, Math.Min(1, (x - a.X) / (b.X - a.X)));
+                    if (y > ys[i]) ys[i] = y;
+                }
+            }
+            // a column no edge reached (never for a closed outline): its neighbour's height
+            for (int i = 1; i <= n; i++) if (double.IsNegativeInfinity(ys[i])) ys[i] = ys[i - 1];
+            for (int i = n - 1; i >= 0; i--) if (double.IsNegativeInfinity(ys[i])) ys[i] = ys[i + 1];
+            return x =>
+            {
+                if (x <= l) return ys[0];
+                if (x >= r) return ys[n];
+                double f = (x - l) / dx;
+                int i = Math.Min(n - 1, (int)f);
+                return ys[i] + (ys[i + 1] - ys[i]) * (f - i);
+            };
         }
 
         /// <summary>
@@ -781,12 +837,15 @@ namespace DeepCarve.Corel.Tools
             if (topAt == null)
                 return new List<(double, double)> { (t0 - part.FaceT, fromBottom + height), (t1 - part.FaceT, fromBottom + height), (t1 - part.FaceT, fromBottom), (t0 - part.FaceT, fromBottom) };
             int n = Math.Max(2, Math.Min(4000, (int)Math.Ceiling((t1 - t0) / 0.03)));
-            var upper = new List<(double, double)>(n + 1);
-            for (int i = 0; i <= n; i++)
-            {
-                double t = t0 + (t1 - t0) * i / n;
-                upper.Add((t - part.FaceT, topAt(t) - offset));
-            }
+            var ts = new List<double>(n + 3);
+            for (int i = 0; i <= n; i++) ts.Add(t0 + (t1 - t0) * i / n);
+            // a point right on each page border too (band builder review, 2026-12-14), so the strip has the face's own height
+            // at the arris, where the next face's strip has the same one
+            foreach (var edge in new[] { part.T0, part.T1 })
+                if (edge > t0 + 1e-9 && edge < t1 - 1e-9 && !ts.Any(t => Math.Abs(t - edge) < 1e-9)) ts.Add(edge);
+            ts.Sort();
+            var upper = new List<(double, double)>(ts.Count);
+            foreach (var t in ts) upper.Add((t - part.FaceT, topAt(t) - offset));
             var poly = new List<(double X, double Y)>(upper);
             for (int i = upper.Count - 1; i >= 0; i--) poly.Add((upper[i].Item1, upper[i].Item2 - height));
             return poly;

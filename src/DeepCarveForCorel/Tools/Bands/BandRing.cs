@@ -207,7 +207,13 @@ namespace DeepCarve.Corel.Tools
             if (!rec.Straight)
             {
                 var tops = new Dictionary<string, ShapesLine>();
-                foreach (var p in plan.Parts) tops[p.Key] = BandGeometry.TopLine(inp.Get(p.Key).Outline);
+                // each face needs a top to follow; the height is then read from its whole outline, right out to the arris
+                // (band builder review, 2026-12-14: the trimmed top line left a step at a rounded or serp corner)
+                foreach (var p in plan.Parts)
+                {
+                    var outline = inp.Get(p.Key).Outline;
+                    tops[p.Key] = BandGeometry.TopLine(outline) == null ? null : outline;
+                }
                 topAt = BandGeometry.RingTop(plan, tops);
                 if (topAt == null) { lay.Refusal = "A face the band goes on has no top for the band to follow. Use Straight across instead."; return; }
             }
@@ -313,7 +319,13 @@ namespace DeepCarve.Corel.Tools
         {
             var f = inp.Get(key);
             if (f != null && !string.IsNullOrWhiteSpace(f.Label)) return f.Label.Trim();
-            var local = Split(key).Local ?? key;
+            return FaceName(key);
+        }
+
+        /// <summary>A face's name for messages, from its key ("p1.right" -> "Right End"; an edge strip "edge").</summary>
+        internal static string FaceName(string key)
+        {
+            var local = Split(key).Local ?? key ?? "face";
             switch (local)
             {
                 case "front": return "Front";

@@ -70,7 +70,7 @@ namespace DeepCarve.Corel.Tools
         /// </summary>
         internal static Piece Of(Shape picked)
         {
-            if (picked == null || IsBandOrFrame(picked)) return null;
+            if (picked == null || IsBandOrFrame(picked) || OnPreviewLayer(picked)) return null;
             var own = ShapesLine.FromShape(picked);
             if (own != null && own.Closed) return new Piece { Line = own, Source = picked, Ref = RefOfShape(picked) };
             if (!ToolKit.IsGroup(picked)) return null;
@@ -124,19 +124,25 @@ namespace DeepCarve.Corel.Tools
             var all = new List<Shape>();
             try { foreach (Shape s in page.Shapes.FindShapes()) all.Add(s); }
             catch (Exception ex) { Log.Write("bands: the page's shapes were not listed: " + ex.Message); return null; }
+            all.RemoveAll(OnPreviewLayer);   // Show on drawing's preview is never the stone (band builder review, 2026-12-14)
             if (want != null && !string.IsNullOrEmpty(want.FaceKey))
             {
+                var faces = new List<Piece>();
                 foreach (var s in all)
                 {
                     if (ToolKit.IsGroup(s) || ToolKit.GetTag(s, SbLinks.OutlineTag) == null || ToolKit.GetTag(s, SbFaces.Tag) != want.FaceKey) continue;
                     var l = ShapesLine.FromShape(s);
-                    if (l != null && l.Closed) return new Piece { Line = l, Source = s, Ref = want };
+                    if (l != null && l.Closed) faces.Add(new Piece { Line = l, Source = s, Ref = want });
                 }
+                if (faces.Count > 0) return faces.FirstOrDefault(p => Holds(p, near)) ?? faces[0];
             }
             if (want != null && !string.IsNullOrEmpty(want.Stone))
             {
                 string key = want.Stone + "|" + want.PieceId;
-                Piece same = null, best = null; double area = 0;
+                // band builder review, 2026-12-14: copies of a Shape Builder stone on one page share its stone id (SbDraw.OldParts
+                // asks which copy to change), so the part round `near` (the old strip's middle) comes first: else a band was
+                // redrawn on the other copy. Only when none holds it: the same part id, then the piece's largest outline.
+                Piece same = null, best = null, sameRound = null, bestRound = null; double area = 0, areaRound = 0;
                 foreach (var s in all)
                 {
                     if (ToolKit.IsGroup(s) || IsBandOrFrame(s)) continue;
@@ -145,11 +151,18 @@ namespace DeepCarve.Corel.Tools
                     var l = ShapesLine.FromShape(s);
                     if (l == null || !l.Closed) continue;
                     var p = new Piece { Line = l, Source = s, Ref = RefOf(tag) };
-                    if (same == null && !string.IsNullOrEmpty(want.PartId) && p.Ref.PartId == want.PartId) same = p;
+                    bool samePart = !string.IsNullOrEmpty(want.PartId) && p.Ref.PartId == want.PartId;
                     double a = Math.Abs(l.SignedArea);
+                    if (Holds(p, near))
+                    {
+                        if (sameRound == null && samePart) sameRound = p;
+                        if (a > areaRound) { areaRound = a; bestRound = p; }
+                    }
+                    if (same == null && samePart) same = p;
                     if (a > area) { area = a; best = p; }
                 }
-                if (same != null || best != null) return same ?? best;
+                var found = sameRound ?? bestRound ?? same ?? best;
+                if (found != null) return found;
             }
             if (near == null) return null;
             Piece round = null; double least = double.MaxValue;
@@ -172,6 +185,18 @@ namespace DeepCarve.Corel.Tools
                 round = new Piece { Line = l, Source = s, Ref = RefOfShape(s) };
             }
             return round;
+        }
+
+        // the piece's outline holds the point (no point: never)
+        private static bool Holds(Piece p, (double X, double Y)? near) =>
+            near != null && p?.Line != null && BandGeometry.Inside(near.Value, p.Line.P);
+
+        /// <summary>True for a shape on the "DeepCarve preview (temporary)" layer (the Band window's Show on drawing): never
+        /// a piece and never a band's art (band builder review, 2026-12-14).</summary>
+        internal static bool OnPreviewLayer(Shape s)
+        {
+            try { return s != null && ShapesPreview.IsPreviewLayer(s.Layer); }
+            catch (Exception ex) { Log.Write("bands: a shape's layer was not read: " + ex.Message); return false; }
         }
 
         /// <summary>True for a band's own shapes (new or old) and band section frames: never a piece.</summary>

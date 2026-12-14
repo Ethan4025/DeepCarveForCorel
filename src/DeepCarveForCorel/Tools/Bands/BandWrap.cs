@@ -79,6 +79,15 @@ namespace DeepCarve.Corel.Tools
             var ring = new Ring { Stone = stone, Input = new BandRing.Input { EndKey = endKey } };
             Page back = null;
             try { back = d.ActivePage; } catch (Exception ex) { Log.Write("bands: the page in front was not read: " + ex.Message); }
+            // band builder review, 2026-12-14: the Band window's preview reads the ring outside ToolKit.Run, where CorelDRAW's
+            // events are on, and the face links (SbLinks.OnPage) took each page put in front as the designer switching pages
+            // (the wrong page won a link, and a "Link face designs" step was made). The pages are put in front quietly: the
+            // events off and the face links held (SbLinks.Busy), both put back as they were.
+            var app = ToolKit.App;
+            bool wasBusy = SbLinks.Busy, eventsOff = false;
+            try { if (app != null && app.EventsEnabled) { app.EventsEnabled = false; eventsOff = true; } }
+            catch (Exception ex) { Log.Write("bands: CorelDRAW's events were not turned off while the face pages were read: " + ex.Message); }
+            SbLinks.Busy = true;
             try
             {
                 foreach (var kv in pages)
@@ -106,8 +115,34 @@ namespace DeepCarve.Corel.Tools
                     ring.Pages[key] = page;
                 }
             }
-            finally { InFront(back); }
+            finally
+            {
+                InFront(back);
+                SbLinks.Busy = wasBusy;
+                if (eventsOff) { try { app.EventsEnabled = true; } catch (Exception ex) { Log.Write("bands: CorelDRAW's events were not turned back on: " + ex.Message); } }
+            }
             return ring;
+        }
+
+        /// <summary>
+        /// Plain words when <paramref name="page"/> is a face page whose face is Rock Pitch (its mark's finish), else null:
+        /// a band is never blasted on to it (plan part A, end bands item 5: "If the ends are Rock Pitch, the tool says so";
+        /// band builder review, 2026-12-14: a band kept on the end face only was drawn on a pitched end with no word).
+        /// </summary>
+        internal static string RockWords(Page page)
+        {
+            if (page == null) return null;
+            try
+            {
+                var mark = SbLinks.Mark(page);
+                if (mark == null) return null;
+                if (SbDraw.MapFinish((string)mark["finish"], (string)mark["look"]) != GraniteFinish.Pitched) return null;
+                var key = (string)mark["key"];
+                bool end = BandRing.IsEnd(key);
+                return "The " + BandRing.FaceName(key) + " is Rock Pitch, so a band cannot be blasted on to it. Make "
+                    + (end ? "the ends" : "it") + " polished or sawn first in the Shape Builder, then build the band.";
+            }
+            catch (Exception ex) { Log.Write("bands: the face page's finish was not read: " + ex.Message); return null; }
         }
 
         private static void InFront(Page p)
@@ -116,13 +151,27 @@ namespace DeepCarve.Corel.Tools
             try { p.Activate(); } catch (Exception ex) { Log.Write("bands: a page was not put in front: " + ex.Message); }
         }
 
-        /// <summary>Every piece of a band (its top shape) with this id on the stone's face pages.</summary>
-        internal static List<Shape> PiecesOf(Document d, string stone, string id)
+        /// <summary>
+        /// The pieces that make up ONE wrapped band with this id: one per face page. Band builder review, 2026-12-14: a
+        /// copy pasted from a piece keeps its id, and changing the band deleted the copy with the old pieces (help,
+        /// stone-pieces.md item 9: "a copy pasted from it is never touched"). On the page of <paramref name="keep"/> (the
+        /// piece picked) that piece; on another page with more than one, the one lowest in the stacking order (a pasted copy
+        /// goes on top of it). <paramref name="shared"/>: some other shape has the id too, so the band drawn again takes a
+        /// new id (as BandDraw.Rebuild does for a plain band) and the copies are left as they are.
+        /// </summary>
+        internal static List<Shape> OnePerPage(Document d, string stone, string id, Shape keep, out bool shared)
         {
             var list = new List<Shape>();
+            shared = false;
             if (string.IsNullOrEmpty(id)) return list;
             foreach (var p in FacePages(d, stone).Values)
-                list.AddRange(BandDraw.Tops(p).Where(t => t.Id == id).Select(t => t.Top));
+            {
+                var here = BandDraw.Tops(p).Where(t => t.Id == id).Select(t => t.Top).ToList();   // top of the stacking order first
+                if (here.Count == 0) continue;
+                if (here.Count > 1) shared = true;
+                var mine = keep != null ? here.FirstOrDefault(s => SameShape(s, keep)) : null;
+                list.Add(mine ?? here[here.Count - 1]);
+            }
             return list;
         }
 
@@ -213,8 +262,16 @@ namespace DeepCarve.Corel.Tools
             var page = BandDraw.PageOf(top) ?? d.ActivePage;
             var stone = StoneOf(page);
             if (KeyOf(page) == null) throw new ToolStop("A band that wraps round the stone is made on the tablet's end face page. Open the end's face page from the Shape Builder.");
-            var old = was?.Wrap != null ? PiecesOf(d, stone, rec.Id) : new List<Shape>();
+            // only the pieces of this one band: a pasted copy that shares the id is left, and the band takes a new id
+            bool shared = false;
+            var old = was?.Wrap != null ? OnePerPage(d, stone, rec.Id, top, out shared) : new List<Shape>();
+            if (was?.Wrap == null) shared = BandDraw.Tops(page).Count(t => t.Id == rec.Id) > 1;
             if (!old.Any(o => SameShape(o, top))) old.Add(top);
+            if (shared)
+            {
+                rec.Id = BandRecord.NewId();
+                Log.Write("bands: a pasted copy shared a wrapped band's id; the band drawn again now has the new id " + rec.Id);
+            }
             if (rec.Wrap != null)
             {
                 if (was?.Wrap == null && rec.Wrap.EndKey != KeyOf(page)) throw new ToolStop("Wrap a band from the tablet's end face page.");
@@ -254,12 +311,13 @@ namespace DeepCarve.Corel.Tools
             {
                 try
                 {
-                    var pieces = PiecesOf(d, stone, id);
+                    // one piece per face page (a pasted copy with the same id is left; the band then takes a new id)
+                    var pieces = OnePerPage(d, stone, id, null, out var shared);
                     var recs = pieces.Select(p => (Top: p, Rec: BandDraw.RecordOf(p))).Where(x => x.Rec?.Wrap != null).ToList();
                     if (recs.Count == 0) continue;
                     var master = recs.FirstOrDefault(x => x.Rec.Part == "end");
                     var rec = (master.Rec ?? recs[0].Rec).Clone();
-                    rec.Id = id;
+                    rec.Id = shared ? BandRecord.NewId() : id;
                     Build(d, stone, rec, pieces);
                 }
                 catch (ToolStop ex)
