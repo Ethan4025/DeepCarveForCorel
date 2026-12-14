@@ -120,6 +120,11 @@ const BUILTIN=[
      side profile?"). A triangle front with a triangle side is an apex, a trapezoid front with a triangle side a ridge */
   {id:'top:ridge',kind:'top',name:'Ridge Top',group:'apex',crown:true,nodes:[N(0,0),N(0.2,1),N(0.8,1),N(1,0)],side:[N(0,0),N(0.5,1),N(1,0)]},
   {id:'top:apex',kind:'top',name:'Apex Top',group:'apex',crown:true,nodes:[N(0,0),N(0.5,1),N(1,0)],side:[N(0,0),N(0.5,1),N(1,0)]},
+  /* owner, 2026-12-12 (the Kissner stone, and their note): a Mountain top is a crown, not a flat face — it points up the
+     middle between the front and back (a ridge side profile), and the front line is a craggy range that rises and falls, so
+     each peak is a 3D mountain whose front and back slopes carry the Rock Pitch finish and read as natural rock. Sharp
+     corners (no smooth) keep it jagged. */
+  {id:'top:mountain',kind:'top',name:'Mountain',group:'apex',crown:true,nodes:[N(0,0.3),N(0.12,0.8),N(0.23,0.52),N(0.37,1),N(0.52,0.62),N(0.66,0.9),N(0.8,0.5),N(0.9,0.74),N(1,0.34)],side:[N(0,0),N(0.5,1),N(1,0)]},
   {id:'side:straight',kind:'side',name:'Straight',nodes:[N(0,0),N(0,1)],noAmount:true},
   {id:'side:taperIn',kind:'side',name:'Tapered In',nodes:[N(0,0),N(-1,1)]},
   {id:'side:taperOut',kind:'side',name:'Tapered Out',nodes:[N(0,0),N(1,1)]},
@@ -179,7 +184,11 @@ const BUILTIN=[
        the face and d down the cut line, in its own finish (polished unless the user picks another). The panel inside it is
        flat and is the part that is engraved. Only on a type with a repeat and no band; w and d are what the sizes the user
        types start at, and a margin typed as 0 is none. A designer's own scalloped type can carry another profile or size. */
-  {id:'border:scallop',kind:'border',name:'Scalloped',group:'b_scallop',def:{w:4,h:0.75},margin:{w:1,d:0.5,profile:'edge:bevel',finish:'polished'},nodes:[N(0,1,null,[0.1,-0.75]),N(0.5,0,[-0.24,0],[0.24,0],1),N(1,1,[-0.1,-0.75],null)]},
+  /* owner, 2026-12-14: the scallops point outwards — the points reach the outline (y=0 at the ends of the repeat) and the
+     round scoop is cut in between them (y=1 at the middle), the vertical mirror of the old inward-pointing profile. The point
+     is kept just off dead-sharp (the handle leans up a little, not straight along the outline): a dead-sharp point pinched
+     the bevelled margin to nothing where it met a shaped corner on a curved top and left a sliver the export could not close. */
+  {id:'border:scallop',kind:'border',name:'Scalloped',group:'b_scallop',def:{w:4,h:0.75},margin:{w:1,d:0.5,profile:'edge:bevel',finish:'polished'},nodes:[N(0,0,null,[0.12,0.3]),N(0.5,1,[-0.24,0],[0.24,0],1),N(1,0,[-0.12,0.3],null)]},
   {id:'border:shell',kind:'border',name:'Shell Rock',group:'b_shell',repeat:false,band:{w:2,finish:'rock',depth:0.375},nodes:[N(0,1,null,[0.12,-0.6]),N(0.45,0,[-0.2,0.02],[0.2,0.02],1),N(1,1,[-0.14,-0.65],null)]},
   /* A model (owner, 2026-12-10: the model builder, plan step 3): settings the user types (params), values worked out from
      them (vars) and its parts, each a real stone part set against another (sb-place.js modelLayout has the rules).

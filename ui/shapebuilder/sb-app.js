@@ -414,7 +414,7 @@ async function backToStd(cat,id,name){
 const stat=(word,color,tip)=>h('span',{class:'sbstatus '+(color||''),title:tip||null},h('i',{class:'sbdot'}),word);
 function typeOf(id,kind){
   if(id==='__model'&&MED.open&&MED.draft) return MED.draft;
-  if(id==='__edit'&&(ED.open||ED.inplace)) return {id:'__edit',kind:ED.kind,name:ED.name||'Custom',nodes:edFront(),crown:edCrownOn(),side:edSide(),sizing:ED.sizing,group:ED.group,custom:true};
+  if(id==='__edit'&&(ED.open||ED.inplace)) return Object.assign({id:'__edit',kind:ED.kind,name:ED.name||'Custom',nodes:edFront(),crown:edCrownOn(),side:edSide(),sizing:ED.sizing,group:ED.group,custom:true},(ED.kind==='edge'||ED.kind==='extra')&&ED.def&&typeof ED.def==='object'?{def:clone(ED.def)}:{});
   const std=stdTypes();
   return std.find(t=>t.id===id)||customTypes().find(t=>t.id===id)||jobTypes[id]||std.find(t=>t.kind===kind)||null;
 }
@@ -568,7 +568,26 @@ const newWing=()=>({width:8,height:16,rise:0,top:'top:flat',recess:1});
 const newWings=()=>({on:false,sides:'both',match:true,faces:'front',L:newWing(),R:newWing()});
 /* owner, 2026-12-10: the Model Builder (modelEditor): the model being made (draft), shown on the stone as type '__model' */
 const MED={open:false,draft:null,typeId:null,srcId:null,keep:null,back:null,msg:''};
-const ED={inplace:false,open:false,kind:'top',slot:null,typeId:null,stdId:null,srcId:null,back:null,nodes:[],sym:false,sel:-1,name:'',sizing:null,group:'',crown:false,prof:'front',other:null};
+const ED={inplace:false,open:false,kind:'top',slot:null,typeId:null,stdId:null,srcId:null,back:null,nodes:[],sym:false,sel:-1,name:'',sizing:null,group:'',crown:false,prof:'front',other:null,def:null,preview:null,snap:0.0625};
+/* Phase 1 (owner, 2026-12-12: "not enough dimensions... type exact sizes"): the editor's dimension frame. A shape's nodes
+   are in a 0..1 box; edFrame says how wide and tall that box is in inches, so a point can be shown and typed in real sizes.
+   An edge or extra has a real size in the type (def.w across, def.h down); a ruled size (the Bevel Front's nosing) is
+   resolved against the preview piece. Every other kind is relative to the piece it goes on, so the box is the editor's
+   preview size (ED.preview, not saved) and the inches shown are "at that preview size". The stored data never changes:
+   nodes stay 0..1, def stays as it is. */
+const ED_PREVIEW={edge:{w:3,h:3},extra:{w:12,h:12},corner:{w:4,h:4},top:{w:36,h:8},outline:{w:24,h:24},side:{w:8,h:24},profile:{w:14,h:8}};
+const edPrevDef=kind=>Object.assign({},ED_PREVIEW[kind]||{w:24,h:12});
+function edFrame(kind,def,prev){
+  prev=prev||edPrevDef(kind);
+  const abs=(kind==='edge'||kind==='extra')&&def&&(+def.w>0||sizeRule(def.w));
+  if(abs){
+    const pv={dims:{length:prev.w,width:prev.w,height:prev.h}};
+    const w=sizeRule(def.w)?sizeOf(def.w,pv):(+def.w||1), hh=sizeRule(def.h)?sizeOf(def.h,pv):(+def.h||+def.w||1);
+    return {w:w||1,h:hh||1,abs:true,xl:kind==='edge'?'Across the face':'Across',yl:kind==='edge'?'Down the side':'Down',xRule:sizeRule(def.w),yRule:sizeRule(def.h)};
+  }
+  const L={top:['Across','Rise'],side:['Out','Up'],outline:['Across','Up'],profile:['Front to back','Up'],corner:['Width','Depth']}[kind]||['Across','Up'];
+  return {w:+prev.w||1,h:+prev.h||1,abs:false,xl:L[0],yl:L[1],xRule:false,yRule:false};
+}
 /* owner, 2026-12-10 ("wouldn't it need a front and side profile?"): a top that slopes to the front and back (a crown top)
    has two drawn lines, the front profile and the side profile. The editor draws one at a time with the same tools:
    ED.nodes is the one being drawn (ED.prof: 'front' or 'side'), ED.other the one put aside. ED.crown is the switch
@@ -591,8 +610,37 @@ function edSetCrown(on){
   if(!on&&ED.prof==='side') edSetProfile('front');
   ED.crown=!!on; if(ED.crown&&!(ED.other&&ED.other.length>1)) ED.other=SIDE_DEFAULT(ED.nodes);
 }
-/* what a type saved from the editor carries of the two profiles */
-const edTopFields=()=>ED.kind==='top'?{nodes:clone(edFront()),crown:edCrownOn(),side:edCrownOn()?clone(edSide()):null}:{nodes:clone(ED.nodes)};
+/* owner, 2026-12-12 ("make the tops easy to edit to create an apex, ridge, mountain"): the top's slope to the front and
+   back as one-click styles, so nobody hand-draws the side profile. Flat is no crown; Peak comes to a sharp ridge, Round is
+   a curved crown, Slant falls from a high back to a low front (a book) — each set over whatever front outline is drawn.
+   Apex vs Ridge vs Mountain is then just the FRONT outline (triangle / trapezoid / jagged); the slope is the SAME Peak. */
+const SLOPE_PRESETS={
+  peak:front=>SIDE_DEFAULT(front),
+  round:front=>{const s=SIDE_DEFAULT(front);s[1]=N(0.5,s[1].y,[-0.3,0],[0.3,0],1);return s;},
+  slant:()=>[N(0,0.4),N(0.7,1),N(1,0.95)]
+};
+function edSlopeStyle(){
+  if(ED.kind!=='top'||!edCrownOn()) return 'flat';
+  const s=edSide(); if(!s||s.length<2) return 'flat';
+  const ai=s.reduce((m,p,i)=>p.y>s[m].y?i:m,0), apex=s[ai];
+  if(Math.abs(s[0].y-s[s.length-1].y)>0.08||Math.abs((apex?apex.x:0.5)-0.5)>0.12) return 'slant';
+  return apex&&apex.smooth?'round':'peak';
+}
+function edSetSlope(style){
+  if(ED.kind!=='top') return;
+  if(style==='flat'){ edSetCrown(false); return; }
+  edSetCrown(true);
+  const S=(SLOPE_PRESETS[style]||SLOPE_PRESETS.peak)(edFront());
+  if(ED.prof==='side'){ ED.nodes=clone(S); ED.sym=isSym(ED.nodes,'top'); } else ED.other=clone(S);
+  ED.sel=-1;
+}
+/* what a type saved from the editor carries of the two profiles, and (edge/extra) the box size typed in the editor */
+function edTopFields(){
+  if(ED.kind==='top') return {nodes:clone(edFront()),crown:edCrownOn(),side:edCrownOn()?clone(edSide()):null};
+  const o={nodes:clone(ED.nodes)};
+  if((ED.kind==='edge'||ED.kind==='extra')&&ED.def&&typeof ED.def==='object') o.def=clone(ED.def);
+  return o;
+}
 const newCorner=()=>({type:'corner:sharp',w:2,d:2,r:1,finish:finOpts('')[0]});
 function newPiece(itemId){
   const it=itemOf(itemId);
@@ -1392,7 +1440,12 @@ function borderOf(e){
   const margin=tm&&mt&&mt.id===(tm.profile||'edge:bevel')&&mt.nodes&&mw>0&&md>0?{w:Math.max(0.125,Math.min(room,rep.pitch/2,mw)),d:Math.max(0.0625,md),t:mt,
     fin:b.mfinish||tm.finish||'polished',faces:b.faces==='both'?['front','back']:['front']}:null;
   if(!rep&&!band) return null;
-  return {t,rep,band,margin,where:b.where==='all'?['top','left','right']:['top'],fin:band?band.fin:(b.finish||'polished')};
+  /* owner, 2026-12-14: every border picks its own edges (b.sides: any of top/bottom/left/right, the bottom included), "so
+     it goes by edge" — a band (Shell Rock) and a repeat (Scalloped) alike. Older data that kept where (the top, or the
+     top and both sides) is read that way when it has no sides. */
+  const where=Array.isArray(b.sides)?b.sides.filter(s=>s==='top'||s==='bottom'||s==='left'||s==='right')
+    :(b.where==='all'?['top','left','right']:['top']);
+  return {t,rep,band,margin,where,fin:band?band.fin:(b.finish||'polished')};
 }
 /* owner, 2026-12-10: how far a band lies below the polish, held to 0 to 1" and to three tenths of the stone's thickness */
 const BAND_DEPTH_MAX=1;
@@ -1401,7 +1454,10 @@ const bandDepth=(v,e)=>{const W=+((e&&e.dims)||{}).width||1e6;return Math.max(0,
 /* owner, 2026-12-10: a band (Shell Rock) starts along the top and both sides, where the rock pitch of the sides comes onto
    the face; a repeat (Scalloped) starts along the top. Changing between two borders of the same sort keeps where it goes. */
 const borderBand=id=>{const t=id?typeOf(id,'border'):null;return !!(t&&t.id===id&&t.band&&+t.band.w>0);};
-const newBorder=(type,was)=>({type,where:was&&was.where&&borderBand(was.type)===borderBand(type)?was.where:(borderBand(type)?'all':'top'),pitch:'',depth:'',band:'',below:'',margin:'',mdepth:'',mfinish:'',faces:(was&&was.faces)||'front'});
+const newBorder=(type,was)=>{const bd=borderBand(type),o={type,where:was&&was.where&&borderBand(was.type)===bd?was.where:(bd?'all':'top'),pitch:'',depth:'',band:'',below:'',margin:'',mdepth:'',mfinish:'',faces:(was&&was.faces)||'front'};
+  /* a band carries its own per-edge sides; kept when switching from one band to another, else the shoulder and both sides */
+  if(bd)o.sides=was&&Array.isArray(was.sides)&&borderBand(was.type)?was.sides.slice():['top','left','right'];
+  return o;};
 /* owner, 2026-12-10: under a Ridge or Apex top (crown) a repeat is cut down the sides only. The top of the walls is the
    straight line the four slopes rise from; cut into it, the slopes had nothing to sit on (the stone was open all along
    the top, 260 edges). So "the top" cuts nothing there and "the top and both sides" cuts both sides, the same in the
@@ -1424,16 +1480,20 @@ function borderOutline(o,e,crown){
     if(!B.where.includes(pc.tag)||(crown&&pc.tag==='top')||pc.p.length<2) return pc;
     const Q=pc.p, cum=[0]; for(let i=1;i<Q.length;i++) cum.push(cum[i-1]+dist(Q[i-1],Q[i]));
     const len=cum[cum.length-1]; if(len<R.pitch*0.6) return pc;
-    /* an even count on the top keeps a high point in the middle, so a top that peaks there keeps its Height */
+    /* an even count on the top keeps a point in the middle, so a top that peaks there keeps its Height */
     const n=pc.tag==='top'&&!R.jitter?2*Math.max(1,Math.round(len/R.pitch/2)):Math.max(1,Math.round(len/R.pitch));
-    /* the low points between repeats (0..1 along the side), each with its own share of the depth */
-    const cusp=[],fac=[]; for(let k=0;k<n;k++){cusp.push((k+0.5+(R.jitter?(rnd()-0.5)*0.6*R.jitter:0))/n);fac.push(1-(R.jitter?rnd()*0.55*R.jitter:0));}
+    /* owner, 2026-12-14: the scallops point outwards. The points sit on the outline — at the two corners and at every
+       repeat boundary (bnd, 0..1 along the side) — and the round scoop is cut in between them, so each side begins and
+       ends with a point on the outline. The line that follows it in (the margin) and the corner it shares with the next
+       side both have room there, where the old inward-pointing scallops started each side mid-scoop and left none. Each
+       scoop takes its own share of the depth (fac); the node profile (mAt) is 0 at the boundaries, deepest mid-scoop. */
+    const bnd=[],fac=[]; for(let k=0;k<=n;k++) bnd.push(k/n+(k>0&&k<n&&R.jitter?(rnd()-0.5)*0.6*R.jitter/n:0));
+    for(let k=0;k<n;k++) fac.push(1-(R.jitter?rnd()*0.55*R.jitter:0));
     const at=s=>{let i=1;while(i<Q.length-1&&cum[i]<s)i++;const a=Q[i-1],b=Q[i],sl=cum[i]-cum[i-1],k=sl>1e-9?(s-cum[i-1])/sl:0,tx=sl>1e-9?(b.x-a.x)/sl:1,ty=sl>1e-9?(b.y-a.y)/sl:0;return {p:lerp(a,b,k),n:V(-ty*sg,tx*sg)};};
     const out=[Q[0]], K=10;
-    const span=(t0,t1,u0,u1,f0,f1)=>{for(let j=1;j<=K;j++){const k=j/K, u=u0+(u1-u0)*k, a=at((t0+(t1-t0)*k)*len), dep=R.depth*mAt(u)*(f0+(f1-f0)*k);out.push(add(a.p,mul(a.n,dep)));}};
-    span(0,cusp[0],0.5,1,fac[0],fac[0]);
-    for(let k=1;k<n;k++) span(cusp[k-1],cusp[k],0,1,fac[k-1],fac[k]);
-    span(cusp[n-1],1,0,0.5,fac[n-1],fac[n-1]);
+    /* one scoop over [t0,t1]: u runs 0..1, the depth 0 at each end (a point on the outline) and deepest in the middle */
+    const span=(t0,t1,f)=>{for(let j=1;j<=K;j++){const u=j/K, a=at((t0+(t1-t0)*u)*len), dep=R.depth*mAt(u)*f;out.push(add(a.p,mul(a.n,dep)));}};
+    for(let k=0;k<n;k++) span(bnd[k],bnd[k+1],fac[k]);
     out[out.length-1]=Q[Q.length-1]; run+=len;
     return Object.assign({},pc,{p:out});
   });
@@ -3232,9 +3292,15 @@ function borderRows(){
   const rep=!!t&&t.repeat!==false, band=t&&t.band&&+t.band.w>0?t.band:null, mg=rep&&!band&&t.margin&&+t.margin.w>0?t.margin:null, m=LAST&&LAST.parts&&LAST.parts.find(p=>p.id==='main'), wings=!!((band||mg)&&m&&m.front&&m.front.wings);
   /* a repeat under a Ridge or Apex top is cut down the sides only (borderOutline) */
   const crown=!!(rep&&!band&&m&&m.front&&m.front.crown);
+  /* owner, 2026-12-14: every border picks its own edges with these boxes, "so they go by edge" — a band (Shell Rock) and a
+     repeat (Scalloped) alike. b.sides is any of the four; an older border kept where (the top, or the top and both sides),
+     so read that the first time. A Shell Rock band never takes to the bottom (the stone sits there), so its Bottom box does
+     nothing; a Scalloped cut can follow any of the four, the bottom included, and stays watertight either way. */
+  const bandSidesOf=()=>Array.isArray(b.sides)?b.sides:(b.where==='all'?['top','left','right']:['top']);
+  const sideChk=(key,lab)=>chkI(lab,()=>bandSidesOf().includes(key),v=>{if(!Array.isArray(b.sides))b.sides=bandSidesOf().slice();const s=b.sides,i=s.indexOf(key);if(v){if(i<0)s.push(key);}else if(i>=0)s.splice(i,1);});
   return [h('h3',{text:'Border'}),
     row('Border',selI([['','None']].concat(list.map(x=>[x.id,x.name])),()=>b?b.type:'',v=>{P.border=v?newBorder(v,b):null;},{label:'Border'}),b&&t&&rep?editBtn('border','border.type'):null),
-    b&&t?[row('Goes Along',selI(crown?[['top','The top (not cut on this top)'],['all','Both sides']]:[['top','The top'],['all','The top and both sides']],()=>b.where==='all'?'all':'top',v=>{b.where=v;},{label:'Border goes along'})),
+    b&&t?[row('Goes Along',sideChk('top','Top'),sideChk('bottom','Bottom'),sideChk('left','Left'),sideChk('right','Right')),
       band?[row('Comes onto the Face by',numI(()=>+b.band>0?+b.band:+band.w,v=>{b.band=v;},{min:0.25,label:'Border comes onto the face by'})),
         /* owner, 2026-12-10: "Shell rock also needs to be below the surface of the polish 1/4" to 3/8"" */
         row('Below the Polish',numI(()=>b.below!==''&&b.below!=null?+b.below:+(band.depth||0),v=>{b.below=v;},{min:0,max:BAND_DEPTH_MAX,step:0.125,label:'Border below the polish'})),
@@ -3242,7 +3308,7 @@ function borderRows(){
         h('div',{class:'sub',text:'The outline stays as it is. The band is '+finOf(band.finish||'rock').name+' from the outline in to a line on the face, and lies Below the Polish by the depth typed (1/4" to 3/8" is usual; 0 to 1" can be typed, 0 is level with the face), with a step down along that line. The stone is that much thinner under the band. The panel inside that line keeps the face\u2019s finish and is the part that is engraved. The band takes the place of an edge set on the same edges of the face (Finishing, Edges).'+(wings?' It is not made on a stone with wings.':'')})]:null,
       rep?[row('Size of Each',numI(()=>+b.pitch||+d.w||4,v=>{b.pitch=v;},{min:0.5,label:'Border size of each'})),
         row('Depth',numI(()=>b.depth!==''&&b.depth!=null?+b.depth:(+d.h||0.75),v=>{b.depth=v;},{min:0,label:'Border depth'})),
-        h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'+(crown?' This top slopes up from a straight line, so the border is not cut along the top: it is cut down both sides only.'+(b.where==='all'?'':' Pick Both sides to cut it.'):'')})]:null,
+        h('div',{class:'sub',text:'The border is cut into the outline, so the Length and Height stay the largest sizes.'+(crown?' This top slopes up from a straight line, so the border is not cut along the top (the Top box does nothing here). Tick Left and Right to cut it down the sides.':'')})]:null,
       /* owner, 2026-12-10: the margin a scalloped border has inside its line ("a row of scallops with a bevelled margin") */
       mg?[row('Margin',numI(()=>b.margin!==''&&b.margin!=null?+b.margin:+mg.w,v=>{b.margin=v;},{min:0,label:'Border margin'})),
         row('Margin Drop',numI(()=>b.mdepth!==''&&b.mdepth!=null?+b.mdepth:+mg.d,v=>{b.mdepth=v;},{min:0.0625,label:'Border margin drop'})),
@@ -3570,6 +3636,14 @@ function thumb(t,w,hh){
   if(t.kind==='corner') guide=`<path d="M${P3(V(-1.25,0))}L${P3(V(0,0))}L${P3(V(0,1.25))}" fill="none" stroke="var(--grid)" stroke-width="2"/>`;
   if(t.kind==='edge') guide=`<path d="M${P3(V(-1.3,0))}L${P3(V(0,0))}L${P3(V(0,1.3))}" fill="none" stroke="var(--grid)" stroke-width="2"/>`;
   return `<svg viewBox="0 0 ${w} ${hh}" width="${w}" height="${hh}" aria-hidden="true">${guide}<path d="M${pts.map(P3).join('L')}${closed?'Z':''}" fill="${closed?'var(--mb-100)':'none'}" stroke="var(--pen)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+/* Phase 2 (owner, 2026-12-12: "hard to start from scratch"): the ready shapes the editor's "Start from" gallery offers for a
+   kind — the built-ins and the shop's own shapes of that kind that can seed a new drawing (end profiles include the shaped-end
+   gens). Each is loaded into the editor as a starting point, then dimensioned. */
+function edTemplates(kind){
+  const ok=t=>t&&t.kind===kind&&t.nodes&&t.nodes.length>1, seen=new Set(), out=[];
+  stdTypes().filter(ok).concat(latestCustom().filter(ok)).forEach(t=>{if(!seen.has(t.id)){seen.add(t.id);out.push(t);}});
+  return out;
 }
 /* owner decision, 2026-12-10 ("not then allowing engraving"): a new tablet's Top is Rock Pitch, and rock is never engraved,
    so every slope of a ridge or apex top picked on it was locked. When the user PICKS a top that slopes to the front and
@@ -4565,7 +4639,8 @@ new MutationObserver(()=>{const d=$('#dlg');if(!d||!d.firstChild||d.querySelecto
 /* ---------- pen tool editor: in shapebuilder/sb-pen.js (SB.makePen), moved there unchanged on 2026-12-07 ---------- */
 const {canSym,isLeftHalf,isCenter,partnerOf,openEditor,setSlot,insertCore,dragCore,smoothCore,deleteCore}=window.SB.makePen({
   $,h,V,lerp,dist,norm,clone,N,DEFAULTS,KIND_ONE,mirrorVec,mirrorNode,isSym,sampleNodes,sayErr,storeSet,encodeType,jobTypes,customTypes,stdTypes,
-  typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked});
+  typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edSetSlope,edSlopeStyle,edTopFields,topPicked,
+  edFrame,edPrevDef,parseDim,fmtIn,frac,snapQ,edTemplates,thumb});
 
 /* ================= DeepCarve for CorelDRAW: what the add-on side (shapebuilder/sb-corel.js) may use =================
    New code, written for the port. It only reads the builder's results; it does not change how a piece is built. */
@@ -4881,7 +4956,7 @@ const facesSVGStone=(e,parts,o)=>(LAST&&e===LAST.e&&parts===LAST.parts&&!o&&sbMa
 window.SBCore={
   get P(){return P;}, set P(v){P=v;}, get LAST(){return LAST;}, get ADMIN(){return ADMIN;}, set ADMIN(v){ADMIN=!!v;},
   get ROOT(){return ROOT||P;}, get ACTIVE(){return ACTIVE;}, get VIEW(){return VIEW;}, get T3(){return T3;}, render3D:()=>render3D(), setActive, pieceName, eachPiece:fn=>allPieces().forEach(x=>fn(x.piece,x.uid)),
-  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edFront, edSide, edTopFields, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
+  get PAGE(){return PAGE;}, set PAGE(v){PAGE=v;}, get S(){return S;}, get ED(){return ED;}, edLoadTop, edSetCrown, edSetProfile, edSetSlope, edSlopeStyle, edFront, edSide, edTopFields, edFrame, edPrevDef, edTemplates, thumb, pickTop, topPicked, setFace, ptLoad, ptLive, applyShape, crownEnd, stdShapeRec, stdMerge, typeOf,
   refresh, quietRefresh, newPiece, clone, h, ap, $, icon, row, selI, money, fmtD, fmtIn, ftIn, frac, parseDim, snap2, itemOf, items, finOf,
   finishIds:()=>finishes().map(f=>f.id), shopLooks, baseOf, isBasePart,
   GR, GR_STD, GRANITE, PHOTO, graniteId, hasPhoto, tileOf, facesSVG:facesSVGStone, facesSVGAll, projectName, importable, engraveGroups, groupToggle, groupButtons, primaryFaceId, primaryFaceKey, primaryFaceKeys, faceOffBy, setFaceOff, topKeyOf, sbMany:()=>!!LAST&&sbMany(), exportScene3D, askYes, usedTypes, encodeType, decodeType, engraveForKey, newBorder, loadAsset, modelOfPiece, modelSummary, modelSection, modelProblems, modelRefusal, modelLibrary, modelEditor, openModelEditor, closeModelEditor, useModelHere, saveModel, useModel, get MED(){return MED;}, jobTypes, openWin, goStep, settleStage, renderPrice, togglePrice,

@@ -9,9 +9,12 @@
 const SB=window.SB=window.SB||{};
 
 SB.makePen=function({$,h,V,lerp,dist,norm,clone,N,DEFAULTS,KIND_ONE,mirrorVec,mirrorNode,isSym,sampleNodes,sayErr,storeSet,encodeType,jobTypes,
-  customTypes,stdTypes,typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edTopFields,topPicked}){
+  customTypes,stdTypes,typeOf,groupsFor,ED,setPath,refresh,LIB,saveStdShape,LIVE,edLoadTop,edSetCrown,edSetProfile,edCrownOn,edSetSlope,edSlopeStyle,edTopFields,topPicked,
+  edFrame,edPrevDef,parseDim,fmtIn,frac,snapQ,edTemplates,thumb}){
 /* ---------- pen tool editor ---------- */
 const edSvg=$('#edsvg');
+const edDims=$('#eddims');
+const edGallery=$('#edgallery');
 const fr=(x0,x1,y0,y1,VH,flipX,yDown)=>({VH,
   toS:p=>V((flipX?(x1-p.x):(p.x-x0))/(x1-x0)*100,(yDown?(p.y-y0):(y1-p.y))/(y1-y0)*VH),
   toL:s=>V(flipX?x1-s.x/100*(x1-x0):x0+s.x/100*(x1-x0),yDown?y0+s.y/VH*(y1-y0):y1-s.y/VH*(y1-y0))});
@@ -41,13 +44,18 @@ function constrain(i,p){
 const SLOT_NAME={'border.type':'Border',top:'Top',leftType:'Left Side',rightType:'Right Side',outline:'Special Shape',profile:'End Profile','corners.tl.type':'Top Left Corner','corners.tr.type':'Top Right Corner','corners.bl.type':'Bottom Left Corner','corners.br.type':'Bottom Right Corner'};
 function openEditor({kind,slot=null,typeId=null,asCopy=false,back=null}){
   const t=typeId?typeOf(typeId,kind):null;
-  ED.open=true;ED.kind=kind;ED.slot=slot;ED.sel=-1;ED.back=back;
+  ED.open=true;ED.kind=kind;ED.slot=slot;ED.sel=-1;ED.back=back;dimsKey=null;
   ED.typeId=(!asCopy&&t&&t.id.startsWith('c:'))?t.id:null;
   /* a standard shape opened from Admin: Update changes it in place for the whole shop */
   ED.stdId=(!asCopy&&!slot&&LIVE.ADMIN&&t&&t.builtIn)?t.id:null;
   ED.srcId=t&&t.id!=='__edit'?t.id:null;
   ED.jobId=(t&&t.id.startsWith('job:'))?t.id:null;
   ED.nodes=clone(t&&t.nodes?t.nodes:DEFAULTS[kind]);
+  /* Phase 1 (owner, 2026-12-12): the box size the point editor types against. An edge/extra keeps a real size in the type
+     (def); every other kind is dimensioned against an editor-only preview size. */
+  ED.def=(t&&t.def&&typeof t.def==='object')?clone(t.def):((kind==='edge'||kind==='extra')?{w:2,h:2}:null);
+  ED.preview=edPrevDef(kind);
+  if(!(ED.snap>=0)) ED.snap=0.0625;
   /* a top: whether it slopes to the front and back, and its side profile (owner, 2026-12-10). The front profile is drawn first */
   edLoadTop(t&&t.nodes?t:null);
   ED.name=(ED.typeId||ED.stdId)?t.name:(asCopy&&t?`${t.name} Copy`:(ED.jobId?t.name:''));
@@ -69,16 +77,21 @@ function openEditor({kind,slot=null,typeId=null,asCopy=false,back=null}){
   $('#editor').hidden=false; $('#stage').classList.add('editing');
   if(window.matchMedia('(max-width:900px)').matches) window.scrollTo({top:0,behavior:'smooth'});
   edRender(); refresh(true);
+  applyLayout();
+  /* a brand-new shape (no source type) opens the gallery to pick a starting shape; editing an existing one does not */
+  if(t) closeGallery(); else openGallery();
 }
 /* the switch "Slopes to the front and back" (tops only) and, with it on, which of the two profiles is being drawn */
+const SLOPE_BTNS=[['#edSlopeFlat','flat'],['#edSlopePeak','peak'],['#edSlopeRound','round'],['#edSlopeSlant','slant']];
 function crownUI(){
-  const on=edCrownOn(), side=on&&ED.prof==='side';
-  $('#edCrownWrap').classList.toggle('gone',ED.kind!=='top'); $('#edCrown').checked=on;
+  const isTop=ED.kind==='top', on=edCrownOn(), side=on&&ED.prof==='side';
+  $('#edSlopeLab').classList.toggle('gone',!isTop); $('#edSlopeWrap').classList.toggle('gone',!isTop);
+  if(isTop){const st=edSlopeStyle();SLOPE_BTNS.forEach(([id,k])=>{const b=$(id);b.classList.toggle('on',st===k);b.setAttribute('aria-pressed',st===k?'true':'false');});}
   $('#edProfWrap').classList.toggle('gone',!on);
   [['#edProfFront',!side],['#edProfSide',side]].forEach(([id,act])=>{$(id).classList.toggle('on',act);$(id).setAttribute('aria-pressed',act?'true':'false');});
   $('#edSym').checked=ED.sym;
 }
-function closeEditor(){ED.open=false;$('#editor').hidden=true;$('#stage').classList.remove('editing');if(ED.back){LIVE.PAGE=ED.back;ED.back=null;}refresh(true);}
+function closeEditor(){ED.open=false;$('#editor').hidden=true;$('#stage').classList.remove('editing');if(edDims)edDims.innerHTML='';dimsKey=null;if(edGallery){edGallery.hidden=true;edGallery.innerHTML='';}{const st=$('#stage');if(st)st.classList.remove('ed-split');}if(ED.back){LIVE.PAGE=ED.back;ED.back=null;}refresh(true);}
 function setSlot(slot,id){
   setPath(LIVE.P,slot,id);
   if(slot==='outline') LIVE.P.outlineMode='special';
@@ -134,7 +147,136 @@ function edRender(){
   const sel=ED.sel,last=ED.nodes.length-1,n=ED.nodes[sel],btn=$('#edSmooth');
   btn.disabled=sel<0; btn.textContent=n&&(n.hi||n.ho)?'Make Corner':'Make Curve';
   $('#edDelete').disabled=sel<=0||sel>=last;
+  dimsTick();
 }
+/* ---------- Phase 1 (owner, 2026-12-12): the dimensions strip ----------
+   Every point and, for an edge or extra, the box size can be typed in real inches. edFrame (sb-app.js) turns the 0..1 box
+   into inches; a relative kind (top, side, outline, corner, end profile) is dimensioned against an editor-only preview size.
+   The stored shape never changes: nodes stay 0..1 and def stays as it is; typing just sets them to the size asked for. */
+const snapInc=()=>ED.snap>0?ED.snap:0;
+const snapTo=v=>{const s=snapInc();return s>0?Math.round(v/s)*s:v;};
+const inStr=v=>frac(+(+v).toFixed(4));
+const dimKey=()=>ED.kind+'|'+ED.prof+'|'+ED.sel+'|'+ED.snap;
+let dimsKey=null;
+function dimsTick(){ if(!edDims) return; const k=dimKey(); if(k!==dimsKey){dimsKey=k;dimsBuild();} else dimsSyncVals(); }
+function setDef(axis,v){ if(!ED.def)ED.def={w:2,h:2}; ED.def[axis==='x'?'w':'h']=Math.max(0.0625,snapTo(v)); }
+function setPrev(axis,v){ ED.preview=Object.assign({},ED.preview); ED.preview[axis==='x'?'w':'h']=Math.max(0.25,v); }
+function ruleToNum(axis){ const fr=edFrame(ED.kind,ED.def,ED.preview); if(!ED.def)ED.def={w:2,h:2}; ED.def[axis==='x'?'w':'h']=+(axis==='x'?fr.w:fr.h).toFixed(4); }
+function setPointInch(axis,v){
+  const i=ED.sel; if(i<0||i>=ED.nodes.length) return; const n=ED.nodes[i]; if(!n) return;
+  const fr=edFrame(ED.kind,ED.def,ED.preview), denom=axis==='x'?fr.w:fr.h; if(!(denom>0)) return;
+  const nv=snapTo(v)/denom; let p=V(axis==='x'?nv:n.x, axis==='y'?nv:n.y);
+  p=constrain(i,p); n.x=+p.x.toFixed(4); n.y=+p.y.toFixed(4);
+  if(ED.sym) ED.nodes=symmetrize(ED.nodes,ED.kind);
+}
+function dimField(lab,key,get,set,rebuild){
+  const inp=h('input',{type:'text',inputmode:'decimal',spellcheck:'false','aria-label':lab,value:inStr(get()),
+    oninput:ev=>{const t=ev.target.value.trim(),val=parseDim(t); if(t!==''&&isFinite(val)){ev.target.classList.remove('bad');set(val);edRender();refresh();} else ev.target.classList.toggle('bad',t!=='');},
+    onchange:ev=>{const val=parseDim(ev.target.value); if(isFinite(val))set(val); if(rebuild)dimsBuild(); else dimsSyncVals(); refresh(true);}});
+  inp.dataset.k=key;
+  return h('label',{class:'edf'},h('span',{class:'lab',text:lab}),inp);
+}
+function ruleChip(fr,axis){
+  const r=(ED.def||{})[axis==='x'?'w':'h'], resolved=axis==='x'?fr.w:fr.h, lab=axis==='x'?fr.xl:fr.yl;
+  const from=(r&&r.from)||'size', minus=r&&isFinite(+r.minus)?+r.minus:0, nm=(r&&r.label)||lab;
+  return h('div',{class:'edf'},h('span',{class:'lab',text:lab}),
+    h('span',{class:'edrule'},h('span',{text:nm+': '+from+' − '+frac(minus)+'″ (≈ '+fmtIn(resolved)+')'}),
+      h('button',{type:'button',class:'link',onclick:()=>{ruleToNum(axis);dimsBuild();refresh(true);}},'Type a size')));
+}
+function dimsBuild(){
+  if(!edDims) return;
+  const fr=edFrame(ED.kind,ED.def,ED.preview), abs=fr.abs, i=ED.sel, groups=[];
+  if(abs){
+    const sf=[fr.xRule?ruleChip(fr,'x'):dimField(fr.xl,'sz:x',()=>fr.w,v=>setDef('x',v),true),
+              fr.yRule?ruleChip(fr,'y'):dimField(fr.yl,'sz:y',()=>fr.h,v=>setDef('y',v),true)];
+    groups.push(h('div',{class:'edgrp'},h('span',{class:'ttl',text:'Size'}),...sf));
+  }else{
+    groups.push(h('div',{class:'edgrp'},h('span',{class:'ttl',title:'A size to show this shape at. It is only for the editor — the shape still stretches to fit each piece.',text:'Preview at'}),
+      dimField('Width','pv:x',()=>ED.preview.w,v=>setPrev('x',v),true),dimField('Height','pv:y',()=>ED.preview.h,v=>setPrev('y',v),true)));
+  }
+  const snapSel=h('select',{'aria-label':'Snap sizes to',onchange:ev=>{ED.snap=+ev.target.value;dimsBuild();refresh();}},
+    [['0','Free'],['0.25','1/4″'],['0.125','1/8″'],['0.0625','1/16″']].map(o=>h('option',{value:o[0]},o[1])));
+  snapSel.value=String(ED.snap>0?ED.snap:0);
+  groups.push(h('div',{class:'edgrp'},h('span',{class:'ttl',text:'Snap'}),snapSel));
+  if(i>=0&&i<ED.nodes.length){
+    groups.push(h('div',{class:'edgrp'},h('span',{class:'ttl',text:'Point'}),
+      dimField(fr.xl,'pt:x',()=>ED.nodes[i].x*fr.w,v=>setPointInch('x',v),false),
+      dimField(fr.yl,'pt:y',()=>ED.nodes[i].y*fr.h,v=>setPointInch('y',v),false),
+      h('span',{class:'edread edrun'})));
+  }else groups.push(h('div',{class:'edgrp'},h('span',{class:'edhint',text:'Click a point on the line to type its size.'})));
+  groups.push(h('div',{class:'edgrp'},h('span',{class:'edread',id:'edReadAll'})));
+  edDims.innerHTML=''; groups.forEach(g=>edDims.append(g));
+  dimsSyncVals();
+}
+function dimsSyncVals(){
+  if(!edDims) return; const fr=edFrame(ED.kind,ED.def,ED.preview), i=ED.sel, af=document.activeElement;
+  edDims.querySelectorAll('input[data-k]').forEach(inp=>{
+    if(inp===af) return; const kk=inp.dataset.k; let v=null;
+    if(kk==='pt:x') v=(i>=0&&ED.nodes[i])?ED.nodes[i].x*fr.w:null;
+    else if(kk==='pt:y') v=(i>=0&&ED.nodes[i])?ED.nodes[i].y*fr.h:null;
+    else if(kk==='sz:x') v=fr.w; else if(kk==='sz:y') v=fr.h;
+    else if(kk==='pv:x') v=ED.preview.w; else if(kk==='pv:y') v=ED.preview.h;
+    if(v!=null){inp.value=inStr(v);inp.classList.remove('bad');}
+  });
+  const runEl=edDims.querySelector('.edrun');
+  if(runEl){ if(i>0&&ED.nodes[i]&&ED.nodes[i-1]){const dx=Math.abs(ED.nodes[i].x-ED.nodes[i-1].x)*fr.w,dy=Math.abs(ED.nodes[i].y-ED.nodes[i-1].y)*fr.h;runEl.textContent='from last point: '+fmtIn(dx)+' across, '+fmtIn(dy)+(fr.abs?' deep':' up');} else runEl.textContent=''; }
+  const all=edDims.querySelector('#edReadAll');
+  if(all){const pts=sampleNodes(ED.nodes,p=>p);let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);});
+    all.textContent='Overall '+fmtIn((x1-x0)*fr.w)+' × '+fmtIn((y1-y0)*fr.h)+' · '+ED.nodes.length+' point'+(ED.nodes.length===1?'':'s');}
+}
+/* ---------- Phase 2 (owner, 2026-12-12): the "Start from" gallery ----------
+   Pick a ready shape of this kind to begin, then change its sizes (Phase 1). A brand-new shape opens the gallery first; an
+   existing shape being edited opens it only on Start from. loadTemplate seeds the editor exactly as opening that type would. */
+function loadTemplate(t){
+  const k=ED.kind;
+  if(t&&t.nodes){
+    ED.nodes=clone(t.nodes);
+    ED.def=(t.def&&typeof t.def==='object')?clone(t.def):((k==='edge'||k==='extra')?{w:2,h:2}:null);
+    edLoadTop(t.nodes?t:null);
+    if(k==='corner'&&t.sizing) ED.sizing=t.sizing;
+    if(t.group) ED.group=t.group;
+  }else{
+    ED.nodes=clone(DEFAULTS[k]);
+    ED.def=(k==='edge'||k==='extra')?{w:2,h:2}:null;
+    edLoadTop(null);
+  }
+  ED.sym=canSym(k)&&isSym(ED.nodes,k); ED.sel=-1; dimsKey=null;
+  $('#edSym').checked=ED.sym; if(k==='corner')$('#edSizing').value=ED.sizing||'wd';
+  crownUI();
+  const gs=k==='side'?null:groupsFor(k,ED.group);
+  if(gs){const sel=$('#edGroup');sel.innerHTML='';gs.forEach(g=>sel.append(h('option',{value:g[0]},g[1])));sel.value=ED.group;}
+  edRender(); refresh(true);
+}
+function closeGallery(){ if(edGallery){edGallery.hidden=true;edGallery.innerHTML='';} const b=$('#edStart'); if(b)b.setAttribute('aria-expanded','false'); }
+function openGallery(){
+  if(!edGallery) return;
+  const list=(edTemplates(ED.kind)||[]).filter(t=>t.id!==ED.srcId);
+  const head=h('div',{class:'ghead'},h('span',{class:'gt',text:'Start this '+(KIND_ONE[ED.kind]||'shape').toLowerCase()+' from a ready shape, then change its sizes'}),
+    h('button',{class:'link gx',type:'button',onclick:closeGallery},'Close'));
+  const blank=h('button',{class:'gcard blank',type:'button',title:'Start from an empty shape',onclick:()=>{loadTemplate(null);closeGallery();}});
+  blank.innerHTML='<svg viewBox="0 0 78 58" width="78" height="58" aria-hidden="true"></svg>';
+  blank.appendChild(h('span',{class:'gn',text:'Blank'}));
+  const cards=[blank];
+  list.forEach(t=>{ const c=h('button',{class:'gcard',type:'button',title:t.name,onclick:()=>{loadTemplate(t);closeGallery();}});
+    c.innerHTML=thumb(t,78,58); c.appendChild(h('span',{class:'gn',text:t.name})); cards.push(c); });
+  edGallery.innerHTML=''; edGallery.append(head); cards.forEach(c=>edGallery.append(c)); edGallery.hidden=false;
+  const b=$('#edStart'); if(b)b.setAttribute('aria-expanded','true');
+}
+const edStartBtn=$('#edStart');
+if(edStartBtn) edStartBtn.addEventListener('click',()=>{ if(edGallery&&!edGallery.hidden) closeGallery(); else openGallery(); });
+/* ---------- Phase 3 (owner, 2026-12-12): editor/preview layout ----------
+   Stacked (editor above the preview) or side by side, remembered per browser. Side by side lets you watch the 3D result
+   next to the editor instead of below the fold. Narrow screens stay stacked (the CSS only splits at >=900px). */
+const LAYOUT_KEY='sb.edLayout';
+function layoutGet(){ try{ return localStorage.getItem(LAYOUT_KEY)==='split'?'split':'stack'; }catch(e){ return 'stack'; } }
+function layoutSet(v){ try{ localStorage.setItem(LAYOUT_KEY,v); }catch(e){} }
+function applyLayout(){
+  const split=layoutGet()==='split', st=$('#stage'), b=$('#edLayout');
+  if(st) st.classList.toggle('ed-split',split&&ED.open);
+  if(b){ b.textContent=split?'Stacked':'Side by side'; b.setAttribute('aria-pressed',split?'true':'false'); }
+}
+const edLayoutBtn=$('#edLayout');
+if(edLayoutBtn) edLayoutBtn.addEventListener('click',()=>{ layoutSet(layoutGet()==='split'?'stack':'split'); applyLayout(); });
 function svgPt(ev){const p=edSvg.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;const r=p.matrixTransform(edSvg.getScreenCTM().inverse());return V(r.x,r.y);}
 function segCtrl(i){const a=ED.nodes[i],b=ED.nodes[i+1];return [V(a.x,a.y),a.ho?V(a.x+a.ho[0],a.y+a.ho[1]):V(a.x,a.y),b.hi?V(b.x+b.hi[0],b.y+b.hi[1]):V(b.x,b.y),V(b.x,b.y)];}
 function bez(c,t){const u=1-t;return V(u*u*u*c[0].x+3*u*u*t*c[1].x+3*u*t*t*c[2].x+t*t*t*c[3].x,u*u*u*c[0].y+3*u*u*t*c[1].y+3*u*t*t*c[2].y+t*t*t*c[3].y);}
@@ -199,7 +341,7 @@ document.addEventListener('keydown',ev=>{
   if(ev.key==='Escape'&&!$('#dlg').open)closeEditor();
 });
 $('#edSym').addEventListener('change',ev=>{ED.sym=ev.target.checked;if(ED.sym)ED.nodes=symmetrize(ED.nodes,ED.kind);ED.sel=-1;edRender();refresh();});
-$('#edCrown').addEventListener('change',ev=>{edSetCrown(ev.target.checked);crownUI();edRender();refresh(true);});
+SLOPE_BTNS.forEach(([id,k])=>$(id).addEventListener('click',()=>{edSetSlope(k);crownUI();edRender();refresh(true);}));
 [['#edProfFront','front'],['#edProfSide','side']].forEach(([id,which])=>$(id).addEventListener('click',()=>{edSetProfile(which);crownUI();edRender();refresh();}));
 $('#edSizing').addEventListener('change',ev=>{ED.sizing=ev.target.value;refresh(true);});
 $('#edGroup').addEventListener('change',ev=>{ED.group=ev.target.value;refresh();});

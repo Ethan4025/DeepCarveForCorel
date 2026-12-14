@@ -145,6 +145,53 @@ function loadBuilder() { return kit.loadBuilder().C; }
 let B = null;
 try { B = loadBuilder(); } catch (e) { check(false, 'the builder did not load in node: ' + e.message); }
 if (B && B.LAST) {
+  // Phase 1 (owner, 2026-12-12): the editor's dimension frame turns the 0..1 node box into real inches, so points and the
+  // box size can be typed. The stored shape is unchanged; this is only how the editor shows and reads sizes.
+  {
+    const F = B.edFrame;
+    let fr = F('edge', { w: 2, h: 2 }, null);
+    check(fr.abs === true && fr.w === 2 && fr.h === 2, 'edFrame: a 2x2 edge box is not 2 x 2 inches');
+    fr = F('edge', { w: 2, h: 3 }, null);
+    check(Math.abs(1 * fr.w - 2) < 1e-9 && Math.abs(0.5 * fr.h - 1.5) < 1e-9, 'edFrame: a point at (1, 0.5) on a 2x3 edge is not 2" across, 1.5" down');
+    // the Bevel Front: w is the set-in typed, h is a rule resolved against the preview height
+    fr = F('edge', { w: 2, h: { from: 'height', minus: 1.5, label: 'Nosing' } }, { w: 3, h: 8 });
+    check(fr.abs === true && fr.w === 2 && fr.yRule === true && Math.abs(fr.h - 6.5) < 1e-9, 'edFrame: a ruled nosing does not resolve to height - 1.5 at the preview (6.5)');
+    // a relative kind (top) is dimensioned against the editor preview size, not the type
+    fr = F('top', null, { w: 36, h: 8 });
+    check(fr.abs === false && fr.w === 36 && fr.h === 8, 'edFrame: a top is not dimensioned against its preview size');
+    // typing an inch and reading it back is a round trip: inch / frame.w = the normalized x
+    check(Math.abs((3 / F('edge', { w: 6, h: 6 }, null).w) - 0.5) < 1e-9, 'edFrame: 3" on a 6" box is not the halfway point');
+    // a custom edge saved from the editor keeps the box size (def) it was given
+    const t = B.decodeType(B.encodeType({ kind: 'edge', name: 'Test Bevel', def: { w: 2.5, h: 1.75 }, nodes: [{ x: 1, y: 0 }, { x: 0, y: 1 }] }));
+    check(t && t.def && Math.abs(t.def.w - 2.5) < 1e-9 && Math.abs(t.def.h - 1.75) < 1e-9, 'edge type: a typed box size (def) does not survive encode/decode');
+  }
+  // Phase 2 (owner, 2026-12-12): the "Start from" gallery offers the node-editable shapes of a kind to seed a new drawing
+  {
+    const te = B.edTemplates;
+    const edges = te('edge'), ids = edges.map(t => t.id);
+    check(edges.length > 3 && edges.every(t => t.kind === 'edge' && t.nodes && t.nodes.length > 1), 'edTemplates(edge): not all are node-editable edges');
+    check(ids.includes('edge:bevel') && ids.includes('edge:bevelfront'), 'edTemplates(edge): missing the built-in bevels');
+    const tops = te('top');
+    check(tops.some(t => t.id === 'top:serp') && tops.every(t => t.kind === 'top'), 'edTemplates(top): missing serp or wrong kind');
+    // a gen-only end profile (no nodes) is not offered as a node template
+    check(te('profile').every(t => t.nodes && t.nodes.length > 1), 'edTemplates(profile): a gen-only profile leaked in');
+  }
+  // owner, 2026-12-12 ("make the tops easy to edit to create an apex, ridge, mountain"): one-click top slope styles.
+  // Apex/Ridge/Mountain all use Peak; the front outline is what differs. Flat/Peak/Round/Slant set the side profile.
+  {
+    const ED = B.ED, was = [ED.kind, ED.nodes, ED.crown, ED.other, ED.prof, ED.open, ED.slot, ED.sel];
+    ED.kind = 'top'; ED.slot = null; ED.open = true; ED.sel = -1;
+    ED.nodes = B.clone(B.typeOf('top:apex', 'top').nodes); B.edLoadTop(null); ED.prof = 'front'; ED.crown = false; ED.other = null;
+    B.edSetSlope('peak');
+    check(ED.crown === true && B.edSlopeStyle() === 'peak' && B.edSide() && B.edSide().length === 3, 'top slope: Peak did not set a sharp crown');
+    B.edSetSlope('round');
+    check(B.edSlopeStyle() === 'round' && ED.crown === true && B.edSide(), 'top slope: Round did not round the crown');
+    B.edSetSlope('slant');
+    check(B.edSlopeStyle() === 'slant' && ED.crown === true && B.edSide(), 'top slope: Slant did not set a back-to-front slope');
+    B.edSetSlope('flat');
+    check(ED.crown === false && B.edSlopeStyle() === 'flat' && B.edSide() === null, 'top slope: Flat did not turn the crown off');
+    [ED.kind, ED.nodes, ED.crown, ED.other, ED.prof, ED.open, ED.slot, ED.sel] = was;
+  }
   // owner, 2026-12-10: the edge, border and model builder, step 1
   {
     // the Bevel Front on a base: set 2" in on top, down the front to a 1.5" nosing; both can be typed
@@ -531,7 +578,11 @@ if (B && B.LAST) {
       check((where === 'all') === sides.some(p => p.p.length > 4), bt + ' ' + where + ': the sides are ' + (where === 'all' ? 'not ' : '') + 'cut');
       // (owner, 2026-12-10: Scalloped has a bevelled margin, a band of the face's drawing; with the margin set to 0 it has none)
       const bs = () => B.exportDesign().parts[0].front.bands.filter(b => /\.b_/.test(b.key));
-      check(bs().length > 0 && bs().every(b => b.name === 'Scalloped Border Margin' && Math.abs(b.w - 1) < 1e-6) && Math.abs(B.facesSVG(B.LAST.e, B.LAST.parts).facets.find(f => f.key === 'main.front').w - (where === 'all' ? 34 : 36)) < 1e-6, bt + ' ' + where + ': the margin is not drawn on the face: ' + JSON.stringify(bs().map(b => [b.name, b.w])));
+      // owner, 2026-12-14: the scallops point outwards, so the bevelled margin mitres in a little past its 1" where it rounds
+      // each outward point. Along the top the panel still spans the full 36; cut on both sides too ('all'), the panel loses a
+      // bit more than 1" to that mitre on each side, landing near 33.7 rather than a clean 34.
+      const fw = () => B.facesSVG(B.LAST.e, B.LAST.parts).facets.find(f => f.key === 'main.front').w;
+      check(bs().length > 0 && bs().every(b => b.name === 'Scalloped Border Margin' && Math.abs(b.w - 1) < 1e-6) && (where === 'all' ? (fw() > 33 && fw() < 34.5) : Math.abs(fw() - 36) < 1e-6), bt + ' ' + where + ': the margin is not drawn on the face: ' + JSON.stringify(bs().map(b => [b.name, b.w])) + ' faceW ' + fw().toFixed(3));
       T.border.margin = 0; B.refresh(true);
       check(!bs().length && !B.LAST.parts[0].front.border.margin, bt + ' ' + where + ': a margin of 0 still has a band on the face');
     }
@@ -556,12 +607,14 @@ if (B && B.LAST) {
         const what = 'scalloped margin, ' + top + ', ' + where;
         mk(where, null, top); const o = B.LAST.parts[0].front, M = o.border && o.border.margin;
         check(!!M && M.w === 1 && M.d === 0.5 && M.fin === 'polished' && M.t.id === 'edge:bevel' && near(M.run, o.border.run), what + ': the margin is ' + JSON.stringify(M && { w: M.w, d: M.d, fin: M.fin, run: M.run }));
-        // the inner line follows the scalloped line in: never nearer to it than nine tenths of the margin but where it ends against a plain
-        // side (within 1.7" of an end of its run), and on the stone
+        // the inner line follows the scalloped line in: most of it (over four fifths) a full ~1" in, and never pinched below
+        // 0.6" even where the bevel mitres around an outward point or into a scoop — except where it ends against a plain side
+        // (within 1.7" of an end of its run); and on the stone. (owner, 2026-12-14: the outward-pointing scallops mitre the
+        // bevel closer to the line at the tightest turns than the old inward bellies did, so the floor is 0.6", not 0.9".)
         const bands = B.exportDesign().parts[0].front.bands.filter(b => b.key === 'main.b_front');
         const xy = q => ({ x: q[0], y: q[1] }), inner = [].concat(...bands.map(b => b.inner)).map(xy);
         const ends = [].concat(...bands.map(b => [b.points[0], b.points[b.points.length - b.inner.length - 1]])).map(xy), byEnd = q => ends.some(z => Math.hypot(q.x - z.x, q.y - z.y) < 1.7);
-        check(bands.length >= 1 && inner.length > 20 && inner.every(q => toLine(q, o.poly) > 0.9 || byEnd(q)) && inner.filter(q => toLine(q, o.poly) > 0.9).length > inner.length * 0.8 && inner.every(q => q.x > -1e-6 && q.x < 36 + 1e-6 && q.y > -1e-6 && q.y < 24 + 1e-6), what + ': the margin’s inner line does not follow the scallops 1" in (' + inner.length + ' points, nearest ' + Math.min(...inner.filter(q => !byEnd(q)).map(q => toLine(q, o.poly))).toFixed(3) + ')');
+        check(bands.length >= 1 && inner.length > 20 && inner.every(q => toLine(q, o.poly) > 0.6 || byEnd(q)) && inner.filter(q => toLine(q, o.poly) > 0.9).length > inner.length * 0.8 && inner.every(q => q.x > -1e-6 && q.x < 36 + 1e-6 && q.y > -1e-6 && q.y < 24 + 1e-6), what + ': the margin’s inner line does not follow the scallops 1" in (' + inner.length + ' points, nearest ' + Math.min(...inner.filter(q => !byEnd(q)).map(q => toLine(q, o.poly))).toFixed(3) + ')');
         // the quote: the border, and its margin per linear foot of the run under the border's group, in its finish
         const ln = mline();
         check(!!ln && ln.key === 'main.b_front' && ln.group === 'b_scallop' && ln.unit === 'linft' && ln.finish === 'polished' && ln.size === 'margin' && ln.shape === 'edge:bevel' && near(ln.qty, ftOf(M.run)) && /Scalloped, Bevel or Chamfer 1" .* Polished$/.test(ln.label) && B.LAST.q.lines.filter(l => l.key === 'main.border').length === 1, what + ': the margin’s quote line is ' + JSON.stringify(ln));
@@ -1050,6 +1103,13 @@ if (B && B.LAST) {
             {
               const size = (P, L, W, H, rise) => { P.dims.length = L; P.dims.width = W; P.dims.height = H; P.rise = rise; };
               const margins = P => bevels(P, [['left', 'edge:margin', ''], ['right', 'edge:margin', '']]);
+              // owner, 2026-12-14: the new Shell Rock band picks its own edges (b.sides, any of top/bottom/left/right)
+              const shband = (sides, more) => Object.assign({ type: 'border:shell', pitch: '', depth: '', band: '', below: '', faces: 'front', sides }, more || {});
+              // owner, 2026-12-14: the polish margin for the top of a tablet's (or slant's) ends is the Margin edge on the
+              // end-top edges. It must run DOWN the end (a polished band below the top), not across the top: the Margin's def
+              // keeps its sized dimension down the side (def.h > def.w), so edgeGet lays the band on the end, not the top face.
+              { const md = C.typeOf('edge:margin', 'edge').def; check(md && md.h > md.w, 'the Margin edge no longer runs down the side (def.h > def.w): a Margin on an end-top edge would polish across the top, not a band down the end'); }
+              const endTop = P => { P.edges = { 'main.top~left': { type: 'edge:margin', size: '2', finish: 'polished' }, 'main.top~right': { type: 'edge:margin', size: '2', finish: 'polished' } }; };
               for (const [what, set] of [
                 // a fold closed up at an OG corner left its point 0.0015" from the next (insetRing: points under 0.004" made one)
                 ['shell rock all round, 4" OG corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'og', 4); P.border = shell('all', { band: 2 }); }],
@@ -1070,8 +1130,30 @@ if (B && B.LAST) {
                 ['a bevel along the middle half of the top, 2" round corners', P => { cnr(P, 'round', 2); P.edges = { 'main.front~top': { type: 'edge:bevel', size: '1', finish: 'polished', run: { from: 9, to: 27, out: 0 } } }; }],
                 ['a Scalloped border all round with no margin, check corners, apex top, a Margin on both side arrises', P => { P.top = 'top:apex'; cnr(P, 'check', 2); P.border = Object.assign(scal('all'), { margin: 0 }); margins(P); }],
                 ['Shell Rock all round, 6" OG corners, oval top 48 x 10 x 30, 1" bevels', P => { size(P, 48, 10, 30, 5); P.top = 'top:oval'; cnr(P, 'og', 6); P.border = shell('all'); bevels(P, [['top', 'edge:bevel', '1'], ['left', 'edge:bevel', '1'], ['right', 'edge:bevel', '1']]); }],
-                ['a Scalloped border along the top, 6" round corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'round', 6); P.border = scal('top'); }]
+                ['a Scalloped border along the top, 6" round corners, serpentine top 24 x 6 x 18', P => { size(P, 24, 6, 18, 3); P.top = 'top:serp'; cnr(P, 'round', 6); P.border = scal('top'); }],
+                // a polish margin for the top of the ends: the Margin edge on the top~end edges, a polished band down each end
+                ['a Margin along the top of both ends, flat top', P => { endTop(P); }],
+                ['a Margin along the top of both ends, serpentine top', P => { P.top = 'top:serp'; endTop(P); }],
+                // owner, 2026-12-14: the new Shell Rock band picks its own edges. Every subset is watertight, the bottom
+                // included (the old band never ran it), and a full four-edge ring round the panel (bandRuns: an annulus)
+                ['shell rock along the bottom only', P => { P.border = shband(['bottom']); }],
+                ['shell rock along the bottom and both ends', P => { P.border = shband(['bottom', 'left', 'right']); }],
+                ['shell rock along the left end only', P => { P.border = shband(['left']); }],
+                ['shell rock along the top and bottom', P => { P.border = shband(['top', 'bottom']); }],
+                ['shell rock as a full ring on all four edges', P => { P.border = shband(['top', 'bottom', 'left', 'right']); }],
+                ['shell rock full ring, polished sides, 3" band', P => { pol(P); P.border = shband(['top', 'bottom', 'left', 'right'], { band: 3 }); }],
+                ['shell rock full ring on both faces, round corners, serpentine top', P => { P.top = 'top:serp'; cnr(P, 'round', 3); P.border = shband(['top', 'bottom', 'left', 'right'], { faces: 'both' }); }],
+                ['shell rock full ring, OG corners', P => { cnr(P, 'og', 2); P.border = shband(['top', 'bottom', 'left', 'right']); }]
               ]) { const r = stone(set); check(shut(r), what + ': the stone does not export as one closed mesh: ' + why(r)); }
+              // the full ring runs every edge, so it is longer than the open top-and-both-sides band, and it is one rock surface
+              { const all4 = stone(P => { P.border = shband(['top', 'bottom', 'left', 'right']); }), tlr = stone(P => { P.border = shband(['top', 'left', 'right']); });
+                check(shut(all4) && !all4.err && all4.o.border && tlr.o.border && all4.o.border.run > tlr.o.border.run + 1,
+                  'shell rock on all four edges does not run further than the top and both sides (run ' + (all4.o.border ? all4.o.border.run.toFixed(2) : 'none') + ' vs ' + (tlr.o.border ? tlr.o.border.run.toFixed(2) : 'none') + ')');
+                check(all4.ms.filter(m => m.userData.key === 'main.b_front').length === 1 && all4.ms.some(m => m.userData.key === 'main.front'),
+                  'the full ring is not one band surface with a panel inside it: ' + all4.ms.map(m => m.userData.key).join()); }
+              // a band picked on the bottom alone makes a band (the bottom edge used to carry none)
+              { const bo = stone(P => { P.border = shband(['bottom']); });
+                check(shut(bo) && bo.o.border && bo.o.border.run > 0, 'shell rock along the bottom only makes no band'); }
               // a tablet on a base with a Bevel Front: the tablet's bottom lies on the base and is left out of the file on purpose,
               // which is not a gap (Export 3D and Make AR file say nothing), and the base is closed
               const P = C.newPiece('tablet'); P.top = 'top:serp'; P.dims.length = 36; P.dims.height = 24; P.dims.width = 8; P.rise = 4; cnr(P, 'og', 2); P.border = scal('all'); C.P = P; C.refresh(true);

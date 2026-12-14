@@ -77,11 +77,48 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .ed-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 20px;background:var(--subheader);border-bottom:1px solid var(--hairline)}
 .ed-top strong{font:500 16px/1.2 var(--font);color:var(--heading);margin-right:6px}
 .ed-top .hint{order:9;color:var(--muted);font-size:12px;flex-basis:100%}
+.ed-top .tiplab{color:var(--muted);font:500 12px/1 var(--font)}
+.ed-top .tiplab.gone{display:none}
 .ed-top label.inl{display:inline-flex;align-items:center;gap:6px;font-size:14px}
 .ed-top select{width:auto;height:30px;padding:0 6px}
 #edsvg{flex:1;min-height:0;width:100%;display:block;touch-action:none;cursor:crosshair}
 .ed-bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px 20px;align-items:center;background:var(--subheader);border-top:1px solid var(--hairline)}
 .ed-bar input[type=text]{flex:1 1 160px;min-width:0}
+/* Phase 1 (owner, 2026-12-12): the dimensions strip under the point editor — type exact sizes for the box and each point */
+.ed-dims{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;padding:9px 20px;background:var(--subheader);border-top:1px solid var(--hairline);font-size:13px}
+.ed-dims .edgrp{display:flex;align-items:flex-end;gap:8px}
+.ed-dims .edgrp+.edgrp{padding-left:14px;border-left:1px solid var(--hairline)}
+.ed-dims .edgrp>.ttl{align-self:center;color:var(--muted);font:500 12px/1 var(--font);white-space:nowrap}
+.ed-dims .edf{display:flex;flex-direction:column;gap:3px}
+.ed-dims .edf>.lab{font:500 11px/1 var(--font);color:var(--muted);white-space:nowrap}
+.ed-dims .edf input{width:72px;height:30px;padding:0 7px;text-align:right}
+.ed-dims .edf input:disabled{background:var(--rail);color:var(--muted)}
+.ed-dims select{height:30px;padding:0 6px}
+.ed-dims .edrule{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;min-height:30px}
+.ed-dims .edread{align-self:center;color:var(--muted);font-size:12px;white-space:nowrap}
+.ed-dims .edhint{color:var(--muted);font-size:12px}
+.ed-dims .edf input.bad{border-color:var(--warn-ink,#b54708);outline-color:var(--warn-ink,#b54708)}
+/* Phase 2 (owner, 2026-12-12): the "Start from" gallery — pick a ready shape to begin, then change its sizes */
+.ed-gallery[hidden]{display:none}
+.ed-gallery{display:flex;flex-wrap:wrap;gap:10px;align-content:flex-start;padding:12px 20px;max-height:46%;overflow:auto;background:var(--rail);border-bottom:1px solid var(--hairline)}
+.ed-gallery .ghead{flex-basis:100%;display:flex;align-items:center;gap:10px;margin:-2px 0 2px}
+.ed-gallery .ghead .gt{font:500 13px/1.2 var(--font);color:var(--heading)}
+.ed-gallery .ghead .gx{margin-left:auto}
+.ed-gallery .gcard{display:flex;flex-direction:column;align-items:center;gap:5px;width:94px;padding:8px 6px;border:1px solid var(--hairline);border-radius:10px;background:var(--panel);cursor:pointer;color:var(--body)}
+.ed-gallery .gcard:hover{border-color:var(--pen);background:var(--mb-50)}
+.ed-gallery .gcard svg{width:78px;height:58px;display:block}
+.ed-gallery .gcard .gn{font:500 11px/1.2 var(--font);color:var(--body);text-align:center;max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ed-gallery .gcard.blank svg{border:1px dashed var(--guide);border-radius:6px;box-sizing:border-box}
+/* Phase 3 (owner, 2026-12-12: "give the options of the editor and preview either side by side or top and bottom").
+   Stacked (editor above the preview) is the default, from the flex column above. Side-by-side is a grid: the view toolbar
+   spans the top, the editor and the stone preview share the row below. Only on wide screens; narrow stays stacked. */
+@media (min-width:900px){
+  .stage.editing.ed-split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .stage.editing.ed-split .viewbar{grid-column:1 / -1;grid-row:1}
+  .stage.editing.ed-split .editor{grid-column:1;grid-row:2;min-width:0;min-height:0}
+  .stage.editing.ed-split .view{grid-column:2;grid-row:2;min-width:0;min-height:0;border-top:0;border-left:1px solid var(--hairline)}
+}
+@media (max-width:899px){#edLayout{display:none}}
 .ed-path{fill:none;stroke:var(--pen);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
 .ed-grid{stroke:var(--grid);stroke-width:1;vector-effect:non-scaling-stroke}
 .ed-guide{stroke:var(--guide);stroke-width:1;stroke-dasharray:4 3;vector-effect:non-scaling-stroke;fill:none}
