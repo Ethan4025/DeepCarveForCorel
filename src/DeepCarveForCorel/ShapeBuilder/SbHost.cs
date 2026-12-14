@@ -76,6 +76,8 @@ namespace DeepCarve.Corel.ShapeBuilder
                 case "saveStep": return await DeepCarve.Corel.Proof3D.Exact3D.Save(args);   // exact 3D (OpenCascade): the STEP file
                 // owner, 2026-12-10: "Open folder" of a 3D file saved in this session (the order's 3D folder, Order3D.cs)
                 case "open3d": return DeepCarve.Corel.Proof3D.Order3D.Reveal(args);
+                // Move3D step 3 (owner, 2026-12-14): the 3D view bar's Auto scale / Center check boxes save their setting
+                case "setting": return SetSetting(args);
                 default:
                     throw new ToolStop("The Shape Builder asked for something this add-on does not know (" + action + "). Install the latest DeepCarve add-on.");
             }
@@ -97,6 +99,23 @@ namespace DeepCarve.Corel.ShapeBuilder
                 default: return false;
             }
         }
+
+        /// <summary>setting { key, on }: saves one of the Shape Builder's own on/off settings from the page (Move3D step 3: the
+        /// stretch arrow's Auto scale and Center, on the 3D view bar). Only those keys are taken; anything else is refused.
+        /// -> { settings } (as the settings event).</summary>
+        private static object SetSetting(JObject args)
+        {
+            var key = (string)args?["key"];
+            if (!SettingFromPage(key)) throw new ToolStop("The Shape Builder can't change that setting here. Use DeepCarve Settings.");
+            var on = args["on"];
+            if (on == null || on.Type != JTokenType.Boolean) throw new ToolStop("The setting was not saved: on or off is missing.");
+            ToolSettings.SetSwitch(key, (bool)on);
+            return new { settings = ShapeBuilderTools.PageSettings() };
+        }
+
+        /// <summary>The settings the page may save itself (Move3D step 3): the stretch arrow's two check boxes only. Pure.</summary>
+        internal static bool SettingFromPage(string key) =>
+            key == ShapeBuilderTools.StretchAutoKey || key == ShapeBuilderTools.StretchCenterKey;
 
         /// <summary>log { text }: one line "shape builder: ..." in the add-on's log, at most 400 characters, on one line
         /// (owner, 2026-12-08). -> {}</summary>

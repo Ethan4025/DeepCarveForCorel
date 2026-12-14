@@ -31,6 +31,12 @@ namespace DeepCarve.Corel.ShapeBuilder
         /// longer gives the Shape Builder's Admin tools: the DeepCarve account decides those (<see cref="AdminFrom"/>).
         /// </summary>
         public const string AdminKey = "shapebuilder.admin";
+        /// <summary>Move3D step 3 (owner, 2026-12-14): 1 = stretching a face in the 3D view also moves the pieces round it
+        /// (its base grows with it, pieces beside it move out). On by default.</summary>
+        public const string StretchAutoKey = "shapebuilder.stretch-auto-scale";
+        /// <summary>Move3D step 3: 1 = a stretched face grows equally both ways from the piece's centre (else the opposite
+        /// face stays put). Off by default.</summary>
+        public const string StretchCenterKey = "shapebuilder.stretch-center";
 
         private const string DefaultUnit = "in";
         private const string DefaultGranite = "georgia-grey";
@@ -86,6 +92,16 @@ namespace DeepCarve.Corel.ShapeBuilder
                 Key = AutoGemstoneKey, Group = "Granite", Label = "Add Gemstone granites",
                 Help = "When the Shape Builder opens, new Gemstone granite photos are added to DeepCarve's granite library.",
                 Unit = "on/off", Default = 1, Min = 0, Max = 1
+            };
+            yield return new SettingDef
+            {
+                Key = StretchAutoKey, Group = "Shapes", Label = "Stretch: Auto scale", Unit = "on/off", Default = 1, Min = 0, Max = 1,
+                Help = "Dragging a face's arrow in the Shape Builder's 3D view also moves the pieces round it: the base grows with the die and keeps its margin, pieces beside it move out. Off: only the piece changes. Also on the 3D view bar."
+            };
+            yield return new SettingDef
+            {
+                Key = StretchCenterKey, Group = "Shapes", Label = "Stretch: Center", Unit = "on/off", Default = 0, Min = 0, Max = 1,
+                Help = "Dragging a face's arrow grows the piece equally both ways from its centre. Off: the opposite face stays where it is. Also on the 3D view bar."
             };
             yield return new SettingDef
             {
@@ -205,7 +221,8 @@ namespace DeepCarve.Corel.ShapeBuilder
         }
 
         /// <summary>The settings as the page gets them (hello and the settings event): { folder, unit, endView, granite, gap,
-        /// exact3d, stepShapeOnly } (exact3d: Exact 3D (OpenCascade) on, branch opencascade; stepShapeOnly: Save STEP's
+        /// exact3d, stepShapeOnly, stretchAuto, stretchCenter } (stretchAuto / stretchCenter: the 3D view's stretch arrow, Move3D
+        /// step 3; exact3d: Exact 3D (OpenCascade) on, branch opencascade; stepShapeOnly: Save STEP's
         /// "Shape only" as chosen last on this PC, owner 2026-12-10).</summary>
         public static object PageSettings()
         {
@@ -213,7 +230,8 @@ namespace DeepCarve.Corel.ShapeBuilder
             string folder;
             try { folder = Environment.ExpandEnvironmentVariables(FolderText); } catch { folder = FolderText; }
             return new { folder, unit = Unit, endView = EndView, granite = Granite, gap = Gap, exact3d = DeepCarve.Corel.Proof3D.Exact3D.On,
-                         stepShapeOnly = DeepCarve.Corel.Proof3D.Exact3D.ShapeOnlyLast };
+                         stepShapeOnly = DeepCarve.Corel.Proof3D.Exact3D.ShapeOnlyLast,
+                         stretchAuto = ToolSettings.Switch(StretchAutoKey, true), stretchCenter = ToolSettings.Switch(StretchCenterKey, false) };
         }
 
         // The Settings page shows a setting as a text box when its saved value is text. An empty or missing value is

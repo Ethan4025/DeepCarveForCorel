@@ -132,6 +132,11 @@
         rows: [{ key: "shapebuilder.unit", label: "Sizes shown in", toggle: [["in", "Inches"], ["ft", "Ft - Inch"]], find: "shape builder sizes shown in inches ft inch feet ft-in unit",
                  help: "How the Shape Builder writes sizes: Inches (36 x 8 x 24) or Ft - Inch (3-0 x 0-8 x 2-0). Size boxes take both, whichever is chosen: 36, 36 1/2, 3-6 or 3' 6\"." },
                "shapebuilder.granite", "shapebuilder.endView", { key: "shapebuilder.gap", when: ["shapebuilder.endView", true] },
+               // Move3D step 3 (owner, 2026-12-14): how a face stretches when its arrow is dragged in the 3D view
+               { key: "shapebuilder.stretch-auto-scale", label: "Stretch: Auto scale", find: "stretch auto scale arrow face 3d view base grows margin pieces follow",
+                 help: "Dragging a face's arrow in the 3D view also moves the pieces round it: the base grows with the die and keeps its margin, pieces beside it move out. With Center too, the piece grows both ways. Off: only the piece changes." },
+               { key: "shapebuilder.stretch-center", label: "Stretch: Center", find: "stretch center centre both ways arrow face 3d view",
+                 help: "Dragging a face's arrow grows the piece equally both ways from its centre. Off: the opposite face stays where it is." },
                "shapebuilder.photo-size", { key: "shapebuilder.auto-gemstone", label: "Add Gemstone granites", find: "add gemstone granites gemstone swatches granite library shop setup" },
                { key: "shapebuilder.admin", label: "Developer checks on this PC", find: "developer checks admin switch window checks", help: "Shows the DeepCarve window checks on this PC, for developers. Shape Builder rights come from your DeepCarve account only: an admin account, or one allowed to change pricing settings, gets the Shape Builder's Admin switch and can save shapes." }, { prefix: "shapebuilder.", except: "shapebuilder.quote-" },
                { special: "link", act: "tab:shop/folders", label: "Shape Builder folder", link: "Shop tab", find: "shape builder folder shop tab other folders", text: "Shape Builder folder: on the Shop tab." }] },

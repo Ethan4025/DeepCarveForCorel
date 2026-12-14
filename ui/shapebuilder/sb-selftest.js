@@ -2015,7 +2015,9 @@ if (B && B.LAST) {
         ['a tablet', (B2) => { B2.P = B2.newPiece('tablet'); }],
         ['a tablet on a base', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); }],
         ['a tablet on a base on a sub-base, set back', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); SP.addPiece(B2.ROOT, 'subbase', B2.newPiece('base')); B2.ROOT.place.setback = 2; }],
-        ['two dies and a slant on a base', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('tablet')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('slant')); }]
+        // the dies' places typed as main spaces them (Move3D review: automatic dies with rock pitch ends now keep the rock's room)
+        ['two dies and a slant on a base', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('tablet')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('slant'));
+          const p0 = SP.placeAll(B2.ROOT); B2.ROOT.place.x = p0.main.x; B2.ROOT.stack.forEach(t => { if (t.role === 'die') t.place.x = p0[t.uid].x; }); }]
       ];
       for (const [label, make] of designs) {
         const got = [];
@@ -2463,6 +2465,382 @@ if (B && B.LAST) {
       'finish pictures: a columbarium\'s base part is not a base, or its cap, walls or doors are: ' + JSON.stringify(['base', 'cap', 'lwall', 'door1'].map(i => cp(i) ? C.baseOf(C.P, cp(i), '') : 'none')));
     C.P = C.newPiece('tablet'); C.refresh(true);
   } else check(false, 'finish pictures: SBCore has no isBasePart / baseOf');
+}
+
+// ---- Move3D step 1 (owner, 2026-12-14; docs\Move3D-Plan.md): pan, right-drag to move a piece, Set and Free mode ----
+{
+  const pcs = (l, w, h) => ({ dims: { length: l, width: w, height: h } });
+  // placeAll: Free mode places and ground z; a die on a free base follows the base; none of it changes an old stone
+  {
+    const r = pcs(24, 6, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    const before = JSON.stringify(S.placeAll(r));
+    r.place.free = null; r.stack[0].place.z = null;
+    check(JSON.stringify(S.placeAll(r)) === before, 'Move3D: an empty free / z changes where the pieces are');
+    r.stack[0].place.free = { x: 10, y: 0, z: 3 };
+    let p = S.placeAll(r);
+    check(p.p2.free === true && near(p.p2.x, 10) && near(p.p2.z, 3), 'Move3D: a free base is not at its free place: ' + JSON.stringify(p.p2));
+    same(p.main, { x: 10, y: 8, z: 3 }, 'Move3D: the die on a free base does not follow the base');
+    r.stack[0].place.free = { x: 0, y: -5, z: 0 }; p = S.placeAll(r);
+    check(near(p.p2.y, 0), 'Move3D: a free piece goes below the ground');
+    delete r.stack[0].place.free; r.stack[0].place.z = -4; p = S.placeAll(r);
+    check(near(p.p2.z, -4) && near(p.main.z, -4), 'Move3D: ground z does not move the base and what is on it: ' + JSON.stringify(p));
+    // a free die takes no room in the even spacing of the dies left on the base
+    const t = pcs(20, 6, 30); S.addPiece(t, 'base', pcs(60, 14, 8)); S.addPiece(t, 'die', pcs(20, 6, 30));
+    t.stack[1].place.free = { x: 50, y: 0, z: 20 }; const q = S.placeAll(t);
+    check(near(q.main.x, 0) && near(q.p3.x, 50), 'Move3D: a free die still counts in the spacing of the others: ' + JSON.stringify(q));
+  }
+  // carried: the piece and everything on it
+  {
+    const r = pcs(24, 6, 30); S.addPiece(r, 'base', pcs(36, 14, 8)); S.addPiece(r, 'subbase', pcs(44, 18, 6));
+    check(S.carried(r, 'p3').sort().join() === 'main,p2,p3' && S.carried(r, 'p2').sort().join() === 'main,p2' && S.carried(r, 'main').join() === 'main', 'Move3D: carried is wrong: ' + S.carried(r, 'p3'));
+  }
+  // Set mode on a support: 2 in grid, anchors within 1 in, stays over the support
+  {
+    const r = pcs(24, 6, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    const go = (x, z) => S.dragTo(r, 'main', { x, y: 8, z }, { mode: 'set' });
+    let a = go(3.1, 0);
+    check(near(a.x, 4) && a.place.x === 4 && a.place.setback === null && near(a.y, 8), 'Move3D set: 3.1 does not go to 4 on the grid: ' + JSON.stringify(a));
+    a = go(0.8, 0); check(a.place.x === 0 && a.snaps.indexOf('Centred') >= 0, 'Move3D set: 0.8 in from the centre does not snap centred');
+    a = go(5.3, 0); check(a.place.x === 6 && a.snaps.indexOf('Flush right end') >= 0, 'Move3D set: 0.7 in from the right end does not snap flush');
+    a = go(-40, 0); check(a.place.x === -6 && near(a.x, -6), 'Move3D set: a die leaves its base: ' + JSON.stringify(a));
+    a = go(0, -3.5); check(a.place.setback === 8 && near(a.z, -4) && a.snaps.indexOf('Flush back') >= 0, 'Move3D set: flush back is not setback SW - W: ' + JSON.stringify(a));
+    a = go(0, 1.3); check(a.place.setback === 2 && near(a.z, 2), 'Move3D set: the setback is not on the 2 in grid: ' + JSON.stringify(a));
+    a = go(0, 3.6); check(a.place.setback === 0 && a.snaps.indexOf('Flush front') >= 0, 'Move3D set: flush front does not win');
+    // the drop: written to the place, the die's free place gone, automatic dies beside it keep their place
+    const t = pcs(20, 6, 30); S.addPiece(t, 'base', pcs(60, 14, 8)); S.addPiece(t, 'die', pcs(20, 6, 30));
+    t.place.free = { x: 1, y: 2, z: 3 }; const was3 = S.placeAll(t).p3.x;
+    const res = S.dragTo(t, 'main', { x: -21, y: 8, z: 0 }, { mode: 'set', place: S.placeAll(t) });
+    S.moveTo(t, 'main', res, S.placeAll(t));
+    const q = S.placeAll(t);
+    check(!t.place.free && t.place.x === -20 && near(q.main.x, -20), 'Move3D set: the drop is not written, or the free place is kept: ' + JSON.stringify(t.place));
+    check(near(q.p3.x, was3) && t.stack[1].place.x != null, 'Move3D set: the other automatic die moved when the first was put down: ' + q.p3.x + ' / ' + was3);
+  }
+  // Set mode on the ground: x and z on the grid, in line and flush with another ground piece
+  {
+    const b = pcs(24, 6, 30); S.addPiece(b, 'die', pcs(20, 10, 30));
+    const at = S.placeAll(b), go = (x, z) => S.dragTo(b, 'p2', { x, y: 0, z }, { mode: 'set', place: at });
+    let a = go(at.p2.x + 0.3, 5.1); check(near(a.z, 6) && a.place.z === 6 && a.y === 0, 'Move3D set: ground z is not on the grid: ' + JSON.stringify(a));
+    a = go(at.p2.x, 0.6); check(a.place.z === null && a.snaps.indexOf('In line') >= 0, 'Move3D set: in line does not win within 1 in');
+    a = go(at.p2.x, 2.3); check(near(a.z, 2) && a.snaps.indexOf('Flush back') >= 0 && go(at.p2.x, -2.3).snaps.indexOf('Flush front') >= 0, 'Move3D set: flush back with the other ground piece does not win: ' + JSON.stringify(a));
+    S.moveTo(b, 'p2', go(30, 6), at); const q = S.placeAll(b);
+    check(near(q.p2.x, 30) && near(q.p2.z, 6) && b.stack[0].place.z === 6, 'Move3D set: a ground piece is not put down where it was dragged: ' + JSON.stringify(q.p2));
+  }
+  // Free mode: no snaps, 1/4 in, never below the ground, Shift moves up and down only; what it carries comes along
+  {
+    const r = pcs(24, 6, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    const at = S.placeAll(r);
+    let a = S.dragTo(r, 'main', { x: 3.13, y: 99, z: -1.1 }, { mode: 'free', place: at });
+    check(near(a.x, 3.25) && near(a.z, -1) && near(a.y, 8) && a.snaps.length === 0 && a.place.free && near(a.place.free.x, 3.25), 'Move3D free: not to 1/4 in, or y moved without Shift: ' + JSON.stringify(a));
+    a = S.dragTo(r, 'main', { x: 50, y: 12.6, z: 50 }, { mode: 'free', place: at, shift: true });
+    check(near(a.x, 0) && near(a.z, 0) && near(a.y, 12.5), 'Move3D free: Shift does not move only up and down: ' + JSON.stringify(a));
+    a = S.dragTo(r, 'main', { x: 0, y: -9, z: 0 }, { mode: 'free', place: at, shift: true }); check(a.y === 0, 'Move3D free: a piece goes below the ground');
+    S.moveTo(r, 'main', S.dragTo(r, 'main', { x: 40, z: 0 }, { mode: 'free', place: at }), at);
+    check(r.place.on === 'p2' && r.place.free && r.place.free.x === 40, 'Move3D free: the support is not kept, or free not written: ' + JSON.stringify(r.place));
+    // the base moved in Free mode takes the free die with it
+    const at2 = S.placeAll(r); S.moveTo(r, 'p2', S.dragTo(r, 'p2', { x: 10, z: 0 }, { mode: 'free', place: at2 }), at2);
+    check(r.place.free.x === 50, 'Move3D free: a free die does not go with its base: ' + JSON.stringify(r.place.free));
+  }
+  // the 3D view: buttons, pan, re-centre, no autoscroll or menu, no refit or exact 3D during a move
+  {
+    const fs = require('fs'), s3 = fs.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8'), app = fs.readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8'), html = fs.readFileSync(path.join(path.dirname(__dirname), 'shapebuilder.html'), 'utf8');
+    check(s3.includes("el.addEventListener('contextmenu',ev=>ev.preventDefault());") && s3.includes("el.addEventListener('auxclick',ev=>{if(ev.button===1)ev.preventDefault();});") && s3.includes("el.addEventListener('mousedown',ev=>{if(ev.button===1)ev.preventDefault();});") && /'pointerdown',ev=>\{\s*if\(ev\.button===1\) ev\.preventDefault\(\);/.test(s3), 'sb-3d.js: the right-click menu or the wheel autoscroll is not stopped over the 3D view');
+    check(s3.includes("mode:btn===1?'pan':btn===2?'none':'orbit'") && s3.includes("if(btn===2){const mv=moveStart(ev)"), 'sb-3d.js: the wheel does not pan or the right button does not move a piece');
+    check(s3.includes('T3.cam.lookAt(A)') && s3.includes('function aim3D(){return T3.pan?T3.tgt.clone().add(T3.pan)'), 'sb-3d.js: render3D does not aim at the target plus the pan');
+    check(s3.includes('t-lastMid.t<350') && s3.includes('recentre3D()') && /function recentre3D\(\)\{[^\n]*T3\.pan\.set\(0,0,0\)/.test(s3), 'sb-3d.js: a double click of the wheel does not centre the stone again');
+    check(s3.includes('if(!T3.drag) try{occBuild(') && s3.includes('if(!T3.drag){\n    const box=new THREE.Box3()'), 'sb-3d.js: exact 3D or the camera fit runs during a move');
+    check(s3.includes("if(ev.key!=='Escape')return;if(T3.drag==='move'){ev.preventDefault();down=null;ptrs.clear();moveEnd(false);}"), 'sb-3d.js: Escape does not put a moved piece back');
+    check(app.includes('if(ED.open||ED.inplace||MED.open||T3.drag) return;') && /function mvDrop\(\)\{[\s\S]*?SBP\.moveTo\(ROOT,m\.uid,r,m\.place\);[\s\S]*?clearTimeout\(HIST\.timer\); snap\(\); refresh\(true\);/.test(app), 'sb-app.js: a move is not one undo step at the drop');
+    check(/<button[^>]*id="move3dMode"[^>]*aria-pressed="false"[^>]*title="Set mode: right-drag/.test(html) && html.includes('wheel-drag to pan, right-drag to move a piece') && app.includes("const HINT3D='Click a face to set its finish; drag its arrow to stretch it. Drag to turn, wheel-drag to pan, right-drag to move a piece, scroll to zoom.'"), 'shapebuilder.html / sb-app.js: no Set / Free mode button, or the 3D hints do not name the new buttons');
+  }
+  // the builder: a move then Undo puts the place back (the page functions under node)
+  {
+    const C = loadBuilder(), T3 = C && C.T3;
+    if (C && C.LAST && T3) {
+      C.P = C.newPiece('tablet'); C.refresh(true);
+      const R = C.ROOT; S.addPiece(R, 'base', C.newPiece('base')); C.refresh(true);
+      const keep = JSON.stringify(R.place);
+      // as sb-3d.js does: start, drag, drop (the hooks are the ones given to make3D)
+      const hk = C.moveHooks;
+      check(hk && hk.can('active') === true, 'Move3D: the builder will not move a piece of an assembly');
+      if (hk && hk.can('active') === true) {
+        const from = hk.start('active'); T3.drag = 'move';
+        const r = hk.drag({ x: from.x + 4.2, y: from.y, z: from.z }, false); T3.drag = null; hk.drop();
+        check(r && near(r.x, from.x + 4) && C.ROOT.place.x === 4, 'Move3D: the drop did not write the place: ' + JSON.stringify(C.ROOT.place));
+        C.stepHist(-1);
+        check(JSON.stringify(C.ROOT.place) === keep, 'Move3D: Undo does not put the place back: ' + JSON.stringify(C.ROOT.place) + ' / ' + keep);
+      }
+      C.P = C.newPiece('tablet'); C.refresh(true);
+      check(C.moveHooks.can('active') === 'Add a base or another piece to move pieces.', 'Move3D: a single stone can be moved');
+    } else check(false, 'Move3D: the builder did not load for the move test');
+  }
+}
+
+// ---- Move3D step 2 (owner, 2026-12-14; docs\Move3D-Plan.md): Set mode joints pieces together, no overlaps, rock pitch and the spot joint ----
+{
+  const pcs = (l, w, h) => ({ dims: { length: l, width: w, height: h } }), R = S.ROCK_HIGH;
+  const names = { main: 'Die 1', p2: 'Base', p3: 'Die 2' }, nm = u => names[u] || u;
+  const boxAt = (r, at, u) => S.boxOf(S.pieces(r).find(p => p.uid === u), at);
+  const clash = (A, B) => Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0) > 1e-6 && Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0) > 1e-6 && Math.min(A.z1, B.z1) - Math.max(A.z0, B.z0) > 1e-6;
+  // no option: placeAll exactly as before (no joints, no rock height)
+  {
+    const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    check(JSON.stringify(S.placeAll(r)) === JSON.stringify(S.placeAll(r, { proud: () => ({}) })), 'Move3D 2: placeAll changes with no rock pitch');
+  }
+  // contact: a die 0.6 in from another snaps to touch it; a die dragged into another stops touching it
+  {
+    const t = pcs(20, 6, 30); S.addPiece(t, 'base', pcs(60, 14, 8)); S.addPiece(t, 'die', pcs(20, 6, 30));
+    const at = S.placeAll(t), go = x => S.dragTo(t, 'main', { x, y: 8, z: 0 }, { mode: 'set', place: at, name: nm });
+    let a = go(at.p3.x - 20 - 0.6);
+    check(near(a.x, at.p3.x - 20) && a.snaps[0] === 'Touching Die 2' && near(a.place.x, at.p3.x - 20), 'Move3D 2: a die 0.6 in from another does not snap to touch it: ' + JSON.stringify(a));
+    a = go(at.p3.x - 20 - 1.6); check(!a.snaps.some(w => /^Touching/.test(w)) && a.place.x === -8, 'Move3D 2: a die 1.6 in away snaps to touch (only within 1 in): ' + JSON.stringify(a));
+    a = go(2); check(near(a.x, at.p3.x - 20) && a.snaps[0] === 'Touching Die 2', 'Move3D 2: a die dragged into another is not stopped touching it: ' + JSON.stringify(a));
+    a = go(at.p3.x); check(near(a.x, at.p3.x - 20), 'Move3D 2: a die dragged onto another is not put back beside it, on the side it came from: ' + JSON.stringify(a));
+    // collision refused: wherever the mouse goes, the die never overlaps the other die, and stays on its base
+    let bad1 = null;
+    for (let i = 0; i < 300 && !bad1; i++) {
+      const w = { x: -40 + (i * 37 % 80) + (i % 7) * 0.13, y: 8, z: -8 + (i * 11 % 16) * 1.07 }, q = S.dragTo(t, 'main', w, { mode: 'set', place: at });
+      const p = Object.assign({}, at, { main: { x: q.x, y: q.y, z: q.z } });
+      if (clash(boxAt(t, p, 'main'), boxAt(t, p, 'p3')) || Math.abs(q.x) > 20 + 1e-6 || Math.abs(q.z) > 4 + 1e-6) bad1 = JSON.stringify({ w, q });
+    }
+    check(!bad1, 'Move3D 2: a die overlaps another die or leaves its base: ' + bad1);
+    // the last good place is kept when nothing else will do (a die hanging past its base's end, a die beside it, as deep as
+    // the base: no room on the base to push it to), with the word of what is in the way
+    {
+      const u = pcs(20, 6, 30); S.addPiece(u, 'base', pcs(60, 6, 8)); S.addPiece(u, 'die', pcs(20, 6, 30)); u.place.x = -25; u.stack[1].place.x = -5;
+      const au = S.placeAll(u), last = { x: -25, y: 8, z: 0, place: { x: -25, setback: null, free: null }, snaps: [] };
+      const bl = S.dragTo(u, 'main', { x: -6, y: 8, z: 0 }, { mode: 'set', place: au, name: nm, last });
+      check(bl.blocked === 'p3' && bl.x === -25 && bl.snaps[0] === 'Blocked by Die 2', 'Move3D 2: a move with no room is not refused: ' + JSON.stringify(bl));
+    }
+    // the drop keeps the other automatic die where it is (it does not slide into the moved one)
+    const res = go(at.p3.x - 20 - 0.4); S.moveTo(t, 'main', res, at); const q = S.placeAll(t);
+    check(near(q.p3.x, at.p3.x) && near(q.main.x, at.p3.x - 20) && !clash(boxAt(t, q, 'main'), boxAt(t, q, 'p3')), 'Move3D 2: the dies do not stay touching after the drop: ' + JSON.stringify(q));
+  }
+  // two ground bases butt together; with rock pitch ends they keep the rock gap and a side spot joint fills it
+  {
+    const b = pcs(24, 6, 30); S.addPiece(b, 'base', pcs(36, 14, 8)); S.addPiece(b, 'base', pcs(36, 14, 8));
+    const at = S.placeAll(b), go = (x, o) => S.dragTo(b, 'p3', { x, y: 0, z: 0 }, Object.assign({ mode: 'set', place: at, name: nm }, o || {}));
+    let a = go(at.p2.x + 36 + 0.7);
+    check(near(a.x, at.p2.x + 36) && a.snaps[0] === 'Touching Base' && a.y === 0, 'Move3D 2: two ground bases do not butt together: ' + JSON.stringify(a));
+    a = go(at.p2.x + 10); check(!clash(boxAt(b, Object.assign({}, at, { p3: a }), 'p3'), boxAt(b, at, 'p2')) && !clash(boxAt(b, Object.assign({}, at, { p3: a }), 'p3'), boxAt(b, at, 'main')), 'Move3D 2: a ground base runs into another: ' + JSON.stringify(a));
+    const rk = u => (u === 'p2' ? { right: R } : {}), atR = S.placeAll(b, { proud: rk });
+    a = go(at.p2.x + 36 + 0.7, { place: atR, proud: rk });
+    check(near(a.x, at.p2.x + 36 + R), 'Move3D 2: a base against a rock pitch end does not keep the rock gap: ' + JSON.stringify(a));
+    S.moveTo(b, 'p3', a, atR); const q = S.placeAll(b, { proud: rk }), j = q.p3.joints && q.p3.joints.find(x => x.side === 'left');
+    check(j && near(j.h, R) && j.pads.length === 2 && j.pads.every(p => near(p.w, R) && near(p.x, -18 - R / 2)) && !q.p2.joints, 'Move3D 2: no side spot joint in the rock gap between two bases: ' + JSON.stringify(q.p3));
+  }
+  // rock pitch top: the die rests on the highest point of the rock, and a spot joint fills the gap
+  {
+    const top = u => (u === 'p2' ? { top: R } : {});
+    const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(36, 14, 8)); const p = S.placeAll(r, { proud: top }), sp = p.main.spot;
+    check(near(p.main.y, 8 + R) && near(p.p2.y, 0), 'Move3D 2: the die does not sit on the highest point of a rock pitch top: ' + JSON.stringify(p.main));
+    check(sp && sp.side === 'top' && sp.on === 'p2' && near(sp.h, R) && sp.pads.length === 4 && p.main.joints.length === 1, 'Move3D 2: no spot joint under the die (2 rows of 2 under a 24 in die): ' + JSON.stringify(sp));
+    check(sp && sp.pads.every(q => near(q.w, 2.5) && near(q.d, 2.5) && near(q.t, R) && near(q.y, -R) && Math.abs(q.x) + q.w / 2 <= 12 - 2 + 1e-6 && Math.abs(q.z) + q.d / 2 <= 5 - 2 + 1e-6)
+      && near(Math.max(...sp.pads.map(q => q.x + q.w / 2)), 10), 'Move3D 2: the pads are not inside the contact area, 2 in from its edges: ' + JSON.stringify(sp && sp.pads));
+    const r2 = pcs(48, 12, 30); S.addPiece(r2, 'base', pcs(60, 16, 8)); const s2 = S.placeAll(r2, { proud: top }).main.spot;
+    check(s2 && s2.pads.length === 6 && s2.pads.every(q => near(q.w, 3)), 'Move3D 2: a 48 in die does not get 2 rows of 3 pads: ' + JSON.stringify(s2));
+    const r3 = pcs(24, 6, 30); S.addPiece(r3, 'base', pcs(36, 14, 8)); const s3 = S.placeAll(r3, { proud: top }).main.spot;
+    check(s3 && s3.pads.length === 2 && s3.pads.every(q => near(q.z, 0)), 'Move3D 2: under 8 in deep the spot joint is not one row: ' + JSON.stringify(s3));
+    // a die on the rock overhanging its base: the pads stay on the contact area only
+    r.place.x = 10; const s4 = S.placeAll(r, { proud: top }).main.spot;
+    check(s4 && near(Math.max(...s4.pads.map(q => q.x + q.w / 2)), 8 - 2), 'Move3D 2: the spot joint goes past the edge of the base: ' + JSON.stringify(s4));
+    delete r.place.x;
+    // Set mode keeps the rock height; Free mode does not snap to it
+    const a = S.dragTo(r, 'main', { x: 3.1, y: 0, z: 0 }, { mode: 'set', place: p, proud: top });
+    check(near(a.y, 8 + R) && a.place.x === 4, 'Move3D 2: Set mode puts the die into the rock: ' + JSON.stringify(a));
+  }
+  // ROCK_HIGH is the highest a chip stands out in the 3D view: the same rockDisp in sb-3d.js and occ-rock.js, sampled
+  {
+    const fs = require('fs'), s3 = fs.readFileSync(path.join(__dirname, 'sb-3d.js'), 'utf8'), oc = fs.readFileSync(path.join(path.dirname(__dirname), 'proof3d', 'occ', 'occ-rock.js'), 'utf8');
+    const rawOf = (src, name) => { const i = src.indexOf('function ' + name + '('), j = src.indexOf('\n}', i); return i < 0 ? '' : src.slice(i, j + 2); }, fnOf = (src, name) => rawOf(src, name).replace(/\s+/g, '');
+    const a = fnOf(s3, 'rockDisp'), b = fnOf(oc, 'rockDisp');
+    check(a && a === b, 'Move3D 2: rockDisp in sb-3d.js and occ-rock.js are not the same (ROCK_HIGH reads it)');
+    const rockDisp = new Function('return ' + rawOf(s3, 'rockDisp').replace(/^function rockDisp/, 'function'))(), noise = new Function('return ' + rawOf(s3, 'rockNoise').replace(/^function rockNoise/, 'function'))();
+    let mx = 0; for (let sd = 0; sd < 6; sd++) { const nz = noise(sd * 977 + 13); for (let u = 0; u < 60; u += 0.37) for (let v = 0; v < 30; v += 0.41) mx = Math.max(mx, rockDisp(nz, u, v, 1)); }
+    check(mx > 1.2 && mx <= R + 1e-9 && R - mx < 0.3, 'Move3D 2: ROCK_HIGH is not the highest point of the rock: ' + mx.toFixed(3) + ' / ' + R);
+  }
+  // the builder: a die on a base with a rock pitch top sits on the rock; the spot joint shows in the 3D view, the Assembly
+  // panel and goes to CorelDRAW with the piece; a move in Set mode keeps the dies apart
+  {
+    let K = null; try { K = kit.loadBuilder({ real: true }); } catch (e) { check(false, 'Move3D 2: the builder did not load with three.js: ' + e.message); }
+    if (K && K.C && K.C.T3 && K.C.T3.ok) {
+      const C = K.C; C.P = C.newPiece('tablet'); C.P.dims.length = 24; C.P.dims.width = 10; C.refresh(true);
+      const R0 = C.ROOT, bu = S.addPiece(R0, 'base', C.newPiece('base')); C.refresh(true);
+      const base = R0.stack[0].piece, bh = base.dims.height; base.faces['main.top'] = { finish: 'rock', billing: 'granite' }; C.refresh(true);
+      const at = C.LAST.place.main, die = C.LAST.all.find(a => a.uid === 'main');
+      check(near(at.y, bh + R) && at.spot && at.spot.on === bu && die.joints && die.joints.length === 1, 'Move3D 2: in the builder the die does not sit on the rock pitch top: ' + JSON.stringify(at));
+      if (C.VIEW !== '3d') check(false, 'Move3D 2: the builder does not open on the 3D view');
+      const pads = []; C.T3.group.traverse(o => { if (o.isMesh && o.userData && o.userData.joint) pads.push(o); });
+      check(pads.length === at.spot.pads.length && pads.every(m => !m.userData.key && m.name === 'Spot joint' && m.parent && m.parent.userData.piece === 'active') && !C.T3.meshes.some(m => m.userData.joint),
+        'Move3D 2: the spot joint is not drawn in the 3D view under the die (or it can be picked): ' + pads.length);
+      const ex = C.exportDesign().parts.find(p => p.piece === 'main');
+      check(ex && ex.spotJoints && ex.spotJoints[0].on === bu && ex.spotJoints[0].pads.length === at.spot.pads.length && near(ex.spotJoints[0].gap, R), 'Move3D 2: the spot joint is not sent with the piece: ' + JSON.stringify(ex && ex.spotJoints));
+      base.faces['main.top'] = { finish: 'polished', billing: 'granite' }; C.refresh(true);
+      check(near(C.LAST.place.main.y, bh) && !C.LAST.place.main.spot, 'Move3D 2: a polished top still lifts the die');
+    } else check(false, 'Move3D 2: the builder did not load with three.js for the rock pitch test');
+    const app = require('fs').readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
+    check(app.includes('...spotLines(uid),') && app.includes('Spot joint: ${n} setting') && app.includes('last:MV.good}); MV.res=r;'), 'sb-app.js: the Assembly panel does not list the spot joint, or a move does not keep its last good place');
+  }
+}
+
+// ---- Move3D step 3 (owner, 2026-12-14; docs\Move3D-Plan.md section 4): stretch a face with its arrow, Auto scale and Center ----
+{
+  const pcs = (l, w, h) => ({ dims: { length: l, width: w, height: h } });
+  const names = { main: 'Die 1', p2: 'Base', p3: 'Die 2' }, nm = u => names[u] || u;
+  // faceAxis: the main part's ends, front, back and top (its slopes too) have a size; nothing else gets an arrow
+  {
+    const fa = k => { const a = S.faceAxis(k); return a ? a.axis + (a.side > 0 ? '+' : '-') + a.dir.join(',') : null; };
+    const want = { 'main.left': 'length-−1,0,0'.replace('−', '-'), 'main.right': 'length+1,0,0', 'main.front': 'width+0,0,1', 'main.back': 'width-0,0,-1', 'main.top': 'height+0,1,0',
+      'main.t_front': 'height+0,1,0', 'main.t_flat': 'height+0,1,0', 'main.right~hole': 'length+1,0,0', 'main.bottom': null, 'wingL.front': null, 'band1.top': null, 'base.top': null, 'main.a_1': null, '': null };
+    Object.keys(want).forEach(k => check(fa(k) === want[k], 'Move3D 3: faceAxis(' + k + ') is ' + fa(k) + ', expected ' + want[k]));
+  }
+  // the four ways (owner): a 24 in die on a 36 in base (6 in margins), its right end dragged out 4 in
+  {
+    const mk = () => { const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(36, 14, 8)); return r; };
+    const go = (auto, center) => { const r = mk(), p = S.stretchPlan(r, 'main', 'length', 1, 4, { auto, center }, { name: nm }), by = {}; p.changes.forEach(c => { by[c.uid] = c; }); return { p, by, r }; };
+    const L = (q, u, d) => (q.by[u] && q.by[u].dims ? q.by[u].dims.length : d), edges = (q, u, Ln) => [q.p.place[u].x - Ln / 2, q.p.place[u].x + Ln / 2];
+    let q = go(true, true);
+    check(L(q, 'main') === 32 && near(q.p.place.main.x, 0) && L(q, 'p2') === 44 && near(q.p.place.p2.x, 0) && q.p.dd === 4,
+      'Move3D 3: Auto scale + Center does not grow the die both ways and the base with it: ' + JSON.stringify(q.p.changes) + ' ' + JSON.stringify(q.p.place));
+    q = go(true, false); let d = edges(q, 'main', 28), b = edges(q, 'p2', 40);
+    check(L(q, 'main') === 28 && L(q, 'p2') === 40 && near(d[0], -12) && near(d[1], 16) && near(b[1] - d[1], 6) && near(d[0] - b[0], 6),
+      'Move3D 3: Auto scale alone does not keep the left end and the base margins: ' + JSON.stringify(q.p.changes) + ' ' + JSON.stringify(q.p.place));
+    q = go(false, true);
+    check(L(q, 'main') === 32 && near(q.p.place.main.x, 0) && !q.by.p2 && q.p.changes.length === 1 && !q.by.main.place,
+      'Move3D 3: Center alone changes something besides the die, or not both ways: ' + JSON.stringify(q.p.changes));
+    q = go(false, false); d = edges(q, 'main', 28);
+    check(L(q, 'main') === 28 && near(d[0], -12) && near(d[1], 16) && !q.by.p2 && q.by.main.place && q.by.main.place.x === 2,
+      'Move3D 3: with neither the left end does not stay, or the base changes: ' + JSON.stringify(q.p.changes) + ' ' + JSON.stringify(q.p.place));
+    // the left end dragged out: the right end stays
+    const r = mk(), p = S.stretchPlan(r, 'main', 'length', -1, 6, { auto: false, center: false });
+    check(near(p.place.main.x + 15, 12) && p.changes[0].dims.length === 30, 'Move3D 3: the left end grows the wrong way: ' + JSON.stringify(p.place.main));
+    // the front with Auto scale alone: the base grows at the front, the back faces stay
+    const w = S.stretchPlan(mk(), 'main', 'width', 1, 2, { auto: true, center: false }), wb = w.changes.find(c => c.uid === 'p2');
+    check(w.changes[0].dims.width === 12 && wb && wb.dims.width === 16 && near(w.place.p2.z - 8, -7) && near(w.place.main.z - 6, -5), 'Move3D 3: the front stretch does not keep the back faces: ' + JSON.stringify(w));
+    // sizes stay 2 in or more: the change stops in 2 in steps
+    const s = S.stretchPlan(mk(), 'main', 'length', 1, -30, { auto: false, center: true });
+    check(s.dd === -11 && s.changes[0].dims.length === 2, 'Move3D 3: a stretch goes under 2 in: ' + JSON.stringify(s));
+    // a single stone: only its size changes (no place is typed)
+    const one = pcs(24, 10, 30), so = S.stretchPlan(one, 'main', 'length', 1, 4, { auto: true, center: false });
+    check(so.changes.length === 1 && !so.changes[0].place && !one.place && so.changes[0].dims.length === 28, 'Move3D 3: a single stone gets a place: ' + JSON.stringify(so));
+  }
+  // the top: the piece grows up and what sits on it rises; Center and Auto scale change nothing else
+  {
+    const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(36, 14, 8));
+    [[true, true], [false, false]].forEach(([auto, center]) => {
+      const p = S.stretchPlan(r, 'p2', 'height', 1, 2, { auto, center });
+      check(p.changes.length === 1 && p.changes[0].dims.height === 10 && near(p.place.main.y, 10) && near(p.place.p2.y, 0), 'Move3D 3: a taller base does not lift the die: ' + JSON.stringify(p));
+    });
+  }
+  // the base stretched with neither: the dies on it stay where they are (their places typed in)
+  {
+    const r = pcs(24, 10, 30); S.addPiece(r, 'base', pcs(60, 14, 8)); S.addPiece(r, 'die', pcs(20, 10, 30));
+    const at = S.placeAll(r), p = S.stretchPlan(r, 'p2', 'length', 1, 4, { auto: false, center: false });
+    check(near(p.place.main.x, at.main.x) && near(p.place.p3.x, at.p3.x) && near(p.place.p2.x, 2) && p.changes.find(c => c.uid === 'p2').dims.length === 64, 'Move3D 3: the dies move when their base is stretched: ' + JSON.stringify(p.place) + ' / ' + JSON.stringify(at));
+    // Set mode: a die stretched toward another stops touching it; Free mode does not stop; Auto scale moves the other die
+    const at2 = S.placeAll(r), gap = (at2.p3.x - 10) - (at2.main.x + 12);
+    const st = S.stretchPlan(r, 'main', 'length', 1, 12, { auto: false, center: false }, { place: at2, name: nm });
+    check(near(st.dd, Math.floor(gap * 4) / 4) && st.snaps[0] === 'Touching Die 2' && near(st.place.p3.x, at2.p3.x) && st.place.main.x + st.changes[0].dims.length / 2 <= at2.p3.x - 10 + 1e-6,
+      'Move3D 3: a die stretched into another is not stopped touching it: ' + JSON.stringify(st) + ' gap ' + gap);
+    const fr = S.stretchPlan(r, 'main', 'length', 1, 12, { auto: false, center: false }, { place: at2, mode: 'free' });
+    check(fr.dd === 12, 'Move3D 3: Free mode stops a stretch at another piece: ' + fr.dd);
+    const au = S.stretchPlan(r, 'main', 'length', 1, 12, { auto: true, center: false }, { place: at2, name: nm });
+    const ab = au.changes.find(c => c.uid === 'p2');
+    check(au.dd === 12 && ab && ab.dims.length === 72 && near(au.place.p3.x - at2.p3.x, 12) && near((au.place.p3.x - 10) - (au.place.main.x + 18), gap),
+      'Move3D 3: with Auto scale the die beside it does not move out (and the base grow): ' + JSON.stringify(au));
+    const bl = S.stretchPlan(Object.assign(r, {}), 'main', 'length', 1, 2, { auto: false, center: false }, { place: Object.assign({}, at2, { p3: Object.assign({}, at2.p3, { x: at2.main.x + 22 }) }), name: nm });
+    check(bl.dd === 0 && bl.blocked === 'p3' && !bl.changes.length && bl.snaps[0] === 'Blocked by Die 2', 'Move3D 3: a stretch with no room is not refused: ' + JSON.stringify(bl));
+  }
+  // the builder: drag the arrow (the hooks sb-3d.js calls), one undo step, Escape puts it back; the four check box settings
+  {
+    const C = loadBuilder(), T3 = C && C.T3;
+    if (C && C.stretchHooks) {
+      C.P = C.newPiece('tablet'); C.refresh(true);
+      const R = C.ROOT; S.addPiece(R, 'base', C.newPiece('base')); C.refresh(true);
+      const hk = C.stretchHooks, L0 = C.P.dims.length, B0 = R.stack[0].piece.dims.length, keep = JSON.stringify(C.ROOT);
+      const run = (prefs, d) => { const ok = hk.start('main.right', prefs); T3.drag = 'stretch'; const w = ok ? hk.drag(d) : null; T3.drag = null; if (ok) hk.drop(); return w; };
+      // a 4.6 in drag: one-sided, the face goes 4 (size +4); with Center 1 in of drag is 2 in of size, so +9.2 snaps to +10
+      const rows = [[{ auto: true, center: true }, L0 + 10, B0 + 10, 0], [{ auto: true, center: false }, L0 + 4, B0 + 4, 2], [{ auto: false, center: true }, L0 + 10, B0, 0], [{ auto: false, center: false }, L0 + 4, B0, 2]];
+      rows.forEach(([prefs, l, b, cx]) => {
+        const w = run(prefs, 4.6), at = C.LAST.place.main;
+        check(near(C.ROOT.dims.length, l) && near(C.ROOT.stack[0].piece.dims.length, b) && near(at.x, cx) && (w || '').startsWith('Length ') && (w || '').includes('(+' + (l - L0)),
+          'Move3D 3: the builder stretch with ' + JSON.stringify(prefs) + ' gives die ' + C.ROOT.dims.length + ' base ' + C.ROOT.stack[0].piece.dims.length + ' at ' + at.x + ' (' + w + ')');
+        C.stepHist(-1);
+        check(JSON.stringify(C.ROOT) === keep, 'Move3D 3: Undo does not put the stone back after a stretch with ' + JSON.stringify(prefs));
+      });
+      // a pause in the middle (no step), then Escape: nothing changes and no undo step
+      const n0 = C.dirty(); hk.start('main.right', { auto: true, center: false }); T3.drag = 'stretch'; hk.drag(8); T3.drag = null; hk.cancel();
+      check(JSON.stringify(C.ROOT) === keep && C.dirty() === n0, 'Move3D 3: Escape does not put the stretch back');
+      check(hk.start('main.bottom') === false && hk.start('p2|main.top') === false, 'Move3D 3: a face with no size can be stretched');
+    } else check(false, 'Move3D 3: the builder did not load for the stretch test');
+  }
+  // the 3D view: the arrow stands on the selected face, pointing out; none for a face with no size
+  {
+    let K = null; try { K = kit.loadBuilder({ real: true }); } catch (e) { check(false, 'Move3D 3: the builder did not load with three.js: ' + e.message); }
+    if (K && K.C && K.C.T3 && K.C.T3.ok) {
+      const C = K.C, T3 = C.T3; C.P = C.newPiece('tablet'); C.refresh(true);
+      C.select('main.right');
+      const box = new K.THREE.Box3(); T3.meshes.forEach(m => { if (m.userData.key === 'main.right') box.expandByObject(m); });
+      const A = T3.arrow;
+      check(A && A.visible && T3.arrowKey === 'main.right' && near(A.position.x, box.max.x) && T3.arrowDir.join() === '1,0,0' && !T3.meshes.includes(A),
+        'Move3D 3: no arrow on the right end, or not on its face: ' + (A && JSON.stringify(A.position)) + ' / ' + box.max.x);
+      C.select('main.top'); check(A.visible && T3.arrowDir.join() === '0,1,0', 'Move3D 3: no arrow up from the top');
+      C.select('main.bottom'); check(!A.visible, 'Move3D 3: an arrow on the bottom');
+      C.select(null); check(!A.visible, 'Move3D 3: the arrow stays with nothing selected');
+    } else check(false, 'Move3D 3: the builder did not load with three.js for the arrow test');
+  }
+  // the wiring: the arrow's drag in sb-3d.js, the check boxes, the settings and the host action
+  {
+    const fs = require('fs'), rd = f => fs.readFileSync(path.join(__dirname, f), 'utf8'), root = path.join(__dirname, '..', '..');
+    const s3 = rd('sb-3d.js'), app = rd('sb-app.js'), cor = rd('sb-corel.js'), html = fs.readFileSync(path.join(path.dirname(__dirname), 'shapebuilder.html'), 'utf8');
+    check(s3.includes("else if(btn===0&&arrowHit(ev)){const st=stretchStart(ev);") && s3.includes("else if(T3.drag==='stretch'){ev.preventDefault();down=null;ptrs.clear();stretchEnd(false);}") && s3.includes("const stretchEnd=(drop)=>{T3.drag=null;"),
+      'sb-3d.js: a left press on the arrow does not stretch, or Escape does not put it back');
+    check(/function stDrop\(\)\{[\s\S]*?clearTimeout\(HIST\.timer\); snap\(\); refresh\(true\);/.test(app) && app.includes('stretchHooks:{start:stStart,drag:stDrag,drop:stDrop,cancel:stCancel}'), 'sb-app.js: a stretch is not one undo step at the drop');
+    check(/<input type="checkbox" id="stretchAuto" checked>Auto scale/.test(html) && /<input type="checkbox" id="stretchCenter">Center/.test(html) && html.includes('drag its arrow to stretch it'), 'shapebuilder.html: no Auto scale / Center check boxes on the 3D view bar');
+    check(cor.includes("['#stretchAuto', 'shapebuilder.stretch-auto-scale'], ['#stretchCenter', 'shapebuilder.stretch-center']") && cor.includes("window.SBHost.call('setting', { key, on: !!cb.checked })") && cor.includes("['stretchAuto', '#stretchAuto'], ['stretchCenter', '#stretchCenter']"),
+      'sb-corel.js: the check boxes do not follow or save the settings');
+    const cs = fs.readFileSync(path.join(root, 'src', 'DeepCarveForCorel', 'ShapeBuilder', 'ShapeBuilderTools.cs'), 'utf8'), hs = fs.readFileSync(path.join(root, 'src', 'DeepCarveForCorel', 'ShapeBuilder', 'SbHost.cs'), 'utf8'), lay = fs.readFileSync(path.join(root, 'ui', 'settings-layout.js'), 'utf8');
+    check(cs.includes('StretchAutoKey = "shapebuilder.stretch-auto-scale"') && cs.includes('StretchCenterKey = "shapebuilder.stretch-center"') && /Key = StretchAutoKey[^}]*Default = 1/.test(cs) && /Key = StretchCenterKey[^}]*Default = 0/.test(cs)
+      && cs.includes('stretchAuto = ToolSettings.Switch(StretchAutoKey, true), stretchCenter = ToolSettings.Switch(StretchCenterKey, false)'), 'ShapeBuilderTools.cs: the two stretch settings are missing or not sent to the page');
+    check(hs.includes('case "setting": return SetSetting(args);') && hs.includes('key == ShapeBuilderTools.StretchAutoKey || key == ShapeBuilderTools.StretchCenterKey') && !/case "setting":[^\n]*\n[^\n]*TouchesDrawing/.test(hs), 'SbHost.cs: the setting action takes other keys, or is missing');
+    check(lay.includes('key: "shapebuilder.stretch-auto-scale", label: "Stretch: Auto scale"') && lay.includes('key: "shapebuilder.stretch-center", label: "Stretch: Center"'), 'settings-layout.js: the two stretch rows are missing');
+  }
+}
+
+// ---- Move3D review (2026-12-14): rock pitch room, no going deeper into a piece, a Free drop moves no one else, Center steps ----
+{
+  const pcs = (l, w, h) => ({ dims: { length: l, width: w, height: h } }), R = S.ROCK_HIGH;
+  const ends = u => (u === 'main' || u === 'p3' ? { left: R, right: R } : {});
+  // two automatic dies with rock pitch ends keep both rocks' room apart (each end's chips stand out R), on a wide base and a short one
+  [50, 40].forEach(bl => {
+    const r = pcs(24, 8, 24); S.addPiece(r, 'base', pcs(bl, 14, 8)); S.addPiece(r, 'die', pcs(24, 8, 24));
+    const p = S.placeAll(r, { proud: ends }), gap = (p.p3.x - 12) - (p.main.x + 12), j = (p.p3.joints || []).find(x => x.side === 'left');
+    check(gap >= 2 * R - 1e-6 && near(p.main.x + p.p3.x, 0) && j && near(j.h, gap), 'Move3D review: automatic rock pitch dies on a ' + bl + ' in base run into each other: gap ' + gap + ' ' + JSON.stringify(p));
+    check(JSON.stringify(S.placeAll(r)) === JSON.stringify(S.placeAll(r, { proud: () => ({}) })), 'Move3D review: with no rock pitch the even spacing changes');
+  });
+  // Set mode: a die against another, both ends rock pitch, touches with both rocks' room
+  {
+    const r = pcs(20, 6, 30); S.addPiece(r, 'base', pcs(70, 14, 8)); S.addPiece(r, 'die', pcs(20, 6, 30)); r.place.x = -20; r.stack[1].place.x = 20;
+    const at = S.placeAll(r, { proud: ends }), a = S.dragTo(r, 'main', { x: 20 - 20 - 2 * R - 0.5, y: 0, z: 0 }, { mode: 'set', place: at, proud: ends });
+    check(near(a.x, -2 * R) && /^Touching/.test(a.snaps[0] || ''), 'Move3D review: two rock pitch ends do not keep both rocks apart: ' + JSON.stringify(a));
+    // typed into each other: the die can come out but not go further in
+    r.place.x = 1; const in0 = S.placeAll(r, { proud: ends });
+    const deeper = S.dragTo(r, 'main', { x: 2, y: 0, z: 0 }, { mode: 'set', place: in0, proud: ends }), out = S.dragTo(r, 'main', { x: -10, y: 0, z: 0 }, { mode: 'set', place: in0, proud: ends });
+    check(deeper.blocked === 'p3' && near(deeper.x, 1) && !out.blocked && out.x < 1, 'Move3D review: a die already in another goes further in, or cannot come out: ' + JSON.stringify([deeper, out]));
+  }
+  // Free mode drop: the automatic die left on the base stays where it was (the preview showed it still)
+  {
+    const r = pcs(24, 8, 24); S.addPiece(r, 'base', pcs(36, 14, 8)); S.addPiece(r, 'die', pcs(10, 8, 20));
+    const at = S.placeAll(r), res = S.dragTo(r, 'p3', { x: at.p3.x + 20, y: 8, z: 20 }, { mode: 'free', place: at }); S.moveTo(r, 'p3', res, at);
+    const q = S.placeAll(r); check(near(q.main.x, at.main.x) && q.p3.free, 'Move3D review: a Free drop moves the other die: ' + JSON.stringify([at.main, q.main]));
+  }
+  // Center: the size goes in 2 in steps (1 in of face travel each side)
+  {
+    const r = pcs(24, 8, 24); S.addPiece(r, 'base', pcs(36, 14, 8));
+    const c = S.stretchPlan(r, 'main', 'length', 1, 1, { auto: false, center: true });
+    check(c.dd === 1 && c.changes[0].dims.length === 26, 'Move3D review: with Center the size does not go 24 to 26: ' + JSON.stringify(c));
+    const app = require('fs').readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
+    check(app.includes("const st=s.prefs.center&&s.fa.axis!=='height'?1:2, dd=Math.round(d/st)*st;"), 'sb-app.js: a Center stretch does not step 1 in of drag (2 in of size)');
+  }
 }
 
 bad.forEach(b => console.log('sb-selftest: ' + b));

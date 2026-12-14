@@ -82,12 +82,77 @@
     return { by, on };
   }
 
-  function placeAll(r) {
-    const list = pieces(r), { by, on } = supports(list), out = {}, busy = {};
+  // Move3D: a Free-mode place {x, y, z} (x and z the centre, y the bottom, never below the ground), or null
+  function freeOf(pl) {
+    const f = pl && pl.free; if (!f || typeof f !== 'object') return null;
+    const x = num(f.x), y = num(f.y), z = num(f.z);
+    return x == null || y == null || z == null ? null : { x, y: Math.max(0, y), z };
+  }
+  /* Move3D step 2 (owner, 2026-12-14): rock pitch and the spot joint.
+     ROCK_HIGH: the highest a rock pitch chip stands out in the 3D view (sb-3d.js and occ-rock.js rockDisp at full depth:
+     0.25 + 0.9 + 0.4 + 0.18 * 0.65). A piece on a rock pitch face rests on that, never in the rock. */
+  const ROCK_HIGH = 1.667, SIDES = ['top', 'bottom', 'left', 'right', 'front', 'back'];
+  function proudOf(opt, uid) {
+    let f = null; try { f = opt && typeof opt.proud === 'function' ? opt.proud(uid) : null; } catch (err) { f = null; }
+    const o = {}; SIDES.forEach(k => { const v = f ? +f[k] : 0; o[k] = isFinite(v) && v > 0 ? v : 0; }); return o;
+  }
+  /* a piece's box round its place {x, y, z} (x, z the centre, y the bottom): opt.boxes(uid) -> {x0, x1, y0, y1, z0, z1}
+     from the place (the page gives the union of the piece's parts, wings included); else its length, width and height */
+  function boxOf(p, at, opt) {
+    let b = null; try { b = opt && typeof opt.boxes === 'function' ? opt.boxes(p.uid) : null; } catch (err) { b = null; }
+    const ok = b && ['x0', 'x1', 'y0', 'y1', 'z0', 'z1'].every(k => isFinite(+b[k])) && +b.x1 > +b.x0 && +b.y1 > +b.y0 && +b.z1 > +b.z0;
+    const L = dim(p.piece, 'length'), W = dim(p.piece, 'width'), H = dim(p.piece, 'height');
+    const r = ok ? b : { x0: -L / 2, x1: L / 2, y0: 0, y1: H, z0: -W / 2, z1: W / 2 };
+    return { x0: at.x + +r.x0, x1: at.x + +r.x1, y0: at.y + +r.y0, y1: at.y + +r.y1, z0: at.z + +r.z0, z1: at.z + +r.z1 };
+  }
+  const over = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+  /* setting pads under a piece: square pads 4 x 4 in (smaller under a small contact: a quarter of it), as thick as the gap,
+     2 in in from the contact's edges, a front and a back row of max(2, ceil(length / 24) + 1) pads (one row when the
+     contact is under 8 in deep). c: the contact area {x0, x1, z0, z1} round the piece's centre. Each pad {x, y, z, w, d, t}:
+     x and z its centre and y its bottom from the piece's place, w along x, d along z, t up. */
+  function spotPads(c, gap) {
+    const cl = c.x1 - c.x0, cw = c.z1 - c.z0; if (!(gap > 1e-9) || !(cl > 1e-6) || !(cw > 1e-6)) return [];
+    const s = Math.min(4, cl / 4, cw / 4), inX = Math.min(2, (cl - s) / 2), inZ = Math.min(2, (cw - s) / 2);
+    const n = Math.max(2, Math.ceil(cl / 24 - 1e-9) + 1), xa = c.x0 + inX + s / 2, xb = c.x1 - inX - s / 2;
+    const zs = cw < 8 ? [(c.z0 + c.z1) / 2] : [c.z1 - inZ - s / 2, c.z0 + inZ + s / 2];
+    const pads = []; zs.forEach(z => { for (let i = 0; i < n; i++) pads.push({ x: fx(xa + (xb - xa) * i / (n - 1)), y: fx(-gap), z: fx(z), w: fx(s), d: fx(s), t: fx(gap) }); });
+    return pads;
+  }
+  /* a rock gap between two pieces standing side by side (one against the other's rock pitch end or front): two upright pads
+     at one and two thirds of the contact's height fill it, on the piece that stands against the other */
+  function sideJoints(list, out, opt) {
+    const set = list.filter(p => out[p.uid] && !out[p.uid].free), bx = {}, pr = {};
+    set.forEach(p => { bx[p.uid] = boxOf(p, out[p.uid], opt); pr[p.uid] = proudOf(opt, p.uid); });
+    const add = (u, side, gap, pads) => { const o = out[u]; o.joints = o.joints || []; const j = { h: fx(gap), side, on: null, pads }; o.joints.push(j); if (!o.spot) o.spot = j; };
+    set.forEach((a, i) => set.slice(i + 1).forEach(b => {
+      const A = bx[a.uid], B = bx[b.uid], yo = over(A.y0, A.y1, B.y0, B.y1); if (yo <= 0.5) return;
+      [['x', 'z', 'right', 'left'], ['z', 'x', 'front', 'back']].forEach(([k, o2, hi, lo]) => {
+        const oo = over(A[o2 + '0'], A[o2 + '1'], B[o2 + '0'], B[o2 + '1']); if (oo <= 0.5) return;
+        // M is the piece at the low side, N the one at the high side (the joint goes on N)
+        const [M, N, m, n] = (A[k + '0'] + A[k + '1']) <= (B[k + '0'] + B[k + '1']) ? [A, B, a, b] : [B, A, b, a];
+        const gap = N[k + '0'] - M[k + '1'], need = pr[m.uid][hi] + pr[n.uid][lo];
+        if (!(need > 1e-9) || gap < 1e-6 || gap > need + 1e-6) return;
+        const y0 = Math.max(A.y0, B.y0), c0 = Math.max(A[o2 + '0'], B[o2 + '0']), s = Math.min(4, oo / 4, yo / 4), at = out[n.uid];
+        const pads = [1, 2].map(t => { const q = { y: fx(y0 + yo * t / 3 - s / 2 - at.y), t: fx(s) };
+          q[k] = fx(N[k + '0'] - gap / 2 - at[k]); q[o2] = fx(c0 + oo / 2 - at[o2]);
+          q[k === 'x' ? 'w' : 'd'] = fx(gap); q[k === 'x' ? 'd' : 'w'] = fx(s); return q; });
+        add(n.uid, lo, gap, pads);
+      });
+    }));
+  }
+  /* Move3D: a piece put down in Free mode (place.free) is at its own place and takes no room in the even spacing of the rest;
+     a ground piece's place.z is its centre front to back from the middle (+ is the front). With neither, as before.
+     Move3D step 2: opt (optional; none: as before) { proud(uid) -> {top, bottom, left, right, front, back}: inches a rock
+     pitch face of the piece stands out (ROCK_HIGH or 0), boxes(uid) -> the piece's box round its place (boxOf) }.
+     A piece on a rock pitch top sits on the rock's highest point (owner: "it should have to sit above the surface"), and
+     the gap is filled by a spot joint: o.spot = {h, side: 'top', on, pads}. A rock gap at the side of a piece standing
+     against another adds a side spot joint. o.joints lists them all (o.spot is the first). */
+  function placeAll(r, opt) {
+    const list = pieces(r), { by, on } = supports(list), out = {}, busy = {}, pr = u => proudOf(opt, u);
     // the pieces on the ground: automatic ones side by side, centred as a group; a typed x is the centre from the middle
     const ground = {};
     {
-      const auto = list.filter(p => on[p.uid] == null && num((p.place || {}).x) == null);
+      const auto = list.filter(p => on[p.uid] == null && num((p.place || {}).x) == null && !freeOf(p.place));
       const Ls = auto.map(p => dim(p.piece, 'length')), total = Ls.reduce((a, b) => a + b, 0) + GROUND_GAP * Math.max(0, auto.length - 1);
       let at = -total / 2;
       auto.forEach((p, i) => { ground[p.uid] = auto.length === 1 ? 0 : +(at + Ls[i] / 2).toFixed(6); at += Ls[i] + GROUND_GAP; });
@@ -95,8 +160,10 @@
     }
     const pos = uid => {
       if (out[uid]) return out[uid];
-      const me = by[uid], s = on[uid];
-      if (s == null || busy[uid]) { out[uid] = { x: ground[uid] || 0, y: 0, z: 0 }; return out[uid]; }
+      const me = by[uid], s = on[uid], fr = freeOf(me.place);
+      // Move3D (owner, 2026-12-14): a piece put down in Free mode is where it was put; what sits on it sits on its top
+      if (fr) { out[uid] = { x: fr.x, y: fr.y, z: fr.z, free: true }; return out[uid]; }
+      if (s == null || busy[uid]) { const gz = num((me.place || {}).z); out[uid] = { x: ground[uid] || 0, y: 0, z: gz != null ? gz : 0 }; return out[uid]; }
       busy[uid] = true;
       const S = pos(s), sp = by[s].piece, SL = dim(sp, 'length'), SW = dim(sp, 'width'), SH = dim(sp, 'height');
       const pl = me.place || NONE(), W = dim(me.piece, 'width'), typedX = num(pl.x), sb = num(pl.setback);
@@ -104,23 +171,39 @@
       if (typedX != null) x = S.x + typedX;
       else {
         // the automatic pieces on this support, root first then in stack order, spread with even gaps
-        const auto = list.filter(c => on[c.uid] === s && num((c.place || {}).x) == null);
+        const auto = list.filter(c => on[c.uid] === s && num((c.place || {}).x) == null && !freeOf(c.place));
         const Ls = auto.map(c => dim(c.piece, 'length')), n = auto.length, free = SL - Ls.reduce((a, b) => a + b, 0);
         const gap = Math.max(0, free) / (n + 1), i = auto.findIndex(c => c.uid === uid);
         let before = 0; for (let j = 0; j < i; j++) before += Ls[j];
-        if (free >= 0) x = S.x - SL / 2 + gap * (i + 1) + before + Ls[i] / 2;
+        /* review (owner answer 3: no collisions, rock pitch included): two pieces side by side keep at least the room their
+           facing rock pitch ends stand out (each end's chips go out from it, so the two add up); the row stays centred */
+        const g0 = free >= 0 ? gap : 0, inner = auto.slice(1).map((c, j) => Math.max(g0, pr(auto[j].uid).right + pr(c.uid).left));
+        if (inner.some(v => v > g0 + 1e-9)) {
+          const total = Ls.reduce((a, b) => a + b, 0) + inner.reduce((a, b) => a + b, 0);
+          let pre = 0; for (let j = 0; j < i; j++) pre += inner[j];
+          x = S.x - total / 2 + before + pre + Ls[i] / 2; wide = total > SL + 1e-9;
+        } else if (free >= 0) x = S.x - SL / 2 + gap * (i + 1) + before + Ls[i] / 2;
         else { x = S.x - (SL - free) / 2 + before + Ls[i] / 2; wide = true; }   // wider than the support: touching, centred
       }
       // the role's anchor preset: on the support's top, centred front to back (a typed setback moves it)
       const at = anchorAt({ x: S.x, y: S.y, z: S.z, L: SL, W: SW, H: SH }, { L: dim(me.piece, 'length'), W, H: dim(me.piece, 'height') }, (PRESETS[me.role] || PRESETS.die).face);
       let z = at.z;
       if (sb != null) z = SETBACK_FROM === 'back' ? S.z - SW / 2 + sb + W / 2 : S.z + SW / 2 - sb - W / 2;
-      const o = { x: +x.toFixed(6), y: +at.y.toFixed(6), z: +z.toFixed(6) };
+      // Move3D step 2: on a rock pitch top (or with a rock pitch bottom) the piece sits on the highest point of the rock
+      const g = pr(s).top + pr(uid).bottom, L = dim(me.piece, 'length');
+      const o = { x: +x.toFixed(6), y: +(at.y + g).toFixed(6), z: +z.toFixed(6) };
       if (wide) o.wide = true;
+      if (g > 1e-9) {
+        // the spot joint fills the gap over the contact area: the piece's footprint on the support's top
+        const c = { x0: Math.max(o.x - L / 2, S.x - SL / 2) - o.x, x1: Math.min(o.x + L / 2, S.x + SL / 2) - o.x,
+          z0: Math.max(o.z - W / 2, S.z - SW / 2) - o.z, z1: Math.min(o.z + W / 2, S.z + SW / 2) - o.z };
+        const pads = spotPads(c, g); if (pads.length) { o.spot = { h: fx(g), side: 'top', on: s, pads }; o.joints = [o.spot]; }
+      }
       out[uid] = o; busy[uid] = false;
       return o;
     };
     list.forEach(p => pos(p.uid));
+    if (opt) sideJoints(list, out, opt);
     return out;
   }
 
@@ -455,6 +538,278 @@
     return out;
   }
 
+  /* ---------- Move3D (owner, 2026-12-14; docs\Move3D-Plan.md): right-drag a piece in the 3D view ----------
+     carried(root, uid)  -> [uid, and every piece that sits on it, directly or through others] (they move with it)
+     dragTo(root, uid, want, opt) -> { x, y, z, place, snaps:[words] }: where the piece goes when the mouse asks for want
+       {x, y, z} (x, z its centre, y its bottom, in the stone). opt: { mode: 'set' | 'free', place: placeAll's answer,
+       step: 2, near: 1, shift: in Free mode it moves up or down only }.
+       Set mode: on a support the piece slides on the support's top, its left-right place and setback in 2 in steps, and
+       centred, flush back, flush front and flush with either end win when within 1 in; it stays over the support. On the
+       ground: left-right and front-back in 2 in steps from the middle; centred, in line (z 0) and flush back or front with
+       another ground piece win when within 1 in. Free mode: anywhere, to 1/4 in, never below the ground; nothing snaps.
+       Step 2 (Set mode): opt.proud / opt.boxes as placeAll, opt.name(uid) for the words, opt.last (the last good answer).
+       A face within 1 in of another piece's face snaps to touch it (the rock gap kept on a rock pitch face): 'Touching Base';
+       an overlap is pushed out to touch, else the last good place is kept: blocked = the uid in the way, 'Blocked by Die 2'.
+       On a rock pitch top y is the rock's highest point.
+     moveTo(root, uid, res, place) writes res.place into the piece's place. It also types in (both modes) the current left-right
+       place of the other automatic pieces on the same support (so even spacing does not move them into it); a freely placed
+       piece it carries moves along with it. */
+  const r4 = v => Math.round(v * 4) / 4, fx = v => +(+v).toFixed(6);
+  function carried(r, uid) {
+    const list = pieces(r), { on } = supports(list), out = [uid];
+    for (let i = 0; i < out.length; i++) list.forEach(p => { if (on[p.uid] === out[i] && out.indexOf(p.uid) < 0) out.push(p.uid); });
+    return out;
+  }
+  // a value on the grid, held in [lo, hi]; an anchor within near of the asked value wins (the nearest one)
+  function snapTo(v, step, lo, hi, anchors, near) {
+    let best = null;
+    anchors.forEach(a => { const d = Math.abs(v - a.at); if (a.at >= lo - 1e-9 && a.at <= hi + 1e-9 && d <= near + 1e-9 && (!best || d < best.d)) best = { d, at: a.at, word: a.word }; });
+    if (best) return { v: best.at, word: best.word };
+    return { v: Math.min(hi, Math.max(lo, Math.round(v / step) * step)), word: null };
+  }
+  function dragTo(r, uid, want, opt) {
+    const o = opt || {}, list = pieces(r), { by, on } = supports(list), at = o.place || placeAll(r), me = by[uid];
+    const cur = at[uid] || { x: 0, y: 0, z: 0 }, w = { x: num(want && want.x), y: num(want && want.y), z: num(want && want.z) };
+    if (w.x == null) w.x = cur.x; if (w.y == null) w.y = cur.y; if (w.z == null) w.z = cur.z;
+    if (!me) return { x: cur.x, y: cur.y, z: cur.z, place: {}, snaps: [] };
+    const L = dim(me.piece, 'length'), W = dim(me.piece, 'width');
+    if (o.mode === 'free') {
+      const x = fx(o.shift ? cur.x : r4(w.x)), z = fx(o.shift ? cur.z : r4(w.z)), y = fx(o.shift ? Math.max(0, r4(w.y)) : Math.max(0, cur.y));
+      return { x, y, z, place: { free: { x, y, z } }, snaps: [] };
+    }
+    const step = o.step > 0 ? o.step : 2, near = o.near >= 0 ? o.near : 1, s = on[uid];
+    /* Set mode, step 1: the grid and the anchors (the place asked for); step 2 (settle, below): joint together and no overlaps */
+    let cx, cz, y, lim = null, fin, wx, wz;
+    if (s != null) {
+      const S = at[s] || { x: 0, y: 0, z: 0 }, sp = by[s].piece, SL = dim(sp, 'length'), SW = dim(sp, 'width'), SH = dim(sp, 'height');
+      const lm = Math.abs(SL - L) / 2, u = snapTo(w.x - S.x, step, -lm, lm,
+        [{ at: 0, word: 'Centred' }, { at: -lm, word: 'Flush left end' }, { at: lm, word: 'Flush right end' }], near);
+      const back = SETBACK_FROM === 'back';
+      // the setback asked for: from the support's front (or back) edge to the piece's front (or back) face
+      const sbOf = z => (back ? (z - W / 2) - (S.z - SW / 2) : (S.z + SW / 2) - (z + W / 2));
+      const zOf = sb => (back ? S.z - SW / 2 + sb + W / 2 : S.z + SW / 2 - sb - W / 2);
+      const lo = Math.min(0, SW - W), hi = Math.max(0, SW - W), mid = (SW - W) / 2;
+      const v = snapTo(sbOf(w.z), step, lo, hi, [{ at: mid, word: 'Centred front to back' }, { at: back ? 0 : SW - W, word: 'Flush back' }, { at: back ? SW - W : 0, word: 'Flush front' }], near);
+      wx = u.word; wz = v.word;
+      // on a rock pitch top it rests on the rock's highest point (placeAll does the same)
+      y = S.y + SH + proudOf(o, s).top + proudOf(o, uid).bottom;
+      cx = S.x + u.v; cz = Math.abs(v.v - mid) < 1e-9 ? S.z : zOf(v.v);
+      // it stays over its support
+      lim = (x, z) => Math.abs(x - S.x) <= lm + 1e-6 && sbOf(z) >= lo - 1e-6 && sbOf(z) <= hi + 1e-6;
+      fin = (x, z) => { const sb = sbOf(z), centred = Math.abs(sb - mid) < 1e-6;
+        return { x: fx(x), y: fx(y), z: fx(centred ? S.z : z), place: { x: fx(x - S.x), setback: centred ? null : fx(sb), free: null } }; };
+    } else {
+      // on the ground
+      const zs = [{ at: 0, word: 'In line' }];
+      list.forEach(p => { if (p.uid === uid || on[p.uid] != null || !at[p.uid] || at[p.uid].free) return; const pw = dim(p.piece, 'width'), q = at[p.uid];
+        zs.push({ at: q.z - pw / 2 + W / 2, word: 'Flush back' }, { at: q.z + pw / 2 - W / 2, word: 'Flush front' }); });
+      const x = snapTo(w.x, step, -1e6, 1e6, [{ at: 0, word: 'Centred' }], near), z = snapTo(w.z, step, -1e6, 1e6, zs, near);
+      wx = x.word; wz = z.word;
+      y = 0; cx = x.v; cz = z.v; lim = () => true;
+      fin = (x, z) => ({ x: fx(x), y: 0, z: fx(z), place: { x: fx(x), z: Math.abs(z) < 1e-6 ? null : fx(z), free: null } });
+    }
+    /* step 2 (owner: "the pieces that are close to each other should always joint together and should not be able to collide
+       with other pieces"). The piece and what it carries are boxes (boxOf); every other piece is in the way except what it
+       stands on (down to the ground). A face within near of the face of another piece snaps to touch it (with the rock gap
+       when either face is rock pitch); this wins over the grid and the anchors. An overlap is pushed out along the axis of
+       least travel, back toward where the piece came from, to touch; if it still overlaps, the last good place is kept. */
+    const mv = carried(r, uid), chain = []; for (let u = s; u != null && chain.indexOf(u) < 0; u = on[u]) chain.push(u);
+    const nm = u => { let t = null; try { t = typeof o.name === 'function' ? o.name(u) : null; } catch (err) { t = null; } return t || u; };
+    const bx = p => ({ uid: p.uid, b: boxOf(p, at[p.uid], o), pr: proudOf(o, p.uid) });
+    const own = list.filter(p => mv.indexOf(p.uid) >= 0 && at[p.uid]).map(bx), others = list.filter(p => mv.indexOf(p.uid) < 0 && chain.indexOf(p.uid) < 0 && at[p.uid]).map(bx);
+    const sh = (b, d) => ({ x0: b.x0 + d.x, x1: b.x1 + d.x, y0: b.y0 + d.y, y1: b.y1 + d.y, z0: b.z0 + d.z, z1: b.z1 + d.z });
+    const AX = [['x', 'left', 'right'], ['z', 'back', 'front']];
+    // how far M must go to its low side (lo < 0) or its high side (hi > 0) on each axis to clear N; null when they do not clash
+    const clash = (M, mp, N, np) => {
+      if (over(M.y0, M.y1, N.y0, N.y1) <= 1e-6) return null;
+      const c = {}; for (const [k, l, h] of AX) {
+        const lo = -(M[k + '1'] + mp[h] + np[l] - N[k + '0']), hi = N[k + '1'] + mp[l] + np[h] - M[k + '0'];
+        if (lo > -1e-6 || hi < 1e-6) return null; c[k] = { lo, hi };
+      }
+      return c;
+    };
+    /* pieces overlapping before the move may stay so, or come apart, but never go further in (review): how deep a clash is =
+       the least travel that clears it */
+    const deep = c => Math.min(...AX.map(([k]) => Math.min(-c[k].lo, c[k].hi))), was = new Map();
+    own.forEach(m => others.forEach(n => { const c = clash(m.b, m.pr, n.b, n.pr); if (c) was.set(m.uid + '|' + n.uid, deep(c)); }));
+    const dOf = (x, z) => ({ x: x - cur.x, y: y - cur.y, z: z - cur.z });
+    const pairs = (d, all) => { const out = []; own.forEach(m => others.forEach(n => { const w = was.get(m.uid + '|' + n.uid); if (w != null && !all) return; out.push([sh(m.b, d), m, n, w]); })); return out; };
+    const gx = cx, gz = cz;
+    // contact: the nearest face within near of where the mouse asks for (before the grid) on each axis
+    let touch = null;
+    for (const [k, l, h] of AX) {
+      const o2 = k === 'x' ? 'z' : 'x', px = k === 'x' ? w.x : cx, pz = k === 'z' ? w.z : cz; let best = null;
+      pairs(dOf(px, pz)).forEach(([M, m, n]) => {
+        const N = n.b; if (over(M.y0, M.y1, N.y0, N.y1) <= 1e-6 || over(M[o2 + '0'], M[o2 + '1'], N[o2 + '0'], N[o2 + '1']) <= 1e-6) return;
+        const low = (M[k + '0'] + M[k + '1']) <= (N[k + '0'] + N[k + '1']);
+        const t = low ? (N[k + '0'] - M[k + '1']) - (m.pr[h] + n.pr[l]) : -((M[k + '0'] - N[k + '1']) - (m.pr[l] + n.pr[h]));
+        if (Math.abs(t) <= near + 1e-9 && (!best || Math.abs(t) < Math.abs(best.t))) best = { t, n };
+      });
+      if (best) {
+        const nx = k === 'x' ? px + best.t : cx, nz = k === 'z' ? pz + best.t : cz;
+        if (lim(nx, nz)) { cx = nx; cz = nz; touch = best.n.uid; }
+      }
+    }
+    // no overlaps: push out toward where it came from
+    let block = null;
+    for (let it = 0; it < 8; it++) {
+      const hit = pairs(dOf(cx, cz), true).map(([M, m, n, w]) => ({ c: clash(M, m.pr, n.b, n.pr), m, n, w })).find(q => q.c && (q.w == null || deep(q.c) > q.w + 1e-6));
+      if (!hit) { block = null; break; }
+      block = hit.n.uid; if (hit.w != null) break;   // deeper into a piece it was already in: blocked, not pushed
+      const S0 = hit.m.b, N = hit.n.b, mv2 = AX.map(([k]) => ((S0[k + '0'] + S0[k + '1']) <= (N[k + '0'] + N[k + '1']) ? hit.c[k].lo : hit.c[k].hi));
+      const opts = [{ x: cx + mv2[0], z: cz }, { x: cx, z: cz + mv2[1] }].filter(q => lim(q.x, q.z)).sort((a, b) => (Math.abs(a.x - cx) + Math.abs(a.z - cz)) - (Math.abs(b.x - cx) + Math.abs(b.z - cz)));
+      if (!opts.length) break;
+      cx = opts[0].x; cz = opts[0].z; touch = hit.n.uid;
+    }
+    if (block) {
+      const word = 'Blocked by ' + nm(block);
+      if (o.last && o.last.place && !o.last.blocked) return Object.assign({}, o.last, { snaps: [word], blocked: block });
+      return Object.assign(fin(cur.x, cur.z), { snaps: [word], blocked: block });
+    }
+    // the words of the grid and anchors stay only for an axis the contact or a push did not change
+    const snaps = [touch ? 'Touching ' + nm(touch) : null, Math.abs(cx - gx) < 1e-9 ? wx : null, Math.abs(cz - gz) < 1e-9 ? wz : null].filter(Boolean);
+    return Object.assign(fin(cx, cz), { snaps });
+  }
+  function moveTo(r, uid, res, place) {
+    const list = pieces(r), { by, on } = supports(list), at = place || placeAll(r), me = by[uid];
+    if (!me || !res || !res.place) return false;
+    const plOf = u => { if (u === 'main') return r.place || (r.place = NONE()); const sl = (r.stack || []).find(x => x.uid === u); return sl ? (sl.place || (sl.place = NONE())) : null; };
+    const pl = plOf(uid); if (!pl) return false;
+    const was = at[uid] || { x: 0, y: 0, z: 0 }, d = { x: res.x - was.x, y: res.y - was.y, z: res.z - was.z };
+    {
+      /* the other automatic pieces beside it keep the place they have now (in Free mode too: a free piece leaves the even
+         spacing, and the rest must not jump at the drop when the preview showed them still) */
+      const s = on[uid];
+      list.forEach(p => { if (p.uid === uid || on[p.uid] !== s || !at[p.uid] || freeOf(p.place) || num((p.place || {}).x) != null) return;
+        const q = plOf(p.uid); if (q) q.x = fx(at[p.uid].x - (s != null && at[s] ? at[s].x : 0)); });
+    }
+    Object.keys(res.place).forEach(k => { const v = res.place[k]; if (v == null) delete pl[k]; else pl[k] = typeof v === 'object' ? Object.assign({}, v) : v; });
+    if (pl.x === undefined) pl.x = null; if (pl.setback === undefined) pl.setback = null;
+    // freely placed pieces it carries go with it
+    carried(r, uid).slice(1).forEach(c => { const q = plOf(c), f = freeOf(q); if (f) q.free = { x: fx(f.x + d.x), y: fx(Math.max(0, f.y + d.y)), z: fx(f.z + d.z) }; });
+    return true;
+  }
+
+  /* ---------- Move3D step 3 (owner, 2026-12-14; docs\Move3D-Plan.md section 4): stretch a face with its arrow ----------
+     faceAxis(key) -> { axis: 'length' | 'width' | 'height', side: -1 | 1, face, dir: [x, y, z] } for a face of a piece's main
+       part that has a size (left / right ends: length, front / back: width, the top and its slopes: height), else null.
+     stretchPlan(root, uid, axis, side, dd, prefs, opt) -> { dd, changes: [{ uid, dims, place }], snaps, blocked }: the face
+       of the piece goes out dd inches (dd < 0: in). prefs { auto, center } (Settings > Shape Builder):
+         auto + center: the piece grows dd on both sides, its support (down the chain) grows the same, keeping its margins, and
+           the pieces beside it move out dd on each side;
+         auto only: the piece grows dd on that side (the opposite face stays), the support grows dd on that side and the
+           pieces beside it on that side move dd;
+         center only: grows dd on both sides, nothing else changes; neither: grows dd on that side, nothing else changes.
+       "Nothing else changes" keeps every other piece where it is (pieces on the stretched piece get their place typed in).
+       The top: the piece grows up (Center has no meaning; the bottom stays on its support), what sits on it rises; Auto scale
+       changes no support. Sizes stay in 2 .. 120 in. opt { place, proud, boxes, name, mode }: in Set mode (the default)
+       a growth that would run into another piece stops touching it ('Touching Die 2'; blocked when it cannot grow at all).
+       changes: dims { axis: size } (the builder applies them with its own stretch rules) and the whole new place. */
+  const MAXD = 120;
+  const FACE_AXIS = { left: ['length', -1], right: ['length', 1], front: ['width', 1], back: ['width', -1], top: ['height', 1] };
+  function faceAxis(key) {
+    const m = /^main\.(left|right|front|back|top|t_(?:front|back|left|right|flat))$/.exec(String(key == null ? '' : key).replace(/~hole$/, ''));
+    if (!m) return null;
+    const face = /^t_/.test(m[1]) ? 'top' : m[1], a = FACE_AXIS[face], dir = [0, 0, 0];
+    dir[{ length: 0, height: 1, width: 2 }[a[0]]] = a[1];
+    return { axis: a[0], side: a[1], face, dir };
+  }
+  function stretchPlan(r, uid, axis, side, dd, prefs, opt) {
+    const o = opt || {}, list = pieces(r), { by, on } = supports(list), me = by[uid], none = { dd: 0, changes: [], snaps: [], blocked: null };
+    if (!me || !FACE_AXIS[{ length: 'left', width: 'front', height: 'top' }[axis]] || !isFinite(+dd)) return none;
+    const at0 = o.place || placeAll(r, o), k = axis === 'length' ? 'x' : axis === 'width' ? 'z' : 'y', sd = side < 0 ? -1 : 1;
+    const flat = k !== 'y', auto = !!(prefs && prefs.auto) && flat, both = flat && !!(prefs && prefs.center), grow = both ? 2 : 1;
+    const chain = []; if (auto) for (let u = on[uid]; u != null && chain.indexOf(u) < 0; u = on[u]) chain.push(u);
+    const grown = [uid].concat(chain), single = list.length < 2;
+    // sizes held to 2 .. 120 in: the change steps back toward 0 in 2 in steps until every grown piece fits
+    const fits = d => grown.every(u => { const v = dim(by[u].piece, axis) + grow * d; return v >= 2 - 1e-9 && v <= MAXD + 1e-9; });
+    // a step is 2 in of size: 2 in of travel for a one-sided growth, 1 in for a centred one (it grows on both sides)
+    const st = 2 / grow;
+    let want = Math.round(+dd * 4) / 4; while (want !== 0 && !fits(want)) want = Math.abs(want) <= st ? 0 : want - Math.sign(want) * st;
+    const nm = u => { let t = null; try { t = typeof o.name === 'function' ? o.name(u) : null; } catch (err) { t = null; } return t || u; };
+    const pr = {}; list.forEach(p => { pr[p.uid] = proudOf(o, p.uid); });
+    const box0 = {}; list.forEach(p => { if (at0[p.uid]) box0[p.uid] = boxOf(p, at0[p.uid], o); });
+    // the stone with the face moved d: a copy of the root, its new sizes and where every piece is
+    const build = d => {
+      const c = JSON.parse(JSON.stringify(r)), L = pieces(c), B = {}; L.forEach(p => { B[p.uid] = p; });
+      const plOf = u => { if (u === 'main') return c.place || (c.place = NONE()); const sl = (c.stack || []).find(x => x.uid === u); return sl ? (sl.place || (sl.place = NONE())) : null; };
+      const tgt = {}, dl = {}; list.forEach(p => { const a = at0[p.uid]; if (a) tgt[p.uid] = { x: a.x, y: a.y, z: a.z }; });
+      grown.forEach(u => { const p = B[u]; p.piece.dims = Object.assign({}, p.piece.dims); p.piece.dims[axis] = fx(dim(by[u].piece, axis) + grow * d); dl[u] = grow * d;
+        if (flat && !both && tgt[u]) tgt[u][k] += sd * d / 2; });
+      if (auto) {
+        // the pieces beside each grown piece (on the same support, or on the ground with it) on the side it grows move out
+        const moved = new Set(grown);
+        grown.forEach(u => list.forEach(p => {
+          const Y = p.uid; if (moved.has(Y) || on[Y] !== on[u] || freeOf(p.place) || !box0[Y] || !box0[u]) return;
+          const X = box0[u], Yb = box0[Y], hi = Yb[k + '0'] >= X[k + '1'] - 1e-6, lo = Yb[k + '1'] <= X[k + '0'] + 1e-6;
+          const m = hi && (sd > 0 || both) ? d : lo && (sd < 0 || both) ? -d : 0; if (!m) return;
+          carried(r, Y).forEach(c2 => { if (!moved.has(c2) && tgt[c2]) { tgt[c2][k] += m; moved.add(c2); } });
+        }));
+      }
+      // a height stretch lifts what sits on the piece (a freely placed piece too)
+      if (k === 'y') carried(r, uid).slice(1).forEach(c2 => { if (tgt[c2]) tgt[c2].y += d; });
+      // each place written so placeAll puts every piece at its target; the automatic ones that would move get theirs typed in
+      let placed = placeAll(c, o);
+      if (!single) for (let it = 0; it < 6; it++) {
+        let ch = false;
+        L.forEach(p => {
+          const t = tgt[p.uid], a = placed[p.uid], pl = plOf(p.uid); if (!t || !a || !pl) return;
+          if (freeOf(pl)) { if (Math.abs(a.x - t.x) + Math.abs(a.y - t.y) + Math.abs(a.z - t.z) > 1e-6) { pl.free = { x: fx(t.x), y: fx(Math.max(0, t.y)), z: fx(t.z) }; ch = true; } return; }
+          const s = on[p.uid], S = s != null ? (tgt[s] || placed[s]) : null;
+          // a piece whose support is not at its target yet waits for the next round (it may land right by itself)
+          if (s != null && tgt[s] && placed[s] && Math.abs(placed[s].x - tgt[s].x) + Math.abs(placed[s].z - tgt[s].z) > 1e-6) { ch = true; return; }
+          if (Math.abs(a.x - t.x) > 1e-6) { pl.x = fx(S ? t.x - S.x : t.x); ch = true; }
+          if (Math.abs(a.z - t.z) > 1e-6) {
+            if (S) { const SW = dim(B[s].piece, 'width'), W = dim(p.piece, 'width'); pl.setback = fx(SETBACK_FROM === 'back' ? (t.z - W / 2) - (S.z - SW / 2) : (S.z + SW / 2) - (t.z + W / 2)); }
+            else pl.z = Math.abs(t.z) < 1e-6 ? null : fx(t.z);
+            ch = true;
+          }
+        });
+        if (!ch) break; placed = placeAll(c, o);
+      }
+      return { c, L, placed, dl };
+    };
+    // Set mode: no new overlap with another piece (pairs that overlapped before are left alone)
+    const boxAt = (p, a, dl) => { const b = Object.assign({}, boxOf(p, { x: 0, y: 0, z: 0 }, o)), g = dl[p.uid] || 0;
+      if (g) { if (k === 'y') b.y1 += g; else { b[k + '0'] -= g / 2; b[k + '1'] += g / 2; } }
+      return { x0: a.x + b.x0, x1: a.x + b.x1, y0: a.y + b.y0, y1: a.y + b.y1, z0: a.z + b.z0, z1: a.z + b.z1 }; };
+    const AX3 = [['x', 'left', 'right'], ['y', 'bottom', 'top'], ['z', 'back', 'front']];
+    const hits = (A, a, Bx, b) => AX3.every(([q, l, h]) => {
+      const low = (A[q + '0'] + A[q + '1']) <= (Bx[q + '0'] + Bx[q + '1']);
+      return (low ? A[q + '1'] + pr[a][h] + pr[b][l] - Bx[q + '0'] : Bx[q + '1'] + pr[b][h] + pr[a][l] - A[q + '0']) > 1e-6;
+    });
+    const pairs0 = new Set(); list.forEach((a, i) => list.slice(i + 1).forEach(b => { if (box0[a.uid] && box0[b.uid] && hits(box0[a.uid], a.uid, box0[b.uid], b.uid)) pairs0.add(a.uid + '|' + b.uid); }));
+    const clashOf = res => {
+      const bx = {}; list.forEach(p => { if (res.placed[p.uid]) bx[p.uid] = boxAt(p, res.placed[p.uid], res.dl); });
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i].uid, b = list[j].uid; if (!bx[a] || !bx[b] || pairs0.has(a + '|' + b)) continue;
+        if (hits(bx[a], a, bx[b], b)) return grown.indexOf(a) >= 0 || res.dl[a] ? b : a;
+      }
+      return null;
+    };
+    const set = o.mode !== 'free' && !single;
+    let d = want, res = build(d), hit = set && d ? clashOf(res) : null, touch = null, block = null;
+    if (hit) {
+      // back in 2 in size steps to the last size with room, then out again to touch the piece in the way (to 1/4 in)
+      let ok = d; do { ok = Math.abs(ok) <= st ? 0 : ok - Math.sign(ok) * st; } while (ok !== 0 && clashOf(build(ok)));
+      const nx = ok === 0 ? Math.sign(d) * Math.min(st, Math.abs(d)) : ok + Math.sign(d) * st;
+      let lo = ok, hi2 = nx; for (let i = 0; i < 14; i++) { const m = (lo + hi2) / 2; if (clashOf(build(m))) hi2 = m; else lo = m; }
+      let best = ok + Math.sign(d) * Math.floor(Math.abs(lo - ok) * 4 + 1e-6) / 4; if (best !== ok && clashOf(build(best))) best = ok;
+      d = best; res = build(d);
+      if (d === 0) block = hit; else touch = hit;
+    }
+    const changes = [];
+    if (d !== 0) res.L.forEach(p => {
+      const was = by[p.uid], ch = { uid: p.uid };
+      if (Math.abs(dim(was.piece, axis) - dim(p.piece, axis)) > 1e-9) ch.dims = { [axis]: dim(p.piece, axis) };
+      const pa = JSON.stringify(Object.assign(NONE(), was.place || {})), pb = JSON.stringify(Object.assign(NONE(), p.place || {}));
+      if (pa !== pb && !single) ch.place = JSON.parse(JSON.stringify(Object.assign(NONE(), p.place || {})));
+      if (ch.dims || ch.place) changes.push(ch);
+    });
+    const snaps = [touch ? 'Touching ' + nm(touch) : null, block ? 'Blocked by ' + nm(block) : null].filter(Boolean);
+    return { dd: d, changes, snaps, blocked: block, place: res.placed };
+  }
+
   /* ids at the edge to the add-on (contract A2): the root's ids never change; an added piece's part 'main' is its uid */
   const partId = (uid, pid) => (uid === 'main' || !uid ? pid : (pid === 'main' ? uid : uid + '-' + pid));
   const key = (uid, k) => { if (uid === 'main' || !uid || k == null) return k; const s = String(k), i = s.indexOf('.'); return i < 0 ? partId(uid, s) : partId(uid, s.slice(0, i)) + s.slice(i); };
@@ -501,6 +856,6 @@
     return true;
   }
 
-  root.SBPlace = { placeAll, pieces, supports, canSit, addPiece, removePiece, partId, key, SETBACK_FROM, GROUND_GAP,
+  root.SBPlace = { placeAll, carried, dragTo, moveTo, freeOf, faceAxis, stretchPlan, ROCK_HIGH, spotPads, boxOf, pieces, supports, canSit, addPiece, removePiece, partId, key, SETBACK_FROM, GROUND_GAP,
     PRESETS, anchorAt, parseExpr, evalRule, evalWord, choicesOf, paramValue, modelParams, modelLayout, modelCheck, MAX_PARTS };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

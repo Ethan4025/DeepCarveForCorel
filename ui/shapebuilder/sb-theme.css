@@ -210,7 +210,9 @@ button#sbInsert.dim{opacity:.5}
 .wins.gone{display:none}
 .app:has(.wins.gone){grid-template-columns:minmax(0,1fr)}
 .page{grid-column:1/-1}
-.viewbar{background:#fff;border-bottom:1px solid var(--line);flex-wrap:nowrap;min-height:46px}
+.viewbar{background:#fff;border-bottom:1px solid var(--line);flex-wrap:wrap;row-gap:4px;min-height:46px}
+/* Move3D (2026-12-14): the 3D tools (mode, Auto scale, Center, Export 3D, Save STEP) wrap to a second row in a narrow docker instead of running under the panel */
+.viewbar>*{flex:0 0 auto}.viewbar label.check,.viewbar .link{white-space:nowrap}.viewbar .stretchbox{display:inline-flex;gap:10px;align-items:center}.viewbar .stretchbox.gone{display:none}
 .viewtip{margin-left:auto;min-width:0;flex:1 1 0;text-align:right;font:400 12px/1.3 var(--font);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (min-width:1101px){.stage>.hint3d{display:none}}
 @media (max-width:1100px){.viewtip{display:none}}
@@ -426,3 +428,9 @@ body.sb-away .steps,body.sb-away .pieces,body.sb-away #sbChanged,body.sb-away .a
 .sbproject .sbpick{height:26px;font-size:13px}
 .sbproject .sbpick.on{font-weight:600;opacity:1}
 .sbproject .sbpgone{color:#8a5a00}
+/* Move3D (owner, 2026-12-14): the Set / Free mode icon on the 3D view bar, and the words by the mouse while a piece moves */
+.mv3mode{display:inline-flex;align-items:center;justify-content:center;padding:2px 4px;border-radius:4px;color:var(--muted)}
+.mv3mode[aria-pressed="true"]{background:#e4ebf3;color:#1f3a5a}
+#view3d>.mv3tip{position:absolute;z-index:3;pointer-events:none;padding:3px 7px;border-radius:5px;background:rgba(31,58,90,.92);color:#fff;font:400 12px/1.3 var(--font);white-space:nowrap}
+/* Move3D step 3: the Auto scale and Center check boxes beside it */
+.stretchbox{display:inline-flex;align-items:center;gap:10px}

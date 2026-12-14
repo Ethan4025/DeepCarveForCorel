@@ -59,6 +59,13 @@
       <label class="check" id="ptWrap" style="margin:0" title="Drag the corners and curves of the outline"><input type="checkbox" class="switch" id="ptSw" role="switch">Edit Points</label>
       <button type="button" class="link gone" id="ptCurve" disabled>Make Curve</button>
       <button type="button" class="link red gone" id="ptDel" disabled>Delete Point</button>
+      <!-- Move3D (owner, 2026-12-14): right-drag moves a piece; this icon toggles Set mode and Free mode (sb-app.js mvModeShow) -->
+      <button type="button" class="link gone mv3mode" id="move3dMode" aria-pressed="false" title="Set mode: right-drag slides a piece on what it sits on, in 2 in steps, snapping centred, flush back and flush to the ends. Pieces joint together and never overlap. Click for Free mode." aria-label="Set mode: right-drag slides a piece on what it sits on, in 2 in steps, snapping centred, flush back and flush to the ends. Click for Free mode."></button>
+      <!-- Move3D step 3 (owner, 2026-12-14): how a face stretches when its arrow is dragged; the same two settings as Settings > Shape Builder (sb-corel.js keeps them in step) -->
+      <span class="stretchbox gone" id="stretchWrap">
+        <label class="check" style="margin:0" title="Auto scale: the pieces round the stretched piece follow it (its base grows with it and keeps its margin; pieces beside it move out). Off: nothing else changes. Saved in Settings &gt; Shape Builder"><input type="checkbox" id="stretchAuto" checked>Auto scale</label>
+        <label class="check" style="margin:0" title="Center: the piece grows equally both ways from its centre. Off: the opposite face stays where it is. Saved in Settings &gt; Shape Builder"><input type="checkbox" id="stretchCenter">Center</label>
+      </span>
       <!-- owner, 2026-12-08: the whole project with its engraving and artwork as AR files (GLB and USDZ), from the 3D view -->
       <button type="button" class="link gone" id="exp3d" title="Save the whole project, with its engraving and artwork, as 3D files for AR: a GLB (Android, the web) and a USDZ (iPhone, iPad). A stone of an order's drawing goes to the order's 3D folder; hold Shift to pick another place">Export 3D</button>
       <!-- branch opencascade (owner, 2026-12-09): the exact solids as a STEP file for CAD (Exact 3D, proof3d/occ-load.js) -->
@@ -67,8 +74,8 @@
       <label class="check gone" id="stepOnlyWrap" style="margin:0" title="Save STEP with the stone's shape only: no lettering or carving cut into it. Today a STEP file does not hold the lettering yet, so the solids are the same either way and the file name says &quot;shape only&quot;. The choice is remembered on this PC"><input type="checkbox" id="stepOnly">Shape only (no lettering)</label>
       <span class="viewtip" id="viewHint"></span>
     </div>
-    <div class="view gone" id="view3d" role="application" aria-label="3D view of the stone: click a face to set its finish, drag to turn, scroll to zoom"></div>
-    <span class="hint3d gone" id="hint3d" aria-hidden="true">Click a face to set its finish. Drag to turn, scroll to zoom.</span>
+    <div class="view gone" id="view3d" role="application" aria-label="3D view of the stone: click a face to set its finish and drag its arrow to stretch it, drag to turn, wheel-drag to pan, right-drag to move a piece, scroll to zoom"></div>
+    <span class="hint3d gone" id="hint3d" aria-hidden="true">Click a face to set its finish; drag its arrow to stretch it. Drag to turn, wheel-drag to pan, right-drag to move a piece, scroll to zoom.</span>
     <!-- owner, 2026-12-08: why a face page's design is not shown on the 3D view (sb-corel.js artNote) -->
     <div class="art3dnote gone" id="art3dNote" role="status" aria-live="polite"></div>
     <!-- branch opencascade: why a stone is shown with the standard mesh instead of its exact solid (sb-3d.js occNoteShow) -->
