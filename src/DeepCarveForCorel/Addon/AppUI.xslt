@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- DeepCarve for CorelDRAW: defines the six dockers (DeepCarve Orders, DeepCarve Tools, Shape Builder, 3D Proof, DeepCarve Pricing, DeepCarve Settings), their hosted WPF controls, their menu buttons
+<!-- DeepCarve for CorelDRAW: defines the seven dockers (DeepCarve Orders, DeepCarve Tools, Shape Builder, 3D Proof, DeepCarve Pricing, Band, DeepCarve Settings), their hosted WPF controls, their menu buttons
      and the buttons of the floating DeepCarve window (a window of the add-on, never a docker: Docker\WindowFloat.cs), the
      DeepCarve Tools toolbar's control and the DeepCarve menu of the menu bar, for all workspaces.
      (The DeepCarve menu is put into a workspace's menu bar by UserUI.xslt and tools\make-workspace.ps1.) -->
@@ -111,6 +111,20 @@
                 check="*Docker('27d89efd-77ca-4894-b5a4-e027d1d65f2a')"
                 dynamicCategory="2cc24a3e-fe24-4708-9a74-9c75406eebcd"
                 userCaption="DeepCarve Pricing"
+                enable="true"/>
+
+      <!-- The WPF control hosted in the Band docker (Tools\Bands\BandDocker.cs; docs\BandBuilder-Plan.md B5 step 6, 2026-12-14) -->
+      <itemData guid="3a88f939-8857-401c-8435-5e11c5a0bfff"
+                type="wpfhost"
+                hostedType="Addons\DeepCarve\DeepCarve.dll,DeepCarve.Corel.Tools.BandDocker"
+                enable="true"/>
+
+      <!-- Button that shows/hides the Band docker (Window > Dockers) -->
+      <itemData guid="5bf82ec5-1290-44f6-a2db-f510162ecff8" noBmpOnMenu="true"
+                type="checkButton"
+                check="*Docker('28b423e4-1243-4827-b3c3-c7cc140fbb78')"
+                dynamicCategory="2cc24a3e-fe24-4708-9a74-9c75406eebcd"
+                userCaption="DeepCarve Band"
                 enable="true"/>
 
       <!-- The WPF control hosted in the DeepCarve Settings docker (Docker\SettingsDocker.cs) -->
@@ -395,6 +409,16 @@
                   focusStyle="noThrow">
         <container>
           <item dock="fill" margin="0,0,0,0" guidRef="4bc166f1-d40b-4945-bb7f-f8c76256de20"/>
+        </container>
+      </dockerData>
+
+      <!-- Band (2026-12-14): the band builder's window beside the drawing (Design > Band opens it; docs\BandBuilder-Plan.md) -->
+      <dockerData guid="28b423e4-1243-4827-b3c3-c7cc140fbb78"
+                  userCaption="DeepCarve Band"
+                  wantReturn="true"
+                  focusStyle="noThrow">
+        <container>
+          <item dock="fill" margin="0,0,0,0" guidRef="3a88f939-8857-401c-8435-5e11c5a0bfff"/>
         </container>
       </dockerData>
 

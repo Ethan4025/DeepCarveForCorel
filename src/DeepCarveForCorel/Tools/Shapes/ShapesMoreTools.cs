@@ -6,7 +6,7 @@ namespace DeepCarve.Corel.Tools
     /// More shapes: piece types and inserts (Granite menu, Pieces section; owner 2026-12-06), the 3-D view (Shapes, Granite pieces), the border/molding patterns, and vases,
     /// benches, cremation bench and sundial templates straight in the Shapes menu; the band builder is in the Design
     /// menu (owner, 2026-12-06; the column, canopy, buttress and acanthus tools were removed then). The work is in
-    /// ShapesBand, ShapesMoldings, ShapesAccessories, ShapesIso, ShapesInlay and <see cref="PieceRoles"/>.
+    /// BandWindow (the Band window, 2026-12-14), ShapesMoldings, ShapesAccessories, ShapesIso, ShapesInlay and <see cref="PieceRoles"/>.
     /// </summary>
     internal static class ShapesMoreTools
     {
@@ -36,18 +36,13 @@ namespace DeepCarve.Corel.Tools
                 Run = ShapesInlay.Tool
             };
 
+            // docs\BandBuilder-Plan.md B5 step 6 (2026-12-14): one Band button replaces "Band section box" and "Build band".
+            // It keeps the id shapes.band-build, so toolbars and My buttons keep it; shapes.band-box is gone.
             yield return new ToolDef
             {
-                Id = "shapes.band-box", Group = "Design", Section = null, Caption = "Band section box",
-                Keys = "Hold Ctrl to set the box size first.",
-                Tip = "Puts a box beside the selection. Draw one section of the band inside it, then use Build band.",
-                Run = ShapesBand.NewBox
-            };
-            yield return new ToolDef
-            {
-                Id = "shapes.band-build", Group = "Design", Section = null, Caption = "Build band",
-                Tip = "Repeats the section in the box into a full band on the piece, edge to edge: along the top, middle, bottom, left or right, following the outline (Contour) or straight, centered or one-way. Select the box and the piece, or a band to build it again.",
-                Run = ShapesBand.Build
+                Id = "shapes.band-build", Group = "Design", Section = null, Caption = "Band",
+                Tip = "Opens the Band window on the selected die or tablet (or its face page): a sunk, frosted band along the top or straight across, edge to edge, plain or with a repeating pattern (built in, or a section you draw), with a live preview. Select a band to change it.",
+                Run = BandWindow.Tool
             };
             yield return new ToolDef
             {
@@ -84,16 +79,18 @@ namespace DeepCarve.Corel.Tools
 
         internal static IEnumerable<SettingDef> Settings()
         {
-            yield return new SettingDef { Key = ShapesBand.BoxWidthKey, Group = "Shapes", Label = "Band section width", Help = "Width of a new band section box (one repeat).", Unit = "in", Default = 3, Min = 0.25, Max = 120 };
-            yield return new SettingDef { Key = ShapesBand.BoxHeightKey, Group = "Shapes", Label = "Band section height", Help = "Height of a new band section box (across the band).", Unit = "in", Default = 1.5, Min = 0.1, Max = 48 };
-            // owner, 2026-12-08: Position, Contour, Width and Offset replace "Bands follow the top shape" and "Band inset"
-            yield return new SettingDef { Key = ShapesBand.PositionKey, Group = "Shapes", Label = "Band position", Unit = "", Kind = "choice", Options = ShapesBand.Positions, DefaultText = "Top", Help = "Which edge of the piece a new band runs along (Middle: across the middle)." };
-            yield return new SettingDef { Key = ShapesBand.ContourKey, Group = "Shapes", Label = "Bands follow the contour", Help = "Follow the outline of the stone (odd, curved or tapered sides). Off: always straight.", Unit = "on/off", Default = 1, Min = 0, Max = 1 };
-            yield return new SettingDef { Key = ShapesBand.WidthKey, Group = "Shapes", Label = "Band width", Help = "Width across a new band; the section is stretched to it. 0: the height of the section box.", Unit = "in", Default = 0, Min = 0, Max = 48 };
-            yield return new SettingDef { Key = ShapesBand.OffsetKey, Group = "Shapes", Label = "Band offset", Help = "From the chosen edge to the band. For Middle, from the centre (+ = up).", Unit = "in", Default = 0.5, Min = -48, Max = 48 };
-            yield return new SettingDef { Key = ShapesBand.GapKey, Group = "Shapes", Label = "Band gap", Help = "Space between the sections of a band (below 0 overlaps them).", Unit = "in", Default = 0, Min = -12, Max = 48 };
-            yield return new SettingDef { Key = ShapesBand.CenteredKey, Group = "Shapes", Label = "Bands start in the middle", Help = "On: centered, from the middle both ways. Off: one-way, from one end.", Unit = "on/off", Default = 1, Min = 0, Max = 1 };
-            yield return new SettingDef { Key = ShapesBand.MirrorKey, Group = "Shapes", Label = "Mirror the left half of a band", Help = "A centered band's left half is a mirror image of its right half.", Unit = "on/off", Default = 0, Min = 0, Max = 1 };
+            // the Band window's starting values (plan B2/B5 step 6, 2026-12-14; owner: pattern finish and fitting per band).
+            // shapes.band-offset, -gap and -mirror keep their keys; the old builder's box size, position, contour, width and
+            // "start in the middle" are gone with it.
+            yield return new SettingDef { Key = BandWindow.PlaceKey, Group = "Shapes", Label = "Band place", Unit = "", Kind = "choice", Options = BandPreview.Places, DefaultText = BandPreview.Places[0], Help = "Where a new band goes: along the top (it follows the top's shape) or straight across." };
+            yield return new SettingDef { Key = BandWindow.OffsetKey, Group = "Shapes", Label = "Band offset from the top", Help = "From the top of the stone down to a band that runs along the top.", Unit = "in", Default = BandPreview.DefaultOffset, Min = 0, Max = 48 };
+            yield return new SettingDef { Key = BandWindow.YKey, Group = "Shapes", Label = "Band height from the bottom", Help = "From the bottom of the stone up to a straight band.", Unit = "in", Default = BandPreview.DefaultY, Min = 0, Max = 240 };
+            yield return new SettingDef { Key = BandWindow.HeightKey, Group = "Shapes", Label = "Band height", Help = "How tall a new band is, across it.", Unit = "in", Default = BandPreview.DefaultHeight, Min = 0.05, Max = 96 };
+            yield return new SettingDef { Key = BandWindow.SectionLengthKey, Group = "Shapes", Label = "Band section length", Help = "The length of a new section frame (one repeat of a band you design).", Unit = "in", Default = BandPreview.DefaultSectionLength, Min = 0.25, Max = 240 };
+            yield return new SettingDef { Key = BandWindow.GapKey, Group = "Shapes", Label = "Band gap", Help = "Space between the sections of a patterned band.", Unit = "in", Default = 0, Min = 0, Max = 48 };
+            yield return new SettingDef { Key = BandWindow.MirrorKey, Group = "Shapes", Label = "Mirror the left half of a band", Help = "The left half of a patterned band is a mirror image of the right half.", Unit = "on/off", Default = 0, Min = 0, Max = 1 };
+            yield return new SettingDef { Key = BandWindow.FitKey, Group = "Shapes", Label = "Band fitting", Unit = "", Kind = "choice", Options = BandPreview.Fits, DefaultText = BandPreview.Fits[0], Help = "Fit whole sections (stretched slightly so the band ends on whole sections) or keep the exact size (the ends are cut). Chosen per band." };
+            yield return new SettingDef { Key = BandWindow.FinishKey, Group = "Shapes", Label = "Band pattern finish", Unit = "", Kind = "choice", Options = BandPreview.Finishes, DefaultText = BandPreview.Finishes[0], Help = "A patterned band's pattern: left standing polished, or blasted down into the band floor. Chosen per band." };
             yield return new SettingDef { Key = ShapesMoldings.HeightKey, Group = "Shapes", Label = "Molding height", Help = "How wide a border or molding band is.", Unit = "in", Default = 1, Min = 0.1, Max = 24 };
             yield return new SettingDef { Key = ShapesMoldings.InsetKey, Group = "Shapes", Label = "Molding inset", Help = "How far a molding sits in from the edge of a panel or cap.", Unit = "in", Default = 0.5, Min = 0, Max = 24 };
             yield return new SettingDef { Key = ShapesIso.ThicknessKey, Group = "Shapes", Label = "Isometric view thickness", Help = "Thickness used for a piece that has none of its own.", Unit = "in", Default = 6, Min = 0.25, Max = 240 };

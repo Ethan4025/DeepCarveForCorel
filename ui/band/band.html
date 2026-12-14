@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://deepcarve.local; img-src 'self' data: https://deepcarve.local; style-src 'self' 'unsafe-inline' https://deepcarve.local; script-src 'self' https://deepcarve.local; connect-src 'self' https://deepcarve.local; font-src 'self' https://deepcarve.local" />
+<title>DeepCarve Band</title>
+<link rel="stylesheet" href="band.css" />
+</head>
+<body>
+<!-- The Band window (Tools\Bands\BandDocker.cs and BandWindow.cs; docs\BandBuilder-Plan.md B5 step 6, 2026-12-14): a sunk,
+     frosted band on a die or tablet, plain or with a repeating pattern, with a live preview. Owner, 2026-12-14: the
+     pattern's finish and the fitting are chosen per band; the name is not part of the band builder. -->
+<header class="bdtop">
+  <strong class="bdtitle">Band</strong>
+  <span class="bdwhat" id="bdTarget" role="status" aria-live="polite">Starting</span>
+  <button type="button" class="bdicon" id="bdHelp" aria-label="Help" title="Help: bands">?</button>
+</header>
+<div class="bdsaid" id="bdSaid" role="status" aria-live="polite" hidden></div>
+<main class="bdmain">
+  <figure class="bdpreview">
+    <div class="bdsvg" id="bdPreview" aria-label="Preview of the band on the stone"></div>
+    <figcaption class="bdsummary" id="bdSummary"></figcaption>
+  </figure>
+
+  <fieldset class="bdgroup">
+    <legend>Where it goes</legend>
+    <div class="bdchoice" role="radiogroup" aria-label="Where it goes">
+      <label><input type="radio" name="place" value="top" checked /> Along the top</label>
+      <label><input type="radio" name="place" value="straight" /> Straight across</label>
+    </div>
+    <label class="bdrow" data-when="top">Offset from top <input type="text" id="bdOffset" inputmode="decimal" autocomplete="off" /> <span class="unit">in</span></label>
+    <label class="bdrow" data-when="straight">Height from the bottom <input type="text" id="bdY" inputmode="decimal" autocomplete="off" /> <span class="unit">in</span></label>
+    <label class="bdrow">Band height <input type="text" id="bdHeight" inputmode="decimal" autocomplete="off" /> <span class="unit">in</span></label>
+  </fieldset>
+
+  <fieldset class="bdgroup">
+    <legend>Plain or pattern</legend>
+    <div class="bdchoice" role="radiogroup" aria-label="Plain or pattern">
+      <label><input type="radio" name="fill" value="plain" checked /> Plain (frosted)</label>
+      <label><input type="radio" name="fill" value="pattern" /> Pattern</label>
+    </div>
+    <div id="bdPattern" hidden>
+      <label class="bdrow">Pattern
+        <select id="bdSource" aria-label="Pattern"></select>
+      </label>
+      <div class="bdown" id="bdOwn" hidden>
+        <label class="bdrow">Section length <input type="text" id="bdLength" inputmode="decimal" autocomplete="off" /> <span class="unit">in</span></label>
+        <div class="bdbuttons">
+          <button type="button" class="bdbtn2" id="bdNewSection" title="Puts a frame beside the stone, the band's height and the section length. Draw one section inside it.">Design my own section</button>
+          <button type="button" class="link" id="bdShowSection" hidden>Show the section</button>
+        </div>
+      </div>
+      <div class="bdbuttons">
+        <button type="button" class="bdbtn2" id="bdNewCentre" title="A second frame for a centre piece (a cross, say). The pattern is fitted on each side of it.">Add a centre piece</button>
+        <button type="button" class="link" id="bdShowCentre" hidden>Show</button>
+        <button type="button" class="link" id="bdNoCentre" hidden>No centre piece</button>
+      </div>
+      <label class="bdrow">Gap between sections <input type="text" id="bdGap" inputmode="decimal" autocomplete="off" /> <span class="unit">in</span></label>
+      <label class="bdcheck"><input type="checkbox" id="bdMirror" /> Mirror the left half</label>
+      <div class="bdsub">Fitting</div>
+      <div class="bdchoice" role="radiogroup" aria-label="Fitting">
+        <label title="Stretched very slightly, so the band ends on whole sections at both edges"><input type="radio" name="fit" value="whole" checked /> Fit whole sections</label>
+        <label title="Sections keep their size, centred; the two ends are cut"><input type="radio" name="fit" value="exact" /> Keep exact size</label>
+      </div>
+      <div class="bdsub">Pattern finish</div>
+      <div class="bdchoice" role="radiogroup" aria-label="Pattern finish">
+        <label><input type="radio" name="finish" value="raised" checked /> Left standing (polished)</label>
+        <label><input type="radio" name="finish" value="sunk" /> Blasted down</label>
+      </div>
+    </div>
+  </fieldset>
+  <ul class="bdnotes" id="bdNotes" hidden></ul>
+</main>
+<footer class="bdfoot">
+  <label class="bdcheck" title="Puts a temporary preview on the stone itself. It is never printed or plotted, and is removed when the band is built or the drawing is saved."><input type="checkbox" id="bdShowOn" /> Show on drawing</label>
+  <span class="grow"></span>
+  <button type="button" class="bdbtn" id="bdBuild" disabled>Build band</button>
+</footer>
+<script src="../common/call-bridge.js"></script>
+<script src="../common/page-kit.js"></script>
+<script src="../common/length.js"></script>
+<script src="band.js"></script>
+</body>
+</html>

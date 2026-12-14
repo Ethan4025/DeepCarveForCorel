@@ -17,10 +17,21 @@ More tools on the **Shapes** drop-down (also in the DeepCarve menu): moldings, v
 
 ## Bands (Design drop-down)
 
-1. **Design > Band section box** draws a navy box. *Ctrl: set its size.* Draw one section of the band inside it.
-2. Select the stone and click **Design > Build band**. The section is repeated across the piece, always edge to edge (the band is PowerClipped into the piece's outline, so it stays editable with Edit PowerClip). Choose the **Position** (Top, Middle, Bottom, Left or Right) and **Contour**: on, the band follows that side of the outline (a serp or French curve top right down to its shoulders, tapered, convex or concave sides), each section bent along it; off, the band is straight whatever the sides are (a straight Top band sits under the lowest point of the top, Offset in from each side, so on a serp it stays whole on the stone). **Width** is across the band (the section is stretched to it; it starts at the section box's height) and **Offset** is from the chosen edge (for Middle, from the centre, + up). The band runs from the middle or from one end, with a gap and an option to mirror the left half. For an L of polished bands (one up the left side, one along the bottom), build two bands. A Shape Builder piece can be picked as it is: its outline is used. If the whole stone is grouped (tablet, base and sub-base), hold Ctrl and click the one piece the band goes on.
+A band is a strip of even height that runs across a face from one side edge to the other. It is always **sunk** (blasted down and frosted). Leave it plain, or fill it with a repeating pattern.
 
-The box and the section sit on a non-printing **Band sections** layer and are never plotted. Building again from the same box replaces the old band.
+1. Select the die or tablet: the stone on the main page, a Shape Builder piece, or a face page's stone. If the whole stone is grouped (tablet, base and sub-base), hold Ctrl and click the one piece. Click **Design > Band**. The **Band** window opens beside the drawing and stays open while you work. Its preview shows the whole band on the stone and changes as you type.
+2. **Where it goes**: **Along the top** follows the top's shape (serp, curved, French curve or flat); set **Offset from top** and **Band height**. **Straight across**: set **Height from the bottom** and **Band height**. Either way the band runs edge to edge and is cut cleanly by the stone's sides.
+3. **Plain or pattern**: **Plain** is a frosted sunk strip. **Pattern**: pick a built-in pattern (egg-and-dart, dentil, Greek key, scroll, fluting, serpentine) or **My own section**.
+4. **Design my own section** puts a navy frame beside the stone, the band's real height and the **Section length** you typed. Draw one section inside it with the usual CorelDRAW tools (art may run a little past the frame's ends, so a vine joins the next section). Only what is drawn in the frame is used, so notes and lettering nearby are never picked up. The preview follows as you draw. Pictures and PowerClips cannot be used in a section.
+5. **How it repeats**: **Fit whole sections** stretches the sections very slightly so the band ends on whole sections at both edges (the window says how much, for example "12 sections, stretched 2%"); **Keep exact size** centres the sections and cuts the two ends. Set the **Gap between sections**, **Mirror the left half** (scrolls point toward or away from the centre), and **Add a centre piece** (a second frame, for a cross say: the pattern is fitted on each side of it). Fitting is chosen for each band.
+6. **Pattern finish**, chosen for each band: **Left standing (polished)** or **Blasted down** into the band floor.
+7. **Show on drawing** puts a temporary preview on the stone itself. It is never printed or plotted and goes when the band is built or the drawing is saved.
+8. **Build band** draws the real band, one [[Ctrl+Z]]: the frosted strip (*Sunk panel*) and the pattern as real curves (no PowerClip), so the 3D proof and the plot see them. The section frame and its art are grouped and kept on the non-printing **Band sections** layer, so the band can be changed later.
+9. To change a band, select it: the window opens it (**Change band**). Only that band is drawn again; a copy pasted from it is never touched.
+
+Add the name afterwards with the usual lettering tools.
+
+Bands made with the old band tool (before December 14, 2026: **Band section box** and **Build band**) cannot be changed by the Band window. Selecting one and clicking **Band** says "Made with the old band tool. Delete it and build a new one."
 
 ## Borders and moldings
 
@@ -39,7 +50,7 @@ Drain-hole notes, dowel marks and lettering areas go on a **Setting notes** laye
 
 ## Settings
 
-[Settings](#settings) > **Shapes**: band section width and height, band position, *Bands follow the contour*, band width, offset and gap, *Bands start in the middle*, *Mirror the left half of a band*, molding height and inset, isometric view thickness, insert recess gap, *Drain-hole and dowel notes*, sundial latitude.
+[Settings](#settings) > **Stones** > **Bands**: what a new band starts with (where it goes, offset from the top, height from the bottom, band height, section length, gap, *Mirror the left half*, fitting and pattern finish; the window remembers what you built with last on this PC), molding height and inset, isometric view thickness, insert recess gap, *Drain-hole and dowel notes*, sundial latitude.
 
 ## See also
 

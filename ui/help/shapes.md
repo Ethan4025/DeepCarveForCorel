@@ -16,14 +16,14 @@ The old **Shapes** tab of this docker is retired: stones are now designed in the
 
 ## Moldings, vases and benches
 
-**Border or molding**, **Vase or urn**, **Bench**, **Cremation bench** and **Sundial** sit straight in the drop-down, with no heading: see [Piece types, bands, vases and benches](#stone-pieces). The band tools (**Band section box**, **Build band**) are in the **Design** drop-down.
+**Border or molding**, **Vase or urn**, **Bench**, **Cremation bench** and **Sundial** sit straight in the drop-down, with no heading: see [Piece types, bands, vases and benches](#stone-pieces). **Band** is in the **Design** drop-down.
 
 ## Effects, Design and Library
 
 The **Effects** drop-down holds **Chisel bevel (V-cut look)**, **Remove bevels** and **Hide effects / Show effects**: see [Effects](#effects).
 
 
-The **Design** drop-down holds **Band section box** and **Build band**. The **Library** drop-down holds **Import Monu-Cad**: one Monu-Cad drawing (.mcd) or emblem (.mcc) at a time. See [Import Monu-Cad](#monu-cad).
+The **Design** drop-down holds **Band**: the Band window, for a sunk band on a die or tablet (see [Bands](#stone-pieces)). The **Library** drop-down holds **Import Monu-Cad**: one Monu-Cad drawing (.mcd) or emblem (.mcc) at a time. See [Import Monu-Cad](#monu-cad).
 
 ## Looks and arcs
 

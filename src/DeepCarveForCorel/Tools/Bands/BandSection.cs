@@ -144,8 +144,12 @@ namespace DeepCarve.Corel.Tools
         /// as a sunk pattern). Groups are read shape by shape. A shape with no fill and no outline is left out (noted).
         /// The art is the frame's own group (once a band is built the frame and its art are grouped) plus the top-level
         /// shapes on the page that <see cref="Belongs"/> to the frame.
+        /// <paramref name="lookOnly"/> is for the band window's live preview (plan B5 step 6: no COM work that makes an undo
+        /// step on every change): nothing is made, so text is read by its drawn curve (DisplayCurve, as the 3D proof reads
+        /// it) instead of a converted copy, and it may run inside ToolKit.Look. Text whose drawn curve cannot be read is left
+        /// out of the preview (noted).
         /// </summary>
-        internal static BandGeometry.Art Read(Shape frame)
+        internal static BandGeometry.Art Read(Shape frame, bool lookOnly = false)
         {
             var rec = RecordOf(frame);
             if (rec == null) throw new ToolStop("That is not a band section frame.");
@@ -155,7 +159,7 @@ namespace DeepCarve.Corel.Tools
                 foreach (var leaf in ToolKit.Leaves(top))
                 {
                     if (IsFrame(leaf)) continue;
-                    ReadLeaf(leaf, fb, art);
+                    ReadLeaf(leaf, fb, art, lookOnly);
                 }
             return art;
         }
@@ -287,7 +291,7 @@ namespace DeepCarve.Corel.Tools
             return Pieces.IsJoint(s);
         }
 
-        private static void ReadLeaf(Shape leaf, (double X, double Y, double W, double H) fb, BandGeometry.Art art)
+        private static void ReadLeaf(Shape leaf, (double X, double Y, double W, double H) fb, BandGeometry.Art art, bool lookOnly)
         {
             cdrShapeType type;
             try { type = leaf.Type; }
@@ -308,7 +312,14 @@ namespace DeepCarve.Corel.Tools
             Shape copy = null;
             try
             {
-                if (type == cdrShapeType.cdrTextShape)
+                if (type == cdrShapeType.cdrTextShape && lookOnly)
+                {
+                    // the live preview makes nothing: the text's drawn curve
+                    try { curve = leaf.DisplayCurve; }
+                    catch (Exception ex) { Log.Write("bands: a section text's drawn curve was not read: " + ex.Message); }
+                    if (curve == null) { art.Notes.Add("Text in the section shows on the band once it is built."); return; }
+                }
+                else if (type == cdrShapeType.cdrTextShape)
                 {
                     copy = leaf.Duplicate();
                     copy.ConvertToCurves();

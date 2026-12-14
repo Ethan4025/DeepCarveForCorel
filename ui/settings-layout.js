@@ -117,12 +117,13 @@
         rows: [{ key: "shapes.pieces-snap", label: "Snap together", find: "snap pieces together granite pieces" }, { key: "shapes.pieces-snap-distance", label: "Snap distance", when: ["shapes.pieces-snap", true] },
                "shapes.pieces-center", "shapes.pieces-joints", { key: "shapes.pieces-move", label: "Move items with their piece" }, { prefix: "shapes.pieces-" }] },
       { id: "bands", title: "Bands", help: "What a new band starts with. The band window shows the same choices.",
-        rows: [{ key: "shapes.band-box-width", label: "Section width" }, { key: "shapes.band-box-height", label: "Section height" },
-               // owner, 2026-12-08: position, contour, width and offset replace "In from the piece edge" and "Follow the top shape"
-               { key: "shapes.band-position", label: "Position" }, { key: "shapes.band-contour", label: "Follow the contour" },
-               { key: "shapes.band-width", label: "Width (0: the section box's height)" }, { key: "shapes.band-offset", label: "Offset from the edge" },
-               { key: "shapes.band-gap", label: "Gap between sections" }, { key: "shapes.band-centered", label: "Start in the middle" },
-               { key: "shapes.band-mirror", label: "Mirror the left half" }, { prefix: "shapes.band-" }] },
+        // the Band window (docs\BandBuilder-Plan.md, 2026-12-14): the old builder's box size, position, contour, width and
+        // "start in the middle" are gone; the pattern finish and the fitting are chosen per band (owner, 2026-12-14)
+        rows: [{ key: "shapes.band-place", label: "Where it goes" }, { key: "shapes.band-offset", label: "Offset from the top" },
+               { key: "shapes.band-y", label: "Height from the bottom (straight)" }, { key: "shapes.band-height", label: "Band height" },
+               { key: "shapes.band-section-length", label: "Section length" }, { key: "shapes.band-gap", label: "Gap between sections" },
+               { key: "shapes.band-mirror", label: "Mirror the left half" }, { key: "shapes.band-fit", label: "Fitting" },
+               { key: "shapes.band-finish", label: "Pattern finish" }, { prefix: "shapes.band-" }] },
       { id: "moldings", title: "Moldings", help: "What a new border or molding starts with.",
         rows: ["shapes.molding-height", "shapes.molding-inset", { prefix: "shapes.molding-" }] },
       { id: "extras", title: "Views and extras", help: "Used by the isometric view, inserts, vases, benches and sundials.",

@@ -23,7 +23,7 @@ The **DeepCarve** docker's own Settings page keeps the things that belong to it:
 - The tag beside a group (or a single setting) says where it is kept: **Whole shop** (in the shop settings folder when one is set, so every PC that uses it has the same value; until a folder is set it stays on this PC) or **This PC** (only on this PC, even when the shop shares its settings). When a group mixes the two, the group shows the one most of its settings have, and only the others carry their own tag. **Cannot be changed here** marks lists that are built in.
 - *The shop's own engraving types* (Engraving tab) are **Whole shop**: a change there changes the list on every PC of the shop, like the color table that uses them.
 - These are **Whole shop** values too, wherever you change them: the Ctrl presets of the Plot, Lettering and Lines tools, the Plot convert minimum, and the panel margins and *Extra node allowance* (also in the DeepCarve window). A change on one PC changes them for every PC of the shop.
-- A size typed in a tool's own box (molding height, band section box, vase, bench, sundial, insert, isometric view, reflection strength) is remembered on this PC only, never in the shop settings file. When the shop settings file has a value for the same setting, that value comes back the next time; the size you typed is still used for that one drawing.
+- A size typed in a tool's own box (molding height, the Band window, vase, bench, sundial, insert, isometric view, reflection strength) is remembered on this PC only, never in the shop settings file. When the shop settings file has a value for the same setting, that value comes back the next time; the size you typed is still used for that one drawing.
 
 ## Changing a setting
 

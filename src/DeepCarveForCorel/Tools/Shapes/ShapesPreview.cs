@@ -6,7 +6,8 @@ namespace DeepCarve.Corel.Tools
 {
     /// <summary>
     /// The old stone shape builder's live preview layer (navy outlines on a temporary, non-printing layer of their
-    /// own). The retired Shapes tab drew it; it is no longer drawn, but a preview left in a drawing is still kept
+    /// own). The retired Shapes tab drew it; since 2026-12-14 the Band window's Show on drawing draws its band preview
+    /// there (<see cref="LayerOn"/>, <see cref="Mark"/>). A preview left in a drawing is kept
     /// out of every tool and removed before the drawing is saved. Removing it deletes only shapes tagged as preview
     /// (and the layer, once it is empty), never any other shape.
     /// </summary>
@@ -28,6 +29,30 @@ namespace DeepCarve.Corel.Tools
         public static bool IsPreviewLayer(Layer layer)
         {
             try { return layer != null && layer.Name == LayerName; } catch { return false; }
+        }
+
+        /// <summary>
+        /// The preview layer of <paramref name="page"/>, made when missing (the Band window's Show on drawing,
+        /// docs\BandBuilder-Plan.md B5 step 6, 2026-12-14): shown, editable, never printed (so never plotted, never in a
+        /// proof or the 3D proof, which leave out layers that do not print).
+        /// </summary>
+        public static Layer LayerOn(Page page)
+        {
+            var l = Find(page) ?? page.CreateLayer(LayerName);
+            try { if (!l.Visible) l.Visible = true; } catch (Exception ex) { Log.Write("tools: preview layer not shown: " + ex.Message); }
+            try { if (!l.Editable) l.Editable = true; } catch (Exception ex) { Log.Write("tools: preview layer not unlocked: " + ex.Message); }
+            try { if (l.Printable) l.Printable = false; } catch (Exception ex) { Log.Write("tools: preview layer not set to non-printing: " + ex.Message); }
+            return l;
+        }
+
+        /// <summary>Marks a shape as a preview (removed by <see cref="RemoveFrom"/> and before saving), never plotted and
+        /// never a granite piece.</summary>
+        public static void Mark(Shape s)
+        {
+            if (s == null) return;
+            ToolKit.SetTag(s, ShapesBuilder.Tag, PreviewTag);
+            ToolKit.SetTag(s, ShapesDraw.PlotTag, "omit");
+            ToolKit.SetTag(s, Pieces.PieceTag, "0");
         }
 
         /// <summary>Deletes the preview shapes from every page of this drawing (inside the caller's undo step).

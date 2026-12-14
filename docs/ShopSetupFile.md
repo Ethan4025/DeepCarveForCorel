@@ -33,7 +33,7 @@ page and that code ever differ, the code is right and this page must be fixed.
     "lettering.lot-corner": "Bottom right",
     "lettering.engrave-extras": [ "Hand-cut V", "Shape carved" ],
     "shapes.molding-height": 1,
-    "shapes.band-box-width": 3,
+    "shapes.band-section-length": 3,
     "fills.ask-empty": true,
     "panels.defaults": { "Type": "frost", "Hard": 0.09, "Frost": 0.125, "Units": "in" },
     "shop.folder": "\\\\server\\shop\\DeepCarve"

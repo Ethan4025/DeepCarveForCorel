@@ -41,7 +41,7 @@ namespace DeepCarve.Corel.Workspace
                 case "Lettering": return "Lettering tools: add a family name, names and dates or an epitaph, steeled, dusted and shadow outlines, Letter Size, engraving types and outlined letters, font sets and Font Sizes, welding letters, lettering checks and the letter count, cut presets, and the lot number.";
                 case "Shapes": return "Shape tools: granite pieces, 3-D look, reflection and arcs, moldings, vases, benches and the sundial.";
                 case "Effects": return "Effects tools: chisel bevel (V-cut look), remove bevels, and hide or show the drop shadows, inner shadows, chisel bevels and plain see-through of the drawing.";
-                case "Design": return "Design tools: band section box and build band.";
+                case "Design": return "Design tools: Band, a sunk frosted band on a die or tablet, plain or patterned, with a live preview.";
                 case "Library": return "Library: the shop library of monument templates and emblems (place, save, replace an emblem, resize a template), Import Monu-Cad and Import Flexi.";
                 // owner Q1, 2026-12-08: emblems get their own drop-down (emblems round 1, 2026-12-09)
                 case "Emblems": return "Emblem tools: mark as emblem, not an emblem, compound emblems that touch into one piece, and uncompound it again. Panels built with the Panels tools count as emblems without a mark.";

@@ -1,0 +1,40 @@
+/* The Band window (ui/band/band.html; 2026-12-14): navy #173C79 and Geist, as the Pricing and 3D Proof dockers. */
+@font-face{font-family:"Geist";src:url("../fonts/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+:root{--navy:#173C79;--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--good:#15803d;--bad:#b91c1c}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font-family:"Geist",system-ui,"Segoe UI",sans-serif;font-size:13px;color:var(--ink);background:#fff;overflow:hidden}
+button,select,input{font:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.5}
+[hidden]{display:none!important}
+.bdtop{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);min-height:40px}
+.bdtitle{font-weight:600;color:var(--navy);white-space:nowrap}
+.bdwhat{flex:1;min-width:0;color:var(--muted);font-size:12px;line-height:1.35}
+.bdicon{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--navy);font-weight:600;padding:0}
+.bdsaid{padding:6px 12px;border-bottom:1px solid var(--line);font-size:12px;line-height:1.4}
+.bdsaid.bad{color:var(--bad)} .bdsaid.good{color:var(--good)}
+.bdmain{flex:1;overflow:auto;padding:8px 12px 12px}
+.bdpreview{margin:0 0 8px}
+.bdsvg{border:1px solid var(--line);border-radius:6px;background:#f8fafc;height:200px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.bdsvg svg{width:100%;height:100%}
+.bdsummary{font-size:12px;color:var(--muted);padding:4px 2px 0;min-height:18px}
+.bdsummary.bad{color:var(--bad)}
+.bdgroup{border:1px solid var(--line);border-radius:6px;margin:0 0 8px;padding:6px 10px 8px}
+.bdgroup legend{font-weight:600;color:var(--navy);padding:0 4px}
+.bdchoice{display:flex;flex-wrap:wrap;gap:4px 14px;margin:2px 0 6px}
+.bdchoice label,.bdcheck{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.bdrow{display:flex;align-items:center;gap:6px;margin:4px 0}
+.bdrow input[type=text]{width:72px;padding:3px 6px;border:1px solid var(--line);border-radius:4px;margin-left:auto}
+.bdrow input.bad{border-color:var(--bad);background:#fef2f2}
+.bdrow select{margin-left:auto;min-width:0;max-width:60%}
+.unit{color:var(--muted);font-size:12px;width:14px}
+.bdsub{margin:8px 0 2px;font-size:12px;color:var(--muted)}
+.bdbuttons{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}
+.bdbtn{background:var(--navy);color:#fff;border:0;border-radius:6px;padding:6px 14px;white-space:nowrap}
+.bdbtn2{background:#fff;color:var(--navy);border:1px solid var(--navy);border-radius:6px;padding:4px 10px;white-space:nowrap}
+.link{background:none;border:0;color:var(--navy);padding:2px 6px;border-radius:4px}
+.link:hover:not(:disabled){background:#eef2f8}
+.bdnotes{margin:4px 0 0;padding-left:18px;font-size:12px;color:var(--muted);line-height:1.4}
+.bdfoot{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--line)}
+.grow{flex:1}

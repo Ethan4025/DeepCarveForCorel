@@ -92,11 +92,21 @@ Help: `ui/help/stone-pieces.md`. Code: `Tools/Shapes/Shapes{Line,Sketch,Band,Mol
 | shapes.piece-type | Granite > Pieces | Set piece type (24 types with a stacking level; tags DeepCarvePieceRole, DeepCarveThickness). Snapping only drops a piece onto a lower level. |
 | shapes.iso-view | Granite pieces | Isometric proof view (isometric or oblique; DeepCarveIso, never plotted). |
 | shapes.insert | Granite > Pieces | Insert in another granite (DeepCarveInsert, recess ring K100). |
-| shapes.band-box / shapes.band-build | Design drop-down (no section) | Section box on the non-printing "Band sections" layer; Build band repeats the section along the top or straight across. |
+| shapes.band-build | Design drop-down (no section) | **Band** (2026-12-14): opens the Band docker (`Tools/Bands/BandDocker.cs`, `ui/band/`): a sunk K10 strip along the top or straight across, plain or patterned, live SVG preview, Show on drawing, build or change. `shapes.band-box` is gone (docs/BandBuilder-Plan.md). |
 | shapes.molding | (no section) | Border or molding (8 patterns along a line or inside an edge). |
 | shapes.vase-piece / bench / cremation-bench / sundial | (no section) | Starter pieces; notes on the "Setting notes" layer (never plotted). |
 
-"Setting notes" and "Band sections" are in `PlotDraw.NonArtLayers`. 14 settings in the Shapes group.
+"Setting notes" and "Band sections" are in `PlotDraw.NonArtLayers`. 15 settings in the Shapes group.
+
+## Changed 2026-12-14 (band builder, docs/BandBuilder-Plan.md steps 6 and 10)
+
+- One **Band** entry (id `shapes.band-build`, kept so toolbars keep it) opens the Band docker; **Band section box**
+  (`shapes.band-box`) is gone. The old builder's code is gone from `ShapesBand.cs` (only its tag names and the "Band
+  sections" layer name are kept); an old band picked with Band says "Made with the old band tool. Delete it and build a
+  new one."
+- Settings (Stones > Bands): `shapes.band-place`, `-offset`, `-y`, `-height`, `-section-length`, `-gap`, `-mirror`,
+  `-fit`, `-finish`. Gone: `shapes.band-box-width`, `-box-height`, `-position`, `-contour`, `-width`, `-centered`. The
+  window remembers what a band was built with on this PC only (`ToolSettings.Remember*`).
 
 ## Changed 2026-12-06 (toolbar cleanup, owner)
 

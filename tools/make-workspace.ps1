@@ -221,8 +221,9 @@ try {
   #     workspace it was already applied to. Each entry missing from the Dockers menu is added at its end (both modes,
   #     -Update too); entries already there are left alone, so running this again changes nothing.
   $dockersMenu = '3eaa9bbe-28fd-4672-9128-02974ee96332'
-  # (aa42a79b: the 3D Proof docker, 2026-12-07; f57ce61b: the DeepCarve Pricing docker, owner 2026-12-09)
-  $dockerItems = @('fe84c719-73a6-4d0b-9c73-479431f21393', 'e93b6d20-7a41-4c8f-a5d2-1f6c8b0e4d77', '830435b8-d55e-4447-b0cd-1c467e45d98f', 'aa42a79b-f2bc-4de3-bd58-75f692fde6c8', 'f57ce61b-7e18-46ff-92e1-47b3adecbf8e', '98b21060-1d54-4a7f-904c-20a9532a0a67', 'dde56d14-1179-499c-aaa8-72564f297c9c')
+  # (aa42a79b: the 3D Proof docker, 2026-12-07; f57ce61b: the DeepCarve Pricing docker, owner 2026-12-09; 5bf82ec5: the
+  #  Band docker, docs\BandBuilder-Plan.md 2026-12-14)
+  $dockerItems = @('fe84c719-73a6-4d0b-9c73-479431f21393', 'e93b6d20-7a41-4c8f-a5d2-1f6c8b0e4d77', '830435b8-d55e-4447-b0cd-1c467e45d98f', 'aa42a79b-f2bc-4de3-bd58-75f692fde6c8', 'f57ce61b-7e18-46ff-92e1-47b3adecbf8e', '5bf82ec5-1290-44f6-a2db-f510162ecff8', '98b21060-1d54-4a7f-904c-20a9532a0a67', 'dde56d14-1179-499c-aaa8-72564f297c9c')
   $dk = Find-Bar $xml $dockersMenu
   if ($dk.Success) {
     $v = $dk.Value
