@@ -326,7 +326,7 @@ namespace DeepCarve.Corel.Tools
 
         private static byte[] Entropy(string key)
         {
-            using (var sha = SHA256.Create()) return sha.ComputeHash(Encoding.UTF8.GetBytes(key ?? ""));
+            using (var sha = SHA256.Create()) return sha.ComputeHash(Encoding.UTF8.GetBytes(OnlineKey.Stable(key) ?? ""));
         }
 
         private static string FileName(string id)

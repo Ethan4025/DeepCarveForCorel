@@ -58,7 +58,24 @@ namespace DeepCarve.Corel.Policy
         public bool Decides(out bool open, out string words) { open = true; words = null; return false; }
         public bool Prompt() => false;
         public event Action Changed { add { } remove { } }
-        // no key on a Full install yet: its deepcarve.online sign-in says "signed in" but not which shop (stock library only)
-        public bool LibraryIdentity(out string key, out string machineId) { key = null; machineId = null; return false; }
+        // the deepcarve.online sign-in (owner, 2026-12-13: "you can use the deepcarve.online api to do it"): key =
+        // "online <organization id> <token>"; deepcarve.design checks the token with deepcarve.online and finds the
+        // organization linked to that id. Not signed in: none (stock library only).
+        public bool LibraryIdentity(out string key, out string machineId)
+        {
+            key = null; machineId = null;
+            try
+            {
+                var s = AddonRuntime.Session;
+                var token = s?.CurrentToken();
+                var org = s?.Account?.OrgId;
+                if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(org) || token.Contains(" ")) return false;
+                machineId = Tools.PcId.Value;
+                if (machineId == null) return false;
+                key = Tools.OnlineKey.Make(org.Trim(), token);
+                return true;
+            }
+            catch { key = null; machineId = null; return false; }
+        }
     }
 }
