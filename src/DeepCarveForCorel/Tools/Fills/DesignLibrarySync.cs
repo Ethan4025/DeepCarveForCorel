@@ -31,6 +31,8 @@ namespace DeepCarve.Corel.Tools
     ///             loses its marked folder.
     ///   Paints and leaf: <see cref="FillsPaints.All"/> is the website's list when one is kept (Black and White last, as
     ///             always), else the built-in list.
+    ///   Fonts:    after an answer for the company only, each against its install count (DesignLibraryFiles.SyncFontsAsync);
+    ///             they leave this PC 60 days after the last such answer (DesignLibraryFiles.ExpireFonts).
     /// </summary>
     internal static class DesignLibrarySync
     {
@@ -93,6 +95,8 @@ namespace DeepCarve.Corel.Tools
                         }
                     }
                     catch (Exception ex) { Log.Write("library: sync failed: " + ex.GetType().Name + ": " + ex.Message); }
+                    // the library's fonts leave this PC after 60 days without an answer for this company
+                    DesignLibraryFiles.ExpireFonts(Folder, DateTime.UtcNow);
                 }) { IsBackground = true, Name = "DeepCarve design library" };
                 t.SetApartmentState(ApartmentState.STA);   // WPF imaging (thumbnails)
                 t.Start();
@@ -125,8 +129,13 @@ namespace DeepCarve.Corel.Tools
                 + ", " + ((JArray)c["granites"]).Count + " granites, " + ((JArray)c["paints"]).Count + " paints, " + ((c["leaf"] as JArray)?.Count ?? 0) + " leaf"
                 + (c["company"] is JObject co ? " for " + (string)co["name"] : " (stock)"));
             var changed = await SyncGranitesAsync(http, (JArray)c["granites"], root, cancel).ConfigureAwait(false);
-            // Art and fonts are not copied in bulk (owner, 2026-12-13): art comes one piece at a time onto the art board, fonts
-            // install against their license count. DesignLibraryFiles holds the install code until those are built.
+            // Art is not copied in bulk (owner, 2026-12-13): it comes one piece at a time onto the art board. Fonts install
+            // against their install count, only after an answer for this company (its key and PC id).
+            if (key != null && machine != null && c["company"] is JObject)
+            {
+                try { await DesignLibraryFiles.SyncFontsAsync(new OnlineClient(http, key, machine, OnlineClient.BaseOf(url)), c["fonts"] as JArray ?? new JArray(), Folder, cancel).ConfigureAwait(false); }
+                catch (Exception ex) { Log.Write("library: fonts not brought up to date: " + ex.Message); }
+            }
             return changed;
         }
 
