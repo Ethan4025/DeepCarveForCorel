@@ -2434,6 +2434,20 @@ if (B && B.LAST) {
     'finish pictures: sb-3d.js libFace does not pass base / top piece, or does not lay a cover picture in its own proportion');
   check((app.match(/base:baseOf\(e,pt,''\),pieces:/g) || []).length === 3 && /SBX\.libFill\(graniteId\(g\),fin,x1-x0,y1-y0,!!base\)/.test(app) && /sh\.base=isBasePart\(a\.e,/.test(app),
     'finish pictures: the 2D views do not tell a base\'s faces from a top piece\'s');
+  // owner, 2026-12-14: a base's ends were the whole Rock Pitch strip squeezed; the strip now has one scale along a piece's sides
+  {
+    const i = s3.indexOf('function stripScale('); let d = 0, src = '';
+    for (let k = s3.indexOf('{', i); i >= 0 && k < s3.length; k++) { if (s3[k] === '{') d++; else if (s3[k] === '}' && !--d) { src = s3.slice(i, k + 1); break; } }
+    check(!!src && /stripPart\(G,\(pre\?pre\+'\|':''\)\+pt\.id\+'\.'\)/.test(s3) && /stripPart\(G,pref\)/.test(s3) && /if\(!pic\.cover&&!fit\.flat&&!fit\.rot&&fit\.W>fit\.H\) geo\.userData\.strip=/.test(s3),
+      'rock pitch strip: sb-3d.js does not lay the base strip at one scale along a piece (stripScale, stripPart after the standard and the exact meshes)');
+    if (src) {
+      const stripScale = new Function(src + '; return stripScale;')();
+      const front = { U: [0, 0, 1, 1], W: 48, url: 'H' }, end = { U: [0, 0, 1, 1], W: 12, url: 'H' }, tall = { U: [0, 0, 1, 1], W: 6, url: 'V' };
+      const n = stripScale([front, end, tall]);
+      check(n === 1 && front.U.join() === '0,0,1,1' && Math.abs(end.U[0] - 0.375) < 1e-9 && Math.abs(end.U[2] - 0.625) < 1e-9 && end.U[1] === 0 && end.U[3] === 1 && tall.U.join() === '0,0,1,1',
+        'rock pitch strip: a 12 in end of a 48 in base does not show the middle quarter of the strip (front, other pictures unchanged): ' + JSON.stringify([front.U, end.U, tall.U]));
+    }
+  }
   const cm = s3.match(/function coverUV\(q,W,H,aspect\)\{[^\n]+\}/);
   check(!!cm, 'finish pictures: sb-3d.js has no coverUV');
   if (cm) {
