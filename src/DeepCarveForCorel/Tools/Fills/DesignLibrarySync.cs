@@ -125,10 +125,8 @@ namespace DeepCarve.Corel.Tools
                 + ", " + ((JArray)c["granites"]).Count + " granites, " + ((JArray)c["paints"]).Count + " paints, " + ((c["leaf"] as JArray)?.Count ?? 0) + " leaf"
                 + (c["company"] is JObject co ? " for " + (string)co["name"] : " (stock)"));
             var changed = await SyncGranitesAsync(http, (JArray)c["granites"], root, cancel).ConfigureAwait(false);
-            try { await DesignLibraryFiles.SyncArtAsync(http, c["art"] as JArray ?? new JArray(), Folder, cancel).ConfigureAwait(false); }
-            catch (Exception ex) { Log.Write("library: art not brought up to date: " + ex.Message); }
-            try { await DesignLibraryFiles.SyncFontsAsync(http, c["fonts"] as JArray ?? new JArray(), Folder, cancel).ConfigureAwait(false); }
-            catch (Exception ex) { Log.Write("library: fonts not brought up to date: " + ex.Message); }
+            // Art and fonts are not copied in bulk (owner, 2026-12-13): art comes one piece at a time onto the art board, fonts
+            // install against their license count. DesignLibraryFiles holds the install code until those are built.
             return changed;
         }
 
