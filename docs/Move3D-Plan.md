@@ -319,5 +319,11 @@ p3-selftest.js: a group with a `userData.joint` pad mesh maps no face and is kep
   `#stretchCenter` check boxes on the 3D view bar (sb-corel.js keeps them in step, host action `setting`, SbHost.cs, only those
   two keys). Self tests for each of the four combinations (sb-place and through the builder's hooks, with Undo), the top,
   Set-mode stop, Free mode, the arrow's place, the wiring.
+- **Review fixes (2026-12-14):** automatic pieces side by side keep the room of their facing rock pitch ends (the row stays
+  centred); two facing rock pitch faces keep BOTH rocks' room (sum, not the larger: each face's chips stand out from it) in
+  placing, Set-mode contact and collisions, stretching and side spot joints; in Set mode a piece already in another (or its
+  rock) at the press may come out but not go further in ("Blocked by"); a Free-mode drop types in the current place of the
+  automatic pieces left beside it (they no longer jump at the drop); with Center a side stretch goes 1 in of drag per step,
+  so the size changes in 2 in steps (owner answer 5).
 - **Still open:** the owner's open points above (2 in change vs even sizes, check box defaults, spot joint pads and price, a
   die dragged onto another base in Set mode). The arrow is not drawn for a model's parts (no size of their own).

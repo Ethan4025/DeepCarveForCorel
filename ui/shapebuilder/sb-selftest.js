@@ -2015,7 +2015,9 @@ if (B && B.LAST) {
         ['a tablet', (B2) => { B2.P = B2.newPiece('tablet'); }],
         ['a tablet on a base', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); }],
         ['a tablet on a base on a sub-base, set back', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); SP.addPiece(B2.ROOT, 'subbase', B2.newPiece('base')); B2.ROOT.place.setback = 2; }],
-        ['two dies and a slant on a base', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('tablet')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('slant')); }]
+        // the dies' places typed as main spaces them (Move3D review: automatic dies with rock pitch ends now keep the rock's room)
+        ['two dies and a slant on a base', (B2, SP) => { B2.P = B2.newPiece('tablet'); B2.refresh(true); SP.addPiece(B2.ROOT, 'base', B2.newPiece('base')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('tablet')); SP.addPiece(B2.ROOT, 'die', B2.newPiece('slant'));
+          const p0 = SP.placeAll(B2.ROOT); B2.ROOT.place.x = p0.main.x; B2.ROOT.stack.forEach(t => { if (t.role === 'die') t.place.x = p0[t.uid].x; }); }]
       ];
       for (const [label, make] of designs) {
         const got = [];
@@ -2716,7 +2718,7 @@ if (B && B.LAST) {
     check(w.changes[0].dims.width === 12 && wb && wb.dims.width === 16 && near(w.place.p2.z - 8, -7) && near(w.place.main.z - 6, -5), 'Move3D 3: the front stretch does not keep the back faces: ' + JSON.stringify(w));
     // sizes stay 2 in or more: the change stops in 2 in steps
     const s = S.stretchPlan(mk(), 'main', 'length', 1, -30, { auto: false, center: true });
-    check(s.dd === -10 && s.changes[0].dims.length === 4, 'Move3D 3: a stretch goes under 2 in: ' + JSON.stringify(s));
+    check(s.dd === -11 && s.changes[0].dims.length === 2, 'Move3D 3: a stretch goes under 2 in: ' + JSON.stringify(s));
     // a single stone: only its size changes (no place is typed)
     const one = pcs(24, 10, 30), so = S.stretchPlan(one, 'main', 'length', 1, 4, { auto: true, center: false });
     check(so.changes.length === 1 && !so.changes[0].place && !one.place && so.changes[0].dims.length === 28, 'Move3D 3: a single stone gets a place: ' + JSON.stringify(so));
@@ -2756,7 +2758,8 @@ if (B && B.LAST) {
       const R = C.ROOT; S.addPiece(R, 'base', C.newPiece('base')); C.refresh(true);
       const hk = C.stretchHooks, L0 = C.P.dims.length, B0 = R.stack[0].piece.dims.length, keep = JSON.stringify(C.ROOT);
       const run = (prefs, d) => { const ok = hk.start('main.right', prefs); T3.drag = 'stretch'; const w = ok ? hk.drag(d) : null; T3.drag = null; if (ok) hk.drop(); return w; };
-      const rows = [[{ auto: true, center: true }, L0 + 8, B0 + 8, 0], [{ auto: true, center: false }, L0 + 4, B0 + 4, 2], [{ auto: false, center: true }, L0 + 8, B0, 0], [{ auto: false, center: false }, L0 + 4, B0, 2]];
+      // a 4.6 in drag: one-sided, the face goes 4 (size +4); with Center 1 in of drag is 2 in of size, so +9.2 snaps to +10
+      const rows = [[{ auto: true, center: true }, L0 + 10, B0 + 10, 0], [{ auto: true, center: false }, L0 + 4, B0 + 4, 2], [{ auto: false, center: true }, L0 + 10, B0, 0], [{ auto: false, center: false }, L0 + 4, B0, 2]];
       rows.forEach(([prefs, l, b, cx]) => {
         const w = run(prefs, 4.6), at = C.LAST.place.main;
         check(near(C.ROOT.dims.length, l) && near(C.ROOT.stack[0].piece.dims.length, b) && near(at.x, cx) && (w || '').startsWith('Length ') && (w || '').includes('(+' + (l - L0)),
@@ -2800,6 +2803,43 @@ if (B && B.LAST) {
       && cs.includes('stretchAuto = ToolSettings.Switch(StretchAutoKey, true), stretchCenter = ToolSettings.Switch(StretchCenterKey, false)'), 'ShapeBuilderTools.cs: the two stretch settings are missing or not sent to the page');
     check(hs.includes('case "setting": return SetSetting(args);') && hs.includes('key == ShapeBuilderTools.StretchAutoKey || key == ShapeBuilderTools.StretchCenterKey') && !/case "setting":[^\n]*\n[^\n]*TouchesDrawing/.test(hs), 'SbHost.cs: the setting action takes other keys, or is missing');
     check(lay.includes('key: "shapebuilder.stretch-auto-scale", label: "Stretch: Auto scale"') && lay.includes('key: "shapebuilder.stretch-center", label: "Stretch: Center"'), 'settings-layout.js: the two stretch rows are missing');
+  }
+}
+
+// ---- Move3D review (2026-12-14): rock pitch room, no going deeper into a piece, a Free drop moves no one else, Center steps ----
+{
+  const pcs = (l, w, h) => ({ dims: { length: l, width: w, height: h } }), R = S.ROCK_HIGH;
+  const ends = u => (u === 'main' || u === 'p3' ? { left: R, right: R } : {});
+  // two automatic dies with rock pitch ends keep both rocks' room apart (each end's chips stand out R), on a wide base and a short one
+  [50, 40].forEach(bl => {
+    const r = pcs(24, 8, 24); S.addPiece(r, 'base', pcs(bl, 14, 8)); S.addPiece(r, 'die', pcs(24, 8, 24));
+    const p = S.placeAll(r, { proud: ends }), gap = (p.p3.x - 12) - (p.main.x + 12), j = (p.p3.joints || []).find(x => x.side === 'left');
+    check(gap >= 2 * R - 1e-6 && near(p.main.x + p.p3.x, 0) && j && near(j.h, gap), 'Move3D review: automatic rock pitch dies on a ' + bl + ' in base run into each other: gap ' + gap + ' ' + JSON.stringify(p));
+    check(JSON.stringify(S.placeAll(r)) === JSON.stringify(S.placeAll(r, { proud: () => ({}) })), 'Move3D review: with no rock pitch the even spacing changes');
+  });
+  // Set mode: a die against another, both ends rock pitch, touches with both rocks' room
+  {
+    const r = pcs(20, 6, 30); S.addPiece(r, 'base', pcs(70, 14, 8)); S.addPiece(r, 'die', pcs(20, 6, 30)); r.place.x = -20; r.stack[1].place.x = 20;
+    const at = S.placeAll(r, { proud: ends }), a = S.dragTo(r, 'main', { x: 20 - 20 - 2 * R - 0.5, y: 0, z: 0 }, { mode: 'set', place: at, proud: ends });
+    check(near(a.x, -2 * R) && /^Touching/.test(a.snaps[0] || ''), 'Move3D review: two rock pitch ends do not keep both rocks apart: ' + JSON.stringify(a));
+    // typed into each other: the die can come out but not go further in
+    r.place.x = 1; const in0 = S.placeAll(r, { proud: ends });
+    const deeper = S.dragTo(r, 'main', { x: 2, y: 0, z: 0 }, { mode: 'set', place: in0, proud: ends }), out = S.dragTo(r, 'main', { x: -10, y: 0, z: 0 }, { mode: 'set', place: in0, proud: ends });
+    check(deeper.blocked === 'p3' && near(deeper.x, 1) && !out.blocked && out.x < 1, 'Move3D review: a die already in another goes further in, or cannot come out: ' + JSON.stringify([deeper, out]));
+  }
+  // Free mode drop: the automatic die left on the base stays where it was (the preview showed it still)
+  {
+    const r = pcs(24, 8, 24); S.addPiece(r, 'base', pcs(36, 14, 8)); S.addPiece(r, 'die', pcs(10, 8, 20));
+    const at = S.placeAll(r), res = S.dragTo(r, 'p3', { x: at.p3.x + 20, y: 8, z: 20 }, { mode: 'free', place: at }); S.moveTo(r, 'p3', res, at);
+    const q = S.placeAll(r); check(near(q.main.x, at.main.x) && q.p3.free, 'Move3D review: a Free drop moves the other die: ' + JSON.stringify([at.main, q.main]));
+  }
+  // Center: the size goes in 2 in steps (1 in of face travel each side)
+  {
+    const r = pcs(24, 8, 24); S.addPiece(r, 'base', pcs(36, 14, 8));
+    const c = S.stretchPlan(r, 'main', 'length', 1, 1, { auto: false, center: true });
+    check(c.dd === 1 && c.changes[0].dims.length === 26, 'Move3D review: with Center the size does not go 24 to 26: ' + JSON.stringify(c));
+    const app = require('fs').readFileSync(path.join(__dirname, 'sb-app.js'), 'utf8');
+    check(app.includes("const st=s.prefs.center&&s.fa.axis!=='height'?1:2, dd=Math.round(d/st)*st;"), 'sb-app.js: a Center stretch does not step 1 in of drag (2 in of size)');
   }
 }
 

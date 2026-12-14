@@ -1971,7 +1971,8 @@ function stStart(key,prefs){
 function stBack(s){ROOT=JSON.parse(s.r0);const p=pieceOf(s.uid);if(p)P=p;}
 function stDrag(d){
   const s=STR; if(!s||!isFinite(d)) return null;
-  const dd=Math.round(d/2)*2; if(dd===s.dd&&s.label) return s.label;
+  /* the size snaps to 2 in (owner answer 5): with Center a side face goes out on both sides, so 1 in of drag is 2 in of size */
+  const st=s.prefs.center&&s.fa.axis!=='height'?1:2, dd=Math.round(d/st)*st; if(dd===s.dd&&s.label) return s.label;
   s.dd=dd; stBack(s);
   const po=s.popt, plan=SBP.stretchPlan(ROOT,s.uid,s.fa.axis,s.fa.side,dd,s.prefs,{place:s.place,proud:po.proud,boxes:po.boxes,name:po.name,mode:MOVE});
   plan.changes.forEach(c=>{

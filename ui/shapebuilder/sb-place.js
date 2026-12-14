@@ -130,7 +130,7 @@
         const oo = over(A[o2 + '0'], A[o2 + '1'], B[o2 + '0'], B[o2 + '1']); if (oo <= 0.5) return;
         // M is the piece at the low side, N the one at the high side (the joint goes on N)
         const [M, N, m, n] = (A[k + '0'] + A[k + '1']) <= (B[k + '0'] + B[k + '1']) ? [A, B, a, b] : [B, A, b, a];
-        const gap = N[k + '0'] - M[k + '1'], need = Math.max(pr[m.uid][hi], pr[n.uid][lo]);
+        const gap = N[k + '0'] - M[k + '1'], need = pr[m.uid][hi] + pr[n.uid][lo];
         if (!(need > 1e-9) || gap < 1e-6 || gap > need + 1e-6) return;
         const y0 = Math.max(A.y0, B.y0), c0 = Math.max(A[o2 + '0'], B[o2 + '0']), s = Math.min(4, oo / 4, yo / 4), at = out[n.uid];
         const pads = [1, 2].map(t => { const q = { y: fx(y0 + yo * t / 3 - s / 2 - at.y), t: fx(s) };
@@ -175,7 +175,14 @@
         const Ls = auto.map(c => dim(c.piece, 'length')), n = auto.length, free = SL - Ls.reduce((a, b) => a + b, 0);
         const gap = Math.max(0, free) / (n + 1), i = auto.findIndex(c => c.uid === uid);
         let before = 0; for (let j = 0; j < i; j++) before += Ls[j];
-        if (free >= 0) x = S.x - SL / 2 + gap * (i + 1) + before + Ls[i] / 2;
+        /* review (owner answer 3: no collisions, rock pitch included): two pieces side by side keep at least the room their
+           facing rock pitch ends stand out (each end's chips go out from it, so the two add up); the row stays centred */
+        const g0 = free >= 0 ? gap : 0, inner = auto.slice(1).map((c, j) => Math.max(g0, pr(auto[j].uid).right + pr(c.uid).left));
+        if (inner.some(v => v > g0 + 1e-9)) {
+          const total = Ls.reduce((a, b) => a + b, 0) + inner.reduce((a, b) => a + b, 0);
+          let pre = 0; for (let j = 0; j < i; j++) pre += inner[j];
+          x = S.x - total / 2 + before + pre + Ls[i] / 2; wide = total > SL + 1e-9;
+        } else if (free >= 0) x = S.x - SL / 2 + gap * (i + 1) + before + Ls[i] / 2;
         else { x = S.x - (SL - free) / 2 + before + Ls[i] / 2; wide = true; }   // wider than the support: touching, centred
       }
       // the role's anchor preset: on the support's top, centred front to back (a typed setback moves it)
@@ -183,7 +190,7 @@
       let z = at.z;
       if (sb != null) z = SETBACK_FROM === 'back' ? S.z - SW / 2 + sb + W / 2 : S.z + SW / 2 - sb - W / 2;
       // Move3D step 2: on a rock pitch top (or with a rock pitch bottom) the piece sits on the highest point of the rock
-      const g = Math.max(pr(s).top, pr(uid).bottom), L = dim(me.piece, 'length');
+      const g = pr(s).top + pr(uid).bottom, L = dim(me.piece, 'length');
       const o = { x: +x.toFixed(6), y: +(at.y + g).toFixed(6), z: +z.toFixed(6) };
       if (wide) o.wide = true;
       if (g > 1e-9) {
@@ -544,7 +551,7 @@
        A face within 1 in of another piece's face snaps to touch it (the rock gap kept on a rock pitch face): 'Touching Base';
        an overlap is pushed out to touch, else the last good place is kept: blocked = the uid in the way, 'Blocked by Die 2'.
        On a rock pitch top y is the rock's highest point.
-     moveTo(root, uid, res, place) writes res.place into the piece's place. Set mode also types in the current left-right
+     moveTo(root, uid, res, place) writes res.place into the piece's place. It also types in (both modes) the current left-right
        place of the other automatic pieces on the same support (so even spacing does not move them into it); a freely placed
        piece it carries moves along with it. */
   const r4 = v => Math.round(v * 4) / 4, fx = v => +(+v).toFixed(6);
@@ -585,7 +592,7 @@
       const v = snapTo(sbOf(w.z), step, lo, hi, [{ at: mid, word: 'Centred front to back' }, { at: back ? 0 : SW - W, word: 'Flush back' }, { at: back ? SW - W : 0, word: 'Flush front' }], near);
       wx = u.word; wz = v.word;
       // on a rock pitch top it rests on the rock's highest point (placeAll does the same)
-      y = S.y + SH + Math.max(proudOf(o, s).top, proudOf(o, uid).bottom);
+      y = S.y + SH + proudOf(o, s).top + proudOf(o, uid).bottom;
       cx = S.x + u.v; cz = Math.abs(v.v - mid) < 1e-9 ? S.z : zOf(v.v);
       // it stays over its support
       lim = (x, z) => Math.abs(x - S.x) <= lm + 1e-6 && sbOf(z) >= lo - 1e-6 && sbOf(z) <= hi + 1e-6;
@@ -616,15 +623,17 @@
     const clash = (M, mp, N, np) => {
       if (over(M.y0, M.y1, N.y0, N.y1) <= 1e-6) return null;
       const c = {}; for (const [k, l, h] of AX) {
-        const lo = -(M[k + '1'] + Math.max(mp[h], np[l]) - N[k + '0']), hi = N[k + '1'] + Math.max(mp[l], np[h]) - M[k + '0'];
+        const lo = -(M[k + '1'] + mp[h] + np[l] - N[k + '0']), hi = N[k + '1'] + mp[l] + np[h] - M[k + '0'];
         if (lo > -1e-6 || hi < 1e-6) return null; c[k] = { lo, hi };
       }
       return c;
     };
-    const d0 = { x: 0, y: 0, z: 0 }, was = new Set();
-    own.forEach(m => others.forEach(n => { if (clash(m.b, m.pr, n.b, n.pr)) was.add(m.uid + '|' + n.uid); }));   // overlapping before: left alone
+    /* pieces overlapping before the move may stay so, or come apart, but never go further in (review): how deep a clash is =
+       the least travel that clears it */
+    const deep = c => Math.min(...AX.map(([k]) => Math.min(-c[k].lo, c[k].hi))), was = new Map();
+    own.forEach(m => others.forEach(n => { const c = clash(m.b, m.pr, n.b, n.pr); if (c) was.set(m.uid + '|' + n.uid, deep(c)); }));
     const dOf = (x, z) => ({ x: x - cur.x, y: y - cur.y, z: z - cur.z });
-    const pairs = d => { const out = []; own.forEach(m => others.forEach(n => { if (was.has(m.uid + '|' + n.uid)) return; out.push([sh(m.b, d), m, n]); })); return out; };
+    const pairs = (d, all) => { const out = []; own.forEach(m => others.forEach(n => { const w = was.get(m.uid + '|' + n.uid); if (w != null && !all) return; out.push([sh(m.b, d), m, n, w]); })); return out; };
     const gx = cx, gz = cz;
     // contact: the nearest face within near of where the mouse asks for (before the grid) on each axis
     let touch = null;
@@ -633,7 +642,7 @@
       pairs(dOf(px, pz)).forEach(([M, m, n]) => {
         const N = n.b; if (over(M.y0, M.y1, N.y0, N.y1) <= 1e-6 || over(M[o2 + '0'], M[o2 + '1'], N[o2 + '0'], N[o2 + '1']) <= 1e-6) return;
         const low = (M[k + '0'] + M[k + '1']) <= (N[k + '0'] + N[k + '1']);
-        const t = low ? (N[k + '0'] - M[k + '1']) - Math.max(m.pr[h], n.pr[l]) : -((M[k + '0'] - N[k + '1']) - Math.max(m.pr[l], n.pr[h]));
+        const t = low ? (N[k + '0'] - M[k + '1']) - (m.pr[h] + n.pr[l]) : -((M[k + '0'] - N[k + '1']) - (m.pr[l] + n.pr[h]));
         if (Math.abs(t) <= near + 1e-9 && (!best || Math.abs(t) < Math.abs(best.t))) best = { t, n };
       });
       if (best) {
@@ -644,9 +653,9 @@
     // no overlaps: push out toward where it came from
     let block = null;
     for (let it = 0; it < 8; it++) {
-      const hit = pairs(dOf(cx, cz)).map(([M, m, n]) => ({ c: clash(M, m.pr, n.b, n.pr), m, n })).find(q => q.c);
+      const hit = pairs(dOf(cx, cz), true).map(([M, m, n, w]) => ({ c: clash(M, m.pr, n.b, n.pr), m, n, w })).find(q => q.c && (q.w == null || deep(q.c) > q.w + 1e-6));
       if (!hit) { block = null; break; }
-      block = hit.n.uid;
+      block = hit.n.uid; if (hit.w != null) break;   // deeper into a piece it was already in: blocked, not pushed
       const S0 = hit.m.b, N = hit.n.b, mv2 = AX.map(([k]) => ((S0[k + '0'] + S0[k + '1']) <= (N[k + '0'] + N[k + '1']) ? hit.c[k].lo : hit.c[k].hi));
       const opts = [{ x: cx + mv2[0], z: cz }, { x: cx, z: cz + mv2[1] }].filter(q => lim(q.x, q.z)).sort((a, b) => (Math.abs(a.x - cx) + Math.abs(a.z - cz)) - (Math.abs(b.x - cx) + Math.abs(b.z - cz)));
       if (!opts.length) break;
@@ -667,8 +676,9 @@
     const plOf = u => { if (u === 'main') return r.place || (r.place = NONE()); const sl = (r.stack || []).find(x => x.uid === u); return sl ? (sl.place || (sl.place = NONE())) : null; };
     const pl = plOf(uid); if (!pl) return false;
     const was = at[uid] || { x: 0, y: 0, z: 0 }, d = { x: res.x - was.x, y: res.y - was.y, z: res.z - was.z };
-    if (!res.place.free) {
-      // the other automatic pieces beside it keep the place they have now
+    {
+      /* the other automatic pieces beside it keep the place they have now (in Free mode too: a free piece leaves the even
+         spacing, and the rest must not jump at the drop when the preview showed them still) */
       const s = on[uid];
       list.forEach(p => { if (p.uid === uid || on[p.uid] !== s || !at[p.uid] || freeOf(p.place) || num((p.place || {}).x) != null) return;
         const q = plOf(p.uid); if (q) q.x = fx(at[p.uid].x - (s != null && at[s] ? at[s].x : 0)); });
@@ -713,7 +723,9 @@
     const grown = [uid].concat(chain), single = list.length < 2;
     // sizes held to 2 .. 120 in: the change steps back toward 0 in 2 in steps until every grown piece fits
     const fits = d => grown.every(u => { const v = dim(by[u].piece, axis) + grow * d; return v >= 2 - 1e-9 && v <= MAXD + 1e-9; });
-    let want = Math.round(+dd * 4) / 4; while (want !== 0 && !fits(want)) want = Math.abs(want) <= 2 ? 0 : want - Math.sign(want) * 2;
+    // a step is 2 in of size: 2 in of travel for a one-sided growth, 1 in for a centred one (it grows on both sides)
+    const st = 2 / grow;
+    let want = Math.round(+dd * 4) / 4; while (want !== 0 && !fits(want)) want = Math.abs(want) <= st ? 0 : want - Math.sign(want) * st;
     const nm = u => { let t = null; try { t = typeof o.name === 'function' ? o.name(u) : null; } catch (err) { t = null; } return t || u; };
     const pr = {}; list.forEach(p => { pr[p.uid] = proudOf(o, p.uid); });
     const box0 = {}; list.forEach(p => { if (at0[p.uid]) box0[p.uid] = boxOf(p, at0[p.uid], o); });
@@ -764,7 +776,7 @@
     const AX3 = [['x', 'left', 'right'], ['y', 'bottom', 'top'], ['z', 'back', 'front']];
     const hits = (A, a, Bx, b) => AX3.every(([q, l, h]) => {
       const low = (A[q + '0'] + A[q + '1']) <= (Bx[q + '0'] + Bx[q + '1']);
-      return (low ? A[q + '1'] + Math.max(pr[a][h], pr[b][l]) - Bx[q + '0'] : Bx[q + '1'] + Math.max(pr[b][h], pr[a][l]) - A[q + '0']) > 1e-6;
+      return (low ? A[q + '1'] + pr[a][h] + pr[b][l] - Bx[q + '0'] : Bx[q + '1'] + pr[b][h] + pr[a][l] - A[q + '0']) > 1e-6;
     });
     const pairs0 = new Set(); list.forEach((a, i) => list.slice(i + 1).forEach(b => { if (box0[a.uid] && box0[b.uid] && hits(box0[a.uid], a.uid, box0[b.uid], b.uid)) pairs0.add(a.uid + '|' + b.uid); }));
     const clashOf = res => {
@@ -778,9 +790,9 @@
     const set = o.mode !== 'free' && !single;
     let d = want, res = build(d), hit = set && d ? clashOf(res) : null, touch = null, block = null;
     if (hit) {
-      // back in 2 in steps to the last size with room, then out again to touch the piece in the way (to 1/4 in)
-      let ok = d; do { ok = Math.abs(ok) <= 2 ? 0 : ok - Math.sign(ok) * 2; } while (ok !== 0 && clashOf(build(ok)));
-      const nx = ok === 0 ? Math.sign(d) * Math.min(2, Math.abs(d)) : ok + Math.sign(d) * 2;
+      // back in 2 in size steps to the last size with room, then out again to touch the piece in the way (to 1/4 in)
+      let ok = d; do { ok = Math.abs(ok) <= st ? 0 : ok - Math.sign(ok) * st; } while (ok !== 0 && clashOf(build(ok)));
+      const nx = ok === 0 ? Math.sign(d) * Math.min(st, Math.abs(d)) : ok + Math.sign(d) * st;
       let lo = ok, hi2 = nx; for (let i = 0; i < 14; i++) { const m = (lo + hi2) / 2; if (clashOf(build(m))) hi2 = m; else lo = m; }
       let best = ok + Math.sign(d) * Math.floor(Math.abs(lo - ok) * 4 + 1e-6) / 4; if (best !== ok && clashOf(build(best))) best = ok;
       d = best; res = build(d);
