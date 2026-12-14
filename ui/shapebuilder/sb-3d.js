@@ -9,7 +9,7 @@
 const SB=window.SB=window.SB||{};
 
 SB.make3D=function({$,h,V,mul,lerp,dist,norm,plen,normals,rng,sampleNodes,graniteId,tileIn,tileOf,finishes,lookOf,ED,joinPts,capEdge,ringWidths,
-  insetRing,bandEnds,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf,borderOf}){
+  insetRing,bandEnds,gOf,lookForKey,select,refresh,sbFinishOfKey,LIVE,baseOf}){
 /* ---------- 3D view ----------
    Back in the CorelDRAW add-on on 2026-12-05 at the owner's request, as in the web page: the granite-textured model of every part,
    click a face to set its finish, drag to turn, scroll to zoom. The granite pictures are the same files the 2D views use (tileOf). */
@@ -549,48 +549,6 @@ function bandStep(g,line,sink,place,holes){
   if(g.attributes.color) o.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
   o.computeVertexNormals(); o.userData=Object.assign({},g.userData); g.dispose(); return o;
 }
-/* owner, 2026-12-14: a recessed rock band framing a WALL face of an upright piece (an end or the top). The wall is the
-   strip (u along the outline edge pl, v across the thickness 0..W). The band is a sunk rock frame round that strip with the
-   polished panel inside it; the outline is left as it is, so the band is a channel: a step down from the arris, the rock
-   floor, a step up to the panel. across(p,t): the face point at outline point p and t 0..1 across the thickness; outv(n):
-   the outward direction of an outline normal; v0,v1: the thickness the wall spans in inches (0..W, inset by a front/back
-   band). key: the band's rock surface and step; pkey: the polished panel inside it. The three (floor, both steps, panel)
-   densify the loops the same way, so they meet point for point round the closed seams. */
-function wallBand(pl,across,outv,W,v0,v1,bw,sink,look,panelLook,seed,add,key,pkey){
-  const len=plen(pl);
-  if(!(sink>0)||!(len>2.2*bw)||!((v1-v0)>2.2*bw)||pl.length<2) return false;
-  const S=[0]; for(let i=1;i<pl.length;i++) S.push(S[i-1]+dist(pl[i-1],pl[i]));
-  const nr=normals(pl).map(n=>mul(n,-1));
-  const at=u=>{let i=1;while(i<pl.length-1&&S[i]<u)i++;const d=S[i]-S[i-1],k=d?(u-S[i-1])/d:0;return {p:lerp(pl[i-1],pl[i],k),n:norm(lerp(nr[i-1],nr[i],k))};};
-  const place=(q,dp)=>{const w=at(q.x),b=across(w.p,q.y/W),o=outv(w.n);return [b[0]-o[0]*dp,b[1]-o[1]*dp,b[2]-o[2]*dp];};
-  const nrm=outv(at(len/2).n), step=Math.max(0.35,Math.min(1.05,bw/3));
-  /* the perimeter (outer, the arris) and the panel contour (inner, inset by bw on every side), each a closed loop in (u,v).
-     Both keep the outline's own points (so the band meets the caps and the neighbour walls point for point, no densifying):
-     the arris stays square where the caps expect it, and every seam (floor, both steps, panel) is built from the same loops. */
-  const outer=pl.map((_,i)=>V(S[i],v0)).concat(pl.map((_,i)=>V(S[pl.length-1-i],v1)));
-  const iu=[bw].concat(S.filter(s=>s>bw+1e-6&&s<len-bw-1e-6),[len-bw]);
-  const inner=iu.map(u=>V(u,v0+bw)).concat(iu.slice().reverse().map(u=>V(u,v1-bw)));
-  const oD=(ds=>ds.concat([ds[0]]))(densify(outer,step*0.9,true)), iD=densify(inner,step*0.9,true);
-  /* the sunk rock floor (an annulus: the frame with the panel left out), then the step down the arris onto it. The floor,
-     both steps and the panel densify the same loops, so they meet point for point round the closed seams. (A square corner of
-     so thin a frame leaves a handful of edges where the rock surface touches itself; that is closed, not a gap -- as on an
-     Ogee -- so Export 3D and Make AR file never call it "not quite closed".) */
-  let g=rockCap(outer,[inner],q=>place(q,sink),nrm,seed,{sink:Math.min(0.35,0.18*bw),step,reach:Math.max(0.5,0.5*bw)});
-  g=bandStep(g,oD,sink,place,[]); add(key,g,look);
-  /* the panel, level with the face, and the step up to it from the floor */
-  add(pkey,faceGeo(panelLook,iD,[],q=>place(q,0),nrm,seed),panelLook);
-  const istep=bandStep(null,iD.concat([iD[0]]),sink,place,[]); if(istep) add(key,istep,look);
-  return true;
-}
-/* owner, 2026-12-14: the thickness a wall band spans (v0..v1, in inches): arris to arris, but inset where a cap band of the
-   same border has recessed an arris along the WHOLE of this edge, so the frame meets the cap band's floor along that seam.
-   An arris is recessed uniformly only where the row carries the band itself (r.ed.band); a sink that merely bleeds in from an
-   adjacent edge's band at one corner is not uniform, so the wall is left unframed there (null) rather than framed to a line
-   that is wrong down most of the edge. A plain arris (no band, no sink) spans to the full face. */
-function wallSpan(r,rb,W){
-  const uni=rr=>rr.ed?(rr.ed.band?sinkOf(rr):null):(sinkOf(rr)>0?null:0);
-  const a=uni(r), b=uni(rb); return a==null||b==null?null:{v0:a,v1:W-b};
-}
 /* the cross-section an edge is cut to, from the flat end (inner) out to the side (outer): pairs of [how far across, how deep] */
 function ringSection(r,cap){
   if(!r.ed) return [[1,0],[0,1]];
@@ -863,11 +821,6 @@ function rebuild3DMesh(e,parts,name){
       const across=(p,t)=>[p.x-L/2+px,p.y+py,W/2-t*W+pz], outv=n=>[n.x,n.y,0];
       if(!wg){
         const cF=rF, cB=rB, np=cF.length;
-        /* owner, 2026-12-14: a Shell Rock band picked on a wall face (an end or the top of an upright) is a recessed rock
-           frame on that face (wallBand). It frames the wall from arris to arris; where a front/back band of the same border
-           recesses an arris (sinkOf), the frame starts at that recessed arris, meeting the cap band's floor along it (the same
-           seam the plain inset wall made). It is built where the wall carries no edge of its OWN (a band is fine). */
-        const wbB=(()=>{const B=borderOf(e);return B&&B.band&&B.band.walls&&B.band.walls.length?B.band:null;})();
         /* a plain side beside a band is trimmed to nothing on the face (the band has no depth): no surface with no size */
         /* nor has a plain side where the band has taken the top of it (bandEnds: sw) */
         const thin=r=>!r.ed&&r.D.every(v=>v<1e-6)&&(r.sw||Math.abs(joinPts(r.p,r.inner.slice().reverse()).reduce((t,q,k,a)=>{const z=a[(k+1)%a.length];return t+q.x*z.y-z.x*q.y;},0))<1e-6);
@@ -887,7 +840,6 @@ function rebuild3DMesh(e,parts,name){
           if(crn) [[r,pF],[rb,pB]].forEach(([q,place])=>{if(!q.ed||cover(q))return;const g=crownStep(q,place);if(g)addMesh(q.ed.key,g,q.ed.look,false);});
           /* owner, 2026-12-10: under a band below the polish the crown starts that much in, as the band's surface does */
           if(crn) crownGeo(crn,W/2-r.own-sinkOf(r),-W/2+rb.own+sinkOf(rb),(x,hh,z)=>[x-L/2+px,crn.y0+hh+py,z+pz]).forEach(c=>addMesh(pt.id+'.'+c.tag,c.geo,look));
-          else if(wbB&&!crn&&wbB.walls.includes(r.tag)&&r.D.every(v=>v<1e-6)&&rb.D.every(v=>v<1e-6)&&(wv=>wv&&wallBand(r.p,across,outv,W,wv.v0,wv.v1,wbB.w,wbB.depth,wbB.look,look,i*7+3,addMesh,pt.id+'.b_'+r.tag,key))(wallSpan(r,rb,W))){/* banded wall face, framed from arris to arris (inset where a cap band recessed the arris) */}
           else if(!r.S&&!rb.S) addMesh(key,wallGeo(r.p,across,outv,r.p.map((_,k)=>r.D[k]/W),r.p.map((_,k)=>1-rb.D[k]/W),look==='rock',i*7+3,W),look);
           /* owner, 2026-12-10: where a band below the polish lies, the side starts that far in (each stretch its own wall) */
           else wallRuns(r,rb).forEach((w,k)=>{const pl=r.p.slice(w.a,w.b+1), sf=w.f?sinkOf(r):0, sb=w.bk?sinkOf(rb):0;
