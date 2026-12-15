@@ -1,22 +1,24 @@
-#if DEEPCARVE_TRIAL
 using System;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using DeepCarve.Licensing;
 using DeepCarve.Shared;
 
 namespace DeepCarve.Corel.Policy
 {
     /// <summary>
-    /// The company shop-settings sync in the add-on (owner, 2026-12-12; the Trial edition only). The trial key's
-    /// organization keeps one shared whole-shop .dcsetup on deepcarve.design:
+    /// The company shop-settings sync in the add-on (owner, 2026-12-12; both editions since 2026-12-15: "make sure the
+    /// full and trial have the same features apart from licensing"). The install's organization keeps one shared
+    /// whole-shop .dcsetup on deepcarve.design:
     ///   - on a shop-wide setting save, this PC's whole setup is pushed up and overwrites the company copy (last save wins);
     ///   - at sign-in, the company file's sha256 is compared to what this PC last synced, and when they differ the user is
     ///     asked ("Sync settings?") and, on yes, the company copy is downloaded and applied (a backup is taken first).
     /// The decision, the per-PC marks and the apply are <see cref="CompanySync"/> (shared, tested); the HTTP is
-    /// <see cref="CompanySetupClient"/> (trial assembly). This is only the add-on glue: the gate identity, the live
-    /// settings, and posting to the page. Nothing here logs or keeps the key.
+    /// <see cref="CompanySetupClient"/> (src\Shared, both editions). Who the install is belongs to the license policy
+    /// (<see cref="ILicensePolicy.CompanyIdentity"/>: the Trial's trial key, the Full edition's deepcarve.online sign-in);
+    /// this is only the add-on glue: the identity, the live settings, and posting to the page. Nothing here logs or keeps
+    /// the key. The per-PC marks are in the edition-neutral settings folder (%LOCALAPPDATA%\DeepCarveForCorel, the
+    /// sign-in's; Subscription.Folder), carried over once from where the Trial kept them (Register).
     /// </summary>
     internal static class CompanySyncService
     {
@@ -31,12 +33,23 @@ namespace DeepCarve.Corel.Policy
         private static Timer _pushTimer;
         private static int _registered;
 
-        private static string Folder => LicenseGate.Folder;
+        private static string Folder => Subscription.Folder;
 
-        /// <summary>Wires the docker/web-bridge seam to this service (once), at the gate's start.</summary>
-        public static void Register()
+        /// <summary>Who this install is to the company endpoints (the license policy's answer). Never throws.</summary>
+        private static bool Identity(out string key, out string machineId)
+        {
+            try { return LicensePolicy.Current.CompanyIdentity(out key, out machineId) && !string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(machineId); }
+            catch { key = null; machineId = null; return false; }
+        }
+
+        /// <summary>Wires the docker/web-bridge seam to this service (once), at the policy's start (FullPolicy.Start,
+        /// TrialPolicy.Start). <paramref name="oldMarksFolder"/>: where an earlier build kept this PC's marks (the Trial's
+        /// Documents\DeepCarve\License), carried over once so an existing user is not asked again.</summary>
+        public static void Register(string oldMarksFolder = null)
         {
             if (Interlocked.Exchange(ref _registered, 1) == 1) return;
+            if (!string.IsNullOrEmpty(oldMarksFolder) && CompanySync.AdoptMarks(Folder, oldMarksFolder))
+                Log.Write("company sync: this PC's sync marks were carried over to the settings folder");
             CompanyConfigHook.SignedIn = OnSignedIn;
             CompanyConfigHook.SettingSaved = key => { if (Tools.ToolSettings.IsSharedKey(key)) OnShopSettingSaved(); };
             CompanyConfigHook.Apply = ApplyFromPrompt;
@@ -50,7 +63,7 @@ namespace DeepCarve.Corel.Policy
         public static void OnSignedIn(Action<string> postToPage)
         {
             if (postToPage == null) return;
-            if (!LicenseGate.TrialIdentity(out _, out _)) return;
+            if (!Identity(out _, out _)) return;
             if (Interlocked.Exchange(ref _signInBusy, 1) == 1) return;
             Task.Run(async () =>
             {
@@ -62,7 +75,7 @@ namespace DeepCarve.Corel.Policy
 
         private static async Task CompareAsync(Action<string> postToPage)
         {
-            if (!LicenseGate.TrialIdentity(out var key, out var machine)) return;
+            if (!Identity(out var key, out var machine)) return;
             var info = await Client.InfoAsync(key, machine, CancellationToken.None).ConfigureAwait(false);
             if (info.Kind != CompanyKind.Ok || !info.HasSetup)
             {
@@ -93,7 +106,7 @@ namespace DeepCarve.Corel.Policy
             {
                 try
                 {
-                    if (!LicenseGate.TrialIdentity(out var key, out var machine)) return;
+                    if (!Identity(out var key, out var machine)) return;
                     var blob = await Client.GetAsync(key, machine, CancellationToken.None).ConfigureAwait(false);
                     if (blob.Kind != CompanyKind.Ok || blob.Bytes == null)
                     {
@@ -134,7 +147,7 @@ namespace DeepCarve.Corel.Policy
         /// pause so a run of edits becomes one push.</summary>
         public static void OnShopSettingSaved()
         {
-            if (!LicenseGate.TrialIdentity(out _, out _)) return;
+            if (!Identity(out _, out _)) return;
             lock (Lock)
             {
                 if (_pushTimer == null) _pushTimer = new Timer(_ => PushNow(), null, Timeout.Infinite, Timeout.Infinite);
@@ -155,7 +168,7 @@ namespace DeepCarve.Corel.Policy
             {
                 try
                 {
-                    if (!LicenseGate.TrialIdentity(out var key, out var machine)) return;
+                    if (!Identity(out var key, out var machine)) return;
                     // build this PC's whole setup on the UI thread that owns the settings, so the snapshot is consistent
                     byte[] bytes = null;
                     int count = 0;
@@ -183,4 +196,3 @@ namespace DeepCarve.Corel.Policy
         }
     }
 }
-#endif

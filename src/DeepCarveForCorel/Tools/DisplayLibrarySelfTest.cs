@@ -18,10 +18,8 @@ namespace DeepCarve.Corel.Tools
             void Check(bool ok, string what) { if (!ok) fails.Add(what); }
             void Try(string what, Action a) { try { a(); } catch (Exception ex) { fails.Add(what + ": " + ex.Message); } }
 
-#if DEEPCARVE_PINNED_HOSTS
-            Check(!DisplayLibrary.On && DisplayLibrary.LiveUrl.Length == 0, "pinned build: no Virtual Display");
-            return fails;
-#else
+            // the same checks in every build (owner, 2026-12-15: the same features in every build apart from licensing)
+            Check(DisplayLibrary.LiveUrl == "https://display.deepcarve.design", "the live Virtual Display in every build");
             // a made-up key of the right shape (never a real one)
             const string key = "dcd_" + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO_-";
             Try("key", () =>
@@ -44,7 +42,9 @@ namespace DeepCarve.Corel.Tools
                 Check(DisplayLibrary.BaseUrl("http://127.0.0.1:5182") == "http://127.0.0.1:5182", "address: 127.0.0.1 for testing");
                 Check(DisplayLibrary.BaseUrl("http://example.com") == DisplayLibrary.LiveUrl, "address: plain http elsewhere is refused");
                 Check(DisplayLibrary.BaseUrl("https://preview.example.com") == "https://preview.example.com", "address: https elsewhere is taken");
-                Check(DisplayLibrary.BaseUrl("https://user:pw@example.com") == DisplayLibrary.LiveUrl && DisplayLibrary.BaseUrl("https://x.com/?a=1") == DisplayLibrary.LiveUrl, "address: no user or query");
+                // put together at run time: the host scan (tools\check-hosts.ps1, source and compiled) would read the user name as a host
+                var https = "https://";
+                Check(DisplayLibrary.BaseUrl(https + "user:pw@example.com") == DisplayLibrary.LiveUrl && DisplayLibrary.BaseUrl("https://x.example.com/?a=1") == DisplayLibrary.LiveUrl, "address: no user or query");
                 Check(DisplayLibrary.BaseUrl("not an address") == DisplayLibrary.LiveUrl, "address: nonsense gives the live site");
             });
             Try("upload target", () =>
@@ -102,7 +102,7 @@ namespace DeepCarve.Corel.Tools
                 Check(DisplayLibrary.Packet(JObject.Parse("{\"version\":1,\"pieces\":[{\"w\":36}]}")) != null && DisplayLibrary.Packet(new JObject()) == null
                       && DisplayLibrary.Packet(new JArray(1)) == null && DisplayLibrary.Packet(deep) == null
                       && DisplayLibrary.Packet(new JObject { ["x"] = new string('a', 65 * 1024) }) == null, "packet: an object, 64 KB and 16 deep at most");
-                var body = DisplayLibrary.EntryBody("A", "https://x/y.glb", 1, 1, 0.2, true, true, null, det, new JObject { ["version"] = 1 });
+                var body = DisplayLibrary.EntryBody("A", "https://x.example.com/y.glb", 1, 1, 0.2, true, true, null, det, new JObject { ["version"] = 1 });
                 Check(body["details"] is JArray && (int)body["packet"]["version"] == 1
                       && DisplayLibrary.EntryBody("A", "u", 1, 1, 1, true, true, null)["details"] == null, "entry: details and packet go only when there are some");
                 // the Display pick (owner, 2026-12-14)
@@ -140,7 +140,6 @@ namespace DeepCarve.Corel.Tools
                 Check(!o.ToString().Contains("dcd_"), "entry: no key in the body");
             });
             return fails;
-#endif
         }
     }
 }

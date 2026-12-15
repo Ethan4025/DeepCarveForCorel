@@ -266,7 +266,47 @@
   const CARVE_KEEP = 6, carveKept = new Map();
   function carveKeyOf(carve, r, rough, w, h, mask) {
     const mw = mask && (mask.naturalWidth || mask.width), mh = mask && (mask.naturalHeight || mask.height);
-    return JSON.stringify([carve && carve.mask, mw, mh, carve && carve.classes, r.cw, r.ch, r.dx, r.dy, r.dw, r.dh, r.ppi, rough, w, h, (carve && carve.open) || null]);
+    return JSON.stringify([carve && carve.mask, mw, mh, carve && carve.classes, r.cw, r.ch, r.dx, r.dy, r.dw, r.dh, r.ppi, rough, w, h, (carve && carve.open) || null,
+      (carve && Array.isArray(carve.heat) && carve.heat.length) ? carve.heat : null]);
+  }
+
+  /* shape carving (owner 2026-12-15): the heatmap pictures of a face loaded ({ url, depth, at } from the add-on: at = [x, y,
+     w, h] in inches from the lower left of the design's box, Proof3D\Proof3DArt.cs or FaceVector.cs). One that does not load
+     is left out with a console note (the rest of the design still carves). -> [{ img, depth, at }] */
+  async function loadHeat(heat, load) {
+    const out = [];
+    for (const h of (Array.isArray(heat) ? heat : [])) {
+      if (!h || typeof h.url !== 'string' || !Array.isArray(h.at) || h.at.length !== 4 || !(+h.depth > 0)) continue;
+      try { out.push({ img: await load(h.url), depth: Math.min(2, +h.depth), at: h.at.map(Number) }); }
+      catch (e) { console.warn('3D Proof: a shape carving heatmap was not read', e && e.message); }
+    }
+    return out;
+  }
+
+  /* the heatmaps drawn at the maps' size (w x h, scale s of the face's canvas r) and read back as depths: inches, below 0
+     where a heatmap is darker than white (dark = deep: depth at black), 0 elsewhere; the deeper of two overlapping ones.
+     -> Float32Array, or null when none sinks anything */
+  function heatField(opts, r, s, w, h, heat) {
+    if (!Array.isArray(heat) || !heat.length) return null;
+    const c = opts.canvas(); c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    if (!x || typeof x.getImageData !== 'function') throw new Error('no canvas pixels');
+    const H = new Float32Array(w * h), k = r.ppi * s, bottom = (r.dy + r.dh) * s;
+    let any = false;
+    for (const it of heat) {
+      const [ax, ay, aw, ah] = it.at;
+      if (!(aw > 0 && ah > 0)) continue;
+      x.clearRect(0, 0, w, h);
+      x.imageSmoothingEnabled = true;
+      x.drawImage(it.img, r.dx * s + ax * k, bottom - (ay + ah) * k, aw * k, ah * k);
+      const px = x.getImageData(0, 0, w, h).data;
+      for (let i = 0; i < w * h; i++) {
+        if (px[i * 4 + 3] < 128) continue;
+        const v = -(1 - px[i * 4] / 255) * it.depth;
+        if (v < H[i]) { H[i] = v; any = true; }
+      }
+    }
+    return any ? H : null;
   }
 
   /* the textures of a carved design (three.js), each freed once: the design's own picture and its carving maps */
@@ -282,7 +322,7 @@
   /* the carving maps of one face design, made on canvases the size of the face's canvas r (or smaller, P3Carve.scaleFor).
      mask: the loaded mask picture; carve: { classes }; cv: the face's colour canvas (darkened a little in the cuts here, so
      the look holds where a viewer ignores occlusion). -> { normal, ao, mr, stats, w, h } (three.js CanvasTextures), or throws */
-  function carveMaps(T, opts, r, mask, carve, cv, rough) {
+  function carveMaps(T, opts, r, mask, carve, cv, rough, heat) {
     const K = carveLib();
     if (!K) throw new Error('p3-carve.js is not loaded');
     const s = K.scaleFor(r.cw, r.ch), w = Math.max(1, Math.round(r.cw * s)), h = Math.max(1, Math.round(r.ch * s));
@@ -299,7 +339,7 @@
       for (let i = 0; i < w * h; i++) { gray[i] = px[i * 4]; alpha[i] = px[i * 4 + 3]; }
       return { gray, alpha };
     };
-    return carveMapsFrom(T, opts, r, decode, null, w, h, carve.classes, cv, rough, key, carve.open);
+    return carveMapsFrom(T, opts, r, decode, null, w, h, carve.classes, cv, rough, key, carve.open, heat);
   }
 
   /* the carving maps from class ids already decoded (gray, alpha: w x h bytes; gray may be a function giving { gray, alpha },
@@ -307,7 +347,7 @@
      2026-12-09). key: the cache key (the same face drawn again with nothing changed reuses its maps). open: the borders of
      the face a wrapped band carries on across (["left", ...]: no wall there; docs\BandBuilder-Plan.md B5 step 9,
      2026-12-14); the caller puts them in the key. -> as carveMaps */
-  function carveMapsFrom(T, opts, r, gray, alpha, w, h, classes, cv, rough, key, open) {
+  function carveMapsFrom(T, opts, r, gray, alpha, w, h, classes, cv, rough, key, open, heat) {
     const K = carveLib();
     if (!K) throw new Error('p3-carve.js is not loaded');
     const s = K.scaleFor(r.cw, r.ch);           // the same scale the caller made w x h at
@@ -315,7 +355,7 @@
     if (m) { carveKept.delete(key); carveKept.set(key, m); }
     else {
       if (typeof gray === 'function') { const g = gray(); gray = g.gray; alpha = g.alpha; }
-      const b = K.build(gray, alpha, w, h, classes, 1 / (r.ppi * s), { rough, open: Array.isArray(open) ? open : null });
+      const b = K.build(gray, alpha, w, h, classes, 1 / (r.ppi * s), { rough, open: Array.isArray(open) ? open : null, heat: heatField(opts, r, s, w, h, heat) });
       m = { normal: b.normal, ao: b.ao, aoVals: b.aoVals, mr: b.mr, stats: b.stats };
       if (key != null) {
         carveKept.set(key, m);
@@ -438,16 +478,17 @@
         const cx = cv.getContext('2d');
         cx.clearRect(0, 0, r.cw, r.ch);
         const classes = Array.isArray(vec.classes) ? vec.classes : [];
-        const willCarve = !why && opts.carve !== false && classes.length > 0;
+        const willCarve = !why && opts.carve !== false && (classes.length > 0 || (Array.isArray(vec.heat) && vec.heat.length > 0));
         V.drawColour(cx, vec, r, await vecFills(vec, opts.load || loadImage), { carve: willCarve });
         if (willCarve) {
           try {
             const K = carveLib(), s = K.scaleFor(r.cw, r.ch), w = Math.max(1, Math.round(r.cw * s)), h = Math.max(1, Math.round(r.ch * s));
             const m = { ppi: r.ppi * s, ox: r.dx * s, oy: (r.dy + r.dh) * s };
             const open = Array.isArray(vec.open) ? vec.open : null;
+            const heat = await loadHeat(vec.heat, opts.load || loadImage);
             carve = carveMapsFrom(T, opts, r, () => V.ids(vec, w, h, m), null, w, h, classes, cv, rough, 'vec:' + a.key + '|' + vec.hash + '|' + rough + '|' + w + 'x' + h
               // correctness review 2026-12-09: where and how big the design sits on the canvas (a resized face draws anew)
-              + '|' + [r.ppi, r.dx, r.dy, r.dw, r.dh].map(v => Math.round(v * 1000) / 1000).join(',') + '|' + (open ? open.join(',') : ''), open);
+              + '|' + [r.ppi, r.dx, r.dy, r.dw, r.dh].map(v => Math.round(v * 1000) / 1000).join(',') + '|' + (open ? open.join(',') : '') + '|' + heat.length, open, heat);
           } catch (e) {
             carve = null;
             console.warn('3D Proof: the ' + label + ' carving was not made', e && e.message);
@@ -470,7 +511,8 @@
       if (a.carve && a.carve.mask && opts.carve !== false) {
         try {
           const mimg = await (opts.load || loadImage)(a.carve.mask);
-          carve = carveMaps(T, opts, r, mimg, a.carve, cv, rough);
+          const heat = await loadHeat(a.carve.heat, opts.load || loadImage);
+          carve = carveMaps(T, opts, r, mimg, a.carve, cv, rough, heat);
         } catch (e) {
           carve = null;
           console.warn('3D Proof: the ' + label + ' carving was not read', e && e.message);
@@ -509,6 +551,6 @@
     return { notes, quiet, placed, placedKeys, dropped, carved };
   }
 
-  root.P3Map = { carveMaps, carveMapsFrom, vecNote, freeArt, APP_METAL, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
+  root.P3Map = { carveMaps, carveMapsFrom, heatField, loadHeat, vecNote, freeArt, APP_METAL, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Map;
 })(typeof window !== 'undefined' ? window : globalThis);

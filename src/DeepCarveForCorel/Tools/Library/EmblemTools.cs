@@ -48,6 +48,60 @@ namespace DeepCarve.Corel.Tools
                       "Each emblem takes back its old paint; to keep the piece's paint, uncompound from the DeepCarve window. One Ctrl+Z.",
                 Run = a => Uncompound(false)
             };
+            // shape carving (owner, 2026-12-15: "take the picture of the emblem that will be shape carved and create a heatmap to
+            // sink down the areas that will be shaped"; ShapeCarve, ShapeCarvePure)
+            yield return new ToolDef
+            {
+                Id = CarveId, Group = G, Section = "Shape carving", Caption = ShapeCarve.Title,
+                Tip = "Reads the selected black-and-white emblem and makes each white area inside its black lines a carve area (Radial to start), " +
+                      "then the heatmap (dark is deep) and the blast stage outlines. The 3D Proof sinks the areas by the heatmap. One Ctrl+Z.",
+                Run = a => ShapeCarve.Make()
+            };
+            foreach (var kind in ShapeCarvePure.Forms)
+            {
+                var k = kind;
+                yield return new ToolDef
+                {
+                    Id = CarveId + "-" + k, Group = G, Section = "Shape carving", Sub = "Carve form", Caption = ShapeCarvePure.Words(k),
+                    Tip = FormTip(k) + " Select carve areas first; the heatmap and blast stages are made again. One Ctrl+Z.",
+                    Run = a => ShapeCarve.Pick(k)
+                };
+            }
+            yield return new ToolDef
+            {
+                Id = CarveId + "-flip", Group = G, Section = "Shape carving", Sub = "Carve form", Caption = "Flip deep side",
+                Tip = "Turns the selected carve areas' form round: Radial and Reverse radial swap, a slope's deep side goes to the other side, " +
+                      "the other end of an area along its length is deep, ripples start the other way. One Ctrl+Z.",
+                Run = a => ShapeCarve.Pick(null)
+            };
+            yield return new ToolDef
+            {
+                Id = CarveId + "-remake", Group = G, Section = "Shape carving", Caption = "Remake heatmap",
+                Tip = "Makes the heatmap and blast stages again from the carve areas, after you moved their nodes or deleted one. " +
+                      "With nothing selected, every shape carving on the page. One Ctrl+Z.",
+                Run = a => ShapeCarve.Remake()
+            };
+            yield return new ToolDef
+            {
+                Id = CarveId + "-touched", Group = G, Section = "Shape carving", Caption = "Use touched-up heatmap",
+                Tip = "Select the heatmap picture after touching it up (darker is deeper): it becomes the carving's heatmap for the 3D Proof, " +
+                      "and the blast stages are made again from it. One Ctrl+Z.",
+                Run = a => ShapeCarve.UseTouchedUp()
+            };
+        }
+
+        internal const string CarveId = "emblems.carve";
+
+        private static string FormTip(string k)
+        {
+            switch (k)
+            {
+                case ShapeCarvePure.Radial: return "Deepest in the middle of the area, rising round to the face at its black line.";
+                case ShapeCarvePure.Reverse: return "Deepest at the area's black line, rising round to the face in its middle.";
+                case ShapeCarvePure.Slope: return "Deep along one side of the area, rising evenly to the face at the other side (asks which way).";
+                case ShapeCarvePure.Ripples: return "Deep, then shallow, then deep again across the area (asks which way and how many ripples).";
+                default: return "Deep at one end of the area, following its shape (a stem, a ribbon) and rising to the face at the other end.";
+            }
         }
 
         /// <summary>The shop's emblem paint list (plan 9.2; round 5, 2026-12-09): the paints the DeepCarve window's Emblem
@@ -61,6 +115,7 @@ namespace DeepCarve.Corel.Tools
                 Help = "The paints the DeepCarve window offers first for emblems and panels, in this order, split by | (for example " +
                        EmblemColours.DefaultShop + "). Names not in the paint list are skipped."
             };
+            foreach (var s in ShapeCarve.Settings()) yield return s;
         }
 
         /// <summary>Mark as emblem (<paramref name="on"/>) or Not an emblem: checks first (nothing changes when a shape is

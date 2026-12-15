@@ -10,7 +10,8 @@ namespace DeepCarve.Corel.Tools
     /// <summary>
     /// The license policy of this build (run by tools\check-build.ps1 in both editions; docs\Trial-Merge.md).
     /// Full: the Full policy, deciding nothing, so the tools open without a sign-in exactly as before, and no trial code
-    ///       or deepcarve.design address is in this DLL at all.
+    ///       is in this DLL at all. Its install identity (design library, company sync) is the deepcarve.online sign-in.
+    /// Both: the company sync's identity is the policy's (owner, 2026-12-15), and the sync is compiled in.
     /// Trial: the Trial policy, deciding through the trial gate on a throw-away key (LicenseSelfTest.ThroughPolicy): active
     ///       -> open, expired / revoked -> locked, a confirmed sign-in -> open. Never calls a real website.
     /// </summary>
@@ -24,11 +25,21 @@ namespace DeepCarve.Corel.Tools
             var asm = typeof(LicensePolicy).Assembly;
 #if DEEPCARVE_TRIAL
             Check(policy is TrialPolicy && policy.Name == "Trial", "a Trial build does not use the Trial policy");
+            // the company identity through the gate on the same throw-away keys: none without the trial public key, the
+            // kept trial key (never an online key) once one is activated
+            int asked = 0; bool noKeyNone = false, keyed = false, onlineSent = false;
             fails.AddRange(DeepCarve.Licensing.LicenseSelfTest.ThroughPolicy(() =>
             {
                 var decided = policy.Decides(out var open, out _);
+                var has = policy.CompanyIdentity(out var ck, out var cm);
+                if (asked++ == 0) noKeyNone = !has && ck == null;
+                if (has && !string.IsNullOrEmpty(ck) && !string.IsNullOrEmpty(cm)) keyed = true;
+                if (OnlineKey.Is(ck)) onlineSent = true;
                 return new[] { decided, open };
             }));
+            Check(noKeyNone, "the Trial policy gives a company identity without the trial public key");
+            Check(keyed, "the Trial policy gives no company identity for an activated trial key");
+            Check(!onlineSent, "the Trial policy sends the sign-in instead of the trial key to the company sync");
             NoKey(asm, Check);
 #else
             Check(policy is FullPolicy && policy.Name == "Full", "a Full build does not use the Full policy");
@@ -38,9 +49,19 @@ namespace DeepCarve.Corel.Tools
             foreach (var t in SafeTypes(asm))
                 if (t.Namespace == "DeepCarve.Licensing") { Check(false, "a Full build carries trial code: " + t.FullName); break; }
             Check(SubscriptionLock.Open(out _), "the Full edition locks the tools without a sign-in (it never did)");
+            // the company sync identity is the deepcarve.online sign-in, exactly as the design library (owner, 2026-12-15)
+            var hasCompany = policy.CompanyIdentity(out var companyKey, out var companyPc);
+            var hasLibrary = policy.LibraryIdentity(out var libraryKey, out var libraryPc);
+            Check(hasCompany == hasLibrary && (!hasCompany || (OnlineKey.Is(companyKey) && OnlineKey.Stable(companyKey) == OnlineKey.Stable(libraryKey) && companyPc == libraryPc)),
+                  "the Full policy's company identity is not its deepcarve.online sign-in");
+            Check(hasCompany || (companyKey == null && companyPc == null), "the Full policy gives half a company identity when not signed in");
+            Check(AddonRuntime.Session != null || !hasCompany, "the Full policy gives a company identity with no sign-in");
             Check(asm.GetType("DeepCarve.Corel.Updates.UpdateKey") != null && asm.GetType("DeepCarve.Corel.Updates.GitHubReleaseSource") != null
                   && asm.GetType("DeepCarve.Corel.Updates.SiteUpdateSource") == null, "a Full build lost its releases-repo update code, or carries the Trial update source");
 #endif
+            Check(asm.GetType("DeepCarve.Corel.Policy.CompanySyncService") != null && asm.GetType("DeepCarve.Shared.CompanySetupClient") != null,
+                  "this build does not carry the company shop-settings sync (both editions do, owner, 2026-12-15)");
+            Check(OnlineKey.Make("123", "tok") == "online 123 tok", "the online key is not \"online <organization id> <token>\"");
             Releases(Check);
             return fails.ToArray();
         }

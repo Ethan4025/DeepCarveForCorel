@@ -179,6 +179,16 @@ namespace DeepCarve.Corel.Proof3D
                 if (leaves.Count >= cap) break;
                 Walk(top, new List<Shape>(), leaves, Skip, 0, cap);
             }
+            // shape carving (owner 2026-12-15): the carve areas, heatmaps and blast stages are never drawn on the stone (and a
+            // heatmap is no picture that shows the face flat): the page carves the heatmaps instead (ShapeCarve.HeatFor)
+            List<object> heat = null;
+            {
+                var carveParts = new List<Shape>();
+                try { heat = ShapeCarve.HeatFor(leaves.Select(l => l.S), ox, oy, k, carveParts, Proof3DArt.UrlPrefix); }
+                catch (Exception ex) { said.Once("its shape carving was not read", ex); }
+                if (carveParts.Count > 0) leaves = leaves.Where(l => !carveParts.Contains(l.S)).ToList();
+                if (!carve) heat = null;
+            }
             var shapes = new List<FaceVectorPure.VShape>();
             var kept = new List<Leaf>();
             bool partial = leaves.Count >= cap, anySize = false;
@@ -292,7 +302,7 @@ namespace DeepCarve.Corel.Proof3D
             foreach (var kv in skipped.OrderBy(x => x.Key, StringComparer.Ordinal)) parts.Add(kv.Value + " " + kv.Key);
             if (partial) parts.Add("too detailed");
             why = parts.Count > 0 ? string.Join(", ", parts) : null;
-            return FaceVectorPure.Payload(ow, oh, shapes, classes, skipped, partial, open);
+            return FaceVectorPure.Payload(ow, oh, shapes, classes, skipped, partial, open, heat);
         }
 
         // ------------------------------------------------------------------ paths read, lettering, linked copies

@@ -35,6 +35,12 @@ namespace DeepCarve.Corel.Policy
         /// <summary>The key and PC id this install shows deepcarve.design so it gets its own shop's design library
         /// (Tools\Fills\DesignLibrarySync.cs). False: none (the library then has DeepCarve's stock items only). Never throws.</summary>
         bool LibraryIdentity(out string key, out string machineId);
+
+        /// <summary>The key and PC id this install shows deepcarve.design for the company shop-settings sync
+        /// (Policy\CompanySyncService.cs: push on a shop-wide save, compare at sign-in). The sync itself is the same in
+        /// both editions (owner, 2026-12-15: "make sure the full and trial have the same features apart from licensing");
+        /// only who the install is belongs to the policy. False: none (the sync then does nothing). Never throws.</summary>
+        bool CompanyIdentity(out string key, out string machineId);
     }
 
     /// <summary>The policy of this build (src\Directory.Build.props, DeepCarveEdition).</summary>
@@ -48,20 +54,40 @@ namespace DeepCarve.Corel.Policy
     }
 
     /// <summary>
-    /// The Full edition: decides nothing, prompts nothing, starts nothing, asks no website. The add-on behaves exactly as
-    /// it did before there were two editions.
+    /// The Full edition: decides nothing and prompts nothing. The add-on behaves exactly as it did before there were two
+    /// editions, plus the features both editions share that need to know who the install is: the design library and the
+    /// company shop-settings sync, both through the deepcarve.online sign-in (owner, 2026-12-15).
     /// </summary>
     internal sealed class FullPolicy : ILicensePolicy
     {
         public string Name => "Full";
-        public void Start() { }
+        // the company shop-settings sync, wired as the Trial wires it at its start, inside CorelDRAW only (owner,
+        // 2026-12-15): only hooks the docker and the web bridge call; nothing is asked of a website until someone signs
+        // in or saves a shop-wide setting. DeepCarve Files loads the same DLL and does not sync.
+        public void Start()
+        {
+            try { if (InCorel()) CompanySyncService.Register(); }
+            catch (Exception ex) { Log.Write("company sync: not started: " + ex.Message); }
+        }
+
+        private static bool InCorel()
+        {
+            try { using (var p = System.Diagnostics.Process.GetCurrentProcess()) return string.Equals(p.ProcessName, "CorelDRW", StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
         public bool Decides(out bool open, out string words) { open = true; words = null; return false; }
         public bool Prompt() => false;
         public event Action Changed { add { } remove { } }
         // the deepcarve.online sign-in (owner, 2026-12-13: "you can use the deepcarve.online api to do it"): key =
         // "online <organization id> <token>"; deepcarve.design checks the token with deepcarve.online and finds the
         // organization linked to that id. Not signed in: none (stock library only).
-        public bool LibraryIdentity(out string key, out string machineId)
+        public bool LibraryIdentity(out string key, out string machineId) => OnlineIdentity(out key, out machineId);
+
+        // the company sync proves the same sign-in the same way (owner, 2026-12-15): X-DC-Key "online <organization id>
+        // <token>", X-DC-Machine this PC's id; deepcarve.design takes the company whose online link is that organization
+        public bool CompanyIdentity(out string key, out string machineId) => OnlineIdentity(out key, out machineId);
+
+        private static bool OnlineIdentity(out string key, out string machineId)
         {
             key = null; machineId = null;
             try

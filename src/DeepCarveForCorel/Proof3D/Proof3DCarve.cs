@@ -234,7 +234,9 @@ namespace DeepCarve.Corel.Proof3D
         internal static readonly string[] MarkTags =
         {
             EngravingTypes.Tag, EngravingTypes.LookTag, EngravingTypes.PaintTag, PanelsBuilder.Tag, PanelsOptions.BuildTag,
-            PanelUnit.RingTag, FillsFinishes.Tag, EmblemColours.LinePaintTag
+            PanelUnit.RingTag, FillsFinishes.Tag, EmblemColours.LinePaintTag,
+            // shape carving (owner 2026-12-15): a new heatmap (its file name is in its tag) or form makes the face again
+            ShapeCarvePure.MapTag, ShapeCarvePure.AreaTag, ShapeCarvePure.StageTag
         };
 
         // ------------------------------------------------------------------ CorelDRAW: the mask in the temporary copy

@@ -56,6 +56,10 @@ Select the compounded piece and click **Uncompound emblems**. The emblems come b
 - The quote counts the paint on each stone piece: each paint colour with its square inches. For lines this is the line length times the line width, so it is an estimate.
 - Each change is one Ctrl+Z.
 
+## Shape carving
+
+*Added 2026-12-15.* Under **Shape carving** on the Emblems drop-down: **Shape carve** turns a black-and-white emblem's white areas into carve areas, a heatmap (dark is deep) and blast stage outlines; **Carve form** picks each area's form (Radial, Reverse radial, Wave: slope, Wave: ripples, Wave: along its length, Flip deep side); **Remake heatmap** and **Use touched-up heatmap** make it again. See [Shape carving](#shape-carving).
+
 ## Good to know
 
 - Moving, sizing, turning and mirroring a compounded piece is never an edit: it never makes Uncompound ask.

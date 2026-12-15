@@ -47,6 +47,9 @@
     <Compile Include="..\Shared\SubscriptionSelfTest.cs" Link="Shared\SubscriptionSelfTest.cs" />
     <Compile Include="..\Shared\CompanySync.cs" Link="Shared\CompanySync.cs" />
     <Compile Include="..\Shared\CompanySyncSelfTest.cs" Link="Shared\CompanySyncSelfTest.cs" />
+    <!-- the company shop-settings sync's HTTP client, in both editions (owner, 2026-12-15: moved from src\Licensing, which
+         only the Trial's DeepCarveLicense.dll compiles; internal, so the Trial's two DLLs never both offer it) -->
+    <Compile Include="..\Shared\CompanySetupClient.cs" Link="Shared\CompanySetupClient.cs" />
     <!-- setup's update command line (/waitpid /quiet /log), written here and read by DeepCarveSetup.exe (owner, 2026-12-09) -->
     <Compile Include="..\Shared\UpdateArgs.cs" Link="Shared\UpdateArgs.cs" />
     <!-- shared with the small setup that signs in before it downloads (2026-12-10): the sign-in check

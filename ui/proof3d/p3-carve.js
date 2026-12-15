@@ -18,6 +18,8 @@
  *   P3Carve.normals(H, w, h, pxIn)         RGBA bytes
  *   P3Carve.occlusion(H, ids, w, h, pxIn)  { rgba, vals }
  *   P3Carve.build(gray, alpha, w, h, classes, pxIn, opts)  everything above at once
+ *   P3Carve.withHeat(H, heat)              shape carving (owner 2026-12-15): the deeper of the height field and the
+ *                                          heatmaps' depths (heat: Float32Array of inches, 0 = none), in place
  *   P3Carve.scaleFor(w, h)                 the scale the maps are made at (pixel budget)
  *   P3Carve.png.encode(zlib, w, h, rgba) / decode(zlib, bytes)   node only (the sample export and the self-test)
  */
@@ -267,14 +269,24 @@
     return Math.min(1, s);
   }
 
+  /* shape carving (owner 2026-12-15: "create a heatmap to sink down the areas that will be shaped"): the heatmaps' depths
+     (inches, below 0 = sunk; Float32Array of the maps' size, P3Map.heatField) sink the design where they are deeper than its
+     own cuts. -> H */
+  function withHeat(H, heat) {
+    if (!heat || heat.length !== H.length) return H;
+    for (let i = 0; i < H.length; i++) if (heat[i] < H[i]) H[i] = heat[i];
+    return H;
+  }
+
   /* everything for one face. gray / alpha: the mask's pixels (alpha may be null); pxIn: inches per pixel; opts.rough: the
      design's roughness; opts.aoStrength: how much occlusion the ao map carries (default AO_MAP: the other half goes into the
      design's colours, P3Map.carveMaps, so a viewer that reads the map and one that ignores it both look right and the cuts
-     are never darkened twice); opts.open: the picture borders a wrapped band carries on across (heights).
+     are never darkened twice); opts.open: the picture borders a wrapped band carries on across (heights); opts.heat: the shape
+     carving heatmaps' depths (withHeat).
      -> { w, h, ids, H, normal, ao, aoVals, mr, stats } */
   function build(gray, alpha, w, h, classes, pxIn, opts) {
     const ids = decode(gray, alpha, w, h);
-    const H = heights(ids, w, h, classes, pxIn, opts && opts.open);
+    const H = withHeat(heights(ids, w, h, classes, pxIn, opts && opts.open), opts && opts.heat);
     const N = normals(H, w, h, pxIn), O = occlusion(H, ids, w, h, pxIn, opts && opts.aoStrength != null ? opts.aoStrength : AO_MAP);
     const mr = metalRough(ids, classes, w, h, opts && opts.rough);
     let min = 0, max = 0, cut = 0;
@@ -341,7 +353,7 @@
     return { w, h, rgba };
   }
 
-  root.P3Carve = { STEP, MAX_ID, MAX_PX, BUDGET, AO_MAP, PROFILES, decode, edt, table, heights, normals, occlusion, metalRough, blur, scaleFor, build,
+  root.P3Carve = { STEP, MAX_ID, MAX_PX, BUDGET, AO_MAP, PROFILES, decode, edt, table, heights, withHeat, normals, occlusion, metalRough, blur, scaleFor, build,
     png: { encode: encodePng, decode: decodePng } };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Carve;
 })(typeof window !== 'undefined' ? window : globalThis);

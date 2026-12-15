@@ -7,17 +7,17 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-namespace DeepCarve.Licensing
+namespace DeepCarve.Shared
 {
     /// <summary>What a company-setup answer means.</summary>
-    public enum CompanyKind
+    internal enum CompanyKind
     {
         Ok, NoSetup, NoCompany, NotActivated, Revoked, Expired, UnknownKey,
         BadRequest, TooBig, SlowDown, ServerError, NoAnswer, BadAnswer
     }
 
     /// <summary>The metadata answer of GET /api/company/setup/info (or the error of any company call, and the answer of PUT).</summary>
-    public sealed class CompanyInfo
+    internal sealed class CompanyInfo
     {
         public CompanyKind Kind;
         public int Status;
@@ -32,7 +32,7 @@ namespace DeepCarve.Licensing
     }
 
     /// <summary>The file answer of GET /api/company/setup (or an error, with Bytes null).</summary>
-    public sealed class CompanyBlob
+    internal sealed class CompanyBlob
     {
         public CompanyKind Kind;
         public int Status;
@@ -43,15 +43,27 @@ namespace DeepCarve.Licensing
     }
 
     /// <summary>
-    /// The add-on's calls to the company shop-setup file (TrialSite.CompanySetup*, download.deepcarve.design): GET /info
-    /// (the cheap sha256 check at sign-in), GET the file, PUT the file. The trial key and the machine id go in headers
-    /// (X-DC-Key / X-DC-Machine, never in the URL); the server finds the organization from the key (key -> user ->
-    /// organization), so no company id is sent. Mirrors <see cref="TrialClient"/> (no cookies, no redirect, pinned host).
+    /// The add-on's calls to the company shop-setup file on download.deepcarve.design: GET /info (the cheap sha256 check
+    /// at sign-in), GET the file, PUT the file. The key and the machine id go in headers (X-DC-Key / X-DC-Machine, never in
+    /// the URL); the server finds the organization from the key, so no company id is sent. Which key is the license
+    /// policy's (Policy\ILicensePolicy.cs, CompanyIdentity): a license key (key -> user -> organization), or the
+    /// deepcarve.online sign-in, "online <organization id> <token>" (the server checks the token with deepcarve.online and
+    /// takes the deepcarve.design company linked to that organization), exactly as the design library sends it.
+    /// Moved here from src\Licensing so every build of the add-on compiles it (owner, 2026-12-15: "make sure the full and
+    /// [the other] have the same features apart from licensing"); internal, so the license DLL (which does not link it)
+    /// and DeepCarve.dll never both offer it. No cookies, no redirect, one host.
     /// </summary>
-    public sealed class CompanySetupClient
+    internal sealed class CompanySetupClient
     {
         /// <summary>The server's PUT limit (contract, 2026-12-12).</summary>
         public const long MaxBytes = 2L * 1024 * 1024;
+
+        /// <summary>The one host of the company calls: the same download.deepcarve.design every license call uses
+        /// (src\Licensing, pinned by tools\check-hosts.ps1) and the design library (Tools\DesignLibrary\OnlineClient.cs).
+        /// Paths: the website's lib/site-mount.js.</summary>
+        public const string Base = "https://download.deepcarve.design";
+        public const string SetupPath = "/api/company/setup";
+        public const string InfoPath = "/api/company/setup/info";
 
         private readonly HttpClient _http;
         private readonly string _base;
@@ -59,7 +71,7 @@ namespace DeepCarve.Licensing
         public CompanySetupClient(HttpClient http, string baseUrl = null)
         {
             _http = http;
-            _base = (baseUrl ?? TrialSite.Base).TrimEnd('/');
+            _base = (baseUrl ?? Base).TrimEnd('/');
         }
 
         /// <summary>An HttpClient set up the same way the gate's own calls are (TLS 1.2, no cookies, no redirect, 30s).</summary>
@@ -80,7 +92,7 @@ namespace DeepCarve.Licensing
         {
             try
             {
-                using (var req = new HttpRequestMessage(HttpMethod.Get, _base + TrialSite.CompanySetupInfoPath))
+                using (var req = new HttpRequestMessage(HttpMethod.Get, _base + InfoPath))
                 {
                     Auth(req, key, machineId);
                     req.Headers.Accept.ParseAdd("application/json");
@@ -102,7 +114,7 @@ namespace DeepCarve.Licensing
         {
             try
             {
-                using (var req = new HttpRequestMessage(HttpMethod.Get, _base + TrialSite.CompanySetupPath))
+                using (var req = new HttpRequestMessage(HttpMethod.Get, _base + SetupPath))
                 {
                     Auth(req, key, machineId);
                     using (var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false))
@@ -139,7 +151,7 @@ namespace DeepCarve.Licensing
         {
             try
             {
-                using (var req = new HttpRequestMessage(HttpMethod.Put, _base + TrialSite.CompanySetupPath))
+                using (var req = new HttpRequestMessage(HttpMethod.Put, _base + SetupPath))
                 {
                     Auth(req, key, machineId);
                     if (!string.IsNullOrEmpty(name)) req.Headers.TryAddWithoutValidation("X-DC-Name", Uri.EscapeDataString(name));
