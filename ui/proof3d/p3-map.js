@@ -465,6 +465,20 @@
     return t;
   }
 
+  /* the surroundings light only the leaf (review, 2026-12-15): three.js r128 lights every pixel of a material with an envMap
+     by it (the reflection, and the surroundings' light on the paint's colour), so the paint, polish and granite of a design
+     with leaf would be lit brighter than the same design with no leaf and than the stone round it. Here both are scaled by
+     the pixel's metal (the leaf map's B: 1 on leaf, 0 elsewhere), so only leaf shows them. */
+  const LEAF_ONLY_GLSL = '#include <lights_fragment_maps>\n\tiblIrradiance *= metalnessFactor;\n\tradiance *= metalnessFactor;';
+  function leafOnly(mat) {
+    mat.onBeforeCompile = shader => {
+      if (shader && typeof shader.fragmentShader === 'string')
+        shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', LEAF_ONLY_GLSL);
+    };
+    mat.customProgramCacheKey = () => 'p3leafOnly';
+    return mat;
+  }
+
   /* a w x h rgba map as a three.js texture (the carving maps' way) */
   function rgbaTex(T, opts, rgba, w, h) {
     const c = opts.canvas(); c.width = w; c.height = h;
@@ -638,7 +652,7 @@
         const env = leafEnv(T, opts);
         mat.roughnessMap = mr; mat.metalnessMap = mr; mat.roughness = 1;
         mat.metalness = env ? APP_METAL : APP_METAL_NO_ENV;
-        if (env) { mat.envMap = env; mat.envMapIntensity = LEAF_ENV_LIGHT; }
+        if (env) { mat.envMap = env; mat.envMapIntensity = LEAF_ENV_LIGHT; leafOnly(mat); }
       }
       const mesh = new T.Mesh(geo, mat);
       mesh.renderOrder = 2;
@@ -651,6 +665,6 @@
     return { notes, quiet, placed, placedKeys, dropped, carved };
   }
 
-  root.P3Map = { carveMaps, carveMapsFrom, heatField, loadHeat, vecNote, freeArt, APP_METAL, APP_METAL_NO_ENV, LEAF_ENV_LIGHT, ENV_W, ENV_H, envPixels, leafEnv, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
+  root.P3Map = { carveMaps, carveMapsFrom, heatField, loadHeat, vecNote, freeArt, APP_METAL, APP_METAL_NO_ENV, LEAF_ENV_LIGHT, ENV_W, ENV_H, envPixels, leafEnv, leafOnly, LEAF_ONLY_GLSL, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Map;
 })(typeof window !== 'undefined' ? window : globalThis);

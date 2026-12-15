@@ -291,8 +291,10 @@ namespace DeepCarve.Corel.Proof3D
                     catch (Exception ex) { said.Once("a shape's tags were not read (it is taken as the face)", ex); facts = null; }
                     var c = Proof3DCarve.Classify(facts);
                     if (c == null) { shapes[i].shadow = true; shapes[i].id = 0; continue; }
-                    // leaf shine (2026-12-15): leaf on the shape or on its groups is metal
-                    bool metal = c.Value.Metal || shapes[i].metal;
+                    // leaf shine (2026-12-15): leaf on the shape or on its groups is metal. Classify reads the groups' tags
+                    // too, so its answer stands (a group's paint over a leaf engraving type is paint); the shape's own
+                    // reading (IsLeaf) only where its tags were not read
+                    bool metal = facts != null ? c.Value.Metal : shapes[i].metal;
                     shapes[i].metal = metal;
                     shapes[i].id = ids.Of(c.Value.Cls, metal);
                 }
@@ -1049,9 +1051,13 @@ namespace DeepCarve.Corel.Proof3D
         /// (Proof3DCarve.Classify).</summary>
         private static bool IsLeaf(Shape s)
         {
-            try { if (FaceVectorPure.IsLeafName(EngravingTypes.PaintOf(s)?.Type)) return true; } catch { }
-            try { if (FaceVectorPure.IsLeafName(EngravingTypes.Current((EngravingTypes.Of(s) ?? "").Trim()))) return true; } catch { }
-            try { return FillsPaints.ExactColor(s)?.IsLeaf == true; } catch { return false; }
+            // as Proof3DCarve.Classify: a leaf gradient, or the paint tag; the engraving type only when there is no paint tag
+            // (paint over a leaf engraving type is paint)
+            try { if (FillsPaints.ExactColor(s)?.IsLeaf == true) return true; } catch { }
+            string paint = null;
+            try { paint = EngravingTypes.PaintOf(s)?.Type; } catch { }
+            if (paint != null) return FaceVectorPure.IsLeafName(paint);
+            try { return FaceVectorPure.IsLeafName(EngravingTypes.Current((EngravingTypes.Of(s) ?? "").Trim())); } catch { return false; }
         }
 
         /// <summary>A shape's fill, transparency and outline into <paramref name="vs"/>. A library granite's texture is named

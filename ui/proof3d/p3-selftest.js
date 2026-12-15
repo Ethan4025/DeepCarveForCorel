@@ -1038,6 +1038,14 @@ check(/data-view="reset"/.test(html) && (html.match(/class="primary"/g) || []).l
     check(pm && !pm.metalnessMap && pm.metalness === 0 && !pm.envMap && !into2.children[0].userData.p3leaf, 'dress: a design with no leaf is lit as before (no metal, no surroundings)');
     const fm3 = into3.children[0] && into3.children[0].material;
     check(r3.placed.length === 1 && !r3.carved.length && fm3 && fm3.metalnessMap && fm3.envMap, 'dress: leaf on a design shown flat because it was not read whole still shines');
+    // review (2026-12-15): the surroundings light only the leaf, never the paint, polish or granite beside it (three.js
+    // r128 lights a whole material by its envMap): the shader scales them by the pixel's metal
+    const sh = { fragmentShader: T.ShaderLib.physical.fragmentShader };
+    if (mat && typeof mat.onBeforeCompile === 'function') mat.onBeforeCompile(sh);
+    const at = sh.fragmentShader.indexOf('radiance *= metalnessFactor'), mf = sh.fragmentShader.indexOf('#include <metalnessmap_fragment>');
+    check(at > 0 && mf > 0 && mf < at && sh.fragmentShader.indexOf('iblIrradiance *= metalnessFactor') > 0 && mat.customProgramCacheKey && mat.customProgramCacheKey() === 'p3leafOnly'
+      && fm3.customProgramCacheKey && fm3.customProgramCacheKey() === 'p3leafOnly' && pm.customProgramCacheKey() !== 'p3leafOnly',
+      'dress: leaf\'s surroundings light only the leaf (scaled by its metal, after the metal is read), not the paint beside it');
   }).catch(e => check(false, 'dress (leaf) threw: ' + e.message));
 }
 
