@@ -9,7 +9,7 @@ namespace DeepCarve.Corel.Proof3D
     /// saves the .glb in the order's proofs\3D folder as before, then adds it to the order's documents: the place
     /// "3D Model" when DeepCarve has one, else "Design Proof" (where the proof the customer approves goes). The .usdz stays
     /// on this PC. A refusal never undoes the saved files. What deepcarve.online should do with it (show it on the approval
-    /// page, print its picture on the shop copy and order) is in docs\DesignOnlineConnections.md.
+    /// page, print its picture on the shop copy and order) is in docs\DesignOnlineConnections.html (Google Doc "Connecting deepcarve.design and deepcarve.online").
     /// </summary>
     internal static class Proof3DApproval
     {

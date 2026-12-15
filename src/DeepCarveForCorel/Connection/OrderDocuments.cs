@@ -26,7 +26,7 @@ namespace DeepCarve.Corel.Connection
         public const string DesignProof = "Design Proof";
         public const string CutFile = "Cut File";
         /// <summary>The 3D model of the approval (owner, 2026-12-15): a .glb from the 3D Proof's Make AR file. deepcarve.online
-        /// has no such place yet (docs\DesignOnlineConnections.md); until it has, the model goes into Design Proof.</summary>
+        /// has no such place yet (docs\DesignOnlineConnections.html (Google Doc "Connecting deepcarve.design and deepcarve.online")); until it has, the model goes into Design Proof.</summary>
         public const string Model3D = "3D Model";
 
         /// <summary>The site's upload box takes up to 25 MB.</summary>

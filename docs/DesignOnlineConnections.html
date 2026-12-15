@@ -1,0 +1,161 @@
+<html><body>
+<h1>Connecting deepcarve.design and deepcarve.online</h1>
+<p>Deep Carve · Draft for discussion · 2026-12-15</p>
+
+<h2>Summary</h2>
+<p><b>deepcarve.online stays the one system of record for organizations, users, prices, quotes and orders. deepcarve.design, the CorelDRAW add-in and the Virtual Display read from it and send work back into it; they never keep a second price book or a second customer list.</b> Today the two systems share only a sign-in check and an organization number typed in by hand. To connect them properly, deepcarve.online needs to add five things, in this order:</p>
+<ol>
+<li>A stable link between organizations and users on both sides (one id each, stored on both sides).</li>
+<li>A price-book export and a "price these lines" call, so quotes and price books use the live prices.</li>
+<li>A quote intake that takes a designed monument as one package (from CorelDRAW and from the Virtual Display).</li>
+<li>A "3D Model" place in each order's documents that takes a .glb file, shown on the approval page.</li>
+<li>The 3D picture and the proof printed on the documents deepcarve.online makes: the quote, the order, the shop copy, the approval and the invoice.</li>
+</ol>
+<p>Each section below says what exists today, what should connect, which way the data flows, and what we need from the deepcarve.online team. Items are marked <b>Built</b>, <b>Proposed</b> or <b>Unknown</b>.</p>
+
+<h2>The systems</h2>
+<table border="1" cellpadding="4">
+<tr><th>System</th><th>What it is</th><th>Holds</th></tr>
+<tr><td>deepcarve.online</td><td>Orders, quotes, pricing, production (web app and api.deepcarve.online)</td><td>Organizations, users and permissions, price matrix and markups, quotes, orders, order documents, change requests, production Kanban (beta only)</td></tr>
+<tr><td>deepcarve.design</td><td>Public website, admin (admin.deepcarve.design), design library, price book builder, trial and license server</td><td>Companies and contacts (customer list for the software), trial keys and licenses, design library (granites, paints, leaf, artwork and emblems, fonts, templates), shop settings (.dcsetup), price books</td></tr>
+<tr><td>Virtual Display</td><td>display.deepcarve.design, the walkable 3D monument yard</td><td>Shops, display yards, each shop's monument library (.glb files), quote requests from families</td></tr>
+<tr><td>CorelDRAW add-in</td><td>DeepCarve for CorelDRAW</td><td>Drawings, proofs, plot files and 3D files on the shop's PC; reads and writes deepcarve.online as the signed-in user</td></tr>
+</table>
+
+<h2>The shared ids</h2>
+<p>Every connection below depends on these. Today only the first row is linked, and only by hand.</p>
+<table border="1" cellpadding="4">
+<tr><th>Thing</th><th>deepcarve.online</th><th>deepcarve.design</th><th>Linked today</th><th>Proposed</th></tr>
+<tr><td>Organization</td><td>organization_id (fk_organization_id; JWT claim x-hasura-org-id)</td><td>companies.id (uuid); link table asset_online_orgs</td><td>Built: an admin types the deepcarve.online number on the company page</td><td>deepcarve.online stores our company id too, or sends org changes to us (see Organizations)</td></tr>
+<tr><td>User</td><td>user.id / org_user_id, role, permissions</td><td>contacts.id</td><td>No</td><td>Store online_user_id on contacts, filled at sign-in</td></tr>
+<tr><td>Parent and child accounts</td><td>parent_org_id</td><td>Not used yet (library audience "children" waits for it)</td><td>No</td><td>Read parent_org_id with the org link</td></tr>
+<tr><td>Virtual Display shop</td><td>None</td><td>Display shop id (display server)</td><td>No</td><td>Link the shop to the organization</td></tr>
+<tr><td>License or trial key</td><td>None</td><td>Trial and license keys</td><td>Only checked at restore, nothing stored</td><td>Subscription answer from deepcarve.online (Licenses section)</td></tr>
+<tr><td>Item types</td><td>/api/item-types ids (Base 12, Tablet 13, Slant 14 …)</td><td>Shape Builder shapes; price book item types from the export</td><td>Add-in maps by name</td><td>Use the deepcarve.online ids everywhere</td></tr>
+<tr><td>Granites</td><td>Stone colors and supplier pricing ids</td><td>Library granites (g-jet-black …)</td><td>By name</td><td>Store the deepcarve.online stone color id on each library granite</td></tr>
+</table>
+
+<h2>Sign-in</h2>
+<p><b>Built.</b> The add-in signs in with deepcarve.online's own login page and uses its token (30 days). deepcarve.design checks that token when the add-in asks for the design library (organization in the token must match the linked number, and a small read of /v1/order must answer 200). The token is never stored on our side.</p>
+<p><b>Separate today.</b> The price book, the library page, the shop portal and the Virtual Display use a 6-digit code emailed by deepcarve.design.</p>
+<p><b>Proposed.</b> "Sign in with DeepCarve": deepcarve.design and the Virtual Display accept a deepcarve.online sign-in, so a shop has one account. Needs from deepcarve.online: a sign-in handoff (OAuth-style redirect, or a short-lived signed token) and a stable user id in it.</p>
+
+<h2>Organizations</h2>
+<p><b>Today.</b> deepcarve.design has its own companies list, copied in look (not data) from deepcarve.online's Organization &amp; License screen, with the same organization types (plus Wholesaler). The link to deepcarve.online is one number typed per company.</p>
+<p><b>Connect.</b> deepcarve.online is the source for an organization's name, type, address, parent and active state. deepcarve.design keeps only what deepcarve.online does not have: software licenses, download limits, design library, Virtual Display settings.</p>
+<p><b>Direction.</b> deepcarve.online → deepcarve.design (new or changed organizations). deepcarve.design → deepcarve.online: nothing, except our company id if they want to store it.</p>
+<p><b>Needs from deepcarve.online.</b> A webhook on organization created, changed or deactivated (or a list call with "changed since"), including organization_id, name, type, parent_org_id, is_active. A service account for deepcarve.design to read it.</p>
+
+<h2>Users and contacts</h2>
+<p><b>Today.</b> deepcarve.design contacts (with org admins, team invites and Virtual Display roles) are separate from deepcarve.online users. No user id is shared.</p>
+<p><b>Connect.</b> One person, one record: a deepcarve.online user is matched to our contact by email at first sign-in, and the user id is stored. Roles stay where they belong: ordering and pricing permissions on deepcarve.online; software seats, library and Virtual Display roles on deepcarve.design.</p>
+<p><b>Direction.</b> Both ways, by user id. Invitations sent from our admin (Add people) should create or invite the same person on deepcarve.online once the link exists.</p>
+<p><b>Needs from deepcarve.online.</b> Users in the webhook or list call (id, email, name, role, organization). A call to invite a user to an organization, or agreement that invites stay on deepcarve.online.</p>
+<p><b>Open.</b> Which deepcarve.online permission makes someone a Shape Builder admin: role "admin" or a pricing permission?</p>
+
+<h2>Licenses and subscription</h2>
+<p><b>Built.</b> Trial keys and licenses are on deepcarve.design. After 30 days the add-in needs an active deepcarve.online subscription; today any confirmed sign-in counts ("only active subscribers can log in").</p>
+<p><b>Proposed (built in the add-in, switched off).</b> A signed answer from deepcarve.online: GET /v1/addon/license (or a field in the session) with organization, user, subscription active and end date, offline days, and the shop's setup file version. Needs an RSA signing key on deepcarve.online.</p>
+<p><b>Unknown.</b> deepcarve.design's restore step already calls /v1/addon/license; it is not recorded whether that call exists on production.</p>
+
+<h2>Artwork and the design library</h2>
+<p><b>Built.</b> The library at deepcarve.design/library: granites, paints, leaf, artwork (including the new black-and-white emblems), fonts, CorelDRAW emblems and templates, tags. Each organization sees DeepCarve's stock plus only its own items. The add-in reads it with the deepcarve.online sign-in.</p>
+<p><b>Connect.</b></p>
+<ul>
+<li>deepcarve.online's design editor (/editor) should use the same library, so a design started online and finished in CorelDRAW uses the same granites, fonts and emblems. Proposed: deepcarve.online reads /api/library/catalog for the organization.</li>
+<li>Granites in the library carry the deepcarve.online stone color id, so a design's granite prices correctly.</li>
+<li>"Children" audience: a wholesaler's emblems and templates reach its child accounts once parent_org_id is linked.</li>
+</ul>
+<p><b>Needs from deepcarve.online.</b> Agreement that the library is the one artwork source; a list of stone color ids per granite name.</p>
+
+<h2>Shop settings</h2>
+<p><b>Built.</b> deepcarve.design stores each company's add-in settings file (.dcsetup, 10 versions), synced automatically.</p>
+<p><b>Open.</b> deepcarve.online had been proposed as the host for this file. Recommendation: keep it on deepcarve.design, keyed by the linked organization, and drop the deepcarve.online copy.</p>
+
+<h2>Pricing</h2>
+<p><b>Rule.</b> deepcarve.online is the only price book. Nothing on our side sets a price.</p>
+<p><b>Built.</b></p>
+<ul>
+<li>The add-in reads deepcarve.online's pricing calls (item types, price matrix, markups, stones, finishing, services, adjustments) and keeps a weekly read-only copy.</li>
+<li>The price book builder at admin.deepcarve.design/price-book makes printed and online price books for a shop. It copies deepcarve.online's price math from an uploaded export file (format "deepcarve-pricebook-export", version 1). Today that file is made by our script from the same read calls.</li>
+</ul>
+<p><b>Connect.</b></p>
+<ul>
+<li>An "Export for price book" button on deepcarve.online, or a call our server can read for the organization, so price books update when prices change.</li>
+<li>A "price these lines" call: send line items (item type, size, granite, finishing, services, customer) and get the prices back, without creating a quote. Today the add-in gets prices by sending a quote that is refused with "prices changed", then sending it again.</li>
+<li>Per-customer price books from deepcarve.online's price adjustments.</li>
+<li>The paid price book plan switched on from the deepcarve.online plan instead of by hand.</li>
+</ul>
+<p><b>Direction.</b> deepcarve.online → everything else.</p>
+<p><b>Needs from deepcarve.online.</b> The export (or a read call with a service account), the "price these lines" call, and which customer adjustments are standing ones.</p>
+
+<h2>Quotes</h2>
+<p><b>Built.</b> The add-in's Shape Builder creates draft quotes on deepcarve.online (POST /api/quoting) with the line items, and a note holding the design package. It never sends a quote to a family.</p>
+<p><b>Built, not connected.</b> Virtual Display quote requests: a family picks a monument in a shop's yard and asks for a quote. The request is saved on the display server and emailed to the shop; it does not reach deepcarve.online.</p>
+<p><b>Connect.</b></p>
+<ul>
+<li>One quote intake for a designed monument: line items plus the design package (proof picture, 3D model, CorelDRAW file name, inscription) as real fields instead of a note.</li>
+<li>Virtual Display requests become draft quotes on deepcarve.online for the shop's organization, with reference "Showroom: &lt;monument&gt;", the family's contact details and the monument's 3D model.</li>
+<li>The quote page and the quote PDF show the proof picture and the 3D model.</li>
+<li>Quote confirmed → order: the proof, picture and 3D model carry into the order's documents.</li>
+</ul>
+<p><b>Direction.</b> Add-in and Virtual Display → deepcarve.online (new quotes); deepcarve.online → shops (quote status back to the portal).</p>
+<p><b>Needs from deepcarve.online.</b> Package fields on a quote; a call for a Virtual Display request (who owns the draft, and a new-quote notice to the shop); documents on quotes that take .glb.</p>
+
+<h2>Orders and order documents</h2>
+<p><b>Built.</b> The add-in lists the shop's orders, reads the inscription, watches status changes, and uploads files into the order's document places by name:</p>
+<table border="1" cellpadding="4">
+<tr><th>Place (id on production)</th><th>What goes there</th><th>State</th></tr>
+<tr><td>Design Proof (20)</td><td>Proofs (PDF, PNG, JPG), including the 3D proof picture</td><td>Built, used live</td></tr>
+<tr><td>Cut File (4)</td><td>Plot files (SVG; PLT and EPS stay on the PC)</td><td>Built</td></tr>
+<tr><td>Etching (167), Ceramic Design (194), Production Etching (185), Production Ceramic (186), Original Photo (166)</td><td>Photo work</td><td>Built, not tried live</td></tr>
+<tr><td>Family Approval (19), Cemetery Approval (107), Designs Misc (188), Approvals Misc (190)</td><td>Signed approvals and other files</td><td>Proposed</td></tr>
+<tr><td>3D Model (new)</td><td>The approval's 3D model (.glb)</td><td>Add-in ready; place needed on deepcarve.online</td></tr>
+</table>
+<p>deepcarve.online takes PDF, DOC, DOCX, TXT, JPG, PNG, GIF, WebP, SVG and DXF up to 25 MB. It refuses .glb today.</p>
+<p><b>Needs from deepcarve.online.</b> The shape of a document's file list and a download link (so the add-in can show and fetch the customer's files); a notes read call; agreement on the places above.</p>
+
+<h2>Proofs, approvals and the 3D model</h2>
+<p><b>The goal (owner, 2026-12-15).</b> The 3D model is part of the approval document on deepcarve.online and is exported from CorelDRAW.</p>
+<p><b>Built in the add-in (branch glb-approval, not released).</b> In the 3D Proof window:</p>
+<ul>
+<li><b>Save Picture</b> saves the turned 3D view as a new proof version and uploads it to Design Proof (already live).</li>
+<li><b>Make AR file</b> saves a .glb (Android, web) and a .usdz (iPhone, iPad) at real size in the order's folder. With <b>Add to approval</b> ticked, the .glb also goes to the order's documents: the "3D Model" place when the order has one, else Design Proof. Until deepcarve.online takes .glb files, the add-in says plainly that it was refused and keeps the file on the PC.</li>
+</ul>
+<p><b>Needs from deepcarve.online.</b></p>
+<ol>
+<li>A "3D Model" document place on orders and quotes (Designs group) that takes .glb (model/gltf-binary) and .usdz (model/vnd.usdz+zip), 25 MB.</li>
+<li>The approval page shows the 3D model in a viewer the family can turn (for example the model-viewer web component), next to the proof, with "View in your space" on phones.</li>
+<li>Approval records which proof version and which 3D model the family approved (clientConfirmation), so production works from the approved files only.</li>
+<li>A picture of the 3D model (the latest Save Picture image, or a picture made from the .glb) is printed on every document deepcarve.online makes for the order: the quote, the order confirmation, the shop copy (work order), the approval, the invoice and the delivery ticket.</li>
+<li>The approval email to the family links to the 3D model.</li>
+</ol>
+<p><b>Also connected.</b> The same .glb can go to the shop's Virtual Display library (Add to Display, built), so an approved monument can be shown in the yard.</p>
+
+<h2>Change requests</h2>
+<p><b>Built, off by default.</b> After a new proof on a Confirmed or Production order, the add-in can send a change request (POST /api/order-requests) with the differences; prices are left for DeepCarve to set. Tried once on beta.</p>
+<p><b>Needs from deepcarve.online.</b> Agreement to turn it on for production, and whether the new proof and 3D model should attach to the request.</p>
+
+<h2>Production</h2>
+<p><b>Built in the add-in, beta only.</b> Stage tabs read deepcarve.online's production Kanban (steps, line items per step, move to next). Production deepcarve.online has no Kanban yet.</p>
+<p><b>Needs from deepcarve.online.</b> The Kanban on production; when an entry reached its step; the answers for sign-off, QA and blocked items; the Cut File and 3D Model shown on the production card.</p>
+
+<h2>Virtual Display</h2>
+<p><b>Built.</b> display.deepcarve.design runs on its own server with its own shops, yards and libraries. It is a paid feature but nothing enforces payment.</p>
+<p><b>Connect.</b> Link each shop to its organization; switch the feature on from the deepcarve.online plan; send quote requests into deepcarve.online (Quotes); accept the deepcarve.online sign-in.</p>
+<p><b>Decision needed.</b> An earlier spec had deepcarve.online host the showroom tables and .glb files. The display server now does this. Recommendation: keep the display server as the host and connect it by organization id.</p>
+
+<h2>Open questions</h2>
+<ol>
+<li>Who on the deepcarve.online side builds these, and in what order? The order in the summary is our recommendation.</li>
+<li>Webhooks or a "changed since" list for organizations and users?</li>
+<li>Which permission makes a Shape Builder admin?</li>
+<li>Will deepcarve.online add the "3D Model" place, and should the family's approval cover the 3D model as well as the proof?</li>
+<li>Which documents print the 3D picture: all of quote, order, shop copy, approval, invoice, delivery ticket, or only some?</li>
+<li>Price books: an export button or a live read call?</li>
+<li>Is the "prices changed" retry acceptable until "price these lines" exists?</li>
+<li>Who owns a draft quote made from a Virtual Display request, and how is the shop told?</li>
+<li>Does /v1/addon/license exist on production, and which form of the subscription answer will deepcarve.online use?</li>
+<li>Does the design library become the artwork source for deepcarve.online's own design editor?</li>
+</ol>
+</body></html>
