@@ -125,6 +125,80 @@ namespace DeepCarve.Corel.Proof3D
         }
 
         /// <summary>
+        /// A linear fountain fill for the page (leaf shine, owner 2026-12-15: "The leaf is also not shiny any more on the 3D
+        /// proof"): { angle (degrees, counter-clockwise, CorelDRAW's), stops: [[#rrggbb, position 0..100] ...] } sorted by
+        /// position, at most <see cref="MaxStops"/>; p3-vec.js draws it across the shape's box. Null when fewer than two
+        /// stops are read. From 2026-12-09 to this fix a fountain was sent as one averaged colour, so leaf showed as flat paint.
+        /// </summary>
+        public static JObject GradOf(double angle, IEnumerable<(string Hex, double Pos)> stops)
+        {
+            var list = Stops(stops);
+            if (list.Count < 2) return null;
+            double a = double.IsNaN(angle) || double.IsInfinity(angle) ? 0 : angle % 360;
+            if (a < 0) a += 360;
+            var arr = new JArray();
+            foreach (var st in list) arr.Add(new JArray(st.Hex, Math.Round(st.Pos, 2)));
+            return new JObject { ["angle"] = Math.Round(a, 2), ["stops"] = arr };
+        }
+
+        public const int MaxStops = 32;
+
+        // the stops kept: #rrggbb only, positions clamped to 0..100, sorted (stable), the same stop met twice kept once
+        private static List<(string Hex, double Pos)> Stops(IEnumerable<(string Hex, double Pos)> stops)
+        {
+            var list = new List<(string Hex, double Pos)>();
+            int i = 0;
+            foreach (var st in (stops ?? Enumerable.Empty<(string, double)>())
+                .Select(x => (Hex: x.Item1, Pos: double.IsNaN(x.Item2) ? 0 : Math.Max(0, Math.Min(100, x.Item2)), I: i++))
+                .OrderBy(x => x.Pos).ThenBy(x => x.I).ToList())
+            {
+                if (st.Hex == null || st.Hex.Length != 7 || st.Hex[0] != '#') continue;
+                var hex = st.Hex.ToLowerInvariant();
+                if (list.Count > 0 && list[list.Count - 1].Hex == hex && Math.Abs(list[list.Count - 1].Pos - st.Pos) < 1e-9) continue;
+                list.Add((hex, st.Pos));
+            }
+            if (list.Count > MaxStops)
+            {
+                // evenly thinned, the ends kept
+                var thin = new List<(string Hex, double Pos)>();
+                for (int k = 0; k < MaxStops; k++) thin.Add(list[(int)Math.Round(k * (list.Count - 1) / (double)(MaxStops - 1))]);
+                list = thin;
+            }
+            return list;
+        }
+
+        /// <summary>The average colour of a fountain's stops over its length (each stretch between two stops counts by its
+        /// length), or null when none is read: the shape's colour where its gradient is not drawn.</summary>
+        public static string MixStops(IEnumerable<(string Hex, double Pos)> stops)
+        {
+            var list = Stops(stops);
+            if (list.Count == 0) return null;
+            if (list.Count == 1) return list[0].Hex;
+            int[] P(string h) => new[] { Convert.ToInt32(h.Substring(1, 2), 16), Convert.ToInt32(h.Substring(3, 2), 16), Convert.ToInt32(h.Substring(5, 2), 16) };
+            var sum = new double[3];
+            double len = 0;
+            // the end colours carry on flat to 0 and 100
+            var all = new List<(string Hex, double Pos)>();
+            if (list[0].Pos > 0) all.Add((list[0].Hex, 0));
+            all.AddRange(list);
+            if (list[list.Count - 1].Pos < 100) all.Add((list[list.Count - 1].Hex, 100));
+            for (int i = 0; i + 1 < all.Count; i++)
+            {
+                double w = all[i + 1].Pos - all[i].Pos;
+                if (w <= 0) continue;
+                var a = P(all[i].Hex); var b = P(all[i + 1].Hex);
+                for (int c = 0; c < 3; c++) sum[c] += (a[c] + b[c]) / 2.0 * w;
+                len += w;
+            }
+            if (len <= 0) return list[list.Count - 1].Hex;
+            return "#" + string.Concat(sum.Select(v => Math.Max(0, Math.Min(255, (int)Math.Round(v / len))).ToString("x2")));
+        }
+
+        /// <summary>True for a paint or engraving type that is metal leaf (Gold leaf, Silver leaf, Copper leaf, or a shop's
+        /// own leaf from the design library).</summary>
+        public static bool IsLeafName(string name) => !string.IsNullOrEmpty(name) && name.IndexOf("leaf", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>
         /// The reading's limits: at most <see cref="MaxShapes"/> shapes and <see cref="MaxNodes"/> path points in one call, and
         /// <see cref="FaceMs"/> per face, <see cref="CallMs"/> per call. Past one, <see cref="Spend"/> says false and the face is
         /// "partial" (drawn flat, "design too detailed for the live view"). The clock is given in the self-test.
@@ -178,6 +252,10 @@ namespace DeepCarve.Corel.Proof3D
             public bool shadow;
             /// <summary>Live CorelDRAW text (lettering). Add to Display (2026-12-12) leaves it out when the lettering is not wanted.</summary>
             public bool text;
+            /// <summary>A linear fountain fill (<see cref="GradOf"/>), drawn by the page; fill is then its average.</summary>
+            public JObject grad;
+            /// <summary>Metal leaf (its paint tag, a leaf engraving type, or a leaf gradient): the 3D views make it shine.</summary>
+            public bool metal;
         }
 
         /// <summary>The outline of a shape as the page reads it: { color, w (inches), behind }.</summary>
@@ -207,6 +285,8 @@ namespace DeepCarve.Corel.Proof3D
                 var o = new JObject { ["d"] = s.d, ["rule"] = s.rule, ["fill"] = s.fill, ["granite"] = s.granite, ["a"] = Math.Round(s.a, 3), ["line"] = s.line, ["id"] = s.id, ["src"] = s.src };
                 if (s.shadow) o["shadow"] = true;
                 if (s.text) o["text"] = true;
+                if (s.grad != null) o["grad"] = s.grad;
+                if (s.metal) o["metal"] = true;
                 list.Add(o);
             }
             var cls = classes == null ? new JArray() : JArray.FromObject(classes);
@@ -244,6 +324,7 @@ namespace DeepCarve.Corel.Proof3D
             {
                 Add(s.d); Add(s.fill); Add(s.granite?.ToString(Newtonsoft.Json.Formatting.None)); Add(s.a.ToString("R", CultureInfo.InvariantCulture));
                 Add(s.line?.ToString(Newtonsoft.Json.Formatting.None)); Add(s.id.ToString(CultureInfo.InvariantCulture)); Add(s.shadow ? "s" : "");
+                Add(s.grad?.ToString(Newtonsoft.Json.Formatting.None)); Add(s.metal ? "m" : "");
             }
             Add(classes); Add(more);
             return h.ToString("x16");

@@ -718,8 +718,9 @@ const M = require(path.join(here, 'p3-map.js'));
         'dress: a design with a mask is shown carved: ' + JSON.stringify(r.notes));
       const st = m && m.userData.p3carve && m.userData.p3carve.stats;
       check(st && st.min < -0.05 && st.ids.length === 1 && st.ids[0] === 1, 'dress: the carving cuts the letters in: ' + JSON.stringify(st));
-      // review 2026-12-09: leaf at half metal in the app (no reflections there); whole in the AR files (P3Export.collect)
-      check(mat && mat.metalness === M.APP_METAL && M.APP_METAL < 1, 'dress: leaf is half metal in the app views, not nearly black');
+      // leaf shine (owner 2026-12-15): leaf is whole metal in the app too, with surroundings to reflect (half was flat paint)
+      check(mat && mat.metalness === M.APP_METAL && M.APP_METAL === 1 && mat.envMap && mat.envMap.mapping === T.EquirectangularReflectionMapping && m.userData.p3leaf && m.userData.p3leaf.env,
+        'dress: carved leaf is whole metal with its surroundings to reflect (leaf shine)');
       // review 2026-12-09: every texture of a carved design is freed, each once
       const freed = new Map();
       ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap'].forEach(k => { const t = mat[k]; if (t && !t.p3wrapped) { t.p3wrapped = true; const d = t.dispose.bind(t); t.dispose = () => { freed.set(t, (freed.get(t) || 0) + 1); d(); }; } });
@@ -948,6 +949,96 @@ check(/data-view="reset"/.test(html) && (html.match(/class="primary"/g) || []).l
   check(half && Math.abs(half[Math.floor(6 * 10) * r.cw + 50] + 0.5 * (1 - 128 / 255)) < 1e-6, 'shape carving: two heatmaps, the deeper one counts');
   const map = fs.readFileSync(path.join(here, 'p3-map.js'), 'utf8');
   check(/loadHeat\(a\.carve\.heat/.test(map) && /loadHeat\(vec\.heat/.test(map), 'shape carving: both the picture and the vector faces read their heatmaps');
+}
+
+// leaf shine (owner, 2026-12-15: "The leaf is also not shiny any more on the 3D proof"): since 2026-12-09 a leaf gradient
+// came as one averaged colour and leaf was half metal with nothing to reflect, so it looked like flat paint. Now the page
+// draws the gradient (p3-vec.js), leaf is metal whether carved or not (P3Vec.metalMap), and it reflects P3Map.envPixels.
+{
+  const PV = require(path.join(here, 'p3-vec.js'));
+  const T = require(path.join(ui, 'shapebuilder', 'vendor', 'three.min.js'));
+  // (stand-ins when a helper is missing, so a build without the fix lists what fails instead of stopping)
+  const gradLine = PV.gradLine || (() => []), pathBox = PV.pathBox || (() => null), metalMap = PV.metalMap || (() => null);
+  const envPixels = M.envPixels || ((w, h) => new Uint8ClampedArray(w * h * 4)), leafEnv = M.leafEnv || (() => null);
+  const GOLD = [['#8a6a1f', 0], ['#e9c766', 18], ['#b8902f', 36], ['#f7e7a6', 52], ['#a57c25', 70], ['#e2be5c', 86], ['#9c7726', 100]];
+  const leafShape = { d: 'M 1 1 L 3 1 L 3 3 L 1 3 Z', rule: 'evenodd', fill: '#c39f4c', grad: { angle: 45, stops: GOLD }, metal: true, a: 1, id: 1 };
+  // the gradient line: across the box through its middle, at CorelDRAW's angle (counter-clockwise, y up)
+  const L45 = gradLine([1, 1, 3, 3], 45), L0 = gradLine([0, 0, 4, 2], 0), L90 = gradLine([0, 0, 4, 2], 90);
+  const nearAll = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  check(nearAll(L45, [1, 1, 3, 3]) && nearAll(L0, [0, 1, 4, 1]) && nearAll(L90, [2, 0, 2, 2]), 'leaf: a linear fountain runs across the shape\'s box at its angle: ' + JSON.stringify([L45, L0, L90]));
+  check(JSON.stringify(pathBox('M 1 1 L 3 1 C 4 1 4 3 3 3 Z')) === '[1,1,4,3]' && pathBox('') === null, 'leaf: a path\'s box (curve controls in)');
+  // drawn as its gradient, every stop in its place (before: one flat colour)
+  const made = [];
+  const cx = { save() {}, restore() {}, setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, bezierCurveTo() {}, closePath() {}, stroke() {},
+    fill() { made.push(this.fillStyle); },
+    createLinearGradient(x0, y0, x1, y1) { const g = { line: [x0, y0, x1, y1], stops: [], addColorStop(p, c) { this.stops.push([p, c]); } }; return g; } };
+  PV.drawColour(cx, { shapes: [leafShape, { d: 'M 0 0 L 1 0 L 1 1 Z', fill: '#123456', id: 2 }] }, { ppi: 10, dx: 0, dy: 0, dh: 40, dw: 40 }, new Map(), { carve: false });
+  const lg = made[0];
+  check(lg && typeof lg === 'object' && nearAll(lg.line, [1, 1, 3, 3]) && lg.stops.length === 7 && lg.stops[3][0] === 0.52 && lg.stops[3][1] === '#f7e7a6' && made[1] === '#123456',
+    'leaf: a leaf gradient is drawn with its light and dark bands, not one averaged colour: ' + JSON.stringify(made));
+  made.length = 0;
+  PV.drawColour(Object.assign({}, cx, { createLinearGradient: undefined }), { shapes: [leafShape] }, { ppi: 10, dx: 0, dy: 0, dh: 40, dw: 40 }, new Map(), {});
+  check(made[0] === '#c39f4c', 'leaf: with no gradient to draw, its average colour');
+  // the metal map with no carving: leaf B = 255 (metal) G = 64 (smooth); a shape over it hides it; no leaf: none
+  const m = { ppi: 10, ox: 0, oy: 40 };
+  const mm = metalMap({ shapes: [leafShape, { d: 'M 2.5 2.5 L 3 2.5 L 3 3 L 2.5 3 Z', fill: '#000000', id: 2 }] }, 40, 40, m, 0.6);
+  const px = (x, y) => [mm[(y * 40 + x) * 4 + 1], mm[(y * 40 + x) * 4 + 2]];
+  check(mm && px(15, 25).join() === '64,255' && px(5, 5).join() === '153,0' && px(28, 12).join() === '153,0', 'leaf: its metal map with no carving (leaf metal and smooth, the rest the face\'s roughness, a shape over it hides it)');
+  check(metalMap({ shapes: [{ d: leafShape.d, fill: '#ff0000', id: 1 }] }, 40, 40, m, 0.6) === null, 'leaf: no leaf, no metal map');
+  const byClass = metalMap({ shapes: [{ d: leafShape.d, fill: '#ff0000', id: 1 }], classes: [{ id: 1, cls: 'vcut', metal: true }] }, 40, 40, m, 0.6);
+  check(byClass && byClass[(25 * 40 + 15) * 4 + 2] === 255, 'leaf: a metal class makes its shapes leaf too');
+  // the surroundings leaf reflects: a bright sky and soft lights, a darker ground, strong light and dark (metal shows contrast)
+  const W = 128, H = 64, env = envPixels(W, H);
+  const lum = (x, y) => { const o = (y * W + x) * 4; return 0.2126 * env[o] + 0.7152 * env[o + 1] + 0.0722 * env[o + 2]; };
+  const at = d => { const l = Math.hypot(d[0], d[1], d[2]); const lon = Math.atan2(d[2] / l, d[0] / l), lat = Math.asin(d[1] / l);
+    return lum(Math.min(W - 1, Math.floor((lon / (2 * Math.PI) + 0.5) * W)), Math.min(H - 1, Math.floor((0.5 - lat / Math.PI) * H))); };
+  let lo = 255, hi = 0, top = 0, bottom = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = lum(x, y); lo = Math.min(lo, v); hi = Math.max(hi, v); if (y < H / 4) top += v; if (y >= 3 * H / 4) bottom += v; }
+  check(env.length === W * H * 4 && hi > 245 && lo < 90 && top > bottom * 1.5, 'leaf: the surroundings have bright lights, dark places, and a sky brighter than the ground: ' + [lo, hi].map(Math.round));
+  // a V-cut letter seen from the front: its two walls (45 degrees, one facing up, one down) reflect different things, so its
+  // leaf shows light and dark as real leaf does (the reflection of the view (0, 0, -1) off each wall's normal)
+  const refl = n => { const v = [0, 0, -1], k = 2 * (v[0] * n[0] + v[1] * n[1] + v[2] * n[2]); return [v[0] - k * n[0], v[1] - k * n[1], v[2] - k * n[2]]; };
+  const s2 = Math.SQRT1_2, up = at(refl([0, s2, s2])), down = at(refl([0, -s2, s2]));
+  check(up - down > 80, 'leaf: a V-cut\'s upper and lower walls reflect light and dark (' + Math.round(up) + ' / ' + Math.round(down) + ')');
+  // the surroundings are made once and shared (never freed with a design)
+  const fakeCanvas = () => { const c = { width: 0, height: 0 }; c.getContext = () => ({ createImageData(w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; }, putImageData() {} }); return c; };
+  const e1 = leafEnv(T, { canvas: fakeCanvas }), e2 = leafEnv(T, { canvas: fakeCanvas });
+  check(e1 && e1 === e2 && e1.mapping === T.EquirectangularReflectionMapping && e1.encoding === T.sRGBEncoding && leafEnv(null, {}) === null, 'leaf: the surroundings picture is made once, as an equirectangular sRGB envMap');
+  const freedEnv = [];
+  const fm = new T.MeshStandardMaterial(); fm.envMap = { dispose() { freedEnv.push(1); } };
+  M.freeArt(fm);
+  check(!freedEnv.length, 'leaf: freeing a design leaves the shared surroundings alone');
+
+  // dress: leaf shines when the design is shown flat (carving off) too: its own metal map, whole metal, the surroundings
+  const V = (x, y) => ({ x, y }), rect = [V(0, 0), V(4, 0), V(4, 4), V(0, 4)];
+  const fd = M.facetData({ key: 'l.front', name: 'Front', look: 'polished', w: 4, h: 4, pos: [0, 0, 0],
+    items: [{ x: 0, w: 4, h: 4, x0: 0, y0: 0, src: { poly: rect, holes: [], cap: q => [q.x - 2, q.y, 1], n: [0, 0, 1] } }] });
+  const G = new T.Group(), box = new T.Mesh(new T.BoxGeometry(4, 4, 0.0001), new T.MeshStandardMaterial()); box.position.set(0, 2, 1); box.userData = { key: 'l.front' }; G.add(box);
+  const built = Object.assign({ group: G, faces: [fd] }, M.keyInfo(T, G));
+  const canvas = () => {
+    const c = { width: 0, height: 0 };
+    const buf = () => { if (!c.data || c.data.length !== c.width * c.height * 4) c.data = new Uint8ClampedArray(c.width * c.height * 4); return c.data; };
+    c.getContext = () => Object.assign(Object.create(cx), { clearRect() { buf().fill(0); }, getImageData(x, y, w, h) { return { data: buf().slice(0, w * h * 4) }; }, putImageData(im) { buf().set(im.data); },
+      createImageData(w, h) { return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h }; } });
+    return c;
+  };
+  const vec = { v: 1, box: [0, 0, 4, 4], hash: 'leaf1', partial: false, skipped: {}, shapes: [leafShape], classes: [{ id: 1, cls: 'vcut', profile: 'v', depth: 0.125, metal: true }] };
+  const plainVec = { v: 1, box: [0, 0, 4, 4], hash: 'leaf2', partial: false, skipped: {}, shapes: [{ d: leafShape.d, fill: '#ff0000', id: 1 }], classes: [{ id: 1, cls: 'vcut', profile: 'v', depth: 0.125, metal: false }] };
+  const into = new T.Group(), into2 = new T.Group(), into3 = new T.Group();
+  Promise.all([
+    M.dress(built, [{ key: 'l.front', label: 'Front', face: [4, 4], vec }], { T, canvas, carve: false, into }),
+    M.dress(built, [{ key: 'l.front', label: 'Front', face: [4, 4], vec: plainVec }], { T, canvas, carve: false, into: into2 }),
+    M.dress(built, [{ key: 'l.front', label: 'Front', face: [4, 4], vec: Object.assign({}, vec, { hash: 'leaf3', skipped: { powerclip: 1 } }) }], { T, canvas, into: into3 })
+  ]).then(([r1, r2, r3]) => {
+    const mat = into.children[0] && into.children[0].material;
+    check(r1.placed.length === 1 && !r1.carved.length && mat && mat.metalnessMap && mat.roughnessMap === mat.metalnessMap && mat.metalness === 1 && mat.envMap && mat.envMapIntensity > 0
+      && into.children[0].userData.p3leaf && !into.children[0].userData.p3leaf.carved,
+      'dress: leaf shown flat (carving off) is whole metal and reflects its surroundings');
+    const pm = into2.children[0] && into2.children[0].material;
+    check(pm && !pm.metalnessMap && pm.metalness === 0 && !pm.envMap && !into2.children[0].userData.p3leaf, 'dress: a design with no leaf is lit as before (no metal, no surroundings)');
+    const fm3 = into3.children[0] && into3.children[0].material;
+    check(r3.placed.length === 1 && !r3.carved.length && fm3 && fm3.metalnessMap && fm3.envMap, 'dress: leaf on a design shown flat because it was not read whole still shines');
+  }).catch(e => check(false, 'dress (leaf) threw: ' + e.message));
 }
 
 // the dress checks above finish a moment later (promises): said once they are done

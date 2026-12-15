@@ -137,6 +137,8 @@ namespace DeepCarve.Corel.Proof3D
             /// <summary>The shop finish its fill shows (Lettering, Polish, Frost, Dusted ...), or null.</summary>
             public string FillFinish;
             public bool IsText, IsBitmap;
+            /// <summary>Its fill is a leaf gradient (FillsPaints.ExactColor), e.g. put on by hand from the palette.</summary>
+            public bool LeafFill;
         }
 
         /// <summary>A shape's cut class and whether it is metal (leaf); null: left off the mask (a sunk panel's drawn shadow).</summary>
@@ -144,7 +146,10 @@ namespace DeepCarve.Corel.Proof3D
         {
             if (f == null) return ("surface", false);
             if (f.Panel == PanelsBuilder.Shadow) return null;
-            bool metal = (f.Paint ?? "").IndexOf("leaf", StringComparison.OrdinalIgnoreCase) >= 0;
+            // leaf shine (owner 2026-12-15): leaf by its paint tag, by its leaf gradient (put on by hand), or, with no paint
+            // tag, by its engraving type (Gold leaf ...)
+            bool metal = FaceVectorPure.IsLeafName(f.Paint) || f.LeafFill
+                || (f.Paint == null && FaceVectorPure.IsLeafName(EngravingTypes.Current((f.Engrave ?? "").Trim())));
             string Cls()
             {
                 var look = EngravingTypes.Current((f.Look ?? "").Trim());
@@ -292,6 +297,7 @@ namespace DeepCarve.Corel.Proof3D
                     if (p != null) { f.Paint = p.Type; break; }
                 }
                 if (f.Paint == null) { try { f.Paint = EmblemColours.LinePaintOf(leaf)?.Type; } catch (Exception ex) { Fail("a line's paint was not read", ex); } }
+                try { f.LeafFill = FillsPaints.ExactColor(leaf)?.IsLeaf == true; } catch (Exception ex) { Fail("a shape's leaf fill was not read", ex); }
                 try { f.Finish = FillsFinishes.Of(leaf); } catch (Exception ex) { Fail("a finish swatch was not read", ex); }
                 f.IsText = ToolKit.IsText(leaf);
                 try { f.IsBitmap = leaf.Type == cdrShapeType.cdrBitmapShape; } catch (Exception ex) { Fail("a shape's type was not read", ex); }

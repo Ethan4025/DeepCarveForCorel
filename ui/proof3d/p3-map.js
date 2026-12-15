@@ -22,6 +22,9 @@
  * mask (art.carve, Proof3DCarve.cs) gets a normal map, an occlusion map and, for leaf, a metal map made by p3-carve.js, so
  * its letters and panels are lit as cut into the face (or raised); the stone's own mesh is not changed. A mask that cannot
  * be read leaves the design flat, with a note.
+ * Leaf shine (owner, 2026-12-15: "The leaf is also not shiny any more on the 3D proof"): leaf is whole metal and reflects a
+ * surroundings picture made here (P3Map.envPixels: sky, ground, soft lights; P3Map.leafEnv), carved or flat; a design with
+ * no leaf is lit as before.
  */
 (function (root) {
   'use strict';
@@ -386,8 +389,89 @@
     return { normal: tex(m.normal), ao: tex(m.ao), mr: m.mr ? tex(m.mr) : null, stats: m.stats, w, h };
   }
 
+  /* ------------------------------------------------------------ leaf's surroundings (pure) */
+  /* leaf shine (owner, 2026-12-15): metal shows what is round it, and the app's views had nothing round the stone, so leaf
+     (half metal then) looked like flat paint. This is a surroundings picture for leaf to reflect: an equirectangular
+     picture (three.js's layout: column u = atan2(z, x) / 2pi + 0.5, row 0 the top, y up), w x h sRGB bytes: a bright sky
+     above the horizon, a darker ground below, soft lights (the strongest high in front, where the stone faces), and a dark
+     wall to one side, so a carved letter's walls, each turned its own way, catch light and dark as real leaf does.
+     -> Uint8ClampedArray (w * h * 4) */
+  const ENV_W = 512, ENV_H = 256;
+  const ENV_LIGHTS = [
+    { d: [0.35, 0.55, 0.75], r: 0.32, k: 1.0 },     // the main soft light, high in front
+    { d: [-0.3, 0.85, 0.45], r: 0.10, k: 1.0 },     // the sun, small and high
+    { d: [-0.85, 0.3, 0.42], r: 0.42, k: 0.65 },    // a fill light to the left
+    { d: [0.2, 0.35, -0.92], r: 0.40, k: 0.8 }      // behind, for the back and the edges
+  ];
+  const ENV_DARK = [{ d: [0.92, 0.12, 0.35], r: 0.38, k: 0.65 }];   // a dark wall to the right
+  function envPixels(w, h) {
+    w = Math.max(2, w | 0); h = Math.max(2, h | 0);
+    const out = new Uint8ClampedArray(w * h * 4);
+    const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+    const lights = ENV_LIGHTS.map(l => Object.assign({}, l, { d: norm(l.d) })), darks = ENV_DARK.map(l => Object.assign({}, l, { d: norm(l.d) }));
+    const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const HOR = [236, 237, 238], ZEN = [150, 172, 205], NEAR = [150, 143, 132], FAR = [72, 69, 65];
+    for (let y = 0; y < h; y++) {
+      const lat = (0.5 - (y + 0.5) / h) * Math.PI, cl = Math.cos(lat), sl = Math.sin(lat);
+      for (let x = 0; x < w; x++) {
+        const lon = ((x + 0.5) / w - 0.5) * 2 * Math.PI, dir = [cl * Math.cos(lon), sl, cl * Math.sin(lon)];
+        const t = lat / (Math.PI / 2);
+        let c = t >= 0 ? mix(HOR, ZEN, Math.pow(t, 0.6)) : mix(NEAR, FAR, Math.pow(-t, 0.5));
+        // a soft horizon, not a hard line
+        if (Math.abs(t) < 0.04) c = mix(NEAR, HOR, (t + 0.04) / 0.08);
+        for (const d of darks) {
+          const ang = Math.acos(Math.max(-1, Math.min(1, dir[0] * d.d[0] + dir[1] * d.d[1] + dir[2] * d.d[2])));
+          const f = d.k * Math.exp(-(ang * ang) / (2 * d.r * d.r));
+          c = mix(c, [40, 40, 42], f);
+        }
+        for (const l of lights) {
+          const ang = Math.acos(Math.max(-1, Math.min(1, dir[0] * l.d[0] + dir[1] * l.d[1] + dir[2] * l.d[2])));
+          const f = l.k * Math.exp(-(ang * ang) / (2 * l.r * l.r));
+          c = mix(c, [255, 252, 246], Math.min(1, f));
+        }
+        const o = (y * w + x) * 4;
+        out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = 255;
+      }
+    }
+    return out;
+  }
+
   /* ------------------------------------------------------------ in the docker (three.js) */
-  const APP_METAL = 0.5;          // leaf's metalness in the app's own views (no environment map there)
+  // leaf shine (2026-12-15): leaf is whole metal in the app's views now that it has surroundings to reflect (leafEnv); half
+  // (as before) only where that picture cannot be made, so it is never nearly black. The AR files keep whole metal.
+  const APP_METAL = 1, APP_METAL_NO_ENV = 0.5, LEAF_ENV_LIGHT = 1.4;
+  const envKept = new WeakMap();
+  /* the surroundings leaf reflects (envPixels) as a three.js texture, made once per three.js and reused by every design (never
+     freed with a design: P3Map.freeArt leaves envMap alone); three.js r128 turns an equirectangular envMap into a cube map
+     with its own mip levels, so rough leaf blurs it. null when no canvas with pixels can be had. */
+  function leafEnv(T, opts) {
+    if (!T || typeof T.CanvasTexture !== 'function') return null;
+    const key = typeof T === 'object' || typeof T === 'function' ? T : null;
+    if (key && envKept.has(key)) return envKept.get(key);
+    let t = null;
+    try {
+      const c = opts && typeof opts.canvas === 'function' ? opts.canvas() : null;
+      const x = c && c.getContext && c.getContext('2d');
+      if (x && typeof x.createImageData === 'function' && typeof x.putImageData === 'function') {
+        c.width = ENV_W; c.height = ENV_H;
+        const im = x.createImageData(ENV_W, ENV_H); im.data.set(envPixels(ENV_W, ENV_H)); x.putImageData(im, 0, 0);
+        t = new T.CanvasTexture(c);
+        t.mapping = T.EquirectangularReflectionMapping;
+        t.encoding = T.sRGBEncoding;
+        t.userData = Object.assign({}, t.userData, { p3leafEnv: true });
+      }
+    } catch (e) { t = null; }
+    if (key && t) envKept.set(key, t);
+    return t;
+  }
+
+  /* a w x h rgba map as a three.js texture (the carving maps' way) */
+  function rgbaTex(T, opts, rgba, w, h) {
+    const c = opts.canvas(); c.width = w; c.height = h;
+    const x = c.getContext('2d'), im = x.createImageData(w, h); im.data.set(rgba); x.putImageData(im, 0, 0);
+    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.ClampToEdgeWrapping; t.anisotropy = 4;
+    return t;
+  }
 
   // the host of a picture address, for a note (never the whole address)
   function hostOf(url) { try { return new URL(url, (typeof location !== 'undefined' && location.href) || 'https://deepcarve.local/').host || '?'; } catch (e) { return '?'; } }
@@ -464,7 +548,7 @@
         continue;
       }
       const rough = built.rough && typeof built.rough[a.key] === 'number' ? built.rough[a.key] : 0.6;
-      let r, cv, carve = null;
+      let r, cv, carve = null, leafMap = null;
       if (a.vec && !a.url) {
         // design 2026-12-09: the design read as vectors (Proof3D\FaceVector.cs): drawn here, and its carving mask made here
         const V = vecLib(), vec = a.vec;
@@ -494,6 +578,15 @@
             console.warn('3D Proof: the ' + label + ' carving was not made', e && e.message);
             quiet.push((opts.name ? '"' + opts.name + '": ' : '') + 'The ' + label + ' design is shown flat (its carving could not be read).');
           }
+        }
+        // leaf shine (owner, 2026-12-15): leaf shines when the design is not carved too (shown flat, or carving off), or
+        // when the carving's classes did not say leaf (an older add-on): its metal map from the leaf shapes themselves
+        if (!(carve && carve.mr) && typeof V.metalMap === 'function') {
+          try {
+            const K = carveLib(), s = K ? K.scaleFor(r.cw, r.ch) : 1, w = Math.max(1, Math.round(r.cw * s)), h = Math.max(1, Math.round(r.ch * s));
+            const rgba = V.metalMap(vec, w, h, { ppi: r.ppi * s, ox: r.dx * s, oy: (r.dy + r.dh) * s }, rough);
+            if (rgba) leafMap = rgbaTex(T, opts, rgba, w, h);
+          } catch (e) { leafMap = null; console.warn('3D Proof: the ' + label + ' leaf map was not made', e && e.message); }
         }
       } else {
       let img;
@@ -537,20 +630,27 @@
         // three.js r128 reads the occlusion through the second uv set: the same uv
         mat.aoMap = carve.ao; mat.aoMapIntensity = 1;
         geo.setAttribute('uv2', new T.Float32BufferAttribute(g.uv, 2));
-        // leaf: metal in the map; here at half (the 3D Proof and the Shape Builder have no reflections to show, so a whole
-        // metal goes nearly black), whole in the AR files (P3Export.collect: Quick Look and model-viewer light it)
-        if (carve.mr) { mat.roughnessMap = carve.mr; mat.metalnessMap = carve.mr; mat.roughness = 1; mat.metalness = APP_METAL; }
+      }
+      // leaf: metal in the map, shining with the surroundings it reflects (leafEnv; owner, 2026-12-15); whole metal in the
+      // AR files too (P3Export.collect: Quick Look and model-viewer light it)
+      const mr = (carve && carve.mr) || leafMap;
+      if (mr) {
+        const env = leafEnv(T, opts);
+        mat.roughnessMap = mr; mat.metalnessMap = mr; mat.roughness = 1;
+        mat.metalness = env ? APP_METAL : APP_METAL_NO_ENV;
+        if (env) { mat.envMap = env; mat.envMapIntensity = LEAF_ENV_LIGHT; }
       }
       const mesh = new T.Mesh(geo, mat);
       mesh.renderOrder = 2;
       mesh.userData = { key: a.key, p3art: true };
       if (carve) { mesh.userData.p3carve = { normal: true, ao: true, metal: !!carve.mr, size: [carve.w, carve.h], stats: carve.stats }; carved.push(a.key); }
+      if (mr) mesh.userData.p3leaf = { env: !!mat.envMap, carved: !!(carve && carve.mr) };
       (opts.into || built.group).add(mesh);
       placed.push(label); placedKeys.push(a.key);
     }
     return { notes, quiet, placed, placedKeys, dropped, carved };
   }
 
-  root.P3Map = { carveMaps, carveMapsFrom, heatField, loadHeat, vecNote, freeArt, APP_METAL, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
+  root.P3Map = { carveMaps, carveMapsFrom, heatField, loadHeat, vecNote, freeArt, APP_METAL, APP_METAL_NO_ENV, LEAF_ENV_LIGHT, ENV_W, ENV_H, envPixels, leafEnv, facetData, pointOnStone, overlay, composeRect, boxOf, aligned, alignedIn, outOf, wingCap, sameSize, isHoleKey, faceKey, keyInfo, dress, loadImage, hostOf, PUSH, SIZE_TOL, ALIGN_TOL };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Map;
 })(typeof window !== 'undefined' ? window : globalThis);

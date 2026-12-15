@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using DeepCarve.Corel.Proof3D;
 using DeepCarve.Corel.ShapeBuilder;
@@ -92,11 +93,51 @@ namespace DeepCarve.Corel.Tools
                 Check(Cl(new Proof3DCarve.Facts { Panel = PanelsBuilder.Shadow }) == null, "class: a panel's drawn shadow is left off");
                 var leaf = Cl(new Proof3DCarve.Facts { IsText = true, Paint = "Gold leaf" });
                 Check(leaf?.Item1 == "vcut" && leaf?.Item2 == true, "class: leaf is metal V-cut");
+                // leaf shine (owner 2026-12-15): leaf by its engraving type alone, or by a leaf gradient put on by hand
+                var byType = Cl(new Proof3DCarve.Facts { Engrave = EngravingTypes.SilverLeaf });
+                Check(byType?.Item1 == "vcut" && byType?.Item2 == true, "class: a Silver leaf engraving type with no paint tag is metal");
+                Check(Cl(new Proof3DCarve.Facts { IsText = true, LeafFill = true })?.Item2 == true, "class: a leaf gradient put on by hand is metal");
+                Check(Cl(new Proof3DCarve.Facts { IsText = true, Paint = EngravingTypes.LithichromePaint })?.Item2 == false
+                      && Cl(new Proof3DCarve.Facts { Engrave = EngravingTypes.GoldLeaf, Paint = EngravingTypes.LithichromePaint })?.Item2 == false,
+                      "class: paint (even over a leaf engraving type) is not metal");
                 Check(Cl(new Proof3DCarve.Facts { Engrave = EngravingTypes.SunkPanel })?.Item1 == "sunkpanel", "class: a sunk panel");
                 Check(Cl(new Proof3DCarve.Facts())?.Item1 == "surface", "class: an untyped shape is the face");
                 var ids = new Proof3DCarve.Ids();
                 int a = ids.Of("sunkpanel", false), b = ids.Of("vcut", false), c = ids.Of("vcut", false);
                 Check(a == 1 && b == 2 && c == 2 && ids.ForPage(n => 0.25).Count == 2, "class: ids in the order met, one per class");
+            });
+
+            Try("leaf gradient", () =>
+            {
+                // leaf shine (owner 2026-12-15): Gold leaf's 7 stops as FillsPaints.Put gives them, read as CorelDRAW lists them
+                // (start, the colours between, end; the ends may come twice)
+                var gold = FillsPaints.BuiltIn.First(p => p.Name == "Gold leaf");
+                var stops = gold.Stops.Select(x => { var i = x.IndexOf('@'); return (Hex: x.Substring(0, i), Pos: double.Parse(x.Substring(i + 1), CultureInfo.InvariantCulture)); }).ToList();
+                var read = new List<(string, double)> { stops[0] };
+                read.AddRange(stops);
+                read.Add(stops[stops.Count - 1]);
+                var g = FaceVectorPure.GradOf(45, read);
+                Check(g != null && (double)g["angle"] == 45 && g["stops"].Count() == 7 && (string)g["stops"][3][0] == "#f7e7a6" && (double)g["stops"][3][1] == 52,
+                      "leaf: the gradient keeps every stop once and its angle: " + g);
+                Check((double)FaceVectorPure.GradOf(-90, read)["angle"] == 270 && FaceVectorPure.GradOf(0, new[] { ("#000000", 0.0) }) == null
+                      && FaceVectorPure.GradOf(0, new[] { ("#000000", 50.0), ("bad", 0.0), ("#FFFFFF", 150.0) })["stops"].ToString(Newtonsoft.Json.Formatting.None) == "[[\"#000000\",50.0],[\"#ffffff\",100.0]]",
+                      "leaf: angle 0..360, one stop is no gradient, a bad colour is left out, positions clamped");
+                var many = Enumerable.Range(0, 80).Select(i => ("#" + (i * 3).ToString("x2") + "0000", i * 100.0 / 79)).ToList();
+                var mg = FaceVectorPure.GradOf(0, many)["stops"];
+                Check(mg.Count() == FaceVectorPure.MaxStops && (double)mg[0][1] == 0 && (double)mg.Last[1] == 100, "leaf: a gradient of many stops is thinned, its ends kept");
+                var mix = FaceVectorPure.MixStops(read);
+                Check(mix != null && mix != FaceVectorPure.Mix(stops[0].Hex, stops[stops.Count - 1].Hex) && Convert.ToInt32(mix.Substring(1, 2), 16) > 0xb0,
+                      "leaf: the shape's colour is all its stops' average (lighter than the two dark ends'): " + mix);
+                Check(FaceVectorPure.MixStops(new[] { ("#000000", 0.0), ("#ffffff", 100.0) }) == "#808080" && FaceVectorPure.MixStops(new (string, double)[0]) == null,
+                      "leaf: two stops average to their middle; none is none");
+                Check(FaceVectorPure.IsLeafName("Gold leaf") && FaceVectorPure.IsLeafName("Rose gold LEAF") && !FaceVectorPure.IsLeafName("Lithichrome paint") && !FaceVectorPure.IsLeafName(null),
+                      "leaf: names of leaf");
+                var sh = new FaceVectorPure.VShape { d = "M 0 0 L 1 0 L 1 1 Z", fill = mix, grad = g, metal = true, id = 1 };
+                var plain = new FaceVectorPure.VShape { d = "M 0 0 L 1 0 L 1 1 Z", fill = mix, id = 1 };
+                var p = FaceVectorPure.Payload(2, 2, new[] { sh }, null, null, false);
+                Check((bool)p["shapes"][0]["metal"] && p["shapes"][0]["grad"]["stops"].Count() == 7 && FaceVectorPure.Payload(2, 2, new[] { plain }, null, null, false)["shapes"][0]["metal"] == null,
+                      "leaf: the answer carries the gradient and metal");
+                Check((string)p["hash"] != (string)FaceVectorPure.Payload(2, 2, new[] { plain }, null, null, false)["hash"], "leaf: the gradient and metal are in the hash");
             });
 
             Try("budget", () =>
