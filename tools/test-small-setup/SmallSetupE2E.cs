@@ -156,8 +156,8 @@ namespace DeepCarve.SetupE2E
                 var target = FakeOldInstall(corel);
                 var has = InstalledBuild.Look(corel, r.Payload, r.Version, f => "0.1.10+e2e");
                 Check(has.Kind == InstalledBuild.Kind.Older && !has.AskFirst && has.Words.Contains("updates it to " + want), "over 0.1.10: \"" + has.Words + "\" (no Install anyway)");
-                var newer = InstalledBuild.Look(corel, r.Payload, r.Version, f => "0.1.12");
-                Check(newer.AskFirst, "over a newer 0.1.12: asks Install anyway");
+                var newer = InstalledBuild.Look(corel, r.Payload, r.Version, f => "9.0.0");   // always newer than the build tested (it once said 0.1.12, newer than 0.1.11 then)
+                Check(newer.AskFirst, "over a newer 9.0.0: asks Install anyway");
                 // exactly what the elevated part does (Installer.CopyAddon): the download read again against its check code
                 var elevated = SetupPayload.FromSetupFile(r.File, r.Sha256);
                 var result = SetupInstall.InstallAddon(elevated, corel);

@@ -84,7 +84,7 @@ $proj = @"
   <ItemGroup>
     <Compile Include="$PSScriptRoot\test-small-setup\SmallSetupE2E.cs" />
     <Compile Include="$src\Shared\SetupFlow.cs;$src\Shared\SetupPayload.cs;$src\Shared\SessionCheck.cs;$src\Shared\VerifiedDownload.cs;$src\Shared\UpdateArgs.cs" />
-    <Compile Include="$src\DeepCarveForCorel\Updates\IUpdateSource.cs;$src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs;$src\DeepCarveForCorel\Updates\ReleaseInfo.cs;$src\DeepCarveForCorel\Updates\UpdateVersion.cs" />
+    <Compile Include="$src\DeepCarveForCorel\Updates\IUpdateSource.cs;$src\DeepCarveForCorel\Updates\GitHubReleaseSource.cs;$src\DeepCarveForCorel\Updates\ReleaseInfo.cs;$src\DeepCarveForCorel\Updates\UpdateVersion.cs;$src\DeepCarveForCorel\Policy\ReleaseNames.cs" />
     <PackageReference Include="Newtonsoft.Json" Version="`$(DcNewtonsoftJsonVersion)" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.IO.Compression" />
