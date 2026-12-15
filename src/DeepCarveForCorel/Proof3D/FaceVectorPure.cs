@@ -196,7 +196,7 @@ namespace DeepCarve.Corel.Proof3D
         /// tablet carries on across ("left", ...: carved with no wall; docs\BandBuilder-Plan.md B5 step 9, 2026-12-14), only
         /// when there are some; it is in the hash.
         /// </summary>
-        public static JObject Payload(double w, double h, IList<VShape> shapes, IList<object> classes, IDictionary<string, int> skipped, bool partial, IList<string> open = null)
+        public static JObject Payload(double w, double h, IList<VShape> shapes, IList<object> classes, IDictionary<string, int> skipped, bool partial, IList<string> open = null, IList<object> heat = null)
         {
             var op = (open ?? new List<string>()).Where(x => !string.IsNullOrEmpty(x)).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
             var sk = new JObject();
@@ -210,6 +210,8 @@ namespace DeepCarve.Corel.Proof3D
                 list.Add(o);
             }
             var cls = classes == null ? new JArray() : JArray.FromObject(classes);
+            // shape carving (owner 2026-12-15): the heatmaps on the face ({ url, depth, at }; their file names change with them)
+            var ht = heat != null && heat.Count > 0 ? JArray.FromObject(heat) : null;
             var o2 = new JObject
             {
                 ["v"] = 1,
@@ -217,13 +219,14 @@ namespace DeepCarve.Corel.Proof3D
                 // correctness review 2026-12-09: with the face's size, so a resized face never reuses the page's old carving maps
                 ["hash"] = Hash(shapes, cls.ToString(Newtonsoft.Json.Formatting.None), sk.ToString(Newtonsoft.Json.Formatting.None) + (partial ? "|partial" : "")
                     + "|" + Math.Round(w, 4).ToString("R", CultureInfo.InvariantCulture) + "x" + Math.Round(h, 4).ToString("R", CultureInfo.InvariantCulture)
-                    + (op.Count > 0 ? "|open:" + string.Join(",", op) : "")),
+                    + (op.Count > 0 ? "|open:" + string.Join(",", op) : "") + (ht != null ? "|heat:" + ht.ToString(Newtonsoft.Json.Formatting.None) : "")),
                 ["partial"] = partial,
                 ["shapes"] = list,
                 ["classes"] = cls,
                 ["skipped"] = sk
             };
             if (op.Count > 0) o2["open"] = new JArray(op);
+            if (ht != null) o2["heat"] = ht;
             return o2;
         }
 

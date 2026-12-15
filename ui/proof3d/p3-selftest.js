@@ -913,5 +913,42 @@ check(/data-view="reset"/.test(html) && (html.match(/class="primary"/g) || []).l
   check(!/^\s+let [^;]*\bheld\b/m.test(app.split('async function load(')[1] || ''), 'p3-app.js: load() does not hide the stones kept for Add to Display');
 }
 
+// shape carving (owner 2026-12-15): the heatmaps sink the design where they are deeper (P3Carve.withHeat), and each
+// heatmap lands where the add-on says (P3Map.heatField: at in inches from the lower left of the design's box)
+{
+  const K = require(path.join(here, 'p3-carve.js')), M = require(path.join(here, 'p3-map.js'));
+  const H = new Float32Array([0, -0.1, -0.3, 0.05]);
+  K.withHeat(H, new Float32Array([-0.2, 0, -0.1, -0.375]));
+  const n6 = (a, b) => Math.abs(a - b) < 1e-6;
+  check(n6(H[0], -0.2) && n6(H[1], -0.1) && n6(H[2], -0.3) && n6(H[3], -0.375), 'shape carving: the deeper of the cut and the heatmap');
+  check(K.withHeat(new Float32Array(2), null)[0] === 0 && K.withHeat(new Float32Array(2), new Float32Array(3))[0] === 0, 'shape carving: no heatmap, nothing sunk');
+  // a canvas that fills the drawn box with the picture's gray (no smoothing): enough to see where a heatmap lands
+  const canvas = () => {
+    let W = 0, Hh = 0, px = null;
+    return {
+      set width(v) { W = v; }, get width() { return W; }, set height(v) { Hh = v; }, get height() { return Hh; },
+      getContext: () => ({
+        clearRect() { px = new Uint8ClampedArray(W * Hh * 4); },
+        drawImage(img, x, y, w, h) {
+          for (let j = Math.max(0, Math.round(y)); j < Math.min(Hh, Math.round(y + h)); j++)
+            for (let i = Math.max(0, Math.round(x)); i < Math.min(W, Math.round(x + w)); i++) { const o = (j * W + i) * 4; px[o] = px[o + 1] = px[o + 2] = img.gray; px[o + 3] = 255; }
+        },
+        getImageData: () => ({ data: px })
+      })
+    };
+  };
+  // a 10 x 8 in face, the design's box 4 x 2 in at (3, 1) in, 10 px an inch
+  const r = M.composeRect({ w: 10, h: 8 }, [3, 1, 4, 2], 10);
+  const F = M.heatField({ canvas }, r, 1, r.cw, r.ch, [{ img: { gray: 0 }, depth: 0.375, at: [1, 0.5, 1, 1] }]);
+  const at = (xIn, yIn) => F[Math.floor((8 - yIn) * 10) * r.cw + Math.floor(xIn * 10)];
+  check(F && Math.abs(at(4.5, 2) + 0.375) < 1e-6 && at(3.5, 2) === 0 && at(4.5, 1.2) === 0 && at(4.5, 2.8) === 0, 'shape carving: a heatmap lands at its place on the design, black at the deepest');
+  const G = M.heatField({ canvas }, r, 1, r.cw, r.ch, [{ img: { gray: 255 }, depth: 0.375, at: [0, 0, 4, 2] }]);
+  check(G === null && M.heatField({ canvas }, r, 1, r.cw, r.ch, []) === null, 'shape carving: a white heatmap sinks nothing');
+  const half = M.heatField({ canvas }, r, 1, r.cw, r.ch, [{ img: { gray: 128 }, depth: 0.5, at: [0, 0, 4, 2] }, { img: { gray: 0 }, depth: 0.1, at: [0, 0, 4, 2] }]);
+  check(half && Math.abs(half[Math.floor(6 * 10) * r.cw + 50] + 0.5 * (1 - 128 / 255)) < 1e-6, 'shape carving: two heatmaps, the deeper one counts');
+  const map = fs.readFileSync(path.join(here, 'p3-map.js'), 'utf8');
+  check(/loadHeat\(a\.carve\.heat/.test(map) && /loadHeat\(vec\.heat/.test(map), 'shape carving: both the picture and the vector faces read their heatmaps');
+}
+
 // the dress checks above finish a moment later (promises): said once they are done
 setTimeout(() => console.log(fails.length ? fails.map(f => '3D Proof page: ' + f).join('\n') : '3D Proof page OK'), 50);

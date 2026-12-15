@@ -92,6 +92,8 @@ namespace DeepCarve.Corel.Proof3D
             /// <summary>The carving mask's file name in the same folder ("n.mask.png") and its classes, or null (shown flat).</summary>
             public string Mask;
             public Proof3DCarve.Ids Classes;
+            /// <summary>The shape carving heatmaps on the design (ShapeCarve.HeatFor: { url, depth, at }), or null.</summary>
+            public List<object> Heat;
         }
 
         // the face pictures made before, by ArtKey (round 14, owner 2026-12-08: the 3D Proof shows the face designs by
@@ -334,7 +336,9 @@ namespace DeepCarve.Corel.Proof3D
                     return;
                 }
                 var live = AllLive();
-                var named = ArtFileIn(uri, Root, live);
+                // shape carving (owner 2026-12-15): a heatmap file, https://dcart.local/p3art/heat/<id>-<hash>.png
+                var heatFile = ShapeCarvePure.FileIn(uri, UrlPrefix, ShapeCarve.FolderPath);
+                var named = heatFile ?? ArtFileIn(uri, Root, live);
                 var file = named != null && File.Exists(named) ? named : null;
                 byte[] bytes = null;
                 if (file != null)
@@ -701,7 +705,8 @@ namespace DeepCarve.Corel.Proof3D
                         art = new Cached
                         {
                             Token = token, Name = name, Pw = cap.Pw, Ph = cap.Ph, Ow = ow, Oh = oh, Rect = cap.Rect, Carve = carveOn,
-                            Mask = cap.Classes != null ? maskName : null, Classes = cap.Classes
+                            Mask = cap.Classes != null ? maskName : null, Classes = cap.Classes,
+                            Heat = cap.Classes != null && cap.Heat != null && cap.Heat.Count > 0 ? cap.Heat : null
                         };
                     }
                     used[artKey] = art;
@@ -722,7 +727,9 @@ namespace DeepCarve.Corel.Proof3D
                             {
                                 mask = UrlPrefix + art.Token + "/" + art.Mask, classes = art.Classes.ForPage(Proof3DCarve.Depth),
                                 // a band wrapped round the tablet: the face borders it carries on across, carved with no wall (B5 step 9)
-                                open = art.Classes.Open.Count > 0 ? art.Classes.Open.ToArray() : null
+                                open = art.Classes.Open.Count > 0 ? art.Classes.Open.ToArray() : null,
+                                // shape carving (owner 2026-12-15): the heatmaps on the design, at in inches from the picture's lower left
+                                heat = art.Heat
                             }
                             : null
                     });
@@ -827,6 +834,8 @@ namespace DeepCarve.Corel.Proof3D
             public Proof3DCarve.Ids Classes;
             /// <summary>The design's size measured in the temporary copy (w, h; inches).</summary>
             public double[] Size;
+            /// <summary>The shape carving heatmaps on the design (ShapeCarve.HeatFor), or null (none, or carving off).</summary>
+            public List<object> Heat;
         }
 
         /// <summary>The design's copy could not be placed on its face for sure (the temporary page or its origin differs from
@@ -939,6 +948,21 @@ namespace DeepCarve.Corel.Proof3D
                 }
                 var rect = ArtRect(ox, oy, x, y, w, h);
                 int ppi = ArtPpi(ow, oh, w, h);
+                // shape carving (owner 2026-12-15): the carve areas, heatmaps and blast stages are never drawn on the stone (the
+                // heatmap is carved instead, by the page); the frame keeps the picture's box when they lay at its edge
+                List<object> heat = null;
+                Proof3DSteps.Step("carve-parts", key, () =>
+                {
+                    var parts = new List<Shape>();
+                    var leaves = new List<Shape>();
+                    foreach (var s in list) leaves.AddRange(ToolKit.Leaves(s));
+                    heat = ShapeCarve.HeatFor(leaves, x, y, 1, parts, UrlPrefix);
+                    if (parts.Count == 0) return;
+                    foreach (var p in parts) { try { p.Delete(); } catch (Exception ex) { Log.Write("3d carve: a shape carving part was not left off the " + face.Label + " picture (" + ex.GetType().Name + ")"); } }
+                    var frame = Keep(t.ActiveLayer.CreateRectangle2(x, y, w, h));
+                    frame.Fill.ApplyNoFill(); frame.Outline.SetNoOutline();
+                    all = Keep(tpage.Shapes.All());
+                });
                 int pw = Math.Max(1, (int)Math.Round(w * ppi)), ph = Math.Max(1, (int)Math.Round(h * ppi));
                 // the colour picture as drawn (with the sunk panels' shadows: the picture a design shown flat keeps)
                 Proof3DSteps.Step("export", key, () => ExportPicture(t, all, file, pw, ph, ppi));
@@ -973,7 +997,7 @@ namespace DeepCarve.Corel.Proof3D
                         try { if (File.Exists(maskFile)) File.Delete(maskFile); } catch { }
                     }
                 }
-                return new Captured { Rect = rect, Pw = pw, Ph = ph, Ppi = ppi, Classes = classes, Size = new[] { w, h } };
+                return new Captured { Rect = rect, Pw = pw, Ph = ph, Ppi = ppi, Classes = classes, Size = new[] { w, h }, Heat = maskFile != null ? heat : null };
             }
             finally
             {

@@ -37,6 +37,7 @@ Lettering and panels look cut into the granite, or standing out of it, by their 
 - **V sunk** (and lettering with no type, painted or leafed letters): a V cut, 1/8 in deep. **U sunk**: round bottomed. **Skin cut**: 1/16 in.
 - **Sunk panel** and **Framed panel** (and a sunk panel from the Panels tools): sunk 1/4 in with a flat floor. **Double sinkage**: two steps. Lettering inside a sunk panel is cut from the panel's floor; **Polish letter in panel** stays at the face, standing out of the panel.
 - **Round raised**, **Square raised** and **Raised panel** stand out 1/8 in; **Bas-relief** 1/4 in and **High relief** 1/2 in; **Shape carving** is sunk 3/16 in with a rounded form.
+- An emblem made with **Emblems > Shape carve** sinks by its own heatmap instead: dark is deep, 3/8 in at the darkest, each area with the form picked for it. See [Shape carving](#shape-carving).
 - **Dusted**, frost panels and bands, etchings and pictures are the face itself: colour only.
 - Gold, silver and copper leaf shine like metal (fully in the AR files; a little less here, where there is nothing for the metal to reflect).
 
