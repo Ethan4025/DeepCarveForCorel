@@ -496,7 +496,7 @@ namespace DeepCarve.Corel.Tools
                 Check(C(F(text: true)) == "vcut" && C(F(fill: "Lettering")) == "vcut" && C(F(fill: "Frost")) == "surface" && C(F(fill: "Polish")) == "polish" && C(F()) == "surface"
                       && C(F(bitmap: true)) == "surface" && C(F(finish: "Rock pitch edge")) == "surface", "carve: shapes with no type: text and the lettering gray are V-cut, the rest the face");
                 Check(C(F("V sunk", paint: "Gold leaf")) == "vcut+metal" && C(F(paint: "Silver leaf")) == "vcut+metal" && C(F(paint: "Lithichrome paint")) == "vcut"
-                      && C(F("Gold leaf")) == "vcut", "carve: paint is in a cut; leaf is metal");
+                      && C(F("Gold leaf")) == "vcut+metal", "carve: paint is in a cut; leaf is metal (leaf shine 2026-12-15: a Gold leaf engraving type with no paint tag too)");
                 // the depth table: one row per class, every profile known to the page, defaults as assumed
                 var names = Proof3DCarve.Defaults.Select(c => c.Name).ToList();
                 Check(names.Distinct().Count() == names.Count && new[] { "vcut", "ucut", "skin", "line", "sunkpanel", "double", "surface", "polish", "raisedR", "raisedS", "shape", "relief", "highrelief" }.All(names.Contains),

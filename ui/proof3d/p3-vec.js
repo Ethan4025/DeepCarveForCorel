@@ -1,8 +1,9 @@
 /* DeepCarve 3D views: a face design drawn from its VECTORS (design 2026-12-09, owner: "It crashed when I tried to put text on
  * the tablet"; CorelDRAW closed right after the automatic refresh copied the design into a temporary document). The add-on
  * now only reads each design shape where it is (Proof3D\FaceVector.cs) and sends:
- *   vec: { v: 1, box: [0, 0, w, h], hash, partial, shapes: [{ d, rule, fill, granite, a, line, id, src, shadow }] (back to
- *          front), classes: [{ id, cls, profile, depth, metal }], skipped: { bitmap, powerclip, effect, texture, shape, text,
+ *   vec: { v: 1, box: [0, 0, w, h], hash, partial, shapes: [{ d, rule, fill, granite, a, line, id, src, shadow, grad, metal }]
+ *          (back to front; grad: a linear fountain { angle, stops: [[#rrggbb, 0..100] ...] }, fill then its average; metal:
+ *          leaf), classes: [{ id, cls, profile, depth, metal }], skipped: { bitmap, powerclip, effect, texture, shape, text,
  *          textfit, textpath, texteffect, textframe, textfont, textpage, back } }
  * in inches, y up, from the face outline's bottom-left. This file draws the colour picture on the face's canvas and makes the
  * carving mask (class ids, the same as the add-on's old mask PNG: gray = id * 17) with no canvas, so it runs in node too.
@@ -10,6 +11,8 @@
  *   P3Vec.flatten(sub, tol)              the sub-path as points [[x, y] ...] (cubics split until within tol)
  *   P3Vec.drawColour(cx, vec, r, fills, opts)   the picture on a 2D context (r: P3Map.composeRect of vec.box)
  *   P3Vec.ids(vec, w, h, m)              { gray, alpha } of w x h pixels (m: { ppi, ox, oy }: pixel = ox + x * ppi, oy - y * ppi)
+ *   P3Vec.metalMap(vec, w, h, m, rough)  leaf's metal and roughness map (rgba, as P3Carve.metalRough) with no carving, or null
+ *   P3Vec.gradLine(box, angle)           a linear fountain's start and end points across a box [x0, y0, x1, y1]
  *   P3Vec.flatWhy(vec)                   null, or why the face is shown flat ({ skipped, partial })
  *   P3Vec.flatNote(label, why)           that reason in words (the log; the page shows it only for a design not shown at all)
  *   P3Vec.flatQuiet(why)                 whether that reason is only logged (the design is shown flat, with no note)
@@ -105,6 +108,61 @@
     }
   }
 
+  /* a path's box [x0, y0, x1, y1] (its points and curve controls: a little wide on a curve, as a fountain fill's box), or null */
+  function pathBox(d) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = p => { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; };
+    for (const sub of parse(d)) { add(sub.start); for (const s of sub.segs) { if (s.c1) { add(s.c1); add(s.c2); } add(s.p); } }
+    return x0 <= x1 ? [x0, y0, x1, y1] : null;
+  }
+
+  /* leaf shine (owner 2026-12-15: "The leaf is also not shiny any more on the 3D proof"): a CorelDRAW linear fountain at angle
+     degrees (counter-clockwise, y up) runs across the shape's box through its middle, from its start colour to its end one
+     (FillsPaints.Put: leaf at 45 degrees, no pad). -> [x0, y0, x1, y1] in the box's units */
+  function gradLine(box, angle) {
+    const a = (+angle || 0) * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a);
+    const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+    const half = (Math.abs(ux) * (box[2] - box[0]) + Math.abs(uy) * (box[3] - box[1])) / 2;
+    return [cx - ux * half, cy - uy * half, cx + ux * half, cy + uy * half];
+  }
+
+  /* the shape's gradient on cx (stops from FaceVector.cs, positions 0..100), or null when it has none or cx cannot make one */
+  function gradStyle(cx, s) {
+    const g = s && s.grad;
+    if (!g || !Array.isArray(g.stops) || g.stops.length < 2 || typeof cx.createLinearGradient !== 'function') return null;
+    const box = pathBox(s.d);
+    if (!box) return null;
+    const L = gradLine(box, g.angle);
+    const lg = cx.createLinearGradient(L[0], L[1], L[2], L[3]);
+    let n = 0;
+    for (const st of g.stops) {
+      if (!Array.isArray(st) || typeof st[0] !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(st[0])) continue;
+      try { lg.addColorStop(Math.max(0, Math.min(1, (+st[1] || 0) / 100)), st[0]); n++; } catch (e) { /* that stop is left out */ }
+    }
+    return n >= 2 ? lg : null;
+  }
+
+  /* leaf with no carving (the design shown flat, or "Show the engraving carved in 3D" off): its metal and roughness map from
+     the shapes that are leaf (s.metal, or a metal class), drawn back to front as the mask is; G = roughness, B = metal, as
+     P3Carve.metalRough. -> rgba (w x h x 4), or null when no shape is leaf */
+  function metalMap(vec, w, h, m, rough) {
+    const shapes = (vec && Array.isArray(vec.shapes)) ? vec.shapes : [];
+    const cls = new Map(((vec && Array.isArray(vec.classes)) ? vec.classes : []).filter(c => c && c.metal).map(c => [c.id, true]));
+    const isMetal = s => !!(s && (s.metal || (s.id > 0 && cls.get(s.id))));
+    if (!shapes.some(isMetal)) return null;
+    // ids 1 metal, 2 any other shape over it (a later shape hides the leaf under it); a drawn shadow is left out
+    const two = { shapes: shapes.map(s => s && Object.assign({}, s, { id: s.shadow ? 0 : isMetal(s) ? 1 : 2 })) };
+    const got = ids(two, w, h, m).ids;
+    const out = new Uint8ClampedArray(w * h * 4), r0 = Math.round(Math.min(1, Math.max(0, rough == null ? 0.6 : rough)) * 255);
+    let any = false;
+    for (let i = 0; i < w * h; i++) {
+      const metal = got[i] === 1, o = i * 4;
+      if (metal) any = true;
+      out[o] = 255; out[o + 1] = metal ? 64 : r0; out[o + 2] = metal ? 255 : 0; out[o + 3] = 255;
+    }
+    return any ? out : null;
+  }
+
   /* the colour picture on the face's canvas (cx, cleared by the caller). r: P3Map.composeRect(fd, vec.box) (ppi, dx, dy, dh).
      fills: granite url -> loaded picture (or a function url -> picture), else the shape's own colour is used.
      opts.carve: the design is shown carved, so a sunk panel's drawn shadow is left off (the carving makes the real one). */
@@ -121,6 +179,8 @@
       if (s.shadow && carve) continue;
       cx.globalAlpha = typeof s.a === 'number' ? Math.max(0, Math.min(1, s.a)) : 1;
       let fillStyle = s.fill || null;
+      // leaf shine (2026-12-15): a linear fountain (leaf's light and dark bands) is drawn as its gradient, not its average
+      if (fillStyle && s.grad) fillStyle = gradStyle(cx, s) || fillStyle;
       const g = s.granite, img = g && pic(g.url);
       if (img && typeof cx.createPattern === 'function') {
         const p = cx.createPattern(img, 'repeat');
@@ -255,6 +315,6 @@
     return !!why && !(why.skipped && (+why.skipped.back > 0 || +why.skipped.textpage > 0 || textLost(why.skipped)));
   }
 
-  root.P3Vec = { STEP, parse, flatten, fillable, drawColour, ids, flatWhy, scanFill, flatNote, flatQuiet };
+  root.P3Vec = { STEP, parse, flatten, fillable, drawColour, ids, flatWhy, scanFill, flatNote, flatQuiet, pathBox, gradLine, metalMap };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.P3Vec;
 })(typeof window !== 'undefined' ? window : globalThis);

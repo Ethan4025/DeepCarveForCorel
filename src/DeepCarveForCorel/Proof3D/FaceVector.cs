@@ -291,7 +291,12 @@ namespace DeepCarve.Corel.Proof3D
                     catch (Exception ex) { said.Once("a shape's tags were not read (it is taken as the face)", ex); facts = null; }
                     var c = Proof3DCarve.Classify(facts);
                     if (c == null) { shapes[i].shadow = true; shapes[i].id = 0; continue; }
-                    shapes[i].id = ids.Of(c.Value.Cls, c.Value.Metal);
+                    // leaf shine (2026-12-15): leaf on the shape or on its groups is metal. Classify reads the groups' tags
+                    // too, so its answer stands (a group's paint over a leaf engraving type is paint); the shape's own
+                    // reading (IsLeaf) only where its tags were not read
+                    bool metal = facts != null ? c.Value.Metal : shapes[i].metal;
+                    shapes[i].metal = metal;
+                    shapes[i].id = ids.Of(c.Value.Cls, metal);
                 }
                 classes = ids.ForPage(Proof3DCarve.Depth);
                 // a band wrapped round the tablet: the face borders it carries on across (docs\BandBuilder-Plan.md B5 step 9)
@@ -1046,6 +1051,39 @@ namespace DeepCarve.Corel.Proof3D
             finally { Proof3DArt.Release(copy); }   // the copy made here (never the shape's own colour)
         }
 
+        /// <summary>A fountain fill's stops: its start (0) and end (100) colours and every colour between (each read on its
+        /// own; one not read is left out; a stop met twice is kept once, FaceVectorPure.GradOf).</summary>
+        private static List<(string Hex, double Pos)> FountainStops(FountainFill fo, Proof3DCarve.Said said)
+        {
+            var stops = new List<(string Hex, double Pos)>();
+            try { var h = Hex(fo.StartColor); if (h != null) stops.Add((h, 0)); } catch (Exception ex) { said.Once("a fountain fill's start colour was not read", ex); }
+            try
+            {
+                foreach (FountainColor fc in fo.Colors)
+                {
+                    try { var h = Hex(fc.Color); if (h != null) stops.Add((h, fc.Position)); }
+                    catch (Exception ex) { said.Once("a fountain fill's colour was not read", ex); }
+                }
+            }
+            catch (Exception ex) { said.Once("a fountain fill's colours were not read", ex); }
+            try { var h = Hex(fo.EndColor); if (h != null) stops.Add((h, 100)); } catch (Exception ex) { said.Once("a fountain fill's end colour was not read", ex); }
+            return stops;
+        }
+
+        /// <summary>Metal leaf on the shape itself (leaf shine, 2026-12-15): its paint tag names leaf, its engraving type is a
+        /// leaf type, or its fill is a leaf gradient (put on by hand from the palette). The cut classes add the groups' tags
+        /// (Proof3DCarve.Classify).</summary>
+        private static bool IsLeaf(Shape s)
+        {
+            // as Proof3DCarve.Classify: a leaf gradient, or the paint tag; the engraving type only when there is no paint tag
+            // (paint over a leaf engraving type is paint)
+            try { if (FillsPaints.ExactColor(s)?.IsLeaf == true) return true; } catch { }
+            string paint = null;
+            try { paint = EngravingTypes.PaintOf(s)?.Type; } catch { }
+            if (paint != null) return FaceVectorPure.IsLeafName(paint);
+            try { return FaceVectorPure.IsLeafName(EngravingTypes.Current((EngravingTypes.Of(s) ?? "").Trim())); } catch { return false; }
+        }
+
         /// <summary>A shape's fill, transparency and outline into <paramref name="vs"/>. A library granite's texture is named
         /// (granite: its picture's address, the page draws it); any other texture, pattern or PostScript fill is not read.</summary>
         private static void Paint(Shape s, FaceVectorPure.VShape vs, double k, Dictionary<string, JToken> granites, Proof3DCarve.Said said, Action<string> skip)
@@ -1059,7 +1097,16 @@ namespace DeepCarve.Corel.Proof3D
                     case cdrFillType.cdrNoFill: vs.fill = null; break;
                     case cdrFillType.cdrUniformFill: vs.fill = Hex(fill.UniformColor); break;
                     case cdrFillType.cdrFountainFill:
-                        vs.fill = FaceVectorPure.Mix(Hex(fill.Fountain.StartColor), Hex(fill.Fountain.EndColor)); break;
+                        {
+                            // leaf shine (owner 2026-12-15): every stop and the angle, so the page draws the gradient (a
+                            // linear one; any other kind is shown in its stops' average, no longer only the two ends')
+                            var fo = fill.Fountain;
+                            var stops = FountainStops(fo, said);
+                            vs.fill = FaceVectorPure.MixStops(stops) ?? FaceVectorPure.Mix(Hex(fo.StartColor), Hex(fo.EndColor));
+                            try { if (fo.Type == cdrFountainFillType.cdrLinearFountainFill) vs.grad = FaceVectorPure.GradOf(fo.Angle, stops); }
+                            catch (Exception ex) { said.Once("a fountain fill's angle was not read", ex); }
+                            break;
+                        }
                     default:
                         {
                             GraniteTag tag = null;
@@ -1092,6 +1139,7 @@ namespace DeepCarve.Corel.Proof3D
                 }
             }
             catch (Exception ex) { said.Once("a shape's fill was not read", ex); vs.fill = null; }
+            vs.metal = IsLeaf(s);
             try
             {
                 var tr = s.Transparency;
