@@ -369,7 +369,7 @@ namespace DeepCarve.Corel.Connection
 
                 var typeId = await slotIdOf().ConfigureAwait(false);
                 if (typeId == null)
-                    return ProofUploadResult.Fail("refused", "DeepCarve has no \"" + slotName + "\" place in this order's documents.");
+                    return ProofUploadResult.Fail("noSlot", "DeepCarve has no \"" + slotName + "\" place in this order's documents.");
 
                 var bytes = File.ReadAllBytes(filePath);
                 var name = string.IsNullOrWhiteSpace(uploadName) ? Path.GetFileName(filePath) : uploadName;

@@ -46,6 +46,7 @@ button:disabled{cursor:default;opacity:.5}
 .p3q{border:0;margin:0;padding:0;display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px}
 .p3q legend{float:left;width:100%;padding:0 0 4px;font-weight:500}
 .p3q label{display:inline-flex;align-items:center;gap:5px}
+.p3send{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--navy);white-space:nowrap}
 .p3hint{color:var(--muted);font-size:12px}
 .p3acts{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
 .p3acts .go{background:var(--navy);color:#fff}

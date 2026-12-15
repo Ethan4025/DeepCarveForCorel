@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Corel.Interop.VGCore;
 using DeepCarve.Corel.Artboards;
+using DeepCarve.Corel.Connection;
 using DeepCarve.Corel.Orders;
 using DeepCarve.Corel.Proofs;
 using DeepCarve.Corel.ShapeBuilder;
@@ -21,7 +22,8 @@ namespace DeepCarve.Corel.Proof3D
     ///               stone, no order or nobody is signed in (Proof3DStone.SaveRefusal).
     ///   saveAr      {glb, usdz, drawing, stones}: both files checked (Proof3DFiles.CheckGlb / CheckUsdz) and written to the
     ///               order's proofs\3D folder under a numbered name, never replacing a file; the folder then opens. Nothing
-    ///               goes to DeepCarve.
+    ///               goes to DeepCarve, unless send is true (Add to approval, owner 2026-12-15): then the .glb is also added to
+    ///               the order's documents (Proof3DApproval: "3D Model", else "Design Proof").
     /// The drawing is only read (ToolKit.Look) to find its order and to make sure it is the one the page shows.
     /// </summary>
     internal static class Proof3DSave
@@ -128,7 +130,7 @@ namespace DeepCarve.Corel.Proof3D
 
         // ------------------------------------------------------------------ Make AR file
 
-        public static object SaveAr(JObject args)
+        public static async Task<object> SaveArAsync(JObject args)
         {
             var glb = Pieces.Take((string)args?["glb"]);
             var usdz = Pieces.Take((string)args?["usdz"]);
@@ -167,12 +169,19 @@ namespace DeepCarve.Corel.Proof3D
             Log.Write("3d proof: AR files saved: " + Path.GetFileName(fu) + ", " + Path.GetFileName(fg));
             try { Process.Start("explorer.exe", "/select,\"" + fu + "\""); }
             catch (Exception ex) { Log.Write("3d proof: folder not opened: " + ex.Message); }
-            return new
+            var saved = "AR files saved in the order's proofs\\3D folder: " + Path.GetFileName(fu) + " (iPhone, iPad) and " +
+                        Path.GetFileName(fg) + " (Android).";
+            if (!((bool?)args?["send"] ?? false))
+                return new { message = saved + " Attach them to an e-mail or text.", folder = dir };
+            Proof3DApproval.Result sent;
+            try { sent = await Proof3DApproval.SendAsync(AddonRuntime.Client, order, fg); }
+            catch (Exception ex)
             {
-                message = "AR files saved in the order's proofs\\3D folder: " + Path.GetFileName(fu) + " (iPhone, iPad) and " +
-                          Path.GetFileName(fg) + " (Android). Attach them to an e-mail or text.",
-                folder = dir
-            };
+                Log.Write("3d proof: the 3D model was not sent: " + ex.Message);
+                sent = Proof3DApproval.Words(ProofUploadResult.Fail("error", ex.Message), Proof3DApproval.Slots[0]);
+            }
+            Log.Write("3d proof: 3D model " + (sent.Ok ? "added to " + sent.Slot : "not added (" + sent.Reason + ")"));
+            return new { message = saved + " " + sent.Message, folder = dir, sent = sent.Ok, slot = sent.Slot };
         }
     }
 }

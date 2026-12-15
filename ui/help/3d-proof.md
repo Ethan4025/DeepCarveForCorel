@@ -84,7 +84,13 @@ A design is left off, with a note, when:
 - **.usdz** for an iPhone or iPad.
 - **.glb** for an Android phone.
 
-Both go in the order's **proofs\3D** folder, which then opens so you can attach them to an e-mail or text. A file there is never replaced: the next files get (2), (3) and so on. Nothing goes to DeepCarve. (The Shape Builder's own **Export 3D** and **Save STEP** save in the order's **3D** folder instead: see [Shape Builder](#shape-builder).)
+Both go in the order's **proofs\3D** folder, which then opens so you can attach them to an e-mail or text. A file there is never replaced: the next files get (2), (3) and so on. (The Shape Builder's own **Export 3D** and **Save STEP** save in the order's **3D** folder instead: see [Shape Builder](#shape-builder).)
+
+### Add to approval
+
+With **Add to approval** ticked (beside Make AR file; on at first), the **.glb** is also added to the order's documents in DeepCarve, as part of what the customer approves: into the order's **3D Model** place when DeepCarve has one, otherwise into **Design Proof**. The .usdz stays on this PC. The note under the view says where it went, or why it did not go (not signed in, or DeepCarve did not take the file). A file that did not go up is still saved in proofs\3D. Untick it to keep the files on this PC only.
+
+Note: until deepcarve.online takes 3D files in an order's documents, it answers that it does not take this kind of file; the files stay saved here. The picture for the approval is **Save Picture**, which goes up as a new proof version.
 
 How the customer opens them:
 

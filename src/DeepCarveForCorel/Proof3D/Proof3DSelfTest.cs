@@ -425,7 +425,13 @@ namespace DeepCarve.Corel.Tools
                 Check(string.Join(",", Proof3DFiles.PictureItems(o)) == "1,2" && Proof3DFiles.PictureItems(null).Count == 0, "the picture is for every piece of the order");
                 Check(Proof3DStone.SaveRefusal(true, "0002-26-0052", 0) != null && Proof3DStone.SaveRefusal(true, null, 2) != null
                       && Proof3DStone.SaveRefusal(false, "0002-26-0052", 2) != null && Proof3DStone.SaveRefusal(true, "0002-26-0052", 2) == null, "Save Picture is refused with no stone, no order or signed out");
-                Check(Proof3DHost.IsAsync("savePicture") && !Proof3DHost.IsAsync("saveAr") && !Proof3DHost.IsAsync("chunk") && !Proof3DHost.IsAsync("readStone"), "only Save Picture waits for DeepCarve");
+                Check(Proof3DHost.IsAsync("savePicture") && Proof3DHost.IsAsync("saveAr") && !Proof3DHost.IsAsync("chunk") && !Proof3DHost.IsAsync("readStone"), "Save Picture and Make AR file (Add to approval) wait for DeepCarve");
+                // owner, 2026-12-15: the 3D model goes into the order's approval (3D Model, else Design Proof), said plainly
+                Check(Proof3DApproval.Slots.Length == 2 && Proof3DApproval.Slots[0] == "3D Model" && Proof3DApproval.Slots[1] == DeepCarve.Corel.Connection.OrderDocuments.DesignProof, "approval: 3D Model first, then Design Proof");
+                Check(DeepCarve.Corel.Connection.OrderDocuments.MimeOf("a.glb") == "model/gltf-binary", "approval: a .glb goes up as model/gltf-binary");
+                { var w = Proof3DApproval.Words(DeepCarve.Corel.Connection.ProofUploadResult.Fail("refused", "DeepCarve refused the file (403)."), "Design Proof");
+                  Check(!w.Ok && w.Message == "The 3D model was not added to the order's approval in DeepCarve: DeepCarve refused the file (403). It is saved on this PC.", "approval: a refusal is said: " + w.Message); }
+                Check(Proof3DApproval.Words(null, null).Reason == "notSignedIn", "approval: signed out is said");
 
                 // the save and upload steps with stand-ins (no proofs.json, no DeepCarve): the same order as Make proof
                 var said = new List<string>();

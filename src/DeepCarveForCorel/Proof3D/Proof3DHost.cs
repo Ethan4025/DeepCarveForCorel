@@ -41,11 +41,12 @@ namespace DeepCarve.Corel.Proof3D
         public static bool RelayAllowed(string action) => action != null && Relayed.Contains(action, StringComparer.Ordinal);
 
         /// <summary>The calls that wait for DeepCarve (Save Picture uploads): the docker awaits <see cref="CallAsync"/>.</summary>
-        public static bool IsAsync(string action) => action == "savePicture" || action == "addToDisplay" || action == "displayList";
+        public static bool IsAsync(string action) => action == "savePicture" || action == "saveAr" || action == "addToDisplay" || action == "displayList";
 
         public static System.Threading.Tasks.Task<object> CallAsync(string action, JObject args)
         {
             if (action == "savePicture") return Proof3DSave.SavePictureAsync(args);
+            if (action == "saveAr") return Proof3DSave.SaveArAsync(args);
             if (action == "addToDisplay") return DisplayLibrary.AddAsync(args);
             if (action == "displayList") return DisplayLibrary.ListDisplaysAsync();
             return System.Threading.Tasks.Task.FromResult(Call(action, args));
@@ -61,7 +62,6 @@ namespace DeepCarve.Corel.Proof3D
                 case "faceArt": return FaceArt(args);
                 case "faceArtPicture": return FaceArtPicture(args);
                 case "chunk": return Proof3DSave.Chunk(args);
-                case "saveAr": return Proof3DSave.SaveAr(args);
                 case "displayKey": return DisplayLibrary.KeyState();
                 // the Settings docker's Virtual Display tab, opened from the page's "no key" note
                 case "openDisplaySettings": SettingsDocker.Show("display/key"); return new { ok = true };

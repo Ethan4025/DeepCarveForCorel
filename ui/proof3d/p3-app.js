@@ -104,10 +104,13 @@
     try {
       const f = await window.P3Export.arFiles(view.root(), window.P3Engine.THREE());
       const glb = await send(f.glb), usdz = await send(f.usdz);
-      const r = await window.P3Host.call('saveAr', { glb, usdz, drawing: last.drawing, stones: shown.length });
+      // owner, 2026-12-15: the 3D model is part of the approval document for DeepCarve (Add to approval)
+      const sendIt = !!($('#p3Send') && $('#p3Send').checked);
+      const r = await window.P3Host.call('saveAr', { glb, usdz, drawing: last.drawing, stones: shown.length, send: sendIt });
       status('Saved', 'good');
       // owner, 2026-12-10: a stone that is not quite closed is said (f.gaps), in amber
-      said(((r && r.message) || 'AR files saved.') + (f.note ? ' ' + f.note : ''), f.gaps ? 'warn' : 'good');
+      const notSent = sendIt && r && r.sent === false;
+      said(((r && r.message) || 'AR files saved.') + (f.note ? ' ' + f.note : ''), f.gaps || notSent ? 'warn' : 'good');
     } catch (err) {
       console.error(err);
       status('Not saved', 'bad');
