@@ -190,6 +190,67 @@ namespace DeepCarve.Corel.Proof3D
             return o;
         }
 
+        /// <summary>How much bigger or smaller than CorelDRAW's box letters may be and still be scaled onto it (<see cref="Place"/>).</summary>
+        internal const double ScaleMin = 0.02, ScaleMax = 50;
+
+        /// <summary>
+        /// Letters (or a drawn curve) set onto CorelDRAW's box of the text (pure; drawing units, k inches per unit), or null
+        /// when they are not its shape. Owner 2026-12-15 ("When I scale text up it is not showing on the monument face": made
+        /// bigger by its corner handles or by its font size, still inside the face): where CorelDRAW keeps that scale (the
+        /// matrix, the font size read, both or neither) cannot be known here, so the box decides the size. In order: the same
+        /// size (<see cref="Fit"/>, only moved); near it (<see cref="Stretch"/>); else scaled evenly by CorelDRAW's height over
+        /// theirs (between <see cref="ScaleMin"/> and <see cref="ScaleMax"/>; the height has no kerning in it), then the same
+        /// size or near it across. Letters of another shape (far wider or narrower than the box once of its height) give null.
+        /// note: what was done (the log), null when only moved.
+        /// </summary>
+        public static List<El> Place(IList<El> els, double[] measured, double k, out string note)
+        {
+            note = null;
+            var b = Box(els);
+            if (b == null || measured == null || measured.Length < 4 || !(measured[2] > 1e-9) || !(measured[3] > 1e-9)) return null;
+            if (Fit(b, measured, k, out var dx, out var dy) == null)
+            {
+                if (Math.Abs(dx) * k > 0.01 || Math.Abs(dy) * k > 0.01) note = "moved onto CorelDRAW's box";
+                return Shift(els, dx, dy);
+            }
+            var on = Stretch(els, b, measured, out var sx, out var sy);
+            if (on != null) { note = "set onto CorelDRAW's box (x " + Math.Round(sx, 3) + ", y " + Math.Round(sy, 3) + ")"; return on; }
+            double bh = b[3] - b[1];
+            if (!(bh > 1e-9)) return null;
+            double s = measured[3] / bh;
+            if (s < ScaleMin || s > ScaleMax) return null;
+            double mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2;
+            var scaled = new List<El>(els.Count);
+            foreach (var e in els) scaled.Add(new El(mx + (e.X - mx) * s, my + (e.Y - my) * s, e.Kind, e.Closed));
+            var sb = Box(scaled);
+            if (Fit(sb, measured, k, out dx, out dy) == null) { note = "scaled x " + Math.Round(s, 3) + " onto CorelDRAW's box"; return Shift(scaled, dx, dy); }
+            on = Stretch(scaled, sb, measured, out sx, out sy);
+            if (on != null) { note = "scaled x " + Math.Round(s, 3) + " and set onto CorelDRAW's box (x " + Math.Round(sx, 3) + ", y " + Math.Round(sy, 3) + ")"; return on; }
+            return null;
+        }
+
+        /// <summary>
+        /// A text's drawn curve checked against CorelDRAW's box of the text (pure; owner 2026-12-15): used as it is when it is
+        /// on the box (its middle in the box, its size within <see cref="StretchMin"/>..<see cref="StretchMax"/> of it); else
+        /// set onto the box (<see cref="Place"/>: a curve CorelDRAW gives in another frame, before the text's scale); null when
+        /// it is not the text's shape (the letters are then built from the font). With no box (its page not in front) it is
+        /// used as before. note: what was done (the log).
+        /// </summary>
+        public static List<El> CurveOnBox(IList<El> els, double[] measured, double k, out string note)
+        {
+            note = null;
+            if (els == null) return null;
+            var b = Box(els);
+            if (b == null || measured == null || measured.Length < 4 || !(measured[2] > 1e-9) || !(measured[3] > 1e-9)) return els.ToList();
+            double bw = b[2] - b[0], bh = b[3] - b[1], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+            bool inBox = cx >= measured[0] && cx <= measured[0] + measured[2] && cy >= measured[1] && cy <= measured[1] + measured[3];
+            bool near = bw > 1e-9 && bh > 1e-9 && measured[2] / bw >= StretchMin && measured[2] / bw <= StretchMax && measured[3] / bh >= StretchMin && measured[3] / bh <= StretchMax;
+            if (inBox && near) return els.ToList();
+            var placed = Place(els, measured, k, out note);
+            if (placed != null) note = "its drawn curve was off CorelDRAW's box: " + (note ?? "moved onto it");
+            return placed;
+        }
+
         /// <summary>
         /// A font's glyph lookup with its spares (pure): a character it does not have is looked for at its symbol place
         /// (U+F000 + the character, where symbol fonts such as Wingdings keep theirs), then in the spare font (asked for

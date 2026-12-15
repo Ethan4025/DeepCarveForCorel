@@ -291,7 +291,7 @@ namespace DeepCarve.Corel.Proof3D
         /// <summary>A face page, its own mark, and whether it has a design (DesignText is empty only when there is none).</summary>
         public sealed class FaceMark { public Proof3DArt.FaceSeen Face; public Page Page; public string Mark; public bool HasDesign; }
 
-        /// <summary>The design on a face page as text for its mark: each shape's id, type, placing, text and fill (read only; no size is read).</summary>
+        /// <summary>The design on a face page as text for its mark: each shape's id, type, placing, text (with its font size, font and style) and fill (read only; no shape's size is measured).</summary>
         internal static string DesignText(Page page)
         {
             var text = new System.Text.StringBuilder();
@@ -362,7 +362,18 @@ namespace DeepCarve.Corel.Proof3D
                 catch { }
                 if (s.Type == cdrShapeType.cdrTextShape)
                 {
-                    try { text.Append(" t:").Append(s.Text.Story.Text ?? ""); } catch { }
+                    // the story's own values only (no size of the shape is measured: the crash review above)
+                    string words = null, font = null; double size = double.NaN; bool bold = false, italic = false;
+                    try
+                    {
+                        var story = s.Text.Story;
+                        try { words = story.Text; } catch { }
+                        try { size = story.Size; } catch { }
+                        try { font = story.Font; } catch { }
+                        try { bold = story.Bold; italic = story.Italic; } catch { }
+                    }
+                    catch { }
+                    text.Append(TextMark(words, size, font, bold, italic));
                 }
                 else if (s.Type == cdrShapeType.cdrGroupShape)
                 {
@@ -372,6 +383,12 @@ namespace DeepCarve.Corel.Proof3D
             }
             catch { text.Append("[?]"); }
         }
+
+        /// <summary>A text's part of its face's mark (pure): its words, and (owner 2026-12-15, "When I scale text up it is not
+        /// showing on the monument face") its font size, font and style, so a text given a bigger font size on its face page
+        /// is read again instead of the 3D view keeping the old letters.</summary>
+        internal static string TextMark(string words, double size, string font, bool bold, bool italic)
+            => " t:" + (words ?? "") + " s" + (double.IsNaN(size) ? "?" : Math.Round(size, 3).ToString(CultureInfo.InvariantCulture)) + " " + (font ?? "") + (bold ? " b" : "") + (italic ? " i" : "");
 
         /// <summary>FNV-1a hash of the text, as 8 hex digits.</summary>
         internal static string Fnv(string text)

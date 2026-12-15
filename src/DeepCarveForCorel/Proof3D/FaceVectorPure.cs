@@ -151,15 +151,18 @@ namespace DeepCarve.Corel.Proof3D
             /// <summary>Whether the call is used up (its shapes, points or time): no more faces are read.</summary>
             public bool CallOut => _callOut || _now() - _callStart > CallMs;
             /// <summary>One more shape of <paramref name="nodes"/> points; false once a limit is passed (and from then on, for
-            /// this face; for every face once a limit of the call is).</summary>
+            /// this face; for every face once a limit of the call is). Owner 2026-12-15 ("When I scale text up it is not showing
+            /// on the monument face"): a shape already read when only the time runs out is kept (true; its read is done, and a
+            /// text's letters built from its font are the slowest read); the shapes after it are not read.</summary>
             public bool Spend(int nodes)
             {
                 if (Out) return false;
                 Shapes++; Nodes += Math.Max(0, nodes);
                 long t = _now();
-                if (Shapes > MaxShapes || Nodes > MaxNodes || t - _callStart > CallMs) _callOut = true;
+                bool over = Shapes > MaxShapes || Nodes > MaxNodes;
+                if (over || t - _callStart > CallMs) _callOut = true;
                 if (_callOut || t - _faceStart > FaceMs) Out = true;
-                return !Out;
+                return !over;
             }
         }
 

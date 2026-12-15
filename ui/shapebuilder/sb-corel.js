@@ -1016,11 +1016,13 @@
   }
   /* owner, 2026-12-10: whether a design left off or shown flat says nothing under the 3D view (pure; sb-selftest.js): one
      the live view could not read whole (reason 'vector') that is still shown, flat. P3Vec.flatQuiet: a design not shown at
-     all, or whose lettering is missing until its face page is in front, still says to click its page tab. */
+     all, or whose lettering is missing until its face page is in front, still says to click its page tab; owner 2026-12-15
+     ("When I scale text up it is not showing on the monument face"): so does lettering the live view could not read. */
   function flatQuiet(d) {
     if (!d || d.reason !== 'vector') return false;
     const V = (typeof globalThis !== 'undefined' && globalThis.P3Vec) || null, x = d.detail || {};
-    return V && V.flatQuiet ? V.flatQuiet({ skipped: x.skipped || {}, partial: !!x.partial }) : !(x.skipped && (+x.skipped.back > 0 || +x.skipped.textpage > 0));
+    return V && V.flatQuiet ? V.flatQuiet({ skipped: x.skipped || {}, partial: !!x.partial })
+      : !(x.skipped && Object.keys(x.skipped).some(k => +x.skipped[k] > 0 && (k === 'back' || /^text/.test(k))));
   }
   /* owner, 2026-12-10 ("it is taking about 6 seconds right now to update the 3D design"): the add-on looks for changes
      CorelDRAW raises no event for (a text's font, fill or size) about every 0.7 s, only while this 3D view shows a stone.

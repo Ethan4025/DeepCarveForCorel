@@ -830,6 +830,20 @@ const M = require(path.join(here, 'p3-map.js'));
   M.dress(built, [back], { T, canvas, load: () => Promise.resolve(img), into: new T.Group() }).then(r3 => {
     check(!r3.placed.length && r3.dropped.length === 1 && r3.dropped[0].reason === 'vector' && /not in front/.test(r3.notes.join(' ')), 'dress: a face not readable from behind says so: ' + JSON.stringify(r3.notes));
   }).catch(e => check(false, 'dress (vec back) threw: ' + e.message));
+  // owner 2026-12-15 ("When I scale text up it is not showing on the monument face"): a text the live view could not read is
+  // never left off in silence: the note under the view says the lettering is not shown and why, even when it was the
+  // face's only shape (nothing else placed)
+  ['text', 'textfit', 'textpath', 'texteffect', 'textframe', 'textfont'].forEach(kind => {
+    check(!PV.flatQuiet({ skipped: { [kind]: 1 }, partial: false }) && !PV.flatQuiet({ skipped: { [kind]: 1, powerclip: 1 }, partial: false }), 'vec: a text not read (' + kind + ') is said on the page');
+    const t = PV.flatNote('Front', { skipped: { [kind]: 1 }, partial: false });
+    check(/^Front lettering not shown on the 3D view/.test(t) && /cannot read/.test(t), 'vec: the note says the lettering is not shown: ' + t);
+  });
+  check(PV.flatQuiet({ skipped: { powerclip: 1 }, partial: false }) && PV.flatQuiet({ skipped: {}, partial: true }), 'vec: a design shown flat without its text missing still says nothing on the page');
+  const onlyText = Object.assign({}, art, { vec: { v: 1, box: [0, 0, 4, 4], hash: 'h4', partial: false, shapes: [], classes: [], skipped: { textfit: 1 } } });
+  M.dress(built, [onlyText], { T, canvas, load: () => Promise.resolve(img), into: new T.Group() }).then(r4 => {
+    check(!r4.placed.length && r4.dropped.length === 1 && r4.dropped[0].reason === 'vector' && /Front lettering not shown/.test(r4.notes.join(' ')) && !r4.quiet.length,
+      'dress: a face whose only text could not be read says so on the page: ' + JSON.stringify([r4.notes, r4.quiet]));
+  }).catch(e => check(false, 'dress (vec text) threw: ' + e.message));
 }
 { const h2 = fs.readFileSync(path.join(ui, 'proof3d.html'), 'utf8'), at = n => h2.indexOf('<script src="proof3d/' + n + '"'); check(at('p3-vec.js') > 0 && at('p3-vec.js') < at('p3-map.js'), 'proof3d.html loads p3-vec.js before p3-map.js'); }
 { const h3 = fs.readFileSync(path.join(ui, 'shapebuilder.html'), 'utf8'), at = n => h3.indexOf('<script src="proof3d/' + n + '"'); check(at('p3-vec.js') > 0 && at('p3-vec.js') < at('p3-map.js'), 'shapebuilder.html loads p3-vec.js before p3-map.js'); }

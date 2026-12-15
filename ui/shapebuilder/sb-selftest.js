@@ -1755,7 +1755,11 @@ if (B && B.LAST) {
     {
       const PV = require(path.join(ui, 'proof3d', 'p3-vec.js')), quiet = fnOf('flatQuiet');
       check(!PV.withPictures && !PV.flatFaces && !PV.oldWayHelps && !PV.PICTURE_WARN && typeof PV.flatQuiet === 'function' && typeof quiet === 'function', 'p3-vec.js: the old way helpers are gone, flatQuiet says what is only logged');
-      check(PV.flatQuiet({ skipped: { powerclip: 1 } }) && PV.flatQuiet({ skipped: {}, partial: true }) && PV.flatQuiet({ skipped: { textfit: 1, bitmap: 2 } }), 'flatQuiet: a design shown flat says nothing on the page');
+      check(PV.flatQuiet({ skipped: { powerclip: 1 } }) && PV.flatQuiet({ skipped: {}, partial: true }) && PV.flatQuiet({ skipped: { bitmap: 2 } }), 'flatQuiet: a design shown flat says nothing on the page');
+      // owner 2026-12-15 ("When I scale text up it is not showing on the monument face"): lettering left off is never silent
+      check(!PV.flatQuiet({ skipped: { textfit: 1, bitmap: 2 } }) && !PV.flatQuiet({ skipped: { text: 1 } }) && !PV.flatQuiet({ skipped: { textfont: 1 } }), 'flatQuiet: lettering the live view could not read is said under the 3D view');
+      if (quiet) check(quiet({ reason: 'vector', detail: { skipped: { textfit: 1 } } }) === false && /Front lettering not shown on the 3D view/.test(drop ? drop({ key: 'main.front', label: 'Front', reason: 'vector', detail: { skipped: { textfit: 1 }, partial: false } }) : ''),
+        'sb-corel.js: a text left off the 3D view says so under it, in plain words');
       check(!PV.flatQuiet({ skipped: { back: 1 } }) && !PV.flatQuiet({ skipped: { textpage: 1, powerclip: 1 } }) && !PV.flatQuiet(null), 'flatQuiet: a design not shown, or lettering missing until its page is in front, still says to click the page tab');
       if (quiet) {
         check(quiet({ reason: 'vector', detail: { skipped: { powerclip: 1 } } }) === true && quiet({ reason: 'vector', detail: { skipped: {}, partial: true } }) === true, 'no yellow text for a face shown flat');

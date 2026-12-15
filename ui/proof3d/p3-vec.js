@@ -230,13 +230,17 @@
     textframe: 'a paragraph text (in a frame; Convert to Artistic Text in CorelDRAW reads it)', textfont: 'a text whose font could not be used (the live 3D view reads only fonts installed in Windows)'
   };
   const kindsOf = sk => Object.keys(sk || {}).filter(k => +sk[k] > 0);
+  /* whether a text the live view could not read was left off (not textpage: that one says to click the page tab) */
+  const TEXT_KINDS = ['text', 'textfit', 'textpath', 'texteffect', 'textframe', 'textfont'];
+  const textLost = sk => TEXT_KINDS.some(k => +(sk || {})[k] > 0);
   /* the note of a face drawn from vectors that could not all be read (pure; sb-corel.js dropText and p3-map.js vecNote) */
   function flatNote(label, why) {
     const lab = label || 'Face', sk = (why && why.skipped) || {}, ks = kindsOf(sk);
     if (+sk.back > 0) return lab + ' design not shown: CorelDRAW could not read it while its face page is not in front. Click the ' + lab + ' page tab in CorelDRAW to see it.';
     if (!ks.length) return lab + ' design shown flat: it is too detailed for the live 3D view.';
     const says = ks.filter(k => SKIP_SAYS[k]).map(k => SKIP_SAYS[k]);
-    let t = lab + ' design shown flat:';
+    // owner 2026-12-15 ("When I scale text up it is not showing on the monument face"): lettering left off says so plainly
+    let t = lab + (textLost(sk) ? ' lettering not shown on the 3D view:' : ' design shown flat:');
     if (says.length) t += ' it has ' + (says.length === 1 ? says[0] : says.slice(0, -1).join(', ') + ' and ' + says[says.length - 1]) + ', which the live 3D view cannot read.';
     if (+sk.textpage > 0) t += ' ' + (says.length ? 'Its' : 'its') + ' lettering can only be read while the ' + lab + ' page is in front in CorelDRAW: click the ' + lab + ' page tab to see it.';
     return t;
@@ -245,9 +249,10 @@
   /* owner, 2026-12-10 ("we also can remove the button and yellow text for make picture the old way"): whether a design the
      vectors could not all show says nothing on the page (pure): it is shown flat and only the log says why. One that is not
      shown at all (its face page behind: skipped.back), or whose lettering is missing until its page is in front
-     (skipped.textpage), still says to click its page tab. */
+     (skipped.textpage), still says to click its page tab. Owner 2026-12-15 ("When I scale text up it is not showing on
+     the monument face"): lettering the live view could not read is never left off in silence either. */
   function flatQuiet(why) {
-    return !!why && !(why.skipped && (+why.skipped.back > 0 || +why.skipped.textpage > 0));
+    return !!why && !(why.skipped && (+why.skipped.back > 0 || +why.skipped.textpage > 0 || textLost(why.skipped)));
   }
 
   root.P3Vec = { STEP, parse, flatten, fillable, drawColour, ids, flatWhy, scanFill, flatNote, flatQuiet };

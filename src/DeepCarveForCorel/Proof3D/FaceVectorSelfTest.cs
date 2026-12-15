@@ -109,11 +109,13 @@ namespace DeepCarve.Corel.Tools
                 var t = new FaceVectorPure.Budget(() => now) { FaceMs = 400, CallMs = 1200 };
                 Check(t.Spend(5), "budget: in time");
                 now = 401;
-                Check(!t.Spend(5) && t.Out && !t.CallOut, "budget: past the face's time this face stops");
+                // owner 2026-12-15 ("When I scale text up it is not showing on the monument face"): a shape already read when
+                // the time runs out (a text's letters built from its font take the longest) is kept; the shapes after it stop
+                Check(t.Spend(5) && t.Out && !t.CallOut && !t.Spend(5), "budget: past the face's time the shape just read is kept, then this face stops");
                 t.StartFace();
                 Check(!t.Out && t.Spend(5), "budget: the next face has its own time");
                 now = 1300;
-                Check(!t.Spend(5) && t.CallOut, "budget: past the call's time every face stops");
+                Check(t.Spend(5) && t.CallOut && !t.Spend(5), "budget: past the call's time the shape just read is kept, then every face stops");
                 var n = new FaceVectorPure.Budget(() => 0) { MaxNodes = 50 };
                 Check(n.Spend(40) && !n.Spend(20), "budget: past the points it stops");
             });
@@ -274,6 +276,66 @@ namespace DeepCarve.Corel.Tools
                 var of = FaceText.WithSpares(c => c == 'A' ? gA : c == (char)(0xF000 + 'B') ? gS : null, () => { asks++; return c => c == 'C' ? gX : null; });
                 Check(of('A') == gA && of('B') == gS && asks == 0, "spares: the font's own glyph and its symbol place first");
                 Check(of('C') == gX && of('D') == null && of('C') == gX && asks == 1, "spares: the spare font, asked for once");
+            });
+
+            // owner 2026-12-15 ("When I scale text up it is not showing on the monument face"; scaled by its corner handles or
+            // given a bigger font size, still inside the face): the letters built from the font are set onto CorelDRAW's box
+            // of the text whatever its size, wherever CorelDRAW keeps the scale (its matrix, its font size, both or neither)
+            Try("bigger text", () =>
+            {
+                // the fake font of "text layout": every letter a 0.5 x 0.7 em box, advance 0.7 em; "AB" at an em of 1 is 1.2 x 0.7
+                FaceText.Glyph G(char ch)
+                {
+                    var g = new FaceText.Glyph { Advance = 0.7 };
+                    g.Path.AddRange(new[] { new El(0.1, 0, S, true), new El(0.6, 0, L, true), new El(0.6, 0.7, L, true), new El(0.1, 0.7, L, true), new El(0.1, 0, L, true) });
+                    return g;
+                }
+                List<FaceText.Line> Text(double em)
+                {
+                    var l = new FaceText.Line { Align = 0 };
+                    l.Runs.Add(new FaceText.Run { Text = "AB", GlyphOf = G, Size = em });
+                    return new List<FaceText.Line> { l };
+                }
+                bool OnBox(List<El> got, double[] m, double tol) { var b = FaceText.Box(got); return b != null && Near(b[0], m[0], tol) && Near(b[1], m[1], tol) && Near(b[2] - b[0], m[2], tol) && Near(b[3] - b[1], m[3], tol); }
+                var one = new double[] { 1, 0, 0, 1, 0, 0 };
+                foreach (var s in new[] { 1.0, 1.2, 1.5, 2, 3, 6 })
+                {
+                    var measured = new[] { 5, 4, 1.2 * s, 0.7 * s };
+                    // neither the matrix nor the font size read carries the scale
+                    var got = FaceVector.Built(Text(1), one, measured, 1, out var why, out _);
+                    Check(got != null && OnBox(got, measured, 1e-6 * s + 1e-9), "bigger text: x " + s + " (the scale only in CorelDRAW's box) is set onto it: " + why);
+                    // the font size read carries it (a bigger font size)
+                    got = FaceVector.Built(Text(s), one, measured, 1, out why, out _);
+                    Check(got != null && OnBox(got, measured, 1e-6 * s + 1e-9), "bigger text: x " + s + " in the font size: " + why);
+                    // the matrix carries it (corner handles)
+                    got = FaceVector.Built(Text(1), new double[] { s, 0, 0, s, 3, 3 }, measured, 1, out why, out _);
+                    Check(got != null && OnBox(got, measured, 1e-6 * s + 1e-9), "bigger text: x " + s + " in the matrix: " + why);
+                    // both carry it (the size read is the size seen, the matrix scales too)
+                    got = FaceVector.Built(Text(s), new double[] { s, 0, 0, s, 3, 3 }, measured, 1, out why, out _);
+                    Check(got != null && OnBox(got, measured, 1e-6 * s + 1e-9), "bigger text: x " + s + " in the font size and the matrix: " + why);
+                    // and handles that stretched it only across (x 1.1 wider) on top of the size
+                    var wide = new[] { 5, 4, 1.2 * s * 1.1, 0.7 * s };
+                    got = FaceVector.Built(Text(1), one, wide, 1, out why, out _);
+                    Check(got != null && OnBox(got, wide, 1e-6 * s + 1e-9), "bigger text: x " + s + " and 10 % wider: " + why);
+                }
+                // what is not the text's letters is still refused (three times as wide but no taller: another text)
+                Check(FaceVector.Built(Text(1), one, new double[] { 0, 0, 1.2 * 3, 0.7 }, 1, out var no, out _) == null && no != null, "bigger text: letters of another shape are not set onto the box");
+                Check(FaceVector.Built(Text(1), one, new double[] { 0, 0, 1.2 * 3, 0.7 * 0.6 }, 1, out _, out _) == null, "bigger text: far off across and up is refused");
+                // a drawn curve CorelDRAW gives in another frame (unscaled, at the origin) is set onto its box; one on its box is
+                // used as it is; one of another shape is not used (the letters are built from the font instead)
+                var curve = new List<El> { new El(0, 0, S, true), new El(2, 0, L, true), new El(2, 1, L, true), new El(0, 1, L, true), new El(0, 0, L, true) };
+                var moved = FaceText.CurveOnBox(curve, new double[] { 10, 20, 6, 3 }, 1, out var cn);
+                Check(moved != null && OnBox(moved, new double[] { 10, 20, 6, 3 }, 1e-6), "bigger text: a drawn curve off CorelDRAW's box is set onto it: " + (moved == null ? "none" : string.Join(",", FaceText.Box(moved))));
+                var same = FaceText.CurveOnBox(curve, new double[] { 0, 0, 2.01, 1 }, 1, out cn);
+                Check(same != null && same.Count == curve.Count && Near(same[1].X, 2) && cn == null, "bigger text: a drawn curve on CorelDRAW's box is used as it is");
+                Check(FaceText.CurveOnBox(curve, new double[] { 0, 0, 1, 3 }, 1, out _) == null, "bigger text: a drawn curve of another shape than the box is not used");
+                Check(FaceText.CurveOnBox(curve, null, 1, out cn) != null, "bigger text: with no box (its page not in front) the curve is used as before");
+                // the face's change mark: a new font size (or font) makes the face read again
+                Check(Proof3DStone.TextMark("Smith", 24, "Arial", false, false) != Proof3DStone.TextMark("Smith", 36, "Arial", false, false)
+                      && Proof3DStone.TextMark("Smith", 24, "Arial", false, false) != Proof3DStone.TextMark("Smith", 24, "Times New Roman", false, false)
+                      && Proof3DStone.TextMark("Smith", 24, "Arial", false, false) != Proof3DStone.TextMark("Smith", 24, "Arial", true, false)
+                      && Proof3DStone.TextMark("Smith", 24, "Arial", false, false) == Proof3DStone.TextMark("Smith", 24, "Arial", false, false),
+                      "bigger text: the face's mark changes with the font size, the font and its style");
             });
 
             // the glyphs of a real font file (Arial, in Windows' own fonts): "HH" at 72 pt is 1.284 x 0.716 in (Arial's H:

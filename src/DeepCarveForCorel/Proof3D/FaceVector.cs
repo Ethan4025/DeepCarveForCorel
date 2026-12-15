@@ -402,13 +402,31 @@ namespace DeepCarve.Corel.Proof3D
                 Proof3DSteps.Mark("vec-text", face.Key);
                 var curve = twin ? InTwin(face.Key, () => ReadCurve(src, cdrShapeType.cdrTextShape, said)) : ReadCurve(src ?? s, cdrShapeType.cdrTextShape, said);
                 // (a curve with a size is used from a page not in front too, as any other shape's: the 0 x 0 check covers it)
+                double[] measured = null;
+                bool curveOff = false;
                 if (curve != null && HasSize(curve))
                 {
-                    var moved = twin ? FaceText.Shift(curve, mdx, mdy) : curve;
-                    if (!twin || FaceText.Inside(FaceText.Box(moved), k, ox, oy, ow, oh)) { way = twin ? "twin curve" : "curve"; return moved.ToArray(); }
+                    // owner 2026-12-15 ("When I scale text up it is not showing on the monument face"): a drawn curve is checked
+                    // against CorelDRAW's box of the text where it measures (a curve given before the text's scale, in another
+                    // frame, is set onto the box; one of another shape is not used and the letters are built from the font)
+                    if (src != null)
+                    {
+                        Proof3DSteps.Mark("vec-text-box", face.Key);
+                        src.GetBoundingBox(out var cbx, out var cby, out var cbw, out var cbh, false);
+                        measured = new[] { cbx, cby, cbw, cbh };
+                        Proof3DSteps.Mark("vec-text", face.Key);
+                    }
+                    var onBox = FaceText.CurveOnBox(curve, measured, k, out var curveNote);
+                    if (onBox != null)
+                    {
+                        if (curveNote != null) TellOnce("curve-box|" + face.Key, "3d vectors: a " + face.Label + " text: " + curveNote + " (said once a session)");
+                        var moved = twin ? FaceText.Shift(onBox, mdx, mdy) : onBox;
+                        if (!twin || FaceText.Inside(FaceText.Box(moved), k, ox, oy, ow, oh)) { way = twin ? "twin curve" : "curve"; return moved.ToArray(); }
+                    }
+                    else curveOff = true;
                 }
-                TellOnce("text-curve-empty", "3d vectors: a text's drawn curve was " + (curve == null ? "not given" : "empty or 0 x 0") + " (its face page in front: " + (faceFront ? "yes" : "no")
-                    + "); its letters are built from its font (said once a session)");
+                TellOnce("text-curve-empty", "3d vectors: a text's drawn curve was " + (curve == null ? "not given" : curveOff ? "not the shape of CorelDRAW's box of the text" : "empty or 0 x 0")
+                    + " (its face page in front: " + (faceFront ? "yes" : "no") + "); its letters are built from its font (said once a session)");
                 // what the letters from the font cannot follow
                 Proof3DSteps.Mark("vec-text-data", face.Key);
                 kind = TextRefusal(s, out var why);
@@ -422,10 +440,13 @@ namespace DeepCarve.Corel.Proof3D
                 }
                 var lines = TextLines(src, k, out kind, out why, out var m);
                 if (lines == null) { TellOnce("refuse|" + kind + "|" + why, "3d vectors: a " + face.Label + " text is shown flat: " + why + " (said once a session)"); return null; }
-                Proof3DSteps.Mark("vec-text-box", face.Key);
-                double bx, by, bw, bh;
-                src.GetBoundingBox(out bx, out by, out bw, out bh, false);
-                var measured = new[] { bx, by, bw, bh };
+                if (measured == null)
+                {
+                    Proof3DSteps.Mark("vec-text-box", face.Key);
+                    double bx, by, bw, bh;
+                    src.GetBoundingBox(out bx, out by, out bw, out bh, false);
+                    measured = new[] { bx, by, bw, bh };
+                }
                 Proof3DSteps.Mark("vec-text-data", face.Key);
                 var built = Built(lines, m, measured, k, out why, out var note);
                 if (built == null)
@@ -700,7 +721,7 @@ namespace DeepCarve.Corel.Proof3D
         /// box of the text (FaceText.Fit; a text of several lines may have its line pitch fitted when nothing else differs).
         /// Null with why when no way matches. note: what was fitted (for the log).
         /// </summary>
-        private static List<FaceVectorPure.El> Built(List<FaceText.Line> lines, double[] m, double[] measured, double k, out string why, out string note)
+        internal static List<FaceVectorPure.El> Built(List<FaceText.Line> lines, double[] m, double[] measured, double k, out string why, out string note)
         {
             why = null; note = null;
             var local = FaceText.Layout(lines, 1, out int missing);
@@ -734,14 +755,17 @@ namespace DeepCarve.Corel.Proof3D
                 }
             }
             // owner, 2026-12-10 (every installed font shows): letters that are near CorelDRAW's box but not within the check
-            // (kerning, ligatures, a font's own spacing rules) are set onto that box rather than the text shown flat
+            // (kerning, ligatures, a font's own spacing rules) are set onto that box rather than the text shown flat.
+            // Owner 2026-12-15 ("When I scale text up it is not showing on the monument face"): a text made bigger by its
+            // corner handles or its font size may keep that scale where it is not read here (more than a third bigger was
+            // refused, and the text vanished): letters of the text's shape are scaled evenly onto CorelDRAW's box
+            // (FaceText.Place), whatever their size
             foreach (var mm in FaceText.Variants(m))
             {
-                var pts = FaceText.Transform(local, mm);
-                var on = FaceText.Stretch(pts, FaceText.Box(pts), measured, out var sx, out var sy);
+                var on = FaceText.Place(FaceText.Transform(local, mm), measured, k, out var placedNote);
                 if (on != null)
                 {
-                    note = "set onto CorelDRAW's box (x " + Math.Round(sx, 3) + ", y " + Math.Round(sy, 3) + ")";
+                    note = placedNote ?? "set onto CorelDRAW's box";
                     why = null;
                     return on;
                 }
