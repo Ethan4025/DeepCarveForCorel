@@ -17,7 +17,8 @@
 // Every host-like word found is sorted into: an allowed network host, this PC, a reserved name that never resolves
 // (RFC 2606 / 6761), a browser virtual host (pages served from memory or the add-on folder), an XML namespace name,
 // block-list data, or an explicit exception. Anything else is a problem, and so is any mention of github.com,
-// api.github.com, a HubSpot form host, or deepcarve.design without "download.".
+// api.github.com, a HubSpot form host, or deepcarve.design without "download." or "display." (Add to Display, owner,
+// 2026-12-15: the Trial has the full DeepCarve's features apart from licensing).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -38,7 +39,26 @@ namespace DeepCarve.Tools
                                                     // (orders, pricing, quotes, stage files, shop setup, proof upload)
             "objects.githubusercontent.com",        // GitHub's signed release-file host: only as a redirect of a link the site gave
             "release-assets.githubusercontent.com", // the same, GitHub's newer release-asset host
+            // Add to Display (owner, 2026-12-15: "make sure the full and trial have the same features apart from
+            // licensing"): the Trial sends a monument to the shop's Virtual Display library like the full DeepCarve
+            "display.deepcarve.design",             // the Virtual Display's library API (Proof3D\DisplayLibrary.cs), with the shop's key
+            "vercel.com",                           // Vercel Blob's upload address, only as an upload ticket the Virtual Display gave
         };
+
+        /// <summary>Allowed network hosts by ending (any name under it): Vercel's file storage, where the Virtual Display
+        /// keeps a shop's .glb files (owner, 2026-12-15). The add-on PUTs there only to an upload ticket the Virtual Display
+        /// gave (DisplayLibrary.UploadTarget: https, vercel.com or *.blob.vercel-storage.com, nothing else).</summary>
+        public static readonly string[] NetworkEndings = { ".blob.vercel-storage.com" };
+
+        /// <summary>An allowed network host: on the list, or under one of its endings.</summary>
+        public static bool IsNetwork(string h)
+        {
+            h = (h ?? "").ToLowerInvariant().TrimEnd('.');
+            if (Network.Contains(h)) return true;
+            foreach (var e in NetworkEndings)
+                if (h == e.TrimStart('.') || h.EndsWith(e, StringComparison.Ordinal)) return true;
+            return false;
+        }
 
         /// <summary>Pages served from memory or from the add-on's own folder through WebView2 host mappings: never on the network.</summary>
         public static readonly string[] Virtual = { "deepcarve.local", "dcart.local", "dclib.local", "setup.deepcarve.example" };
@@ -109,8 +129,8 @@ namespace DeepCarve.Tools
         {
             var h = host.ToLowerInvariant();
             why = null;
-            if (h.TrimEnd('.') == "deepcarve.design" || h.EndsWith(".deepcarve.design", StringComparison.Ordinal) && h != "download.deepcarve.design")
-            { why = "deepcarve.design without \"download.\": every trial, license, update, restore and download call goes to download.deepcarve.design"; return "PROBLEM"; }
+            if (h.TrimEnd('.') == "deepcarve.design" || h.EndsWith(".deepcarve.design", StringComparison.Ordinal) && h != "download.deepcarve.design" && h != "display.deepcarve.design")
+            { why = "deepcarve.design without \"download.\" or \"display.\": every trial, license, update, restore and download call goes to download.deepcarve.design, Add to Display to display.deepcarve.design"; return "PROBLEM"; }
             if (h == "github.com" || h == "api.github.com" || h.EndsWith(".github.com", StringComparison.Ordinal))
             {
                 if (Excepted(h, file, out why)) return "exception";
@@ -118,7 +138,7 @@ namespace DeepCarve.Tools
                 return "PROBLEM";
             }
             if (h.Contains("hsforms") || h.Contains("hubspot")) { why = "a HubSpot form host: the registration form is setup's own, the site keeps the lead"; return "PROBLEM"; }
-            if (Network.Contains(h)) return "network";
+            if (IsNetwork(h)) return "network";
             if (IsLoopback(h)) return "loopback";
             if (Virtual.Contains(h)) return "virtual";
             if (IsReserved(h)) return "reserved";
@@ -561,6 +581,9 @@ namespace DeepCarve.Tools
             var runs = TextRuns(blob, 0, blob.Length);
             if (!runs.Any(r => r.Contains("cdn.jsdelivr.net")) || !runs.Any(r => r.Contains("api.example-cdn.net"))) bad.Add("text runs of the #Blob heap (UTF-8 and UTF-16)");
             if (Sort("download.deepcarve.design", "x", out _why) != "network" || Sort("deepcarve.design", "x", out _why) != "PROBLEM" || Sort("api.deepcarve.design", "x", out _why) != "PROBLEM"
+                || Sort("display.deepcarve.design", "x", out _why) != "network" || Sort("vercel.com", "x", out _why) != "network"
+                || Sort("abc.public.blob.vercel-storage.com", "x", out _why) != "network" || Sort("blob.vercel-storage.com.evil.net", "x", out _why) != "PROBLEM"
+                || Sort("evilblob.vercel-storage.com", "x", out _why) != "PROBLEM" || Sort("api.vercel.com", "x", out _why) != "PROBLEM"
                 || Sort("github.com", "x", out _why) != "PROBLEM" || Sort("js-na2.hsforms.net", "x", out _why) != "PROBLEM" || Sort("cdn.jsdelivr.net", "x", out _why) != "PROBLEM")
                 bad.Add("sorting the hosts");
             return bad;

@@ -56,7 +56,9 @@ namespace DeepCarve.Licensing
         /// </summary>
         public static readonly string[] DownloadHosts = { Host, "objects.githubusercontent.com", "release-assets.githubusercontent.com" };
 
-        /// <summary>Every host the Trial edition may talk to (the report of tools\check-hosts.ps1 lists the same).</summary>
+        /// <summary>The hosts of the trial, license, update, restore and sign-in calls. The Trial may also reach the Virtual
+        /// Display (display.deepcarve.design, Vercel Blob uploads; owner, 2026-12-15: "make sure the full and trial have the
+        /// same features apart from licensing"); tools\check-hosts.ps1 -Report lists every allowed host.</summary>
         public static readonly string[] AllowedHosts = { Host, AccountWeb, AccountApi, "objects.githubusercontent.com", "release-assets.githubusercontent.com" };
 
         /// <summary>A download address (or a redirect of one) the Trial edition may fetch: https on one of

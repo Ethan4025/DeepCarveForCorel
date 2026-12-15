@@ -5,7 +5,13 @@
 #     objects.githubusercontent.com, release-assets.githubusercontent.com
 #                                               GitHub's signed release-file hosts, ONLY as redirect targets of a link
 #                                               download.deepcarve.design gave (TrialSite.IsDownloadHost checks it at run time)
-#   and nothing names github.com, api.github.com, a HubSpot form host, or deepcarve.design without "download.".
+#     display.deepcarve.design                  Add to Display: the Virtual Display's library API, with the shop's key
+#     vercel.com, *.blob.vercel-storage.com     Vercel's file storage, where the Virtual Display keeps the shop's .glb files:
+#                                               only an upload ticket the Virtual Display gave (DisplayLibrary.UploadTarget)
+#     (owner, 2026-12-15: Add to Display is on in the Trial, "make sure the full and trial have the same features apart
+#     from licensing"; the beta site stays out of the Trial, Connection\SiteProfile.cs)
+#   and nothing names github.com, api.github.com, a HubSpot form host, or deepcarve.design without "download." or
+#   "display.".
 #   Setup downloads no WebView2 bootstrapper (it only tells the person to install the runtime): none on the list.
 # Scans (both fail on anything else):
 #   source   the C# files the Trial builds compile (src\Licensing, src\Shared, src\DeepCarveForCorel, src\DeepCarveFiles,
@@ -24,7 +30,10 @@
 #            certificate CRL/OCSP hosts; DeepCarve never fetches any of them.
 # Not pinned by either scan: a URL that arrives as data at run time. The one such Trial path is a proof's media link
 # from the signed-in deepcarve.online account (Proofs\LocalFiles.cs DownloadAsync, https only, any host the account's
-# data names). Every trial, license, update, restore and download call is also pinned at run time (no automatic
+# data names). Add to Display's upload ticket also arrives as data, from display.deepcarve.design; the add-on checks it
+# at run time (https to vercel.com or *.blob.vercel-storage.com only, or the Virtual Display itself). The testing
+# variable DEEPCARVE_DISPLAY_URL (the Virtual Display's local dev server) can point Add to Display at another https
+# address or http on this PC, in both editions alike. Every trial, license, update, restore and download call is also pinned at run time (no automatic
 # redirects; each link and redirect must pass TrialSite.IsDownloadHost).
 # Prints problems and "trial host pin FAILED (n)", or "trial host pin OK". -Report also lists every host found and
 # where (and the allowed list); -NoSource scans only the binaries (make-setup.ps1 on its built files).
@@ -85,9 +94,11 @@ foreach ($f in $found) { if ($f.Kind -eq 'PROBLEM') { $problems += "trial host p
 if ($Report) {
   'Allowed network hosts (the only ones the Trial builds may talk to):'
   foreach ($h in $pin::Network) { "  $h" }
+  foreach ($h in $pin::NetworkEndings) { "  *$h" }
   'Limits: the binary scan reads DeepCarve''s own compiled strings, attributes and constants only (not embedded'
   '  resources, third-party DLLs or signatures); a proof media link that comes as deepcarve.online account data is not'
-  '  pinned (LocalFiles.DownloadAsync, https only).'
+  '  pinned (LocalFiles.DownloadAsync, https only); nor is Add to Display''s upload ticket from display.deepcarve.design'
+  '  (checked at run time: https to vercel.com or *.blob.vercel-storage.com only).'
   'Found, by kind:'
   foreach ($g in ($found | Group-Object Kind | Sort-Object Name)) {
     "  $($g.Name):"

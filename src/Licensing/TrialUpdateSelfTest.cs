@@ -95,27 +95,8 @@ namespace DeepCarve.Licensing
                       TrialSite.CompanySetupPath == "/api/company/setup" && TrialSite.CompanySetupInfoPath == "/api/company/setup/info",
                       "the live paths changed without the docs");
 
-                // ---- the company setup client reads its answers (CompanySetupClient.JudgeInfo)
-                var ci = CompanySetupClient.JudgeInfo(200, "{\"company\":{\"name\":\"Acme\"},\"setup\":{\"sha256\":\"a1\",\"size\":12,\"settings\":3,\"savedAt\":\"2026-12-12T00:00:00Z\",\"savedBy\":\"Add-on\"}}");
-                Check(ci.Kind == CompanyKind.Ok && ci.HasSetup && ci.CompanyName == "Acme" && ci.Sha256 == "a1" && ci.Size == 12 && ci.Settings == 3 && ci.SavedBy == "Add-on",
-                      "company: a 200 with a setup is read");
-                Check(CompanySetupClient.JudgeInfo(200, "{\"company\":{\"name\":\"Acme\"},\"setup\":null}").Kind == CompanyKind.NoSetup &&
-                      !CompanySetupClient.JudgeInfo(200, "{\"setup\":null}").HasSetup, "company: a 200 with no setup is NoSetup");
-                Check(CompanySetupClient.JudgeInfo(404, "{\"error\":\"no_company\"}").Kind == CompanyKind.NoCompany &&
-                      CompanySetupClient.JudgeInfo(404, "{\"error\":\"no_setup\"}").Kind == CompanyKind.NoSetup &&
-                      CompanySetupClient.JudgeInfo(404, "{\"error\":\"unknown_key\"}").Kind == CompanyKind.UnknownKey,
-                      "company: 404 no_company / no_setup / unknown_key are read");
-                Check(CompanySetupClient.JudgeInfo(403, "{\"error\":\"not_activated\"}").Kind == CompanyKind.NotActivated &&
-                      CompanySetupClient.JudgeInfo(403, "{\"error\":\"revoked\"}").Kind == CompanyKind.Revoked &&
-                      CompanySetupClient.JudgeInfo(403, "{\"error\":\"expired\"}").Kind == CompanyKind.Expired,
-                      "company: 403 not_activated / revoked / expired are read");
-                var cslow = CompanySetupClient.JudgeInfo(429, "{\"error\":\"slow_down\",\"retryAfter\":240}");
-                Check(cslow.Kind == CompanyKind.SlowDown && cslow.RetryAfter == 240 &&
-                      CompanySetupClient.JudgeInfo(413, "{\"error\":\"too_big\",\"max\":2097152}").Kind == CompanyKind.TooBig &&
-                      CompanySetupClient.JudgeInfo(400, "{\"error\":\"bad_request\"}").Kind == CompanyKind.BadRequest &&
-                      CompanySetupClient.JudgeInfo(500, "{\"error\":\"server_error\"}").Kind == CompanyKind.ServerError,
-                      "company: slow_down (retryAfter) / too_big / bad_request / server_error are read");
-                Check(CompanySetupClient.MaxBytes == 2L * 1024 * 1024, "company: the PUT limit is 2 MB");
+                // the company setup client (CompanySetupClient.JudgeInfo) moved to src\Shared with the client, so both editions
+                // compile it (owner, 2026-12-15): its checks are in Shared\CompanySyncSelfTest.cs now.
 
                 // ---- the host pin (owner, 2026-12-12): the constants every Trial call is built from
                 Check(TrialSite.Host == "download.deepcarve.design" && TrialSite.Base == "https://download.deepcarve.design" && TrialClient.ActivateUrl == "https://download.deepcarve.design/api/license/activate",

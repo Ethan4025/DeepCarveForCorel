@@ -3,9 +3,12 @@ using System;
 namespace DeepCarve.Corel.Policy
 {
     /// <summary>
-    /// The seam the docker and the web bridge use to reach the company shop-settings sync without naming the gate: in the
-    /// Full edition the handlers stay null and every call is a no-op; the licensed edition wires them to CompanySyncService
-    /// (docs\Trial-Merge.md keeps the gate out of the feature code). Invokers never throw into their callers.
+    /// The seam the docker and the web bridge use to reach the company shop-settings sync without naming an edition: both
+    /// editions wire the handlers to CompanySyncService at the license policy's start inside CorelDRAW (FullPolicy.Start,
+    /// TrialPolicy.Start; owner, 2026-12-15: "make sure the full and trial have the same features apart from licensing").
+    /// Until then (DeepCarve Files, or a Trial whose gate did not start) the handlers stay null and every call is a no-op.
+    /// The sign-in the docker raises OnSignedIn for is the deepcarve.online one in both editions (DockerUI, the
+    /// connection's ConnectionChanged). Invokers never throw into their callers.
     /// </summary>
     internal static class CompanyConfigHook
     {

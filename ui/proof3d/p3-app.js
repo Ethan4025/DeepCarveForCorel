@@ -235,7 +235,6 @@
     let key;
     try { key = await window.P3Host.call('displayKey', {}); }
     catch (err) { console.error(err); said(err && err.stop ? err.message : 'Add to Display needs the latest DeepCarve add-on.', 'bad'); return; }
-    if (key && key.off) { said(key.offWords || 'Add to Display is part of the full DeepCarve.', 'warn'); return; }
     if (!key || !key.set) { noKey(); return; }
     // the shop's displays for the Display pick (an older Virtual Display has no list: the library only)
     let list = null;

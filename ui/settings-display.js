@@ -31,8 +31,6 @@
         : "No key yet. In your Virtual Display account, open My details > DeepCarve for CorelDRAW > Make a key, copy the key, and paste it here.");
       line.id = "dspState";
       box.appendChild(line);
-      // a build with no Virtual Display (pinned to its own hosts): only the words
-      if (st.off) { line.textContent = st.offWords || "Add to Display is part of the full DeepCarve."; return; }
       var acts = el("div", "sd-acts");
       var input = el("input", "sd-in wide");
       input.type = "password"; input.id = "dspKey"; input.autocomplete = "off"; input.spellcheck = false;

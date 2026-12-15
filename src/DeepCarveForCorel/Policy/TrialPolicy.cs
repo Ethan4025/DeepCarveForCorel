@@ -42,7 +42,10 @@ namespace DeepCarve.Corel.Policy
                     session.Changed += (s, e) => LicenseGate.SessionChanged(session.IsSignedIn);
                     if (session.IsSignedIn) LicenseGate.SessionChanged(true);
                 }
-                CompanySyncService.Register();   // the company shop-settings sync (compare at sign-in, push on save)
+                // the company shop-settings sync (compare at sign-in, push on save), the same in both editions; its marks
+                // were kept in the gate's folder before the Full edition had the sync too, so they are carried over once
+                // (owner, 2026-12-15)
+                CompanySyncService.Register(LicenseGate.Folder);
             }
             catch (Exception ex) { Log.Write("license: the trial gate did not start: " + ex.GetType().Name + ": " + ex.Message); }
         }
@@ -86,6 +89,13 @@ namespace DeepCarve.Corel.Policy
             try { if (Tools.OnlineKey.Current(out var org, out var token)) key = Tools.OnlineKey.WithOwnKey(org, token, key); }
             catch { }
             return true;
+        }
+
+        // the company shop-settings sync: the trial key, as before the Full edition had the sync (owner, 2026-12-15)
+        public bool CompanyIdentity(out string key, out string machineId)
+        {
+            try { return LicenseGate.TrialIdentity(out key, out machineId); }
+            catch { key = null; machineId = null; return false; }
         }
 
         private static bool InCorel()

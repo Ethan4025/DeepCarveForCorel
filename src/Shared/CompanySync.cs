@@ -96,6 +96,32 @@ namespace DeepCarve.Shared
             catch (UnauthorizedAccessException) { }
         }
 
+        /// <summary>
+        /// Carries this PC's marks over from an older folder once (owner, 2026-12-15: the sync is in every build now, so
+        /// the marks moved from the license folder Documents\DeepCarve\License to the settings folder every build has). Only
+        /// when <paramref name="folder"/> has no marks file yet and <paramref name="oldFolder"/> has readable marks, so an
+        /// existing user is not asked "Sync settings?" again for a version already synced or declined. The old file
+        /// is left where it is. True when marks were carried over. Never throws.
+        /// </summary>
+        public static bool AdoptMarks(string folder, string oldFolder)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(oldFolder)) return false;
+                if (string.Equals(Path.GetFullPath(folder).TrimEnd('\\', '/'), Path.GetFullPath(oldFolder).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return false;
+                if (File.Exists(Path.Combine(folder, AppliedFileName))) return false;
+                var old = Read(oldFolder);
+                if (old.Applied == null && old.Declined == null) return false;
+                Save(folder, old);
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            catch (ArgumentException) { return false; }
+            catch (NotSupportedException) { return false; }
+            catch (System.Security.SecurityException) { return false; }
+        }
+
         /// <summary>The sha256 this PC last synced to, or null.</summary>
         public static string AppliedSha(string folder) => Read(folder).Applied;
 

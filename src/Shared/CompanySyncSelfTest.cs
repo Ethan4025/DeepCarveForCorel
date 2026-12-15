@@ -66,11 +66,60 @@ namespace DeepCarve.Shared
                 // applying clears a stale declined mark
                 CompanySync.Apply(blob, sha, root, s => null);
                 Check(CompanySync.Read(root).Declined == null, "apply: a stale declined mark is cleared");
+
+                // the marks carried over from the old license folder once (owner, 2026-12-15): not over existing marks,
+                // not from an empty or the same folder, and the old file stays
+                var oldDir = Path.Combine(root, "old");
+                var newDir = Path.Combine(root, "new");
+                CompanySync.RememberApplied(oldDir, other);
+                CompanySync.RememberDeclined(oldDir, third);
+                Check(CompanySync.AdoptMarks(newDir, oldDir), "adopt: the old folder's marks are not carried over");
+                var adopted = CompanySync.Read(newDir);
+                Check(adopted.Applied == other && adopted.Declined == third, "adopt: the carried marks differ from the old ones");
+                Check(CompanySync.Decide(other, newDir) == CompanySync.Decision.InSync && CompanySync.Decide(third, newDir) == CompanySync.Decision.InSync,
+                      "adopt: an existing user is asked again after the move");
+                Check(File.Exists(Path.Combine(oldDir, CompanySync.AppliedFileName)), "adopt: the old marks file was removed");
+                CompanySync.RememberApplied(newDir, sha);
+                Check(!CompanySync.AdoptMarks(newDir, oldDir) && CompanySync.AppliedSha(newDir) == sha, "adopt: the old marks overwrite newer ones");
+                Check(!CompanySync.AdoptMarks(Path.Combine(root, "none"), Path.Combine(root, "missing")) && !Directory.Exists(Path.Combine(root, "none")),
+                      "adopt: an empty old folder writes marks");
+                Check(!CompanySync.AdoptMarks(oldDir, oldDir) && !CompanySync.AdoptMarks(null, oldDir) && !CompanySync.AdoptMarks(newDir, null),
+                      "adopt: the same or a missing folder is adopted");
+
+                ClientAnswers(Check);
             }
             catch (Exception ex) { fails.Add("company sync self-test threw: " + ex.Message); }
             finally { try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { } }
 
             return fails;
+        }
+
+        // The company setup client reads its answers (CompanySetupClient.JudgeInfo; moved here from src\Licensing's
+        // license self-tests with the client, owner, 2026-12-15), and its one host and paths, the same in every build.
+        private static void ClientAnswers(Action<bool, string> Check)
+        {
+            var ci = CompanySetupClient.JudgeInfo(200, "{\"company\":{\"name\":\"Acme\"},\"setup\":{\"sha256\":\"a1\",\"size\":12,\"settings\":3,\"savedAt\":\"2026-12-12T00:00:00Z\",\"savedBy\":\"Add-on\"}}");
+            Check(ci.Kind == CompanyKind.Ok && ci.HasSetup && ci.CompanyName == "Acme" && ci.Sha256 == "a1" && ci.Size == 12 && ci.Settings == 3 && ci.SavedBy == "Add-on",
+                  "company: a 200 with a setup is read");
+            Check(CompanySetupClient.JudgeInfo(200, "{\"company\":{\"name\":\"Acme\"},\"setup\":null}").Kind == CompanyKind.NoSetup &&
+                  !CompanySetupClient.JudgeInfo(200, "{\"setup\":null}").HasSetup, "company: a 200 with no setup is NoSetup");
+            Check(CompanySetupClient.JudgeInfo(404, "{\"error\":\"no_company\"}").Kind == CompanyKind.NoCompany &&
+                  CompanySetupClient.JudgeInfo(404, "{\"error\":\"no_setup\"}").Kind == CompanyKind.NoSetup &&
+                  CompanySetupClient.JudgeInfo(404, "{\"error\":\"unknown_key\"}").Kind == CompanyKind.UnknownKey,
+                  "company: 404 no_company / no_setup / unknown_key are read");
+            Check(CompanySetupClient.JudgeInfo(403, "{\"error\":\"not_activated\"}").Kind == CompanyKind.NotActivated &&
+                  CompanySetupClient.JudgeInfo(403, "{\"error\":\"revoked\"}").Kind == CompanyKind.Revoked &&
+                  CompanySetupClient.JudgeInfo(403, "{\"error\":\"expired\"}").Kind == CompanyKind.Expired,
+                  "company: 403 not_activated / revoked / expired are read");
+            var cslow = CompanySetupClient.JudgeInfo(429, "{\"error\":\"slow_down\",\"retryAfter\":240}");
+            Check(cslow.Kind == CompanyKind.SlowDown && cslow.RetryAfter == 240 &&
+                  CompanySetupClient.JudgeInfo(413, "{\"error\":\"too_big\",\"max\":2097152}").Kind == CompanyKind.TooBig &&
+                  CompanySetupClient.JudgeInfo(400, "{\"error\":\"bad_request\"}").Kind == CompanyKind.BadRequest &&
+                  CompanySetupClient.JudgeInfo(500, "{\"error\":\"server_error\"}").Kind == CompanyKind.ServerError,
+                  "company: slow_down (retryAfter) / too_big / bad_request / server_error are read");
+            Check(CompanySetupClient.MaxBytes == 2L * 1024 * 1024, "company: the PUT limit is 2 MB");
+            Check(CompanySetupClient.Base == "https://download.deepcarve.design" && CompanySetupClient.SetupPath == "/api/company/setup" &&
+                  CompanySetupClient.InfoPath == "/api/company/setup/info", "company: the host or paths changed without the website");
         }
     }
 }

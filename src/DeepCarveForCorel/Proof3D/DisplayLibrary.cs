@@ -40,16 +40,10 @@ namespace DeepCarve.Corel.Proof3D
     /// </summary>
     internal static class DisplayLibrary
     {
-#if DEEPCARVE_PINNED_HOSTS
-        // a build pinned to its own hosts (src\Directory.Build.props, tools\check-hosts.ps1) has no
-        // Virtual Display: Add to Display says it is part of the full DeepCarve and sends nothing
-        public const bool On = false;
-        public const string LiveUrl = "";
-#else
-        public const bool On = true;
+        // Every build has Add to Display, the same way (owner, 2026-12-15: the same features in every build apart from
+        // licensing). The host pin (tools\HostPin.cs, check-hosts.ps1) lists display.deepcarve.design and Vercel's file
+        // storage (vercel.com, *.blob.vercel-storage.com) for it.
         public const string LiveUrl = "https://display.deepcarve.design";
-#endif
-        public const string OffWords = "Add to Display is part of the full DeepCarve, with a Virtual Display account.";
         /// <summary>For testing against the Virtual Display's local dev server only (https anywhere, or http on this PC).</summary>
         public const string UrlVariable = "DEEPCARVE_DISPLAY_URL";
         public const long MaxGlbBytes = 40L * 1024 * 1024;
@@ -86,12 +80,23 @@ namespace DeepCarve.Corel.Proof3D
         /// <summary>What the Settings show of a saved key: its first characters, as the Virtual Display lists its keys.</summary>
         internal static string Hint(string key) => key != null && key.Length > 12 ? "dcd_" + key.Substring(4, 8) + "…" : "";
 
+        /// <summary>The testing address from <see cref="UrlVariable"/>; a build pinned to its own hosts (src\Directory.Build.props,
+        /// tools\check-hosts.ps1) ignores it, so it only ever talks to the live Virtual Display.</summary>
+        private static string Configured()
+        {
+#if DEEPCARVE_PINNED_HOSTS
+            return null;
+#else
+            return Environment.GetEnvironmentVariable(UrlVariable);
+#endif
+        }
+
         /// <summary>The Virtual Display's address: the live site, or (testing) the variable's address when it is https, or
         /// http on this PC. Anything else gives the live site.</summary>
         internal static string BaseUrl(string set)
         {
             var s = (set ?? "").Trim().TrimEnd('/');
-            if (!On || s.Length == 0) return LiveUrl;
+            if (s.Length == 0) return LiveUrl;
             if (!Uri.TryCreate(s, UriKind.Absolute, out var u)) return LiveUrl;
             if (!string.IsNullOrEmpty(u.Query) || !string.IsNullOrEmpty(u.Fragment) || !string.IsNullOrEmpty(u.UserInfo)) return LiveUrl;
             if (u.Scheme == Uri.UriSchemeHttps) return s;
@@ -110,12 +115,8 @@ namespace DeepCarve.Corel.Proof3D
             if (!Uri.TryCreate(b, uploadUrl.Trim(), out var u)) return null;
             if (SameOrigin(u, b)) return u;
             if (u.Scheme != Uri.UriSchemeHttps) return null;
-#if DEEPCARVE_PINNED_HOSTS
-            return null;
-#else
             var h = u.Host.ToLowerInvariant();
             return h == "vercel.com" || h.EndsWith(".blob.vercel-storage.com", StringComparison.Ordinal) ? u : null;
-#endif
         }
 
         /// <summary>The monument's name as the library shows it: one line, at most 100 characters, "Monument" when blank.</summary>
@@ -267,14 +268,13 @@ namespace DeepCarve.Corel.Proof3D
             catch (Exception ex) { Log.Write("display: the saved key could not be read (" + ex.GetType().Name + ")"); return null; }
         }
 
-        private static string Site() { try { return new Uri(BaseUrl(Environment.GetEnvironmentVariable(UrlVariable))).Host; } catch { return ""; } }
+        private static string Site() { try { return new Uri(BaseUrl(Configured())).Host; } catch { return ""; } }
 
         /// <summary>display.key -> { set, hint, site }.</summary>
         public static object KeyState()
         {
             var k = ReadKey();
-            if (!On) return new { set = false, hint = "", site = "", off = true, offWords = OffWords };
-            return new { set = k != null, hint = Hint(k), site = Site(), off = false, offWords = "" };
+            return new { set = k != null, hint = Hint(k), site = Site() };
         }
 
         /// <summary>display.setKey { key } -> KeyState. The key is checked, never logged.</summary>
@@ -368,10 +368,9 @@ namespace DeepCarve.Corel.Proof3D
         /// <summary>display.testKey (Settings > Virtual Display > Test key): GET /api/library with the saved key -> { ok, message, count }.</summary>
         public static async Task<object> TestKeyAsync()
         {
-            if (!On) throw new ToolStop(OffWords);
             var key = ReadKey();
             if (key == null) throw new ToolStop(NoKey);
-            var site = BaseUrl(Environment.GetEnvironmentVariable(UrlVariable));
+            var site = BaseUrl(Configured());
             try
             {
                 var r = await CallAsync(() => Json(HttpMethod.Get, site + "/api/library", key, null)).ConfigureAwait(false);
@@ -415,10 +414,9 @@ namespace DeepCarve.Corel.Proof3D
         /// </summary>
         public static async Task<object> ListDisplaysAsync()
         {
-            if (!On) throw new ToolStop(OffWords);
             var key = ReadKey();
             if (key == null) throw new ToolStop(NoKey);
-            var site = BaseUrl(Environment.GetEnvironmentVariable(UrlVariable));
+            var site = BaseUrl(Configured());
             try
             {
                 var r = await CallAsync(() => Json(HttpMethod.Get, site + "/api/library/displays", key, null)).ConfigureAwait(false);
@@ -442,7 +440,6 @@ namespace DeepCarve.Corel.Proof3D
         public static async Task<object> AddAsync(JObject args)
         {
             var glb = Proof3DSave.Pieces.Take((string)args?["glb"]);
-            if (!On) throw new ToolStop(OffWords);
             if (_sending) throw new ToolStop("A monument is being sent to the Virtual Display. Wait a moment, then try again.");
             var key = ReadKey();
             if (key == null) throw new ToolStop(NoKey);
@@ -466,7 +463,7 @@ namespace DeepCarve.Corel.Proof3D
             bool extrasLeft = args?["details"] is JArray da && da.Count > 0 && details == null;   // said on the page; a packet left off is only logged
             if (extrasLeft || (args?["packet"] is JObject && packet == null)) Log.Write("display: finishing details or packet over the Display's limits; left off");
 
-            var site = BaseUrl(Environment.GetEnvironmentVariable(UrlVariable));
+            var site = BaseUrl(Configured());
             _sending = true;
             try
             {
